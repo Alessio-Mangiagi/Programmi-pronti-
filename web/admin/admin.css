@@ -1,0 +1,65 @@
+/* "><(((º> sabusabu <º)))>< */
+/* Pannello amministratore: palette Cosedil (blu #0c4577, verde #65bc7b), Ubuntu / Inter / Open Sans. */
+:root { --blu: #0c4577; --blu-scuro: #093559; --verde: #65bc7b; --verde-testo: #2f7d48; --rosso: #b3261e; --ambra: #8a5a00;
+  --testo: #212326; --grigio: #434549; --muto: #6b7078; --bordo: #e5e7eb; --sfondo: #f6f7f9; --radius: 8px; }
+* { box-sizing: border-box; }
+body { margin: 0; font-family: 'Open Sans', 'Segoe UI', system-ui, sans-serif; color: var(--testo); background: var(--sfondo); font-size: 14px; }
+.testata { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; padding: .75rem clamp(1rem, 3vw, 2rem); background: var(--blu-scuro); color: #fff; border-bottom: 2px solid var(--verde); }
+.logo { font-family: 'Ubuntu', sans-serif; font-weight: 500; letter-spacing: .14em; }
+.testata h1 { font-family: 'Ubuntu', sans-serif; font-weight: 400; font-size: 1.15rem; margin: 0; }
+.testata h1 small { font-size: .75rem; opacity: .75; margin-left: .5rem; }
+.vai { display: flex; gap: .25rem; }
+.vai a { color: #dbe7f2; text-decoration: none; padding: .3rem .8rem; border-radius: 999px; font-family: 'Inter', sans-serif; font-weight: 600; font-size: .8rem; }
+.vai a:hover { background: rgba(255,255,255,.12); color: #fff; }
+.spazio { flex: 1; }
+.testata .muto { color: #dbe7f2; }
+main { max-width: 1200px; margin: 0 auto; padding: 1.25rem clamp(1rem, 3vw, 2rem) 3rem; }
+.schede { display: flex; gap: .25rem; flex-wrap: wrap; margin-bottom: 1rem; }
+.schede button { font-family: 'Inter', sans-serif; font-weight: 600; font-size: .85rem; border: 1px solid var(--bordo); background: #fff; color: var(--grigio); padding: .55rem 1rem; border-radius: 999px; cursor: pointer; }
+.schede button.attiva { background: var(--blu); color: #fff; border-color: var(--blu); }
+.card { background: #fff; border: 1px solid var(--bordo); border-radius: var(--radius); padding: 1.25rem 1.4rem; margin-bottom: 1.25rem; box-shadow: 0 1px 2px rgba(12,69,119,.04); }
+.card h2 { font-family: 'Ubuntu', sans-serif; font-weight: 400; font-size: 1.15rem; margin: 0 0 .5rem; color: var(--testo); }
+.testa-card { display: flex; gap: .75rem; align-items: center; flex-wrap: wrap; margin-bottom: .5rem; }
+.testa-card h2 { margin: 0; flex: 1; }
+.muto { color: var(--muto); }
+.griglia { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: .9rem 1rem; margin-top: .75rem; }
+.pieno { grid-column: 1 / -1; }
+label { display: flex; flex-direction: column; gap: .35rem; font-family: 'Inter', sans-serif; font-weight: 600; font-size: .8rem; color: var(--grigio); }
+input, select { font: inherit; font-weight: 400; padding: .55rem .7rem; border: 1px solid #d2d6dc; border-radius: 4px; background: #fff; color: var(--testo); }
+input:focus, select:focus { outline: 2px solid #9cc3e6; border-color: #5c9bd1; }
+fieldset { border: 1px solid var(--bordo); border-radius: 6px; padding: .6rem .9rem; margin: 0; }
+legend { font-family: 'Inter', sans-serif; font-weight: 600; font-size: .8rem; color: var(--grigio); padding: 0 .3rem; }
+.spunte { display: flex; flex-wrap: wrap; gap: .4rem 1rem; }
+.spunte label { flex-direction: row; align-items: center; font-weight: 400; font-family: 'Open Sans', sans-serif; font-size: .85rem; color: var(--testo); }
+.azioni { display: flex; gap: .5rem; justify-content: flex-end; flex-wrap: wrap; }
+.btn { font-family: 'Ubuntu', sans-serif; text-transform: uppercase; letter-spacing: .05em; font-size: .75rem; background: var(--blu); color: #fff; border: 1px solid var(--blu); border-radius: 4px; padding: .55rem 1.1rem; cursor: pointer; }
+.btn:hover { background: #0e5594; }
+.btn.sec { background: transparent; color: var(--blu); }
+.btn.sec:hover { background: #eef4fa; }
+.btn.rosso { background: transparent; color: var(--rosso); border-color: #e3b4ae; }
+.btn.piccolo { padding: .3rem .6rem; font-size: .68rem; }
+.btn:disabled { opacity: .5; cursor: default; }
+.testata .btn.sec { color: #fff; border-color: rgba(255,255,255,.4); }
+.tabella { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; }
+th { text-align: left; font-family: 'Inter', sans-serif; font-size: .72rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muto); border-bottom: 1px solid var(--bordo); padding: .55rem .5rem; white-space: nowrap; }
+td { padding: .6rem .5rem; border-bottom: 1px solid #f0f1f3; vertical-align: top; }
+td.az { white-space: nowrap; text-align: right; }
+.num { text-align: right; }
+tr.spento td { opacity: .55; }
+.badge { display: inline-block; font-family: 'Inter', sans-serif; font-size: .7rem; font-weight: 600; padding: .15rem .5rem; border-radius: 999px; background: #eef0f3; color: var(--grigio); margin: 0 .2rem .2rem 0; }
+.badge.blu { background: #e3edf7; color: var(--blu); }
+.badge.verde { background: #e4f3e8; color: var(--verde-testo); }
+.badge.ambra { background: #fbf1dc; color: var(--ambra); }
+.badge.rosso { background: #f8e3e0; color: var(--rosso); }
+.avviso { border-left: 3px solid var(--verde); background: #eef8f0; padding: .8rem 1rem; border-radius: 4px; margin-top: 1rem; }
+.avviso.errore { border-color: var(--rosso); background: #fbecea; }
+.password { font-family: ui-monospace, Consolas, monospace; font-size: 1.1rem; background: #fff; border: 1px dashed var(--blu); padding: .2rem .6rem; border-radius: 4px; user-select: all; }
+dialog { border: 0; border-radius: var(--radius); padding: 1.4rem; width: min(520px, 94vw); box-shadow: 0 16px 40px rgba(9,53,89,.25); }
+dialog::backdrop { background: rgba(9,53,89,.45); }
+dialog h3 { font-family: 'Ubuntu', sans-serif; font-weight: 400; margin: 0 0 1rem; }
+dialog .azioni { margin-top: 1.2rem; }
+#toast { position: fixed; bottom: 1.2rem; right: 1.2rem; display: flex; flex-direction: column; gap: .5rem; z-index: 10; }
+.toast { background: var(--blu-scuro); color: #fff; padding: .7rem 1rem; border-radius: 6px; max-width: 420px; box-shadow: 0 6px 18px rgba(0,0,0,.2); }
+.toast.errore { background: var(--rosso); }
+@media (max-width: 640px) { .testata h1 small { display: none; } td.az .btn { margin-bottom: .25rem; } }

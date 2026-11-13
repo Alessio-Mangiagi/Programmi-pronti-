@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<!-- "><(((º> sabusabu <º)))><" -->
+<html lang="it">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Amministrazione — DDT e Magazzino Cosedil</title>
+  <link rel="icon" type="image/x-icon" href="/favicon.ico">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Ubuntu:wght@400;500&family=Inter:wght@500;600&family=Open+Sans:wght@400;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/admin.css">
+</head>
+<body>
+  <header class="testata">
+    <span class="logo">COSEDIL</span>
+    <h1>Amministrazione <small>DDT e Magazzino</small></h1>
+    <nav class="vai">
+      <a href="/">Lettore DDT</a>
+      <a href="/magazzino/">Magazzino</a>
+    </nav>
+    <span class="spazio"></span>
+    <span id="io" class="muto"></span>
+    <button type="button" class="btn sec" id="esci">Esci</button>
+  </header>
+
+  <main>
+    <nav class="schede" role="tablist">
+      <button type="button" role="tab" data-scheda="account" class="attiva">Account</button>
+      <button type="button" role="tab" data-scheda="commesse">Commesse</button>
+      <button type="button" role="tab" data-scheda="registro">Registro attività</button>
+      <button type="button" role="tab" data-scheda="convalide">DDT convalidati</button>
+      <button type="button" role="tab" data-scheda="accessi">Ultimi accessi</button>
+    </nav>
+
+    <section id="s-account" class="scheda">
+      <div class="card">
+        <h2>Nuovo account</h2>
+        <p class="muto">Solo tu crei gli account: nessuno si registra da solo. Lascia vuota la password e il programma ne genera una temporanea da comunicare; al primo accesso la persona ne sceglie una sua.</p>
+        <form id="f-nuovo" class="griglia" autocomplete="off">
+          <label>Nome e cognome<input name="nome" required maxlength="80" placeholder="Mario Rossi"></label>
+          <label>Nome utente<input name="username" required maxlength="64" pattern="[A-Za-z0-9][A-Za-z0-9._@\-]{2,63}" placeholder="mario.rossi"></label>
+          <label>Ruolo
+            <select name="ruolo"><option value="utente">Utente</option><option value="admin">Amministratore</option></select>
+          </label>
+          <label>Password (facoltativa)<input name="password" type="text" minlength="8" maxlength="200" placeholder="vuota = temporanea"></label>
+          <fieldset class="pieno"><legend>Commesse abilitate <span class="muto">(un amministratore le vede tutte)</span></legend><div id="nuovo-commesse" class="spunte"></div></fieldset>
+          <div class="pieno azioni"><button type="submit" class="btn">Crea account</button></div>
+        </form>
+        <div id="esito-nuovo"></div>
+      </div>
+      <div class="card">
+        <div class="testa-card"><h2>Account</h2><input id="cerca-account" type="search" placeholder="Cerca nome o utente"></div>
+        <div class="tabella"><table><thead><tr><th>Persona</th><th>Ruolo</th><th>Stato</th><th>Commesse</th><th>Ultimo accesso</th><th></th></tr></thead><tbody id="righe-account"></tbody></table></div>
+      </div>
+    </section>
+
+    <section id="s-commesse" class="scheda" hidden>
+      <div class="card">
+        <h2>Nuova commessa</h2>
+        <p class="muto">Il codice è quello aziendale (es. 101-003): con questo i DDT si archiviano e il materiale finisce nel cantiere giusto del magazzino.</p>
+        <form id="f-commessa" class="griglia" autocomplete="off">
+          <label>Codice<input name="codice" required maxlength="40" placeholder="101-003"></label>
+          <label>Nome<input name="nome" maxlength="200" placeholder="Sede Acireale"></label>
+          <label>Cliente<input name="cliente" maxlength="200"></label>
+          <label>Indirizzo del cantiere<input name="indirizzo" maxlength="300"></label>
+          <div class="pieno azioni"><button type="submit" class="btn">Aggiungi commessa</button></div>
+        </form>
+      </div>
+      <div class="card">
+        <h2>Registro delle commesse</h2>
+        <div class="tabella"><table><thead><tr><th>Codice</th><th>Nome</th><th>Cliente</th><th>Stato</th><th class="num">DDT</th><th class="num">Account</th><th></th></tr></thead><tbody id="righe-commesse"></tbody></table></div>
+      </div>
+    </section>
+
+    <section id="s-registro" class="scheda" hidden>
+      <div class="card">
+        <div class="testa-card"><h2>Registro attività</h2>
+          <select id="f-programma"><option value="">Tutto</option><option value="accesso">Accessi e account</option><option value="ddt">Lettore DDT</option><option value="magazzino">Magazzino</option></select>
+          <button type="button" class="btn sec" id="csv-registro">Esporta CSV</button></div>
+        <p class="muto">Ultime 500 righe. Il dettaglio di chi ha fatto ogni movimento di magazzino è anche nella vista Amministrazione del Magazzino.</p>
+        <div class="tabella"><table id="t-registro"><thead><tr><th>Quando</th><th>Chi</th><th>Programma</th><th>Azione</th><th>Commessa</th><th>Dettaglio</th><th>IP</th></tr></thead><tbody id="righe-registro"></tbody></table></div>
+      </div>
+    </section>
+
+    <section id="s-convalide" class="scheda" hidden>
+      <div class="card"><h2>Excel dei DDT scaricati e convalidati</h2>
+        <div class="tabella"><table><thead><tr><th>Quando</th><th>Chi</th><th>Commessa</th><th>File</th><th>Stato</th></tr></thead><tbody id="righe-convalide"></tbody></table></div></div>
+    </section>
+
+    <section id="s-accessi" class="scheda" hidden>
+      <div class="card"><h2>Account entrati negli ultimi 30 giorni</h2>
+        <div class="tabella"><table><thead><tr><th>Persona</th><th>Ruolo</th><th>Ultimo accesso</th></tr></thead><tbody id="righe-accessi"></tbody></table></div></div>
+    </section>
+  </main>
+
+  <dialog id="finestra"><form method="dialog" id="finestra-form"><h3 id="finestra-titolo"></h3><div id="finestra-corpo"></div>
+    <div class="azioni"><button value="annulla" class="btn sec" id="finestra-annulla">Annulla</button><button value="ok" class="btn" id="finestra-ok">Salva</button></div></form></dialog>
+  <div id="toast" aria-live="polite"></div>
+  <script src="/admin.js"></script>
+</body>
+</html>

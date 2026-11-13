@@ -1,0 +1,239 @@
+// "><(((º> sabusabu <º)))><"
+// Pannello amministratore: account (l'amministratore concede le credenziali), commesse, registri.
+// Nessun gestore inline: tutto con ascoltatori (la pagina ha una CSP che vieta il JavaScript inline).
+'use strict';
+
+(function () {
+  const $ = (s, el) => (el || document).querySelector(s);
+  const h = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const quando = (iso) => (iso ? new Date(iso).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' }) : '—');
+  let io = null;
+  let commesse = [];
+  let account = [];
+
+  async function api(url, opt) {
+    const o = Object.assign({ credentials: 'include', headers: {} }, opt || {});
+    if (o.body !== undefined) { o.headers['Content-Type'] = 'application/json'; o.body = JSON.stringify(o.body); }
+    const r = await fetch(url, o);
+    const d = await r.json().catch(() => ({}));
+    if (r.status === 401) { location.href = '/'; throw new Error('Accesso richiesto'); }
+    if (!r.ok) throw new Error(d.error || d.errore || `Errore ${r.status}`);
+    return d;
+  }
+  function toast(msg, errore) {
+    const el = document.createElement('div');
+    el.className = 'toast' + (errore ? ' errore' : '');
+    el.textContent = msg;
+    $('#toast').appendChild(el);
+    setTimeout(() => el.remove(), 5000);
+  }
+
+  // Finestra di dialogo: html del corpo, poi leggi(corpo) → dati da salvare o null per restare aperta
+  function finestra(titolo, corpoHtml, salva, testoOk) {
+    const d = $('#finestra');
+    $('#finestra-titolo').textContent = titolo;
+    $('#finestra-corpo').innerHTML = corpoHtml;
+    $('#finestra-ok').textContent = testoOk || 'Salva';
+    $('#finestra-ok').hidden = !salva;
+    $('#finestra-annulla').textContent = salva ? 'Annulla' : 'Chiudi';
+    d.returnValue = '';
+    d.showModal();
+    $('#finestra-form').onsubmit = async (e) => {
+      if (e.submitter && e.submitter.value !== 'ok') return;
+      e.preventDefault();
+      try { if (await salva($('#finestra-corpo'))) d.close(); } catch (err) { toast(err.message, true); }
+    };
+  }
+
+  const spunteCommesse = (scelte, nome) => commesse.length
+    ? commesse.map((c) => `<label><input type="checkbox" name="${nome}" value="${h(c.codice)}" ${scelte.includes(c.codice) ? 'checked' : ''}> <b>${h(c.codice)}</b> ${h(c.nome || '')}${c.stato !== 'attiva' ? ` <span class="badge ambra">${h(c.stato)}</span>` : ''}</label>`).join('')
+    : '<span class="muto">Nessuna commessa nel registro: aggiungile nella scheda Commesse.</span>';
+  const spuntate = (box, nome) => [...box.querySelectorAll(`input[name="${nome}"]:checked`)].map((x) => x.value);
+
+  function mostraPassword(username, password) {
+    finestra(`Credenziali di ${username}`, `<p>Comunica a voce o di persona:</p>
+      <p>Nome utente <span class="password">${h(username)}</span></p>
+      <p>Password temporanea <span class="password">${h(password)}</span></p>
+      <p class="muto">La vedi solo adesso: il programma non la conserva. Al primo accesso la persona ne sceglie una sua.</p>`, null);
+  }
+
+  // ------------------------------------------------------------------ account
+  async function caricaAccount() {
+    account = (await api('/admin/api/users')).users;
+    disegnaAccount();
+  }
+  function disegnaAccount() {
+    const q = $('#cerca-account').value.trim().toLowerCase();
+    const righe = account.filter((u) => !q || `${u.nome} ${u.username}`.toLowerCase().includes(q));
+    $('#righe-account').innerHTML = righe.map((u) => {
+      const sono = io && u.id === io.id;
+      return `<tr class="${u.attivo ? '' : 'spento'}">
+        <td><b>${h(u.nome)}</b><br><span class="muto">${h(u.username)}</span>${u.creatoDa ? `<br><span class="muto">creato da ${h(u.creatoDa)}</span>` : ''}</td>
+        <td>${u.ruolo === 'admin' ? '<span class="badge blu">Amministratore</span>' : 'Utente'}</td>
+        <td>${u.attivo ? '<span class="badge verde">Attivo</span>' : '<span class="badge rosso">Disattivato</span>'}${u.deveCambiare ? '<br><span class="badge ambra">password da scegliere</span>' : ''}</td>
+        <td>${u.ruolo === 'admin' ? '<span class="muto">tutte</span>' : u.commesse.length ? u.commesse.map((c) => `<span class="badge">${h(c)}</span>`).join('') : '<span class="muto">nessuna</span>'}</td>
+        <td class="muto">${quando(u.ultimoAccesso)}</td>
+        <td class="az">${sono ? '<span class="muto">sei tu</span>' : `
+          <button class="btn sec piccolo" data-az="commesse" data-id="${u.id}">Commesse</button>
+          <button class="btn sec piccolo" data-az="password" data-id="${u.id}">Password</button>
+          <button class="btn sec piccolo" data-az="ruolo" data-id="${u.id}">${u.ruolo === 'admin' ? 'Rendi utente' : 'Rendi admin'}</button>
+          <button class="btn sec piccolo" data-az="attivo" data-id="${u.id}">${u.attivo ? 'Disattiva' : 'Riattiva'}</button>
+          <button class="btn rosso piccolo" data-az="elimina" data-id="${u.id}">Elimina</button>`}</td></tr>`;
+    }).join('') || '<tr><td colspan="6" class="muto">Nessun account.</td></tr>';
+  }
+
+  $('#righe-account').addEventListener('click', async (e) => {
+    const b = e.target.closest('button[data-az]');
+    if (!b) return;
+    const u = account.find((x) => x.id === b.dataset.id);
+    if (!u) return;
+    try {
+      if (b.dataset.az === 'commesse') {
+        finestra(`Commesse di ${u.nome}`, `<p class="muto">${u.ruolo === 'admin' ? 'È amministratore: vede comunque tutte le commesse.' : 'Le commesse in cui può lavorare (DDT e cantieri del magazzino).'}</p><div class="spunte">${spunteCommesse(u.commesse, 'c')}</div>`,
+          async (box) => { await api(`/admin/api/users/${u.id}`, { method: 'PUT', body: { commesse: spuntate(box, 'c') } }); toast('Commesse aggiornate'); await caricaAccount(); return true; });
+      } else if (b.dataset.az === 'password') {
+        finestra(`Nuova password per ${u.nome}`, `<label>Password (vuota = temporanea generata)<input name="pw" type="text" minlength="8" maxlength="200"></label>
+          <p class="muto">Le sessioni aperte di ${h(u.username)} si chiudono e al prossimo accesso sceglierà una password sua.</p>`,
+          async (box) => {
+            const pw = box.querySelector('[name="pw"]').value.trim();
+            const r = await api(`/admin/api/users/${u.id}/password`, { method: 'POST', body: { password: pw } });
+            await caricaAccount();
+            if (r.password) setTimeout(() => mostraPassword(u.username, r.password), 50); else toast('Password impostata');
+            return true;
+          }, 'Reimposta');
+      } else if (b.dataset.az === 'ruolo') {
+        const nuovo = u.ruolo === 'admin' ? 'utente' : 'admin';
+        if (!confirm(nuovo === 'admin' ? `${u.nome} diventa amministratore: vedrà tutte le commesse e questo pannello. Confermi?` : `${u.nome} torna utente: vedrà solo le commesse abilitate. Confermi?`)) return;
+        await api(`/admin/api/users/${u.id}`, { method: 'PUT', body: { ruolo: nuovo } });
+        toast('Ruolo aggiornato'); await caricaAccount();
+      } else if (b.dataset.az === 'attivo') {
+        if (u.attivo && !confirm(`Disattivare ${u.nome}? Esce subito e non può più entrare; dati e storico restano.`)) return;
+        await api(`/admin/api/users/${u.id}`, { method: 'PUT', body: { attivo: !u.attivo } });
+        toast(u.attivo ? 'Account disattivato' : 'Account riattivato'); await caricaAccount();
+      } else if (b.dataset.az === 'elimina') {
+        if (!confirm(`Eliminare definitivamente l'account ${u.username}? I DDT e i movimenti fatti restano a suo nome. Se vuoi solo bloccarlo, usa Disattiva.`)) return;
+        await api(`/admin/api/users/${u.id}`, { method: 'DELETE' });
+        toast('Account eliminato'); await caricaAccount();
+      }
+    } catch (err) { toast(err.message, true); }
+  });
+  $('#cerca-account').addEventListener('input', disegnaAccount);
+
+  $('#f-nuovo').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const f = e.target;
+    const corpo = { nome: f.nome.value.trim(), username: f.username.value.trim(), ruolo: f.ruolo.value, password: f.password.value.trim(), commesse: spuntate(f, 'nc') };
+    try {
+      const r = await api('/admin/api/users', { method: 'POST', body: corpo });
+      f.reset();
+      $('#esito-nuovo').innerHTML = `<div class="avviso">Account <b>${h(r.user.username)}</b> creato.${r.password ? '' : ' Comunica la password che hai scelto: al primo accesso la cambierà.'}</div>`;
+      if (r.password) mostraPassword(r.user.username, r.password);
+      await caricaAccount();
+    } catch (err) { $('#esito-nuovo').innerHTML = `<div class="avviso errore">${h(err.message)}</div>`; }
+  });
+
+  // ------------------------------------------------------------------ commesse
+  async function caricaCommesse() {
+    commesse = (await api('/admin/api/commesse')).commesse;
+    $('#nuovo-commesse').innerHTML = spunteCommesse([], 'nc');
+    const stati = { attiva: 'verde', sospesa: 'ambra', chiusa: '' };
+    $('#righe-commesse').innerHTML = commesse.map((c) => `<tr class="${c.stato === 'chiusa' ? 'spento' : ''}">
+      <td><b>${h(c.codice)}</b></td><td>${h(c.nome)}${c.indirizzo ? `<br><span class="muto">${h(c.indirizzo)}</span>` : ''}</td><td>${h(c.cliente || '')}</td>
+      <td><span class="badge ${stati[c.stato] || ''}">${h(c.stato)}</span></td><td class="num">${c.ddt}</td><td class="num">${c.account}</td>
+      <td class="az"><button class="btn sec piccolo" data-mod="${h(c.codice)}">Modifica</button> <button class="btn rosso piccolo" data-del="${h(c.codice)}">Elimina</button></td></tr>`).join('')
+      || '<tr><td colspan="7" class="muto">Nessuna commessa: aggiungi la prima qui sopra.</td></tr>';
+  }
+  $('#f-commessa').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const f = e.target;
+    try {
+      await api('/admin/api/commesse', { method: 'POST', body: { codice: f.codice.value, nome: f.nome.value, cliente: f.cliente.value, indirizzo: f.indirizzo.value } });
+      f.reset(); toast('Commessa aggiunta'); await caricaCommesse();
+    } catch (err) { toast(err.message, true); }
+  });
+  $('#righe-commesse').addEventListener('click', async (e) => {
+    const mod = e.target.closest('[data-mod]');
+    const del = e.target.closest('[data-del]');
+    try {
+      if (mod) {
+        const c = commesse.find((x) => x.codice === mod.dataset.mod);
+        finestra(`Commessa ${c.codice}`, `<div class="griglia">
+          <label class="pieno">Nome<input name="nome" value="${h(c.nome)}" maxlength="200"></label>
+          <label>Cliente<input name="cliente" value="${h(c.cliente || '')}" maxlength="200"></label>
+          <label>Stato<select name="stato">${['attiva', 'sospesa', 'chiusa'].map((s) => `<option ${s === c.stato ? 'selected' : ''}>${s}</option>`).join('')}</select></label>
+          <label class="pieno">Indirizzo<input name="indirizzo" value="${h(c.indirizzo || '')}" maxlength="300"></label>
+          <label class="pieno">Note<input name="note" value="${h(c.note || '')}" maxlength="500"></label></div>
+          <p class="muto">Una commessa chiusa resta nell'archivio ma gli utenti non la scelgono più.</p>`,
+          async (box) => {
+            const v = (n) => box.querySelector(`[name="${n}"]`).value;
+            await api(`/admin/api/commesse/${encodeURIComponent(c.codice)}`, { method: 'PUT', body: { nome: v('nome'), cliente: v('cliente'), stato: v('stato'), indirizzo: v('indirizzo'), note: v('note') } });
+            toast('Commessa aggiornata'); await caricaCommesse(); return true;
+          });
+      } else if (del) {
+        if (!confirm(`Eliminare la commessa ${del.dataset.del}? Si può solo se non ha ancora DDT né cantieri.`)) return;
+        await api(`/admin/api/commesse/${encodeURIComponent(del.dataset.del)}`, { method: 'DELETE' });
+        toast('Commessa eliminata'); await caricaCommesse();
+      }
+    } catch (err) { toast(err.message, true); }
+  });
+
+  // ------------------------------------------------------------------ registri
+  const NOMI_AZIONI = { login: 'Accesso', logout: 'Uscita', login_fallito: 'Password sbagliata', login_bloccato: 'Accesso bloccato', login_disattivato: 'Accesso di un account disattivato',
+    password_cambiata: 'Password cambiata', password_reimpostata: 'Password reimpostata', account_creato: 'Account creato', account_modificato: 'Account modificato',
+    account_eliminato: 'Account eliminato', commessa_creata: 'Commessa creata', commessa_modificata: 'Commessa modificata', commessa_eliminata: 'Commessa eliminata',
+    commessa_scelta: 'Commessa scelta', ddt_salvato: 'DDT salvato', ddt_convalidato: 'Excel convalidato', prompt_salvato: 'Prompt salvato',
+    movimento: 'Movimento', scansione: 'Scansione', crea: 'Creazione', modifica: 'Modifica', elimina: 'Eliminazione', disattiva: 'Disattivazione',
+    sposta: 'Spostamento mezzo', importazione: 'Importazione', foto: 'Foto', elimina_foto: 'Foto eliminata', elimina_movimento: 'Movimento eliminato' };
+  let registro = [];
+  async function caricaRegistro() {
+    const p = $('#f-programma').value;
+    registro = (await api('/admin/api/logs' + (p ? `?programma=${encodeURIComponent(p)}` : ''))).events;
+    $('#righe-registro').innerHTML = registro.map((e) => `<tr><td class="muto" style="white-space:nowrap">${quando(e.ts)}</td><td>${h(e.username || '')}</td><td>${h(e.programma)}</td>
+      <td>${h(NOMI_AZIONI[e.type] || e.type)}</td><td>${h(e.commessaId || '')}</td><td>${h(e.dettaglio || '')}</td><td class="muto">${h(e.ip || '')}</td></tr>`).join('')
+      || '<tr><td colspan="7" class="muto">Niente da mostrare.</td></tr>';
+  }
+  $('#f-programma').addEventListener('change', () => caricaRegistro().catch((e) => toast(e.message, true)));
+  $('#csv-registro').addEventListener('click', () => {
+    const q = (v) => `"${String(v == null ? '' : v).replace(/"/g, '""')}"`;
+    const csv = ['Quando;Chi;Programma;Azione;Commessa;Dettaglio;IP', ...registro.map((e) => [quando(e.ts), e.username, e.programma, NOMI_AZIONI[e.type] || e.type, e.commessaId, e.dettaglio, e.ip].map(q).join(';'))].join('\r\n');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv' }));
+    a.download = `registro-attivita_${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+  });
+  async function caricaConvalide() {
+    const v = (await api('/admin/api/ddt-validations')).validations;
+    $('#righe-convalide').innerHTML = v.map((x) => `<tr><td class="muto">${quando(x.timestamp)}</td><td>${h(x.username)}</td><td>${h(x.commessaId)}</td><td>${h(x.fileName)}</td>
+      <td>${x.validated ? '<span class="badge verde">Convalidato</span>' : '<span class="badge ambra">Da controllare</span>'}</td></tr>`).join('') || '<tr><td colspan="5" class="muto">Nessun Excel scaricato ancora.</td></tr>';
+  }
+  async function caricaAccessi() {
+    const a = (await api('/admin/api/active-accounts?days=30')).accounts;
+    $('#righe-accessi').innerHTML = a.map((x) => `<tr><td><b>${h(x.nome)}</b> <span class="muto">${h(x.username)}</span></td><td>${x.ruolo === 'admin' ? 'Amministratore' : 'Utente'}</td><td>${quando(x.lastLogin)}</td></tr>`).join('')
+      || '<tr><td colspan="3" class="muto">Nessun accesso negli ultimi 30 giorni.</td></tr>';
+  }
+
+  // ------------------------------------------------------------------ schede e avvio
+  const CARICA = { account: async () => { await caricaCommesse(); await caricaAccount(); }, commesse: caricaCommesse, registro: caricaRegistro, convalide: caricaConvalide, accessi: caricaAccessi };
+  document.querySelector('.schede').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-scheda]');
+    if (!b) return;
+    document.querySelectorAll('.schede button').forEach((x) => x.classList.toggle('attiva', x === b));
+    document.querySelectorAll('.scheda').forEach((s) => { s.hidden = s.id !== `s-${b.dataset.scheda}`; });
+    CARICA[b.dataset.scheda]().catch((err) => toast(err.message, true));
+  });
+  $('#esci').addEventListener('click', async () => {
+    await fetch('/auth/logout', { method: 'POST', credentials: 'include' }).catch(() => {});
+    location.href = '/';
+  });
+
+  (async () => {
+    try {
+      const me = await api('/auth/me');
+      if (!me.isAdmin) { document.querySelector('main').innerHTML = '<div class="card"><h2>Riservato agli amministratori</h2><p><a href="/">Torna al Lettore DDT</a></p></div>'; return; }
+      const utenti = (await api('/admin/api/users')).users;
+      io = utenti.find((u) => u.username === me.username) || null;
+      $('#io').textContent = `${me.displayName} · amministratore`;
+      await CARICA.account();
+    } catch (err) { toast(err.message, true); }
+  })();
+})();
