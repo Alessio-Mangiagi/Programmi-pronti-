@@ -1,0 +1,22 @@
+// Test con il database PGlite in memoria (DB_MEMORIA=1): ogni file di test ha il suo database pulito.
+// Un file per volta: PGlite occupa memoria e i test girano comunque in pochi secondi.
+import { defineConfig } from 'vitest/config';
+
+export default defineConfig({
+  test: {
+    include: ['test/**/*.test.ts'],
+    environment: 'node',
+    // con "forks" su Windows il processo di PGlite chiude il canale prima della fine: i thread vanno
+    pool: 'threads',
+    fileParallelism: false,
+    testTimeout: 30000,
+    hookTimeout: 60000,
+    env: {
+      DB_MEMORIA: '1',
+      SESSION_SECRET: 'segreto-dei-test-lungo-almeno-trentadue-caratteri',
+      ADMIN_USERNAME: 'a.mangiagi',
+      ADMIN_PASSWORD: 'Password-Admin-1',
+      ADMIN_NOME: 'Alessio Mangiagi',
+    },
+  },
+});
