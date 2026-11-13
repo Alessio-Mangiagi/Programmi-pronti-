@@ -1,0 +1,275 @@
+/**
+ * Schema del database. Idempotente (CREATE ... IF NOT EXISTS): si applica a ogni avvio di un'istanza.
+ *
+ * Tre gruppi di tabelle:
+ *  - comuni: utenti (accesso singolo), sessioni, tentativi di login, commesse, registro attività,
+ *    impostazioni (prompt personalizzati);
+ *  - DDT: export salvati (l'archivio che nella suite stava in data/<commessa>/json_exports), convalide,
+ *    paniere, progetti WBS/SAL in salvataggio automatico;
+ *  - Magazzino: le stesse tabelle del Magazzino Operativo (SQLite) portate su Postgres. Le giacenze non sono
+ *    una tabella ma la vista `giacenze`, somma dei movimenti per articolo e ubicazione.
+ *
+ * I campi "attivo" e "principale" del magazzino restano interi 0/1 come nell'originale: la pagina li
+ * confronta così.
+ */
+import type { Db } from './index';
+import { creaAdminDaAmbiente } from '../sicurezza/utenti';
+
+export const UBICAZIONE_DEFAULT = 'Deposito centrale';
+
+export const SCHEMA_SQL = `
+CREATE TABLE IF NOT EXISTS utenti (
+  id uuid PRIMARY KEY,
+  username text NOT NULL UNIQUE,
+  nome text NOT NULL,
+  hash text NOT NULL,
+  ruolo text NOT NULL DEFAULT 'utente' CHECK (ruolo IN ('admin','utente')),
+  attivo boolean NOT NULL DEFAULT true,
+  deve_cambiare boolean NOT NULL DEFAULT true,
+  commesse text[] NOT NULL DEFAULT '{}',
+  versione_sessione integer NOT NULL DEFAULT 1,
+  creato_il timestamptz NOT NULL DEFAULT now(),
+  creato_da text,
+  ultimo_accesso timestamptz
+);
+
+CREATE TABLE IF NOT EXISTS sessioni (
+  sid text PRIMARY KEY,
+  dati jsonb NOT NULL,
+  scade timestamptz NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_sessioni_scade ON sessioni(scade);
+
+CREATE TABLE IF NOT EXISTS tentativi (
+  chiave text PRIMARY KEY,
+  falliti integer NOT NULL DEFAULT 0,
+  bloccato_fino timestamptz,
+  aggiornato timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS commesse (
+  codice text PRIMARY KEY,
+  nome text NOT NULL DEFAULT '',
+  stato text NOT NULL DEFAULT 'attiva' CHECK (stato IN ('attiva','sospesa','chiusa')),
+  cliente text,
+  indirizzo text,
+  note text,
+  creato_il timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS attivita (
+  id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  ts timestamptz NOT NULL DEFAULT now(),
+  programma text NOT NULL DEFAULT 'ddt',
+  utente text,
+  ip text,
+  azione text NOT NULL,
+  oggetto text,
+  oggetto_id integer,
+  commessa text,
+  descrizione text
+);
+CREATE INDEX IF NOT EXISTS idx_att_ts ON attivita(ts);
+CREATE INDEX IF NOT EXISTS idx_att_utente ON attivita(utente);
+
+CREATE TABLE IF NOT EXISTS impostazioni (
+  chiave text PRIMARY KEY,
+  valore jsonb NOT NULL,
+  aggiornato timestamptz NOT NULL DEFAULT now()
+);
+
+-- ------------------------------------------------------------------ DDT
+CREATE TABLE IF NOT EXISTS ddt_export (
+  id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  commessa text NOT NULL,
+  nome text NOT NULL,
+  dati jsonb NOT NULL,
+  salvato_il timestamptz NOT NULL DEFAULT now(),
+  utente text,
+  UNIQUE (commessa, nome)
+);
+
+CREATE TABLE IF NOT EXISTS ddt_convalide (
+  id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  ts timestamptz NOT NULL DEFAULT now(),
+  utente_id uuid,
+  username text,
+  commessa text,
+  file text NOT NULL,
+  convalidato boolean NOT NULL DEFAULT false
+);
+
+CREATE TABLE IF NOT EXISTS paniere (
+  id uuid PRIMARY KEY,
+  commessa text NOT NULL,
+  etichetta text NOT NULL,
+  fonte text NOT NULL,
+  aggiunto_il timestamptz NOT NULL DEFAULT now(),
+  aggiunto_da text,
+  fogli text[] NOT NULL DEFAULT '{}',
+  righe integer NOT NULL DEFAULT 0,
+  ddt text[] NOT NULL DEFAULT '{}',
+  dati jsonb NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_paniere_commessa ON paniere(commessa);
+
+CREATE TABLE IF NOT EXISTS progetti (
+  commessa text NOT NULL,
+  utente text NOT NULL,
+  dati jsonb NOT NULL,
+  aggiornato timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (commessa, utente)
+);
+
+-- ------------------------------------------------------------------ Magazzino
+CREATE TABLE IF NOT EXISTS ubicazioni (
+  id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  codice text NOT NULL UNIQUE,
+  nome text NOT NULL UNIQUE,
+  tipo text NOT NULL DEFAULT 'cantiere' CHECK (tipo IN ('deposito','cantiere','officina','fornitore','altro')),
+  commessa text,
+  indirizzo text,
+  lat double precision,
+  lng double precision,
+  attivo integer NOT NULL DEFAULT 1,
+  note text,
+  creato_il timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS articoli (
+  id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  codice text NOT NULL UNIQUE,
+  codice_esterno text,
+  descrizione text NOT NULL,
+  descrizione_norm text NOT NULL,
+  um text NOT NULL DEFAULT 'pz',
+  categoria text,
+  fornitore text,
+  scorta_minima double precision,
+  attivo integer NOT NULL DEFAULT 1,
+  note text,
+  creato_il timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (descrizione_norm, um)
+);
+CREATE INDEX IF NOT EXISTS idx_articoli_esterno ON articoli(codice_esterno);
+
+CREATE TABLE IF NOT EXISTS mezzi (
+  id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  codice text NOT NULL UNIQUE,
+  tipo_mezzo text NOT NULL,
+  marca text,
+  modello text,
+  targa text,
+  matricola text,
+  proprieta text NOT NULL DEFAULT 'proprio' CHECK (proprieta IN ('proprio','nolo')),
+  ditta text,
+  piva text,
+  nolo_dal text,
+  nolo_al text,
+  stato text NOT NULL DEFAULT 'disponibile' CHECK (stato IN ('disponibile','in_uso','manutenzione','fermo','restituito')),
+  ubicazione_id integer REFERENCES ubicazioni(id),
+  assegnato_a text,
+  attivo integer NOT NULL DEFAULT 1,
+  note text,
+  creato_il timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_mezzi_targa ON mezzi(targa);
+CREATE INDEX IF NOT EXISTS idx_mezzi_matricola ON mezzi(matricola);
+
+CREATE TABLE IF NOT EXISTS movimenti (
+  id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  ts timestamptz NOT NULL DEFAULT now(),
+  data text,
+  tipo text NOT NULL CHECK (tipo IN ('carico','scarico','trasferimento','rettifica','inventario')),
+  articolo_id integer NOT NULL REFERENCES articoli(id),
+  quantita double precision NOT NULL,
+  da_ubicazione_id integer REFERENCES ubicazioni(id),
+  a_ubicazione_id integer REFERENCES ubicazioni(id),
+  riferimento text,
+  fornitore text,
+  origine text NOT NULL DEFAULT 'manuale' CHECK (origine IN ('manuale','scansione','ddt')),
+  chiave_import text,
+  chiave_riga text UNIQUE,
+  utente text,
+  note text
+);
+CREATE INDEX IF NOT EXISTS idx_mov_articolo ON movimenti(articolo_id);
+CREATE INDEX IF NOT EXISTS idx_mov_import ON movimenti(chiave_import);
+CREATE INDEX IF NOT EXISTS idx_mov_ts ON movimenti(ts);
+
+CREATE TABLE IF NOT EXISTS movimenti_mezzi (
+  id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  ts timestamptz NOT NULL DEFAULT now(),
+  mezzo_id integer NOT NULL REFERENCES mezzi(id),
+  da_ubicazione_id integer REFERENCES ubicazioni(id),
+  a_ubicazione_id integer REFERENCES ubicazioni(id),
+  stato text,
+  origine text NOT NULL DEFAULT 'manuale' CHECK (origine IN ('manuale','scansione','vfp')),
+  utente text,
+  note text
+);
+CREATE INDEX IF NOT EXISTS idx_movm_mezzo ON movimenti_mezzi(mezzo_id);
+
+CREATE TABLE IF NOT EXISTS importazioni (
+  id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  ts timestamptz NOT NULL DEFAULT now(),
+  sorgente text NOT NULL CHECK (sorgente IN ('ddt','mezzi')),
+  file text NOT NULL,
+  chiave text,
+  impronta text,
+  righe integer NOT NULL DEFAULT 0,
+  nuove integer NOT NULL DEFAULT 0,
+  esito text NOT NULL DEFAULT 'ok',
+  dettaglio text
+);
+CREATE INDEX IF NOT EXISTS idx_imp_chiave ON importazioni(sorgente, chiave);
+
+CREATE TABLE IF NOT EXISTS foto_mezzi (
+  id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  mezzo_id integer NOT NULL REFERENCES mezzi(id),
+  dati bytea NOT NULL,
+  miniatura bytea NOT NULL,
+  tipo text NOT NULL DEFAULT 'image/jpeg',
+  nome_originale text,
+  larghezza integer,
+  altezza integer,
+  byte integer,
+  principale integer NOT NULL DEFAULT 0,
+  nota text,
+  utente text,
+  caricato_il timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_foto_mezzo ON foto_mezzi(mezzo_id);
+
+-- Chi è collegato adesso (battito della pagina ogni 30 s): nel database perché le istanze di Vercel
+-- non condividono la memoria. Una riga per account, sovrascritta a ogni battito.
+CREATE TABLE IF NOT EXISTS presenze (
+  utente text PRIMARY KEY,
+  nome text,
+  admin boolean NOT NULL DEFAULT false,
+  vista text,
+  ip text,
+  dal timestamptz NOT NULL DEFAULT now(),
+  ultimo timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE OR REPLACE VIEW giacenze AS
+SELECT articolo_id, ubicazione_id, SUM(qta) AS quantita, MAX(ts) AS ultimo_movimento
+FROM (
+  SELECT articolo_id, a_ubicazione_id AS ubicazione_id, quantita AS qta, ts
+    FROM movimenti WHERE a_ubicazione_id IS NOT NULL
+  UNION ALL
+  SELECT articolo_id, da_ubicazione_id AS ubicazione_id, -quantita AS qta, ts
+    FROM movimenti WHERE da_ubicazione_id IS NOT NULL
+) x
+GROUP BY articolo_id, ubicazione_id;
+`;
+
+/** Dopo lo schema: il deposito che c'è sempre e il primo amministratore dalle variabili d'ambiente. */
+export async function dopoSchema(db: Db): Promise<void> {
+  await db.esegui(
+    `INSERT INTO ubicazioni (codice, nome, tipo) VALUES ('UBI-00001', $1, 'deposito') ON CONFLICT DO NOTHING`,
+    [UBICAZIONE_DEFAULT]
+  );
+  await creaAdminDaAmbiente(db);
+}
