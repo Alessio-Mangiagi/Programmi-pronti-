@@ -1,0 +1,45 @@
+# Guida — DDT e Magazzino
+
+## Entrare
+
+Le credenziali te le dà l'amministratore. La prima volta il programma chiede di scegliere una password
+tua (almeno 8 caratteri): quella ricevuta vale solo per il primo accesso. Se sbagli la password 5 volte
+di fila, da quel PC aspetti 15 minuti.
+
+In alto c'è la **commessa** in cui lavori. Se ne hai più di una, sceglila con **Cambia commessa**.
+Vedi solo le commesse che l'amministratore ti ha abilitato.
+
+## Leggere un DDT
+
+1. Nella scheda **Importa** clicca il tipo di documento (DDT calcestruzzo, inerti, fattura...):
+   il prompt si copia e si apre Claude.ai.
+2. In Claude.ai allega il PDF e incolla il prompt (Ctrl+V).
+3. Copia la risposta JSON di Claude e incollala nel campo della pagina.
+4. Controlla l'anteprima: le celle da rivedere sono evidenziate. Correggi se serve.
+5. **Scarica Excel**: il DDT si salva nella commessa e il materiale entra subito nel magazzino,
+   nel cantiere della commessa, a tuo nome. Il messaggio dice quante righe sono entrate.
+
+Se lo stesso DDT è già stato salvato, il programma lo segnala. Risalvare lo stesso export sostituisce
+i carichi, non li raddoppia.
+
+Il **paniere** raccoglie più estrazioni e le unisce in un solo Excel.
+
+## Magazzino
+
+Apri **Magazzino** dalla barra in alto.
+
+- **Prelievo**: togli dal cantiere il materiale usato. Scegli l'ubicazione, tocca gli articoli (o
+  scansiona il codice), correggi le quantità, scrivi la causale e **Registra prelievo**. Ogni riga
+  diventa uno scarico a tuo nome.
+- **Scansione**: inquadra codice a barre o QR di articoli, mezzi e ubicazioni.
+- **Giacenze** e **Movimenti**: cosa c'è e dove, e chi ha mosso cosa (colonna **Chi**).
+- **Mezzi**: dove sono, chi li usa, foto e storico degli spostamenti.
+- **Etichette**: fogli A4 con codice a barre e QR da stampare.
+
+Sul telefono la pagina si adatta e si può aggiungere alla schermata Home.
+
+## Problemi
+
+- *"Scegli la commessa"*: non hai una commessa abilitata o non l'hai ancora scelta.
+- *"Giacenza insufficiente"*: stai togliendo più di quanto risulta; puoi confermare lo stesso.
+- Per tutto il resto rivolgiti all'amministratore.

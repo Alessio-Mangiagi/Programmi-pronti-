@@ -1,0 +1,83 @@
+<!-- "><(((º> sabusabu <º)))>< -->
+# DDT e Magazzino — versione cloud (Vercel)
+
+Copia separata di **DDT e Magazzino** della Suite Cosedil, fatta per girare su **Vercel** con un
+database **Postgres** (Neon). È un progetto a sé: non dipende dal Portale né dagli altri programmi
+della suite e ha un proprio **accesso singolo**: un login per DDT e Magazzino, con gli account
+concessi dall'amministratore.
+
+## Cosa fa
+
+- **Lettore DDT**: si sceglie il tipo di documento, il prompt si copia e si apre Claude.ai; lì si
+  allega il PDF; la risposta JSON si incolla nella pagina, si controlla e diventa un **Excel**. Il DDT
+  resta archiviato nella commessa e **carica subito il magazzino**, a nome di chi l'ha salvato.
+  Ci sono anche archivio, controllo dei doppioni, paniere (più estrazioni in un Excel), fornitori,
+  WBS / SAL / KPI e il costruttore di prompt.
+- **Magazzino**: giacenze per ubicazione, movimenti (carico, scarico, trasferimento, rettifica,
+  inventario), **prelievo del materiale usato** da un selettore, mezzi propri e a nolo con foto e
+  storico, scansione di codici a barre e QR, etichette da stampare, grafici dei flussi, registro di
+  chi ha fatto cosa.
+- **Accesso singolo**: nessuno si registra da solo. L'amministratore crea l'account, sceglie ruolo
+  (utente o amministratore) e commesse, comunica una password temporanea; al primo accesso la
+  persona ne sceglie una sua. Ogni movimento, ogni DDT e ogni modifica portano l'account che li ha fatti.
+
+Rispetto alla suite installata in ufficio **non ci sono**: elaborazione automatica da cartelle del
+server, sorveglianza delle cartelle, Ollama, verifica dei PDF firmati `.p7m`, invii a SkyTower e
+InCampo, importazione dei mezzi da VFP Transfer (scelta del 13/11/2026: VFP per ora non si
+sincronizza). Il PDF del DDT non passa mai dal server: si allega direttamente in Claude.ai.
+
+## Come è fatto
+
+| Parte | Dove | Note |
+|---|---|---|
+| Server | `server/` (Express 5, TypeScript) | una sola funzione Vercel: `api/index.ts` |
+| Database | `server/db/` | Postgres con `pg`; in locale e nei test **PGlite** (Postgres in WebAssembly) |
+| Accesso | `server/sicurezza/` | password scrypt, sessioni nel database, freno ai tentativi, controllo d'origine |
+| DDT | `server/rotte/ddt.ts`, `server/servizi/` | registro consegne, Excel, prompt: copiati dal Lettore DDT |
+| Magazzino | `server/magazzino/` | le rotte di `app.py` portate su Postgres |
+| Pagine | `web/ddt` (React, Vite), `web/magazzino`, `web/admin` | `npm run build` le mette in `public/` |
+
+Su Vercel ogni richiesta può arrivare a un'istanza diversa e il disco non resta: per questo sessioni,
+blocchi dei tentativi, presenze e foto dei mezzi stanno tutti nel database. Le foto si rimpiccioliscono
+nel browser (1600 px) prima dell'invio, perché una richiesta su Vercel non può superare 4,5 MB.
+
+## Metterlo online su Vercel
+
+1. **Repository**: questa cartella è un repository git a sé. Caricalo su GitHub (un repository nuovo,
+   privato) oppure usa direttamente la riga di comando `vercel` dalla cartella.
+2. **Progetto Vercel**: *Add New → Project*, importa il repository. Vercel legge `vercel.json`:
+   build `npm run build`, cartella `public`, funzione `api/index.ts`. Non serve scegliere un framework.
+3. **Database**: nel progetto, *Storage* (o *Marketplace*) → **Neon** → crea il database e collegalo al
+   progetto. Vercel aggiunge da solo `DATABASE_URL` / `POSTGRES_URL`. Le tabelle si creano al primo avvio.
+4. **Variabili** (*Settings → Environment Variables*), vedi `.env.example`:
+   - `SESSION_SECRET`: 64 caratteri a caso;
+   - `ADMIN_USERNAME`, `ADMIN_PASSWORD`, `ADMIN_NOME`: il primo amministratore.
+5. **Deploy**. Apri l'indirizzo, entra con l'amministratore, poi in **Admin**:
+   crea le **commesse** e gli **account** delle persone.
+6. Dopo il primo accesso puoi togliere `ADMIN_PASSWORD` dalle variabili (l'account resta).
+
+La funzione ha `maxDuration` 60 s e 1 GB di memoria (`vercel.json`): bastano, perché la lettura del
+PDF la fa Claude.ai e il server trasforma solo il JSON.
+
+## In locale
+
+```bash
+npm install
+npm run build          # pagine in public/
+cp .env.example .env   # e metti ADMIN_PASSWORD
+npm start              # http://127.0.0.1:3000, database PGlite in .dati-locali/
+npm test               # 21 test: accesso singolo, DDT → Excel → magazzino, prelievi, permessi
+```
+
+Con `DATABASE_URL` nel `.env` si lavora sul Postgres vero (anche quello di Neon).
+
+## Sicurezza
+
+- Password con scrypt e sale; tempo di risposta uguale per account esistenti e no.
+- 5 errori dallo stesso PC bloccano quel nome utente per 15 minuti, 30 errori bloccano il PC.
+- Cookie di sessione `HttpOnly`, `SameSite=Lax`, `Secure` su Vercel; nuovo id a ogni login.
+- Password cambiata, account disattivato o ruolo cambiato: le sessioni aperte si chiudono subito.
+- Scritture solo dalle pagine del programma (Content-Type JSON, Origin, Sec-Fetch-Site).
+- CSP senza JavaScript inline; dati delle commesse mai in cache.
+- Un utente vede e usa solo le commesse che l'amministratore gli ha abilitato.
+- Nessuno può togliersi da solo i privilegi né lasciare il programma senza amministratori.
