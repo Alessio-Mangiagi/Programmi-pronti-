@@ -18,9 +18,21 @@ const HOST = process.env.HOST || '127.0.0.1';
 
 db()
   .then((d) => {
-    creaApp().listen(PORT, HOST, () => {
+    const server = creaApp().listen(PORT, HOST, () => {
       console.log(`DDT e Magazzino (cloud) in ascolto su http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}  [database: ${d.motore}]`);
     });
+    // Ctrl+C: si chiude il database prima di uscire. PGlite scrive su disco: chiuso a metà, la sua
+    // cartella può non riaprirsi più (Aborted()).
+    let chiudendo = false;
+    const esci = () => {
+      if (chiudendo) return;
+      chiudendo = true;
+      server.close();
+      d.chiudi()
+        .catch(() => undefined)
+        .finally(() => process.exit(0));
+    };
+    for (const s of ['SIGINT', 'SIGTERM', 'SIGBREAK'] as const) process.on(s, esci);
   })
   .catch((e) => {
     console.error(`Database non pronto: ${e.message}`);

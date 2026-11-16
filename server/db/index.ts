@@ -98,6 +98,8 @@ async function creaPglite(cartella: string | null): Promise<Db> {
   const nome = '@electric-sql/pglite';
   const { PGlite } = (await import(nome)) as typeof import('@electric-sql/pglite');
   const parsers = { [INT8]: (v: string) => Number(v), [NUMERIC]: (v: string) => Number(v), [DATE]: (v: string) => v };
+  // PGlite crea l'ultima cartella ma non quelle sopra: su una copia appena scaricata .dati-locali/ non c'è
+  if (cartella) (await import('fs')).mkdirSync(path.dirname(cartella), { recursive: true });
   const pg = cartella ? new PGlite(cartella, { parsers }) : new PGlite({ parsers });
   await pg.waitReady;
   // PGlite serve una connessione sola: le transazioni si mettono in fila, e le query fuori da una
