@@ -14,7 +14,9 @@
  *
  * Le rotte pubbliche sono su internet, quindi:
  *  - la password scelta si cifra subito (scrypt) e non viaggia mai per email;
- *  - l'elenco delle commesse NON si mostra a chi non ha un account: le assegna l'amministratore;
+  *  - l'elenco delle commesse NON si mostra a chi non ha un account: le assegna l'amministratore;
+ *  - la risposta è sempre la stessa, anche per un nome utente già esistente o già richiesto: la pagina
+ *    non dice quali account ci sono (chi sceglie un nome occupato lo saprà dall'amministratore);
  *  - massimo 3 richieste per PC ogni 15 minuti (i due tipi insieme) e 30 in attesa in tutto;
  *  - un campo trappola invisibile: se un programma automatico lo riempie, si finge di accettare e basta;
  *  - approvare chiede comunque il login da amministratore: l'email porta solo al pannello.
@@ -151,23 +153,29 @@ router.post('/auth/richiesta', async (req: Request, res: Response) => {
   const p = await preparaRichiesta(req, res, ok);
   if (!p) return;
   const { d, ip, nome, email, username, password, nota } = p;
-  const occupato = await d.valore(
-    `SELECT 1 FROM utenti WHERE username = $1 UNION ALL SELECT 1 FROM richieste_account WHERE username = $1 AND stato = 'in_attesa' LIMIT 1`,
-    [username]
-  );
-  if (occupato) return res.status(409).json({ error: 'Nome utente non disponibile: scegline un altro' });
-  const id = await salva(d, { tipo: 'account', utenteId: null, username, nome, email, hash: await hashPassword(password), nota, ip });
-  if (!id) return res.status(409).json({ error: 'Nome utente non disponibile: scegline un altro' });
-  await registra(d, req, { programma: 'accesso', azione: 'richiesta_account', utente: username, descrizione: `${nome} <${email}>` });
+  // La risposta è la stessa in ogni caso (16/11/2026): prima "nome utente non disponibile" diceva a
+  // chiunque quali account esistono. Un nome già di un account si salva lo stesso, segnalato
+  // all'amministratore (spesso è la stessa persona: le dirà di usare "Password dimenticata"); un
+  // nome con già una richiesta in attesa non si salva (resta da decidere la prima).
+  const hash = await hashPassword(password);
+  const esiste = !!(await d.valore('SELECT 1 FROM utenti WHERE username = $1', [username]));
+  const id = await salva(d, { tipo: 'account', utenteId: null, username, nome, email, hash, nota, ip });
+  if (!id) {
+    await registra(d, req, { programma: 'accesso', azione: 'richiesta_account', utente: username, descrizione: `${nome} <${email}>: già una richiesta in attesa con questo nome utente, ignorata` });
+    return res.status(201).json(ok);
+  }
+  await registra(d, req, { programma: 'accesso', azione: 'richiesta_account', utente: username, descrizione: `${nome} <${email}>${esiste ? ' · esiste già un account con questo nome utente' : ''}` });
   await avvisaAdmin(
     d,
     id,
     `Richiesta di account: ${unaRiga(nome, 80)} (${username})`,
-    `${nome} chiede un account per DDT e Magazzino.\n\nNome utente: ${username}\nEmail: ${email}\n${nota ? `Nota: ${nota}\n` : ''}Da IP: ${ip}\n`,
+    `${nome} chiede un account per DDT e Magazzino.\n\nNome utente: ${username}\nEmail: ${email}\n${nota ? `Nota: ${nota}\n` : ''}Da IP: ${ip}\n` +
+      (esiste ? `\nATTENZIONE: esiste già un account con questo nome utente. Se è la stessa persona, dille di usare "Password dimenticata"; altrimenti rifiuta chiedendo un altro nome.\n` : ''),
     'Nuova richiesta di account',
     [
       `<b>${escHtml(nome)}</b> chiede un account per DDT e Magazzino.`,
       `Nome utente: <b>${escHtml(username)}</b><br>Email: ${escHtml(email)}` + (nota ? `<br>Nota: ${escHtml(nota)}` : ''),
+      ...(esiste ? [`<b style="color:#b3261e">Esiste già un account con questo nome utente.</b> Se è la stessa persona, dille di usare «Password dimenticata»; altrimenti rifiuta chiedendo un altro nome.`] : []),
       `<span style="color:#6b6f75;font-size:12px">Da IP ${escHtml(ip)}. Approvare chiede il tuo accesso da amministratore: se non aspettavi questa richiesta, rifiutala.</span>`,
     ]
   );
@@ -229,11 +237,15 @@ async function conAccount(d: Db, righe: Richiesta[]) {
   const conti = new Map(
     ids.length ? (await d.q<Account>('SELECT id, username, nome, email, ruolo, attivo, ultimo_accesso FROM utenti WHERE id = ANY($1)', [ids])).map((a) => [a.id, a]) : []
   );
+  // richieste di account per un nome che è già di un account: l'amministratore deve saperlo
+  const nomi = righe.filter((r) => r.tipo === 'account' && r.stato === 'in_attesa').map((r) => r.username);
+  const occupati = new Set(nomi.length ? (await d.q<{ username: string }>('SELECT username FROM utenti WHERE username = ANY($1)', [nomi])).map((x) => x.username) : []);
   return righe.map((r) => {
     const acc = r.utente_id ? conti.get(r.utente_id) : undefined;
     return {
       id: r.id,
       tipo: r.tipo,
+      accountEsistente: r.tipo === 'account' && occupati.has(r.username),
       username: r.username,
       nome: r.nome,
       email: r.email,

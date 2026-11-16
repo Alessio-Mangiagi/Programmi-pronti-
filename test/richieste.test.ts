@@ -73,16 +73,28 @@ describe('richieste di account', () => {
     expect(l.status).toBe(401);
   });
 
-  it('difese: dati non validi, nome occupato, campo trappola, limite per PC', async () => {
+  it('difese: dati non validi, nome occupato (risposta uguale), campo trappola, limite per PC', async () => {
     expect((await richiesta({ username: 'luca.ferro', password: '1234567890' })).status).toBe(400);
     expect((await richiesta({ username: 'luca.ferro', email: 'non-una-email' })).status).toBe(400);
-    expect((await richiesta({ username: 'a.mangiagi' })).status).toBe(409); // account esistente
-    expect((await richiesta({})).status).toBe(409); // sara.longo già in attesa
+    const d = await db();
+    // nome di un account esistente: stessa risposta di una richiesta normale (non si scoprono gli account),
+    // salvata e segnalata all'amministratore
+    const esistente = await richiesta({ username: 'a.mangiagi', nome: 'Omonimo Mangiagi' });
+    expect(esistente.status).toBe(201);
+    expect(esistente.body).toEqual((await richiesta({ username: 'sara.longo' })).body); // sara.longo già in attesa: uguale, non salvata
+    expect(await d.valore("SELECT COUNT(*) FROM richieste_account WHERE username = 'sara.longo'")).toBe(1);
+    expect(email.at(-1)!.text).toContain('ATTENZIONE: esiste già un account');
+    const lista = (await admin.get('/admin/api/richieste')).body.inAttesa;
+    expect(lista.find((x: { username: string }) => x.username === 'a.mangiagi').accountEsistente).toBe(true);
+    expect(lista.find((x: { username: string }) => x.username === 'sara.longo').accountEsistente).toBe(false);
+    // approvarla non crea un secondo account
+    const idOmonimo = lista.find((x: { username: string }) => x.username === 'a.mangiagi').id;
+    expect((await admin.post(`/admin/api/richieste/${idOmonimo}/approva`).send({ commesse: [] })).status).toBe(409);
+    expect((await admin.post(`/admin/api/richieste/${idOmonimo}/rifiuta`).send({ motivo: 'Nome già in uso' })).status).toBe(200);
     const trappola = await richiesta({ username: 'robot.uno', sito: 'http://spam.example' });
     expect(trappola.status).toBe(201);
-    const d = await db();
     expect(await d.valore("SELECT COUNT(*) FROM richieste_account WHERE username = 'robot.uno'")).toBe(0);
-    // terzo tentativo valido dallo stesso PC (i due 409 sopra contano): il quarto è fermato
+    // terzo tentativo valido dallo stesso PC (i due sopra contano): il quarto è fermato
     expect((await richiesta({ username: 'luca.ferro' })).status).toBe(201);
     const bloccata = await richiesta({ username: 'marco.sale' });
     expect(bloccata.status).toBe(429);

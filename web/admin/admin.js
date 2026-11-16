@@ -170,7 +170,7 @@
     $('#righe-richieste').innerHTML = richieste.map((x) => `<tr>
       <td class="muto" style="white-space:nowrap">${quando(x.creatoIl)}</td>
       <td>${TIPO(x)}</td>
-      <td>${x.tipo === 'password' ? confronto(x) : `<b>${h(x.nome)}</b><br><span class="muto">${h(x.email)}</span>`}</td>
+      <td>${x.tipo === 'password' ? confronto(x) : `<b>${h(x.nome)}</b><br><span class="muto">${h(x.email)}</span>${x.accountEsistente ? '<br><span class="badge rosso">Esiste già un account con questo nome utente</span>' : ''}`}</td>
       <td>${h(x.username)}</td>
       <td>${h(x.nota || '')}</td>
       <td class="muto">${h(x.ip || '')}</td>
@@ -211,7 +211,7 @@
           }, 'Cambia la password');
       } else if (b.dataset.richiesta === 'approva') {
         if (!commesse.length) await caricaCommesse();
-        finestra(`Approva ${x.nome}`, `<p>Nome utente <b>${h(x.username)}</b> · ${h(x.email)}</p>
+        finestra(`Approva ${x.nome}`, `${x.accountEsistente ? `<div class="avviso errore">Esiste già un account <b>${h(x.username)}</b>: approvare non è possibile. Se è la stessa persona, dille di usare «Password dimenticata»; altrimenti rifiuta chiedendo un altro nome utente.</div>` : ''}<p>Nome utente <b>${h(x.username)}</b> · ${h(x.email)}</p>
           ${x.nota ? `<p class="muto">Nota: ${h(x.nota)}</p>` : ''}
           <p class="muto">Scegli le commesse in cui può lavorare. Entra subito con la password che ha scelto; il ruolo è Utente (puoi renderlo amministratore dopo, dalla scheda Account).</p>
           <div class="spunte">${spunteCommesse([], 'rc')}</div>`,
