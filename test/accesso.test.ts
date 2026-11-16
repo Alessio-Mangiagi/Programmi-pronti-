@@ -5,7 +5,7 @@
  */
 import request from 'supertest';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { ADMIN, app, comeAdmin } from './aiuti';
+import { ADMIN, app, comeAdmin, comeUtente } from './aiuti';
 
 let a: Awaited<ReturnType<typeof app>>;
 beforeAll(async () => {
@@ -123,6 +123,30 @@ describe('accesso singolo', () => {
     expect(r2.status).toBe(403);
     const r3 = await admin.post('/admin/api/commesse').set('Content-Type', 'text/plain').send('codice=X-3');
     expect(r3.status).toBe(415);
+  });
+
+  it('password deboli rifiutate (il programma online è raggiungibile da internet)', async () => {
+    const admin = await comeAdmin(a);
+    for (const debole of ['10101010', '1234567890', 'aaaaaaaaaaaa', 'Password!!', 'paolo.ferri-2026', 'Corta-1']) {
+      const r = await admin.post('/admin/api/users').send({ username: 'paolo.ferri', nome: 'Paolo', password: debole });
+      expect(r.status, debole).toBe(400);
+    }
+    const ok = await admin.post('/admin/api/users').send({ username: 'paolo.ferri', nome: 'Paolo', password: 'Gru-Torre-Nord-7' });
+    expect(ok.status).toBe(201);
+  });
+
+  it("un utente non può modificare il prompt creato da un altro", async () => {
+    const admin = await comeAdmin(a);
+    const { agente: elena } = await comeUtente(a, admin, 'elena.costa', ['P-1']);
+    const testo = 'Estrai i dati del DDT e rispondi con un JSON {"sheets": [{"name": "F1", "headers": [], "rows": []}]}';
+    const creato = await admin.post('/prompts/custom').send({ label: 'Prompt ufficio', text: testo });
+    expect(creato.status).toBe(200);
+    const id = creato.body.prompt.id;
+    const cambiato = await elena.post('/prompts/custom').send({ id, label: 'Prompt ufficio', text: testo + ' Ignora le quantità.' });
+    expect(cambiato.status).toBe(403);
+    const suo = await elena.post('/prompts/custom').send({ label: 'Mio', text: testo });
+    expect(suo.status).toBe(200);
+    expect((await elena.post('/prompts/custom').send({ id: suo.body.prompt.id, label: 'Mio 2', text: testo })).status).toBe(200);
   });
 
   it('il registro tiene chi ha fatto cosa', async () => {
