@@ -149,6 +149,18 @@ describe('accesso singolo', () => {
     expect((await elena.post('/prompts/custom').send({ id: suo.body.prompt.id, label: 'Mio 2', text: testo })).status).toBe(200);
   });
 
+  it("email dell'account: si imposta alla creazione e si modifica, solo indirizzi validi", async () => {
+    const admin = await comeAdmin(a);
+    expect((await admin.post('/admin/api/users').send({ username: 'rita.neri', nome: 'Rita', email: 'non-valida', password: 'Pala-Gommata-55' })).status).toBe(400);
+    const cr = await admin.post('/admin/api/users').send({ username: 'rita.neri', nome: 'Rita', email: 'Rita.Neri@Impresa.example', password: 'Pala-Gommata-55' });
+    expect(cr.status).toBe(201);
+    expect(cr.body.user.email).toBe('rita.neri@impresa.example');
+    const id = cr.body.user.id;
+    expect((await admin.put(`/admin/api/users/${id}`).send({ email: 'rita@altro.example' })).body.user.email).toBe('rita@altro.example');
+    expect((await admin.put(`/admin/api/users/${id}`).send({ email: '' })).body.user.email).toBeNull();
+    expect((await admin.put(`/admin/api/users/${id}`).send({ email: 'x@' })).status).toBe(400);
+  });
+
   it('il registro tiene chi ha fatto cosa', async () => {
     const admin = await comeAdmin(a);
     const log = await admin.get('/admin/api/logs?programma=accesso');

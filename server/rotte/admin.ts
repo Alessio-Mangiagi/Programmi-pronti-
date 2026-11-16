@@ -2,9 +2,9 @@
  * Pannello amministratore: gli account (l'amministratore concede le credenziali), le commesse, il registro.
  *
  *   GET    /admin/api/users                       elenco account
- *   POST   /admin/api/users                       { username, nome, password?, ruolo, commesse }
+ *   POST   /admin/api/users                       { username, nome, email?, password?, ruolo, commesse }
  *                                                 senza password → temporanea, restituita UNA volta
- *   PUT    /admin/api/users/:id                   { nome?, ruolo?, commesse?, attivo? }
+ *   PUT    /admin/api/users/:id                   { nome?, email?, ruolo?, commesse?, attivo? }
  *   POST   /admin/api/users/:id/password          { password? } reimposta (temporanea se vuota)
  *   DELETE /admin/api/users/:id
  *   GET    /admin/api/commesse                    registro delle commesse
@@ -24,7 +24,7 @@ import { registra } from '../attivita';
 import { richiedeAdmin } from '../sicurezza/accesso';
 import { passwordTemporanea, problemaPassword } from '../sicurezza/password';
 import { sbloccaUtente } from '../sicurezza/tentativi';
-import { contaAdminAttivi, creaUtente, elencoUtenti, impostaPassword, pulisciCommesse, utentePerId, type Utente } from '../sicurezza/utenti';
+import { contaAdminAttivi, creaUtente, elencoUtenti, impostaPassword, pulisciCommesse, pulisciEmail, utentePerId, type Utente } from '../sicurezza/utenti';
 
 const router = express.Router();
 router.use('/admin/api', richiedeAdmin);
@@ -62,6 +62,8 @@ router.post('/admin/api/users', async (req: Request, res: Response) => {
   const b = req.body || {};
   const { commesse, errore } = await commesseValide(b.commesse);
   if (errore) return res.status(400).json({ error: errore });
+  const posta = pulisciEmail(b.email);
+  if (posta.errore) return res.status(400).json({ error: posta.errore });
   const generata = !String(b.password ?? '').trim();
   const password = generata ? passwordTemporanea() : String(b.password);
   const d = await db();
@@ -74,6 +76,7 @@ router.post('/admin/api/users', async (req: Request, res: Response) => {
       commesse,
       deveCambiare: true,
       creatoDa: req.utente!.username,
+      email: posta.email,
     });
     await registra(d, req, {
       programma: 'accesso',
@@ -98,6 +101,13 @@ router.put('/admin/api/users/:id', async (req: Request, res: Response) => {
   let attivo = u.attivo;
   let commesse = u.commesse;
   let nome = u.nome;
+  let email = u.email;
+  if (b.email !== undefined) {
+    const posta = pulisciEmail(b.email);
+    if (posta.errore) return res.status(400).json({ error: posta.errore });
+    email = posta.email;
+    if (email !== u.email) cambi.push(email ? `email ${email}` : 'email tolta');
+  }
   if (b.nome !== undefined) {
     nome = String(b.nome).trim().slice(0, 80) || u.nome;
     if (nome !== u.nome) cambi.push(`nome "${nome}"`);
@@ -136,9 +146,9 @@ router.put('/admin/api/users/:id', async (req: Request, res: Response) => {
   const chiudi = ruolo !== u.ruolo || attivo !== u.attivo;
   const nuovo = await d.uno<Utente>(
     `UPDATE utenti SET nome = $2, ruolo = $3, attivo = $4, commesse = $5,
-       versione_sessione = versione_sessione + $6 WHERE id = $1
-     RETURNING id, username, nome, ruolo, attivo, deve_cambiare, commesse, versione_sessione, creato_il, creato_da, ultimo_accesso`,
-    [u.id, nome, ruolo, attivo, commesse, chiudi ? 1 : 0]
+       versione_sessione = versione_sessione + $6, email = $7 WHERE id = $1
+     RETURNING id, username, nome, ruolo, attivo, deve_cambiare, commesse, versione_sessione, creato_il, creato_da, ultimo_accesso, email`,
+    [u.id, nome, ruolo, attivo, commesse, chiudi ? 1 : 0, email]
   );
   await registra(d, req, { programma: 'accesso', azione: 'account_modificato', descrizione: `${u.username}: ${cambi.join('; ')}` });
   res.json({ user: pubblico(nuovo!) });

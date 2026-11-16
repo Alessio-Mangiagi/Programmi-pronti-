@@ -30,6 +30,14 @@ export interface Utente {
 const CAMPI = 'id, username, nome, ruolo, attivo, deve_cambiare, commesse, versione_sessione, creato_il, creato_da, ultimo_accesso, email';
 export const USERNAME_RE = /^[a-z0-9][a-z0-9._@-]{2,63}$/;
 
+/** Email dell'account: serve a verificare chi chiede una nuova password e ad avvisare il titolare. */
+export const EMAIL_RE = /^[^\s@<>()",;:]{1,64}@[A-Za-z0-9.-]{1,180}\.[A-Za-z]{2,24}$/;
+export function pulisciEmail(v: unknown): { email: string | null; errore?: string } {
+  const e = String(v ?? '').trim().toLowerCase().slice(0, 200);
+  if (!e) return { email: null };
+  return EMAIL_RE.test(e) ? { email: e } : { email: null, errore: 'Indirizzo email non valido' };
+}
+
 export const normalizzaUsername = (u: unknown) => String(u ?? '').trim().toLowerCase();
 
 export function problemaUsername(u: string): string {
@@ -65,6 +73,7 @@ export interface NuovoUtente {
   commesse?: string[];
   deveCambiare?: boolean;
   creatoDa?: string;
+  email?: string | null;
 }
 
 export async function creaUtente(db: Db, n: NuovoUtente): Promise<Utente> {
@@ -75,9 +84,9 @@ export async function creaUtente(db: Db, n: NuovoUtente): Promise<Utente> {
   const hash = await hashPassword(n.password);
   try {
     const u = await db.uno<Utente>(
-      `INSERT INTO utenti (id, username, nome, hash, ruolo, commesse, deve_cambiare, creato_da)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING ${CAMPI}`,
-      [crypto.randomUUID(), username, nome, hash, n.ruolo === 'admin' ? 'admin' : 'utente', pulisciCommesse(n.commesse), n.deveCambiare !== false, n.creatoDa || null]
+      `INSERT INTO utenti (id, username, nome, hash, ruolo, commesse, deve_cambiare, creato_da, email)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING ${CAMPI}`,
+      [crypto.randomUUID(), username, nome, hash, n.ruolo === 'admin' ? 'admin' : 'utente', pulisciCommesse(n.commesse), n.deveCambiare !== false, n.creatoDa || null, n.email || null]
     );
     return u!;
   } catch (e) {
