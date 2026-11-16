@@ -364,8 +364,8 @@ export default function App({ user, onLogout }: AppProps = {}) {
       setPwdError("Compila tutti i campi.");
       return;
     }
-    if (pwdForm.next.length < 8) {
-      setPwdError("La nuova password deve avere almeno 8 caratteri.");
+    if (pwdForm.next.length < 10) {
+      setPwdError("La nuova password deve avere almeno 10 caratteri.");
       return;
     }
     if (pwdForm.next !== pwdForm.confirm) {

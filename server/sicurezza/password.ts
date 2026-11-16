@@ -8,7 +8,7 @@ const N = 16384;
 const R = 8;
 const P = 1;
 const LUNGHEZZA = 64;
-export const MIN_PASSWORD = 8;
+export const MIN_PASSWORD = 10;
 
 function scrypt(password: string, sale: Buffer, n: number): Promise<Buffer> {
   return new Promise((ok, ko) =>
@@ -40,12 +40,25 @@ export function hashFinto(): Promise<string> {
   return finto;
 }
 
-/** Regole della password scelta da una persona (o data dall'amministratore). '' = va bene. */
+// Le più provate da chi tenta di entrare a caso (il programma online è raggiungibile da internet).
+const COMUNI = ['password', 'passw0rd', 'qwerty', 'qwertyuiop', 'asdfghjkl', 'cosedil', 'magazzino', 'admin', 'administrator', 'amministratore', 'benvenuto', 'cambiami', 'letmein', 'iloveyou'];
+
+/**
+ * Regole della password scelta da una persona (o data dall'amministratore). '' = va bene.
+ * Online il login è esposto a internet (16/11/2026): almeno 10 caratteri, non solo cifre, non una
+ * ripetizione (almeno 4 caratteri diversi), non il nome utente, non una delle password più comuni.
+ */
 export function problemaPassword(password: unknown, username = ''): string {
   const p = String(password ?? '');
   if (p.length < MIN_PASSWORD) return `La password deve avere almeno ${MIN_PASSWORD} caratteri`;
   if (p.length > 200) return 'Password troppo lunga (massimo 200 caratteri)';
-  if (username && p.toLowerCase() === username.toLowerCase()) return 'La password non può essere uguale al nome utente';
+  const minuscola = p.toLowerCase();
+  const utente = username.toLowerCase();
+  if (utente && (minuscola === utente || minuscola.includes(utente))) return 'La password non può contenere il nome utente';
+  if (/^\d+$/.test(p)) return 'La password non può essere fatta solo di cifre: aggiungi qualche lettera';
+  if (new Set(p).size < 4) return 'La password ripete troppo pochi caratteri: usane almeno 4 diversi';
+  const nucleo = minuscola.replace(/[^a-z]/g, '');
+  if (COMUNI.some((c) => nucleo === c || minuscola === c)) return 'Questa password è tra le più usate: scegline una meno prevedibile';
   return '';
 }
 

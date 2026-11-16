@@ -89,14 +89,14 @@ function PrimaPassword({ user, onFatto, onEsci }: { user: User; onFatto: () => v
       <form onSubmit={salva} style={{ background: '#fff', borderRadius: 8, padding: 32, width: 380, boxShadow: '0 8px 24px rgba(12,69,119,0.10)', border: '1px solid #e5e7eb', borderTop: '3px solid #0c4577' }}>
         <h1 style={{ fontFamily: "'Ubuntu','Segoe UI',sans-serif", fontWeight: 400, fontSize: 22, margin: '0 0 6px', color: '#212326' }}>Scegli la tua password</h1>
         <p style={{ fontSize: 13, color: '#434549', margin: '0 0 20px', lineHeight: 1.6 }}>
-          Ciao {user.displayName}: la password che ti ha dato l'amministratore vale solo per entrare la prima volta. Scegline una tua (almeno 8 caratteri).
+          Ciao {user.displayName}: la password che ti ha dato l'amministratore vale solo per entrare la prima volta. Scegline una tua (almeno 10 caratteri, non solo cifre).
         </p>
         <label style={etichetta}>Password ricevuta</label>
         <input type="password" value={attuale} onChange={(e) => setAttuale(e.target.value)} required autoFocus style={campo} autoComplete="current-password" />
         <label style={etichetta}>Nuova password</label>
-        <input type="password" value={nuova} onChange={(e) => setNuova(e.target.value)} required minLength={8} style={campo} autoComplete="new-password" />
+        <input type="password" value={nuova} onChange={(e) => setNuova(e.target.value)} required minLength={10} style={campo} autoComplete="new-password" />
         <label style={etichetta}>Ripeti la nuova password</label>
-        <input type="password" value={conferma} onChange={(e) => setConferma(e.target.value)} required minLength={8} style={campo} autoComplete="new-password" />
+        <input type="password" value={conferma} onChange={(e) => setConferma(e.target.value)} required minLength={10} style={campo} autoComplete="new-password" />
         {errore && <div style={{ fontSize: 13, color: '#c0392b', marginBottom: 14 }}>{errore}</div>}
         <button type="submit" disabled={invio} style={{ width: '100%', padding: '12px 0', borderRadius: 4, border: 'none', background: '#0c4577', color: '#fff', fontSize: 13, fontFamily: "'Ubuntu','Segoe UI',sans-serif", textTransform: 'uppercase', letterSpacing: '0.05em', cursor: 'pointer', opacity: invio ? 0.6 : 1 }}>
           {invio ? 'Salvataggio…' : 'Salva e continua'}

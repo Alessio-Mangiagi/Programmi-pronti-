@@ -26,7 +26,7 @@ export async function comeUtente(a: Awaited<ReturnType<typeof app>>, admin: Retu
   const agente = request.agent(a);
   const l = await agente.post('/auth/login').send({ username, password: cr.body.password });
   if (l.status !== 200) throw new Error(`login utente: ${l.status}`);
-  const nuova = `Nuova-${username}-2026`;
+  const nuova = `Cantiere-Nuovo-${username.length}-2026`;
   const cp = await agente.post('/auth/change-password').send({ currentPassword: cr.body.password, newPassword: nuova });
   if (cp.status !== 200) throw new Error(`cambio password: ${cp.status} ${JSON.stringify(cp.body)}`);
   return { agente, password: nuova, id: cr.body.user.id as string };

@@ -92,7 +92,7 @@
         finestra(`Commesse di ${u.nome}`, `<p class="muto">${u.ruolo === 'admin' ? 'È amministratore: vede comunque tutte le commesse.' : 'Le commesse in cui può lavorare (DDT e cantieri del magazzino).'}</p><div class="spunte">${spunteCommesse(u.commesse, 'c')}</div>`,
           async (box) => { await api(`/admin/api/users/${u.id}`, { method: 'PUT', body: { commesse: spuntate(box, 'c') } }); toast('Commesse aggiornate'); await caricaAccount(); return true; });
       } else if (b.dataset.az === 'password') {
-        finestra(`Nuova password per ${u.nome}`, `<label>Password (vuota = temporanea generata)<input name="pw" type="text" minlength="8" maxlength="200"></label>
+        finestra(`Nuova password per ${u.nome}`, `<label>Password (vuota = temporanea generata)<input name="pw" type="text" minlength="10" maxlength="200"></label>
           <p class="muto">Le sessioni aperte di ${h(u.username)} si chiudono e al prossimo accesso sceglierà una password sua.</p>`,
           async (box) => {
             const pw = box.querySelector('[name="pw"]').value.trim();
