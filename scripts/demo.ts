@@ -1,14 +1,14 @@
 /**
- * Dati di esempio di DDT e Magazzino (vedi server/magazzino/demo.ts).
+ * Dati di esempio di DDT e Magazzino (vedi server/magazzino/demo.ts), SOLO sul database locale del PC
+ * (PGlite in .dati-locali/): servono a mostrare il programma al cliente in ufficio.
  *
- *   npm run demo                      carica la demo in un magazzino vuoto (si rifiuta se ci sono già dati)
- *   npm run demo -- --conta           mostra solo quante righe ci sono
- *   npm run demo -- --azzera          svuota il magazzino e ricarica la demo (solo database locale)
- *   npm run demo -- --azzera --si     idem su un Postgres vero (Neon): cancella il magazzino di tutti
- *   npm run demo -- --svuota [--si]   toglie la demo (e tutto il magazzino) senza ricaricarla: si parte sul serio
+ *   npm run demo                carica la demo in un magazzino vuoto (si rifiuta se ci sono già dati)
+ *   npm run demo -- --conta     mostra solo quante righe ci sono (va anche sul Postgres vero: solo lettura)
+ *   npm run demo -- --azzera    svuota il magazzino locale e ricarica la demo
+ *   npm run demo -- --svuota    toglie la demo dal database locale senza ricaricarla
  *
- * Usa il database del .env: senza DATABASE_URL quello locale (PGlite in .dati-locali/), con DATABASE_URL
- * quello indicato, anche Neon. Account, commesse e accessi non si toccano.
+ * Con DATABASE_URL / POSTGRES_URL impostata (Neon, il programma online) si rifiuta: online esistono solo
+ * i dati reali (scelta del 16/11/2026), e "svuota" lì cancellerebbe il magazzino vero.
  */
 import fs from 'fs';
 import path from 'path';
@@ -32,9 +32,17 @@ async function main(): Promise<number> {
       dove = 'Postgres (DATABASE_URL)';
     }
   }
+  console.log(`Database: ${dove}`);
+  // prima ancora di collegarsi: sul database online la demo non si carica e non si svuota niente
+  if (url && !argomenti.has('--conta')) {
+    console.error(
+      'La demo si carica solo sul database locale del PC: online esistono solo i dati reali.\n' +
+        "Togli DATABASE_URL / POSTGRES_URL dal .env (o dall'ambiente) per usarla in locale."
+    );
+    return 1;
+  }
   const d = await db();
   try {
-    console.log(`Database: ${dove}`);
     if (argomenti.has('--conta')) {
       for (const [t, n] of Object.entries(await conta(d))) console.log(`  ${t.padEnd(16)} ${n}`);
       return 0;
@@ -45,19 +53,12 @@ async function main(): Promise<number> {
         const n = await conta(d);
         console.error(
           `Il magazzino ha già dei dati (${n.articoli} articoli, ${n.mezzi} mezzi, ${n.movimenti} movimenti).\n` +
-            'Per sostituirli con la demo: npm run demo -- --azzera (cancella TUTTO il magazzino).'
-        );
-        return 1;
-      }
-      if (url && !argomenti.has('--si')) {
-        console.error(
-          `Stai per cancellare il magazzino del database ${dove}, che usano tutti.\n` +
-            `Se è proprio quello che vuoi: npm run demo -- ${svuota ? '--svuota' : '--azzera'} --si`
+            'Per sostituirli con la demo: npm run demo -- --azzera (cancella TUTTO il magazzino locale).'
         );
         return 1;
       }
       await azzera(d);
-      console.log('Magazzino svuotato (account, commesse e accessi restano).');
+      console.log('Magazzino locale svuotato (account, commesse e accessi restano).');
       if (svuota) return 0;
     }
     const esito = await caricaDemo(d);

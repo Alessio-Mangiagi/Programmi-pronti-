@@ -1,6 +1,7 @@
 /**
  * Dati di esempio di DDT e Magazzino, per far vedere al cliente come si presentano i dati (porting di
- * crea_demo.py del Magazzino Operativo). Si lanciano con `npm run demo` (vedi scripts/demo.ts).
+ * crea_demo.py del Magazzino Operativo). Si lanciano con `npm run demo` (vedi scripts/demo.ts) e solo
+ * sul database locale del PC: il programma online contiene solo dati reali (vedi soloLocale).
  *
  * Cosa mette (tutto inventato, ma verosimile per un'impresa edile):
  *  - le tre commesse della demo della suite (101-003, C-2024-015, 102-011) nel registro delle commesse;
@@ -572,6 +573,16 @@ class Demo {
 
 // --------------------------------------------------------------------------- comandi
 
+/**
+ * Online esistono solo i dati reali (16/11/2026): demo e svuotamento lavorano solo sul database locale
+ * (PGlite), mai sul Postgres del programma online, anche se qualcuno li chiamasse da altro codice.
+ */
+function soloLocale(d: Db): void {
+  if (d.motore !== 'pglite' || process.env.VERCEL) {
+    throw new Error('Dati di esempio: solo sul database locale del PC, mai sul programma online');
+  }
+}
+
 const TABELLE_CONTATE = ['commesse', 'ubicazioni', 'articoli', 'mezzi', 'movimenti', 'movimenti_mezzi', 'importazioni', 'ddt_export', 'attivita'];
 
 export async function conta(d: Db): Promise<Record<string, number>> {
@@ -591,6 +602,7 @@ export async function magazzinoPieno(d: Db): Promise<boolean> {
  * demo. Restano account, commesse, accessi e i DDT salvati dalle persone.
  */
 export async function azzera(d: Db): Promise<void> {
+  soloLocale(d);
   await d.tx(async (t) => {
     await t.script('TRUNCATE foto_mezzi, movimenti_mezzi, movimenti, importazioni, mezzi, articoli, ubicazioni, presenze RESTART IDENTITY');
     await t.esegui(`DELETE FROM attivita WHERE programma = 'magazzino'`);
@@ -628,6 +640,7 @@ export async function verifica(d: Db): Promise<{ sottoZero: number; sottoScorta:
 
 /** Carica la demo in una transazione: o tutta o niente. Chi chiama controlla prima che il magazzino sia vuoto. */
 export async function caricaDemo(d: Db): Promise<EsitoDemo> {
+  soloLocale(d);
   await d.tx((t) => new Demo(t).carica());
   const { sottoZero, sottoScorta } = await verifica(d);
   return { conteggi: await conta(d), sottoZero, sottoScorta };

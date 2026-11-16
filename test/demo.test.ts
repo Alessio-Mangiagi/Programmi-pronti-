@@ -53,6 +53,19 @@ describe('dati di esempio', () => {
     expect(Number(await d.valore("SELECT COUNT(*) FROM movimenti WHERE tipo = 'carico'"))).toBe(prima);
   });
 
+  it('online (Vercel) demo e svuotamento si rifiutano: lì esistono solo i dati reali', async () => {
+    const d = await db();
+    const prima = Number(await d.valore('SELECT COUNT(*) FROM movimenti'));
+    process.env.VERCEL = '1';
+    try {
+      await expect(caricaDemo(d)).rejects.toThrow(/solo sul database locale/);
+      await expect(azzera(d)).rejects.toThrow(/solo sul database locale/);
+    } finally {
+      delete process.env.VERCEL;
+    }
+    expect(Number(await d.valore('SELECT COUNT(*) FROM movimenti'))).toBe(prima);
+  });
+
   it('azzera toglie il magazzino ma lascia account e commesse', async () => {
     const d = await db();
     await azzera(d);
