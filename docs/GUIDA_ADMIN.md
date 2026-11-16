@@ -41,6 +41,19 @@ Non puoi togliere i privilegi a te stesso, e deve restare sempre almeno un ammin
 Nel Magazzino, **Amministrazione** mostra chi ha fatto cosa nel periodo, chi è collegato adesso e
 chi sta usando i mezzi.
 
+## Dati di esempio
+
+Per mostrare il programma prima di usarlo davvero: `npm run demo` dal PC (con `DATABASE_URL` di Neon
+nel `.env` per caricarla online) riempie il magazzino vuoto con tre commesse, articoli, mezzi, DDT e sei
+settimane di movimenti. Poi abilita le commesse `101-003`, `C-2024-015` e `102-011` agli account che
+devono vederla. Prima di partire sul serio, `npm run demo -- --svuota --si` toglie la demo: il magazzino
+torna al solo deposito, i DDT della demo spariscono dall'archivio; account, commesse e accessi restano.
+
+## Password dimenticata dell'amministratore
+
+`npm run crea-admin -- nome.utente` dal PC, con `DATABASE_URL` di Neon nel `.env`: l'account torna
+attivo e amministratore con una password temporanea mostrata a schermo.
+
 ## Backup
 
 Il database è Postgres su Neon: i backup e il ripristino a un istante passato si fanno dal pannello di Neon.

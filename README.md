@@ -65,11 +65,39 @@ PDF la fa Claude.ai e il server trasforma solo il JSON.
 npm install
 npm run build          # pagine in public/
 cp .env.example .env   # e metti ADMIN_PASSWORD
-npm start              # http://127.0.0.1:3000, database PGlite in .dati-locali/
-npm test               # 21 test: accesso singolo, DDT → Excel → magazzino, prelievi, permessi
+npm start              # http://127.0.0.1:3000, database PGlite in .dati-locali/ (si ferma con Ctrl+C)
+npm test               # 25 test: accesso singolo, DDT → Excel → magazzino, prelievi, permessi, demo
 ```
 
-Con `DATABASE_URL` nel `.env` si lavora sul Postgres vero (anche quello di Neon).
+Con `DATABASE_URL` nel `.env` si lavora sul Postgres vero (anche quello di Neon). In locale non lanciare
+due programmi insieme sulla stessa cartella `.dati-locali/` (ad esempio `npm run demo` col server acceso):
+PGlite regge un processo alla volta.
+
+## Dati di esempio per il cliente
+
+```bash
+npm run demo                    # riempie un magazzino vuoto (si rifiuta se ci sono già dati)
+npm run demo -- --conta         # quante righe ci sono, senza toccare niente
+npm run demo -- --azzera        # svuota il magazzino e ricarica la demo (database locale)
+npm run demo -- --azzera --si   # idem sul Postgres di Neon: cancella il magazzino di tutti
+npm run demo -- --svuota --si   # toglie la demo senza ricaricarla, per partire sul serio
+```
+
+Mette le tre commesse della demo della suite (101-003, C-2024-015, 102-011), cinque ubicazioni, 26
+articoli, 12 mezzi, 16 DDT nell'archivio (si vedono anche in Archivio e Fornitori) e sei settimane di
+trasferimenti, prelievi, rettifiche e un inventario, con quattro persone inventate nella colonna **Chi**.
+Account, commesse esistenti e accessi non si toccano; per vedere la demo un account deve avere le tre
+commesse abilitate. Per caricarla online basta lanciarla dal PC con `DATABASE_URL` di Neon nel `.env`.
+
+## Amministratore bloccato fuori
+
+```bash
+npm run crea-admin -- a.mangiagi
+```
+
+Rimette l'account attivo e amministratore (o lo crea) con la password di `ADMIN_PASSWORD`, oppure con
+una temporanea stampata a schermo; chiude le sue sessioni e toglie il blocco dei tentativi. Con
+`DATABASE_URL` di Neon nel `.env` agisce sul programma online.
 
 ## Sicurezza
 
