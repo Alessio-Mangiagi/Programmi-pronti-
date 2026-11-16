@@ -47,6 +47,27 @@ CREATE TABLE IF NOT EXISTS tentativi (
   aggiornato timestamptz NOT NULL DEFAULT now()
 );
 
+-- Richieste di account dalla pagina di accesso (16/11/2026): l'amministratore riceve un'email e approva
+-- o rifiuta. La password scelta da chi chiede è già cifrata (scrypt); decisa la richiesta, il suo hash
+-- si cancella (approvata: passa all'account; rifiutata: non serve più).
+CREATE TABLE IF NOT EXISTS richieste_account (
+  id uuid PRIMARY KEY,
+  username text NOT NULL,
+  nome text NOT NULL,
+  email text NOT NULL,
+  hash text NOT NULL DEFAULT '',
+  nota text,
+  ip text,
+  stato text NOT NULL DEFAULT 'in_attesa' CHECK (stato IN ('in_attesa','approvata','rifiutata')),
+  creato_il timestamptz NOT NULL DEFAULT now(),
+  email_admin boolean NOT NULL DEFAULT false,
+  deciso_da text,
+  deciso_il timestamptz,
+  motivo text
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_richieste_username_attesa ON richieste_account(username) WHERE stato = 'in_attesa';
+ALTER TABLE utenti ADD COLUMN IF NOT EXISTS email text;
+
 CREATE TABLE IF NOT EXISTS commesse (
   codice text PRIMARY KEY,
   nome text NOT NULL DEFAULT '',

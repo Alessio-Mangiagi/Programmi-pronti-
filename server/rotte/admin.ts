@@ -40,6 +40,7 @@ const pubblico = (u: Utente) => ({
   creatoIl: u.creato_il,
   creatoDa: u.creato_da,
   ultimoAccesso: u.ultimo_accesso,
+  email: u.email,
 });
 
 async function commesseValide(lista: unknown): Promise<{ commesse: string[]; errore?: string }> {

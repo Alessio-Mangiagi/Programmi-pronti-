@@ -13,6 +13,7 @@ import { middlewareSessione } from './sicurezza/sessioni';
 import rotteAccesso from './rotte/accesso';
 import rotteAdmin from './rotte/admin';
 import rotteDdt from './rotte/ddt';
+import rotteRichieste from './rotte/richieste';
 import rotteMagazzino from './magazzino/rotte';
 
 export const RADICE = path.resolve(__dirname, '..');
@@ -74,6 +75,7 @@ export function creaApp() {
     res.json({ ok: true });
   });
   app.use(rotteAccesso);
+  app.use(rotteRichieste);
   app.use(rotteAdmin);
   app.use('/magazzino', rotteMagazzino);
   app.use(rotteDdt);

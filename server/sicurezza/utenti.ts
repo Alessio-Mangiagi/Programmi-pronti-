@@ -24,9 +24,10 @@ export interface Utente {
   creato_il: Date;
   creato_da: string | null;
   ultimo_accesso: Date | null;
+  email: string | null;
 }
 
-const CAMPI = 'id, username, nome, ruolo, attivo, deve_cambiare, commesse, versione_sessione, creato_il, creato_da, ultimo_accesso';
+const CAMPI = 'id, username, nome, ruolo, attivo, deve_cambiare, commesse, versione_sessione, creato_il, creato_da, ultimo_accesso, email';
 export const USERNAME_RE = /^[a-z0-9][a-z0-9._@-]{2,63}$/;
 
 export const normalizzaUsername = (u: unknown) => String(u ?? '').trim().toLowerCase();
@@ -82,6 +83,31 @@ export async function creaUtente(db: Db, n: NuovoUtente): Promise<Utente> {
   } catch (e) {
     if (/duplicate|unique/i.test(String((e as Error).message))) {
       throw Object.assign(new Error(`Esiste già un account "${username}"`), { status: 409 });
+    }
+    throw e;
+  }
+}
+
+/**
+ * Account da una richiesta approvata (16/11/2026): la password è quella che la persona ha scelto nel
+ * modulo, già cifrata; non deve cambiarla al primo accesso. Ruolo sempre "utente" (admin si diventa dal
+ * pannello, con una scelta esplicita).
+ */
+export async function creaUtenteDaRichiesta(
+  db: Db,
+  r: { username: string; nome: string; email: string; hash: string; commesse: string[]; creatoDa: string }
+): Promise<Utente> {
+  if (!r.hash.startsWith('scrypt$')) throw Object.assign(new Error('Richiesta senza password: va rifatta'), { status: 409 });
+  try {
+    const u = await db.uno<Utente>(
+      `INSERT INTO utenti (id, username, nome, hash, ruolo, commesse, deve_cambiare, creato_da, email)
+       VALUES ($1, $2, $3, $4, 'utente', $5, false, $6, $7) RETURNING ${CAMPI}`,
+      [crypto.randomUUID(), r.username, r.nome, r.hash, pulisciCommesse(r.commesse), r.creatoDa, r.email]
+    );
+    return u!;
+  } catch (e) {
+    if (/duplicate|unique/i.test(String((e as Error).message))) {
+      throw Object.assign(new Error(`Esiste già un account "${r.username}"`), { status: 409 });
     }
     throw e;
   }
