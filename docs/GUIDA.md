@@ -2,7 +2,8 @@
 
 ## Entrare
 
-Le credenziali te le dà l'amministratore. La prima volta il programma chiede di scegliere una password
+Le credenziali te le dà l'amministratore, oppure le chiedi tu: nella pagina di accesso **Richiedilo**,
+scegli nome utente e password e scrivi per cosa ti serve. Quando l'amministratore approva, entri con quelle. La prima volta il programma chiede di scegliere una password
 tua (almeno 10 caratteri, non solo cifre): quella ricevuta vale solo per il primo accesso. Se sbagli la password 5 volte
 di fila, da quel PC aspetti 15 minuti.
 

@@ -54,3 +54,13 @@ Versione cloud di DDT e Magazzino, prima della messa online su Vercel + Neon.
 - Dopo il primo accesso conviene togliere `ADMIN_PASSWORD` dalle variabili di Vercel.
 - I pannelli InCampo e SkyTower rimasti nel codice del Magazzino non sono raggiungibili da nessuna
   pagina (codice morto, nessuna chiamata possibile).
+
+## Richieste di account (aggiunte il 16/11/2026)
+
+Pagina pubblica, quindi: password scelta cifrata subito e mai nelle email; commesse non mostrate a chi
+non ha un account; 3 richieste per PC ogni 15 minuti e 30 in attesa in tutto; campo trappola per i bot;
+dati di chi compila passati da escape nell'HTML delle email e oggetto su una riga; link nelle email da
+`APP_URL` / indirizzo di produzione di Vercel e mai dall'intestazione Host (niente link verso siti
+falsi); approvazione solo da amministratore entrato, in transazione (due admin insieme: vince il primo);
+dopo il login si torna solo a pagine `/admin` (il parametro `dopo` non porta su altri siti). Coperto da
+7 test (`test/richieste.test.ts`).

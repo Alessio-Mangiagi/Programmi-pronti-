@@ -17,9 +17,11 @@ concessi dall'amministratore.
   inventario), **prelievo del materiale usato** da un selettore, mezzi propri e a nolo con foto e
   storico, scansione di codici a barre e QR, etichette da stampare, grafici dei flussi, registro di
   chi ha fatto cosa.
-- **Accesso singolo**: nessuno si registra da solo. L'amministratore crea l'account, sceglie ruolo
-  (utente o amministratore) e commesse, comunica una password temporanea; al primo accesso la
-  persona ne sceglie una sua. Ogni movimento, ogni DDT e ogni modifica portano l'account che li ha fatti.
+- **Accesso singolo**: un login per DDT e Magazzino. Gli account li crea l'amministratore (password
+  temporanea, al primo accesso la persona ne sceglie una sua) oppure le persone li **chiedono** dalla
+  pagina di accesso: all'amministratore arriva un'email, lui approva scegliendo le commesse o rifiuta.
+  Nessuno entra senza la sua approvazione. Ogni movimento, ogni DDT e ogni modifica portano l'account
+  che li ha fatti.
 
 Rispetto alla suite installata in ufficio **non ci sono**: elaborazione automatica da cartelle del
 server, sorveglianza delle cartelle, Ollama, verifica dei PDF firmati `.p7m`, invii a SkyTower e
@@ -54,6 +56,7 @@ nel browser (1600 px) prima dell'invio, perché una richiesta su Vercel non può
    - `ADMIN_USERNAME`, `ADMIN_PASSWORD`, `ADMIN_NOME`: il primo amministratore. La password deve
      rispettare le regole del programma (vedi Sicurezza): se è debole l'account non si crea e il log
      della funzione dice perché.
+   - `RESEND_API_KEY`, `ADMIN_EMAIL` (facoltative): le email delle richieste di account, vedi sotto.
 5. **Deploy**. Apri l'indirizzo, entra con l'amministratore, poi in **Admin**:
    crea le **commesse** e gli **account** delle persone. Il database online parte vuoto e contiene solo
    i dati reali: la demo non ci si può caricare.
@@ -71,7 +74,7 @@ npm install
 npm run build          # pagine in public/
 cp .env.example .env   # e metti ADMIN_PASSWORD
 npm start              # http://127.0.0.1:3000, database PGlite in .dati-locali/ (si ferma con Ctrl+C)
-npm test               # 28 test: accesso singolo, DDT → Excel → magazzino, prelievi, permessi, demo
+npm test               # 37 test: accesso singolo, DDT → Excel → magazzino, prelievi, permessi, demo
 ```
 
 Con `DATABASE_URL` nel `.env` si lavora sul Postgres vero (anche quello di Neon). In locale non lanciare
@@ -97,6 +100,27 @@ Mette le tre commesse della demo della suite (101-003, C-2024-015, 102-011), cin
 articoli, 12 mezzi, 16 DDT nell'archivio (si vedono anche in Archivio e Fornitori) e sei settimane di
 trasferimenti, prelievi, rettifiche e un inventario, con quattro persone inventate nella colonna **Chi**.
 Per vedere la demo un account deve avere le tre commesse abilitate.
+
+## Richieste di account
+
+Nella pagina di accesso, **Richiedilo** apre un modulo: nome, email, nome utente, password scelta, una
+nota. La richiesta finisce in **Admin → Richieste** e, con le email configurate, all'amministratore arriva
+un'email con il link al pannello. Approvando si scelgono le commesse e la persona entra subito con la
+password che ha scelto; rifiutando, la password scelta si cancella.
+
+Email con [Resend](https://resend.com) (piano gratuito: 3.000 email al mese):
+
+1. account Resend con la tua email → *API Keys* → *Create API Key* (permesso *Sending access*);
+2. su Vercel `RESEND_API_KEY` = la chiave, `ADMIN_EMAIL` = l'email dell'account Resend; nuovo deploy.
+
+Con il mittente di prova di Resend le email arrivano solo a te. Per avvisare anche la persona quando la
+approvi o la rifiuti serve un dominio verificato su Resend e `MAIL_FROM` su quel dominio; senza, il
+pannello ti dice di avvisarla tu.
+
+Difese della pagina pubblica: massimo 3 richieste per PC ogni 15 minuti e 30 in attesa in tutto, un campo
+trappola contro i programmi automatici, l'elenco delle commesse mai mostrato a chi non ha un account,
+il link nelle email preso dall'indirizzo ufficiale e non dalla richiesta, approvazione solo da
+amministratore entrato.
 
 ## Amministratore bloccato fuori
 

@@ -12,6 +12,18 @@ una commessa senza DDT né cantieri.
 Nel Magazzino, **Ubicazioni → Crea cantieri dalle commesse** crea un cantiere per ogni commessa che
 non ne ha ancora uno (lo crea comunque il primo DDT salvato).
 
+## Richieste di account
+
+Chi non ha un account lo chiede dalla pagina di accesso (**Richiedilo**): sceglie nome utente e
+password e scrive per cosa gli serve. Ti arriva un'email (se le email sono configurate) con il link
+**Apri le richieste**; la scheda **Richieste** mostra anche il numero di quelle in attesa.
+
+- **Approva**: scegli le commesse in cui può lavorare. Entra subito con la password che ha scelto, con
+  ruolo Utente (amministratore lo rendi tu dalla scheda Account, se serve).
+- **Rifiuta**: puoi scrivere il motivo. La password scelta si cancella.
+
+Se non aspettavi una richiesta, rifiutala: approvare è l'unico modo per entrare.
+
 ## Account: concedere le credenziali
 
 **Admin → Account → Nuovo account**: nome, nome utente, ruolo, commesse abilitate.
