@@ -62,6 +62,14 @@ router.get('/prompts/custom', richiedeAccesso, async (_req: Request, res: Respon
 router.post('/prompts/custom', richiedeAccesso, async (req: Request, res: Response) => {
   const b = req.body || {};
   const d = await db();
+  // modificare un prompt esistente: solo chi l'ha creato o un amministratore (come per eliminarlo).
+  // I prompt li copiano tutti in Claude.ai: un altro utente non deve poterne cambiare il testo.
+  if (typeof b.id === 'string' && b.id && !eAdmin(req)) {
+    const esistente = await getPromptCustom(d, b.id);
+    if (esistente && esistente.creatoDa !== req.utente!.username) {
+      return res.status(403).json({ error: `Questo prompt l'ha creato ${esistente.creatoDa}: può modificarlo solo lui o un amministratore` });
+    }
+  }
   const esito = await salvaPromptCustom(d, {
     id: typeof b.id === 'string' && b.id ? b.id : undefined,
     label: typeof b.label === 'string' ? b.label : '',
