@@ -67,6 +67,9 @@ CREATE TABLE IF NOT EXISTS richieste_account (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_richieste_username_attesa ON richieste_account(username) WHERE stato = 'in_attesa';
 ALTER TABLE utenti ADD COLUMN IF NOT EXISTS email text;
+-- Password dimenticata (16/11/2026): stessa tabella, tipo 'password', riferita all'account esistente
+ALTER TABLE richieste_account ADD COLUMN IF NOT EXISTS tipo text NOT NULL DEFAULT 'account' CHECK (tipo IN ('account','password'));
+ALTER TABLE richieste_account ADD COLUMN IF NOT EXISTS utente_id uuid;
 
 CREATE TABLE IF NOT EXISTS commesse (
   codice text PRIMARY KEY,

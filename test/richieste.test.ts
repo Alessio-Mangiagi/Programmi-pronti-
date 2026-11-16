@@ -140,3 +140,89 @@ describe('richieste di account', () => {
     expect(azioni).toEqual(expect.arrayContaining(['richiesta_account', 'richiesta_approvata', 'richiesta_rifiutata']));
   });
 });
+
+describe('password dimenticata', () => {
+  const dimenticata = (dati: Record<string, string>) =>
+    request(a).post('/auth/password-dimenticata').send({
+      username: 'gino.valli',
+      nome: 'Gino Valli',
+      email: 'gino.valli@example.it',
+      password: 'Gru-Nuova-Rossa-42',
+      nota: 'Sono in cantiere, chiamami',
+      ...dati,
+    });
+  let gino: ReturnType<typeof request.agent>;
+
+  beforeAll(async () => {
+    const creato = await comeUtente(a, admin, 'gino.valli', ['208-148']);
+    gino = creato.agente; // sessione aperta con la password vecchia
+    // l'email registrata sull'account (quella a cui va l'esito), diversa da quella che scriverà chi chiede
+    await (await db()).esegui("UPDATE utenti SET email = 'gino@impresa.example' WHERE username = 'gino.valli'");
+  });
+
+  it('stessa risposta che il nome utente esista o no: non si scoprono gli account', async () => {
+    const inesistente = await dimenticata({ username: 'nessuno.qui' });
+    const esistente = await dimenticata({});
+    expect(inesistente.status).toBe(201);
+    expect(esistente.status).toBe(201);
+    expect(inesistente.body).toEqual(esistente.body);
+    const d = await db();
+    expect(await d.valore("SELECT COUNT(*) FROM richieste_account WHERE username = 'nessuno.qui'")).toBe(0);
+    // una sola email: quella per l'account vero
+    expect(email).toHaveLength(1);
+    const m = email[0];
+    expect(m.to).toEqual(['admin@example.it']);
+    expect(m.text).toContain("Sull'account: gino.valli");
+    expect(m.text).toContain('Nella richiesta: Gino Valli <gino.valli@example.it>');
+    expect(m.text).toContain("L'email scritta NON è quella registrata");
+    expect(m.html + m.text).not.toContain('Gru-Nuova-Rossa-42');
+    // un'altra richiesta per lo stesso account mentre la prima aspetta: stessa risposta, non si accumula
+    expect((await dimenticata({ password: 'Altra-Password-Gru-9' })).status).toBe(201);
+    expect(await d.valore("SELECT COUNT(*) FROM richieste_account WHERE username = 'gino.valli' AND stato = 'in_attesa'")).toBe(1);
+  });
+
+  it('fino alla decisione vale la vecchia password', async () => {
+    const vecchia = 'Cantiere-Nuovo-10-2026'; // quella scelta in comeUtente (lunghezza di "gino.valli" = 10)
+    expect((await request(a).post('/auth/login').send({ username: 'gino.valli', password: vecchia })).status).toBe(200);
+    expect((await request(a).post('/auth/login').send({ username: 'gino.valli', password: 'Gru-Nuova-Rossa-42' })).status).toBe(401);
+  });
+
+  it('nel pannello i dati registrati accanto a quelli scritti', async () => {
+    const x = (await admin.get('/admin/api/richieste')).body.inAttesa.find((r: { tipo: string }) => r.tipo === 'password');
+    expect(x).toMatchObject({ username: 'gino.valli', nome: 'Gino Valli', email: 'gino.valli@example.it' });
+    expect(x.account).toMatchObject({ email: 'gino@impresa.example', ruolo: 'utente', attivo: true });
+  });
+
+  it('approvata: entra con la nuova, la vecchia non vale più, le sessioni aperte si chiudono', async () => {
+    expect((await gino.get('/auth/me')).status).toBe(200);
+    const x = (await admin.get('/admin/api/richieste')).body.inAttesa.find((r: { tipo: string }) => r.tipo === 'password');
+    const r = await admin.post(`/admin/api/richieste/${x.id}/approva`).send({});
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ tipo: 'password', username: 'gino.valli', avvisato: true });
+    // l'esito va all'email REGISTRATA, non a quella scritta nella richiesta
+    expect(email.at(-1)!.to).toEqual(['gino@impresa.example']);
+    expect((await gino.get('/auth/me')).status).toBe(401);
+    expect((await request(a).post('/auth/login').send({ username: 'gino.valli', password: 'Cantiere-Nuovo-10-2026' })).status).toBe(401);
+    const l = await request(a).post('/auth/login').send({ username: 'gino.valli', password: 'Gru-Nuova-Rossa-42' });
+    expect(l.status).toBe(200);
+    expect(l.body.mustChange).toBe(false);
+  });
+
+  it("rifiutata: la password resta quella di prima, e l'account amministratore è segnalato", async () => {
+    const r1 = await dimenticata({ username: 'a.mangiagi', nome: 'Qualcuno', email: 'altro@example.it', password: 'Prendo-Admin-2026' });
+    expect(r1.status).toBe(201);
+    expect(email.at(-1)!.subject).toContain('AMMINISTRATORE');
+    const x = (await admin.get('/admin/api/richieste')).body.inAttesa.find((r: { username: string }) => r.username === 'a.mangiagi');
+    expect(x.account.ruolo).toBe('admin');
+    expect((await admin.post(`/admin/api/richieste/${x.id}/rifiuta`).send({ motivo: 'Non richiesta dal titolare' })).status).toBe(200);
+    expect((await request(a).post('/auth/login').send({ username: 'a.mangiagi', password: 'Prendo-Admin-2026' })).status).toBe(401);
+    expect((await request(a).post('/auth/login').send({ username: 'a.mangiagi', password: 'Password-Admin-1' })).status).toBe(200);
+  });
+
+  it('nel registro: richieste (anche per nomi inesistenti) e decisioni', async () => {
+    const log = (await admin.get('/admin/api/logs?programma=accesso')).body.events;
+    const tipi = log.map((e: { type: string }) => e.type);
+    expect(tipi).toEqual(expect.arrayContaining(['richiesta_password', 'password_da_richiesta', 'richiesta_password_rifiutata']));
+    expect(log.some((e: { type: string; dettaglio: string }) => e.type === 'richiesta_password' && /inesistente/.test(e.dettaglio))).toBe(true);
+  });
+});
