@@ -357,7 +357,27 @@ router.get('/api/articoli', async (req: Request, res: Response) => {
     p.push(like(q));
     sql += 'AND (a.descrizione ILIKE $1 OR a.codice ILIKE $1 OR a.codice_esterno ILIKE $1 OR a.categoria ILIKE $1) ';
   }
-  res.json(await (await db()).q(sql + 'ORDER BY a.descrizione LIMIT 500', p));
+  const d = await db();
+  const articoli = await d.q<Record<string, unknown> & { id: number }>(sql + 'ORDER BY a.descrizione LIMIT 500', p);
+  // ?dove=1: per ogni articolo, in quali ubicazioni c'è e quanto (archivio condiviso: tutti i magazzini e
+  // i cantieri, anche delle altre commesse). Prima il deposito, poi dove ce n'è di più.
+  if (req.query.dove === '1' && articoli.length) {
+    const righe = await d.q<{ articolo_id: number; ubicazione_id: number; nome: string; tipo: string; commessa: string | null; quantita: number }>(
+      `SELECT g.articolo_id, u.id AS ubicazione_id, u.nome, u.tipo, u.commessa, g.quantita
+       FROM giacenze g JOIN ubicazioni u ON u.id = g.ubicazione_id
+       WHERE g.articolo_id = ANY($1) AND g.quantita > 0.000001
+       ORDER BY (u.tipo = 'deposito') DESC, g.quantita DESC, u.nome`,
+      [articoli.map((x) => x.id)]
+    );
+    const per = new Map<number, unknown[]>();
+    for (const r of righe) {
+      const { articolo_id, ...resto } = r;
+      if (!per.has(articolo_id)) per.set(articolo_id, []);
+      per.get(articolo_id)!.push(resto);
+    }
+    for (const x of articoli) (x as Record<string, unknown>).dove = per.get(x.id) || [];
+  }
+  res.json(articoli);
 });
 
 function datiArticolo(b: unknown) {
@@ -630,7 +650,7 @@ router.delete('/api/movimenti/:id', async (req: Request, res: Response) => {
 // ----------------------------------------------------------------------------- mezzi
 router.get('/api/mezzi', async (req: Request, res: Response) => {
   const p: unknown[] = [];
-  let sql = `SELECT m.*, u.nome AS ubicazione,
+  let sql = `SELECT m.*, u.nome AS ubicazione, u.tipo AS ubicazione_tipo, u.commessa AS ubicazione_commessa,
                (SELECT id FROM foto_mezzi f WHERE f.mezzo_id = m.id ORDER BY f.principale DESC, f.id DESC LIMIT 1) AS foto_id,
                (SELECT COUNT(*) FROM foto_mezzi f WHERE f.mezzo_id = m.id) AS n_foto
              FROM mezzi m LEFT JOIN ubicazioni u ON u.id = m.ubicazione_id WHERE 1=1 `;

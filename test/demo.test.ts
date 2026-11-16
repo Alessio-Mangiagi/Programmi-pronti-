@@ -42,6 +42,21 @@ describe('dati di esempio', () => {
     expect(riep.body.utenti.map((u: { utente: string }) => u.utente)).toEqual(expect.arrayContaining(['marta.colombo', 'fabio.restivo']));
   });
 
+  it('archivio condiviso: per ogni articolo dove si trova e quanto, per ogni mezzo dove sta', async () => {
+    const arts = (await admin.get('/magazzino/api/articoli?q=Cemento%20Portland&dove=1')).body;
+    const cemento = arts[0];
+    expect(cemento.dove.length).toBeGreaterThan(1); // deposito e cantieri
+    expect(cemento.dove[0].tipo).toBe('deposito');
+    const somma = cemento.dove.reduce((s: number, d: { quantita: number }) => s + d.quantita, 0);
+    expect(somma).toBeCloseTo(cemento.totale, 6);
+    expect(cemento.dove.every((d: { quantita: number; nome: string }) => d.quantita > 0 && d.nome)).toBe(true);
+    // senza ?dove=1 la risposta resta quella di prima
+    expect((await admin.get('/magazzino/api/articoli?q=Cemento%20Portland')).body[0].dove).toBeUndefined();
+    const mezzi = (await admin.get('/magazzino/api/mezzi?q=Escavatore')).body;
+    const inCantiere = mezzi.find((m: { ubicazione_tipo: string }) => m.ubicazione_tipo === 'cantiere');
+    expect(inCantiere.ubicazione_commessa).toBeTruthy();
+  });
+
   it("i DDT sono nell'archivio e risalvarli non raddoppia i carichi", async () => {
     const d = await db();
     const fornitori = await admin.get('/fornitori');
