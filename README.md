@@ -61,6 +61,8 @@ nel browser (1600 px) prima dell'invio, perché una richiesta su Vercel non può
 
 La funzione ha `maxDuration` 60 s e 1 GB di memoria (`vercel.json`): bastano, perché la lettura del
 PDF la fa Claude.ai e il server trasforma solo il JSON.
+Funzione e database stanno entrambi a Francoforte (`regions: ["fra1"]` in `vercel.json`, Neon in
+`fra1`): vicini fra loro e agli utenti in Italia.
 
 ## In locale
 
