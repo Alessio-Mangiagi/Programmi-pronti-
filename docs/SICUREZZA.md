@@ -75,3 +75,21 @@ valida fino alla decisione, sessioni chiuse all'approvazione, esito all'email re
 scritta. La pagina risponde allo stesso modo per nomi esistenti e inesistenti (la password si cifra in
 entrambi i casi); resta una differenza di tempo quando parte l'email all'amministratore, accettata: i
 nomi utente (nome.cognome) non sono un segreto. Coperto da 6 test.
+
+## Secondo controllo, 16/11/2026 pomeriggio
+
+Sul codice entrato oggi (richieste di account, password dimenticata, email, archivio condiviso).
+
+| # | Gravità | Cosa | Correzione |
+|---|---|---|---|
+| 7 | Media | La richiesta di account rispondeva "nome utente non disponibile" per i nomi già esistenti: da internet si scopriva quali account ci sono (la password dimenticata invece lo nascondeva). | Risposta sempre uguale. Un nome già di un account si salva lo stesso e viene segnalato all'amministratore (badge e avviso nell'email); un nome con già una richiesta in attesa non si salva. Test aggiornato. |
+| 8 | Bassa | Il controllo d'origine accettava anche `multipart/form-data`, che il cloud non usa (le foto arrivano in JSON). Un tipo di contenuto che un form di un altro sito può impostare. | Solo JSON. (Restavano comunque Origin, Sec-Fetch-Site e SameSite=Lax.) |
+| 9 | Igiene | La tabella dei tentativi teneva per sempre una riga per ogni IP che aveva fatto una richiesta o sbagliato una password. | Pulizia delle righe scadute da più di un giorno, ogni tanto. |
+
+Controllato e in ordine: escape nell'SVG dei codici a barre (testo dall'URL, rotta autenticata);
+`Content-Disposition` degli Excel senza caratteri di controllo né virgolette; parametro `dopo` del login
+limitato a `/admin`; email di esito sempre all'indirizzo registrato; `npm audit` 0 vulnerabilità.
+
+Restano fuori dal codice, e vanno fatti dall'amministratore: cambiare la password iniziale
+dell'amministratore (generata e comunicata in chat), rigenerare la chiave Resend se è passata da una
+chat, togliere `ADMIN_PASSWORD` dalle variabili di Vercel dopo il primo accesso.
