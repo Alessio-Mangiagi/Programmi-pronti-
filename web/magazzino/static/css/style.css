@@ -406,6 +406,20 @@ td.azioni > span.muto { display: block; font-size: 0.78rem; }
 .cerca-grande input { width: 100%; font-size: 1.05rem; padding: 0.8rem 1rem 0.8rem 2.6rem; border: 1px solid #c7d3e0; border-radius: var(--radius); background: #fff; box-shadow: var(--shadow-card); font-family: var(--font-body); }
 .cerca-grande input:focus { outline: 2px solid var(--cosedil-blue-light); border-color: var(--cosedil-blue-light); }
 .cerca-grande svg { position: absolute; left: 0.9rem; top: 50%; transform: translateY(-50%); width: 20px; height: 20px; stroke: var(--cosedil-muted); fill: none; stroke-width: 1.8; stroke-linecap: round; }
+/* Archivio condiviso (16/11/2026): dove si trova un articolo o un mezzo, in tutti i magazzini e cantieri */
+.dove-riga { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-top: 0.35rem; }
+.elenco .testo .dove, .dove { display: inline-block; max-width: 100%; white-space: normal; overflow-wrap: anywhere; font-size: 0.75rem; line-height: 1.3;
+  padding: 0.18rem 0.55rem; border-radius: 0.8rem; background: #eef3f8; color: var(--cosedil-text-strong); border: 1px solid #dbe4ee; overflow: visible; text-overflow: clip; }
+.elenco .testo .dove b, .dove b { font-weight: 700; }
+.elenco .testo .dove-qui, .dove-qui { background: #e4f3e8; border-color: #bfe3c8; color: var(--cosedil-green-text); }
+.elenco .testo .dove-libero, .dove-libero { background: #e4f3e8; border-color: #bfe3c8; color: var(--cosedil-green-text); }
+.elenco .testo .dove-occupato, .dove-occupato { background: #eef3f8; }
+.elenco .testo .dove-nessuno, .dove-nessuno { background: #fbecea; border-color: #f0c9c3; color: var(--rosso); }
+.elenco .testo .dove-altri, .dove-altri { background: transparent; border-style: dashed; color: var(--cosedil-muted); }
+.riepilogo-mezzi { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 0.6rem 1.2rem; }
+.riepilogo-mezzi .rm-voce { padding: 0.55rem 0; border-bottom: 1px solid var(--cosedil-border-soft); }
+.riepilogo-mezzi .rm-voce strong { font-weight: 600; color: var(--cosedil-text-strong); }
+
 .cerca-sezione { font-family: var(--font-ui); font-size: 0.7rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.1em; color: var(--cosedil-muted); margin: 1rem 0 0.25rem; }
 .installa-avviso { display: flex; align-items: center; gap: 0.8rem; background: var(--cosedil-blue-ghost); border: 1px solid #cfe0ef; border-radius: var(--radius); padding: 0.75rem 1rem; margin-bottom: 1.1rem; font-size: 0.88rem; }
 .installa-avviso[hidden] { display: none; }

@@ -97,6 +97,50 @@
     const [c, t] = m[s] || ['', s];
     return `<span class="badge ${c ? 'badge-' + c : ''}">${h(t)}</span>`;
   };
+  // ------------------------------------------------------------------ archivio condiviso: dove si trova
+  // (16/11/2026) Per ogni articolo, in quali magazzini e cantieri c'è e quanto (anche delle altre commesse);
+  // per ogni mezzo, dove si trova e se è libero. "qui" = il cantiere della commessa in cui si lavora.
+  const nomeUbi = (nome, commessa) => String(nome || '') + (commessa && !String(nome || '').includes(commessa) ? ` (${commessa})` : '');
+  function doveArticolo(dove, um, max) {
+    max = max || 6;
+    if (!dove || !dove.length) return '<div class="dove-riga"><span class="dove dove-nessuno">Non c’è in nessun magazzino</span></div>';
+    const voci = dove.slice(0, max).map((d) => {
+      const qui = COMMESSA && d.commessa === COMMESSA;
+      return `<span class="dove${qui ? ' dove-qui' : ''}" title="${h(ETICH_TIPO_UBI[d.tipo] || d.tipo)}">${h(nomeUbi(d.nome, d.commessa))} <b>${fmtN(d.quantita)}</b>${um ? ' ' + h(um) : ''}${qui ? ' · qui' : ''}</span>`;
+    });
+    if (dove.length > max) voci.push(`<span class="dove dove-altri">e altri ${dove.length - max}</span>`);
+    return `<div class="dove-riga">${voci.join('')}</div>`;
+  }
+  function doveMezzo(m) {
+    const dove = m.ubicazione ? nomeUbi(m.ubicazione, m.ubicazione_commessa) : 'senza ubicazione';
+    const qui = COMMESSA && m.ubicazione_commessa === COMMESSA;
+    const testo = m.stato === 'disponibile' ? `Libero · ${dove}` : m.stato === 'in_uso' ? `In uso · ${dove}${m.assegnato_a ? ' · ' + m.assegnato_a : ''}`
+      : m.stato === 'restituito' ? 'Restituito al noleggiatore' : `${m.stato === 'fermo' ? 'Fermo' : 'In manutenzione'} · ${dove}`;
+    const cls = m.stato === 'disponibile' ? 'dove-libero' : m.stato === 'in_uso' ? 'dove-occupato' : 'dove-nessuno';
+    return `<span class="dove ${cls}">${h(testo)}${qui ? ' · qui' : ''}</span>`;
+  }
+  /** Mezzi raggruppati per tipo: quanti ce ne sono, quali liberi e dove (es. "Escavatore: 3, 1 libero al Deposito"). */
+  function riepilogoMezzi(lista) {
+    const gruppi = new Map();
+    for (const m of lista) {
+      if (m.stato === 'restituito') continue;
+      const k = m.tipo_mezzo || 'Senza tipo';
+      if (!gruppi.has(k)) gruppi.set(k, []);
+      gruppi.get(k).push(m);
+    }
+    if (!gruppi.size) return '';
+    return `<div class="riepilogo-mezzi">${[...gruppi.entries()].sort((a, b) => a[0].localeCompare(b[0], 'it')).map(([tipo, ms]) => {
+      const liberi = ms.filter((m) => m.stato === 'disponibile');
+      const perDove = new Map();
+      for (const m of liberi) { const k = nomeUbi(m.ubicazione || 'senza ubicazione', m.ubicazione_commessa); perDove.set(k, (perDove.get(k) || 0) + 1); }
+      const inUso = ms.filter((m) => m.stato === 'in_uso').length;
+      const fermi = ms.length - liberi.length - inUso;
+      return `<div class="rm-voce"><strong>${h(tipo)}</strong> <span class="muto">· ${ms.length} in tutto</span><div class="dove-riga">
+        ${liberi.length ? [...perDove.entries()].map(([d, n]) => `<span class="dove dove-libero">Libero · ${h(d)}${n > 1 ? ` <b>×${n}</b>` : ''}</span>`).join('') : '<span class="dove dove-nessuno">Nessuno libero</span>'}
+        ${inUso ? `<span class="dove dove-occupato">In uso <b>${inUso}</b></span>` : ''}${fermi ? `<span class="dove dove-nessuno">Fermi o in manutenzione <b>${fermi}</b></span>` : ''}</div></div>`;
+    }).join('')}</div>`;
+  }
+
   const badgeTipoMov = (t) => {
     const m = { carico: 'verde', scarico: 'rosso', trasferimento: 'blu', rettifica: 'ambra', inventario: 'ambra' };
     return `<span class="badge badge-${m[t] || ''}">${h(t)}</span>`;
@@ -743,12 +787,17 @@
       <div class="azioni"><a class="btn btn-sec" href="${BASE}/api/etichette?tipo=mezzi" target="_blank">Stampa tutte le etichette</a><button class="btn" id="btn-nuovo">Nuovo mezzo</button></div></div>
       <div class="filtri"><input id="q" placeholder="Cerca tipo, marca, targa, matricola, ditta..."><select id="stato"><option value="">Tutti gli stati</option>${['disponibile', 'in_uso', 'manutenzione', 'fermo', 'restituito'].map((s) => `<option value="${s}">${s.replace('_', ' ')}</option>`).join('')}</select>
       <select id="prop"><option value="">Proprietà e nolo</option><option value="proprio">Di proprietà</option><option value="nolo">A nolo</option></select></div>
+      <div class="card" id="dove-mezzi"></div>
       <div class="card" id="tab"></div>`;
     const carica = async () => {
       const l = await api(`/api/mezzi?q=${encodeURIComponent($('#q').value)}&stato=${$('#stato').value}&proprieta=${$('#prop').value}`);
+      // archivio condiviso: per ogni tipo di mezzo quanti ce ne sono e quali sono liberi, in tutti i magazzini e cantieri
+      const riep = riepilogoMezzi(l);
+      $('#dove-mezzi').hidden = !riep;
+      $('#dove-mezzi').innerHTML = riep ? `<div class="card-testa"><h3>Dove sono${$('#q').value.trim() ? ` · «${h($('#q').value.trim())}»` : ''}</h3><span class="muto">tutti i magazzini e cantieri</span></div>${riep}` : '';
       $('#tab').innerHTML = l.length ? `<div class="tabella-wrap"><table><thead><tr><th>Codice</th><th>Mezzo</th><th>Targa / matricola</th><th>Proprietà</th><th>Ubicazione</th><th>Stato</th><th>Nolo fino al</th><th class="azioni"></th></tr></thead><tbody>
         ${l.map((m) => `<tr><td class="mono"><a href="#scansione/${h(m.codice)}">${h(m.codice)}</a></td><td><div style="display:flex;align-items:center;gap:.6rem">${m.foto_id ? `<img class="foto-mini" src="${BASE}/api/mezzi/${m.id}/foto/${m.foto_id}?dim=min" alt="" loading="lazy">` : `<a class="foto-mini foto-vuota" href="${h(urlRicercaMezzo(m))}" target="_blank" rel="noopener" title="Nessuna foto: cerca su internet">${ICONE_FOTO}</a>`}<span>${h([m.tipo_mezzo, m.marca, m.modello].filter(Boolean).join(' '))}${m.n_foto ? `<br><span class="muto">${m.n_foto} foto</span>` : ''}</span></div></td><td class="mono">${h(m.targa || '')}${m.matricola ? `<br><span class="muto">${h(m.matricola)}</span>` : ''}</td>
-          <td>${m.proprieta === 'nolo' ? `<span class="badge badge-ambra">Nolo</span><br><span class="muto">${h(m.ditta || '')}</span>` : '<span class="badge badge-verde">Proprio</span>'}</td><td>${h(m.ubicazione || '—')}</td><td>${badgeStato(m.stato)}${m.assegnato_a ? `<br><span class="muto">${h(m.assegnato_a)}</span>` : ''}</td>
+          <td>${m.proprieta === 'nolo' ? `<span class="badge badge-ambra">Nolo</span><br><span class="muto">${h(m.ditta || '')}</span>` : '<span class="badge badge-verde">Proprio</span>'}</td><td>${h(m.ubicazione ? nomeUbi(m.ubicazione, m.ubicazione_commessa) : '—')}${COMMESSA && m.ubicazione_commessa === COMMESSA ? ' <span class="dove dove-qui">qui</span>' : ''}</td><td>${badgeStato(m.stato)}${m.assegnato_a ? `<br><span class="muto">${h(m.assegnato_a)}</span>` : ''}</td>
           <td class="muto">${m.nolo_al ? fmtData(m.nolo_al) : ''}</td>
           <td class="azioni"><button class="btn btn-piccolo" data-sposta="${m.id}">Sposta</button> <button class="btn btn-sec btn-piccolo" data-mod="${m.id}">Modifica</button> ${me.admin ? `<button class="btn btn-rosso btn-piccolo" data-del="${m.id}">Elimina</button>` : ''}</td></tr>`).join('')}
         </tbody></table></div>` : vuoto('Nessun mezzo. Importa le pratiche di nolo o registrane uno.');
@@ -1258,23 +1307,23 @@
   // Ricerca unica: articoli, mezzi e ubicazioni in un elenco da dito, tocchi e vai alla scheda.
   viste.cerca = async (cont, arg) => {
     cont.innerHTML = `<div class="vista-testa"><div><div class="sopratitolo">Trova</div><h2>Cerca</h2></div></div>
-      <div class="cerca-grande">${ICONE.cerca}<input id="q" placeholder="Articolo, mezzo, targa, cantiere..." autocomplete="off" autocapitalize="off" value="${h(arg ? decodeURIComponent(arg) : '')}"></div>
+      <div class="cerca-grande">${ICONE.cerca}<input id="q" placeholder="Articolo, mezzo, targa, cantiere: ti dice dove si trovano" autocomplete="off" autocapitalize="off" value="${h(arg ? decodeURIComponent(arg) : '')}"></div>
       <div id="esiti"></div>`;
     const inp = $('#q');
     const esiti = $('#esiti');
-    const riga = (cod, icona, titolo, sotto, destra) => `<li data-cod="${h(cod)}"><span class="icona-tipo">${icona}</span><div class="testo"><strong>${h(titolo)}</strong><span>${h(sotto)}</span></div>${destra ? `<div class="destra">${destra}</div>` : ''}${ICONE.freccia}</li>`;
+    const riga = (cod, icona, titolo, sotto, destra, extra) => `<li data-cod="${h(cod)}"><span class="icona-tipo">${icona}</span><div class="testo"><strong>${h(titolo)}</strong><span>${h(sotto)}</span>${extra || ''}</div>${destra ? `<div class="destra">${destra}</div>` : ''}${ICONE.freccia}</li>`;
     const carica = async () => {
       const q = inp.value.trim();
       if (q.length < 2) { esiti.innerHTML = '<p class="muto">Scrivi almeno due lettere: descrizione, codice, targa, matricola o nome del cantiere.</p>'; return; }
       esiti.innerHTML = skeleton(4);
       const ql = q.toLowerCase();
-      const [arts, mezzi, ubi] = await Promise.all([api(`/api/articoli?q=${encodeURIComponent(q)}`), api(`/api/mezzi?q=${encodeURIComponent(q)}`), ubicazioni()]);
+      const [arts, mezzi, ubi] = await Promise.all([api(`/api/articoli?q=${encodeURIComponent(q)}&dove=1`), api(`/api/mezzi?q=${encodeURIComponent(q)}`), ubicazioni()]);
       const u = ubi.filter((x) => [x.nome, x.codice, x.commessa, x.indirizzo].some((v) => v && String(v).toLowerCase().includes(ql)));
       if (inp.value.trim() !== q) return;
       if (!arts.length && !mezzi.length && !u.length) { esiti.innerHTML = vuoto(`Niente per "${q}"`); return; }
       esiti.innerHTML = `<div class="card">
-        ${arts.length ? `<div class="cerca-sezione">Articoli (${arts.length})</div><ul class="elenco">${arts.slice(0, 30).map((a) => riga(a.codice, ICONE.box, a.descrizione, [a.codice, a.categoria, a.fornitore].filter(Boolean).join(' · '), a.totale != null ? `${fmtN(a.totale)}<small>${h(a.um)}</small>` : '')).join('')}</ul>` : ''}
-        ${mezzi.length ? `<div class="cerca-sezione">Mezzi (${mezzi.length})</div><ul class="elenco">${mezzi.slice(0, 30).map((m) => riga(m.codice, m.foto_id ? `<img src="${BASE}/api/mezzi/${m.id}/foto/${m.foto_id}?dim=min" alt="">` : ICONE.truck, [m.tipo_mezzo, m.marca, m.modello].filter(Boolean).join(' '), [m.targa, m.ubicazione, m.assegnato_a ? 'in uso da ' + m.assegnato_a : ''].filter(Boolean).join(' · '), badgeStato(m.stato))).join('')}</ul>` : ''}
+        ${arts.length ? `<div class="cerca-sezione">Articoli (${arts.length}) · dove si trovano, in tutti i magazzini</div><ul class="elenco">${arts.slice(0, 30).map((a) => riga(a.codice, ICONE.box, a.descrizione, [a.codice, a.categoria, a.fornitore].filter(Boolean).join(' · '), a.totale != null ? `${fmtN(a.totale)}<small>${h(a.um)} in tutto</small>` : '', doveArticolo(a.dove, a.um))).join('')}</ul>` : ''}
+        ${mezzi.length ? `<div class="cerca-sezione">Mezzi (${mezzi.length}) · dove sono e se sono liberi</div>${mezzi.length > 1 ? riepilogoMezzi(mezzi) : ''}<ul class="elenco">${mezzi.slice(0, 30).map((m) => riga(m.codice, m.foto_id ? `<img src="${BASE}/api/mezzi/${m.id}/foto/${m.foto_id}?dim=min" alt="">` : ICONE.truck, [m.tipo_mezzo, m.marca, m.modello].filter(Boolean).join(' '), [m.codice, m.targa, m.proprieta === 'nolo' ? 'nolo ' + (m.ditta || '') : ''].filter(Boolean).join(' · '), badgeStato(m.stato), `<div class="dove-riga">${doveMezzo(m)}</div>`)).join('')}</ul>` : ''}
         ${u.length ? `<div class="cerca-sezione">Ubicazioni (${u.length})</div><ul class="elenco">${u.slice(0, 30).map((x) => riga(x.codice, ICONE.pin, x.nome, [ETICH_TIPO_UBI[x.tipo] || x.tipo, x.commessa, x.indirizzo].filter(Boolean).join(' · '))).join('')}</ul>` : ''}
       </div>`;
       esiti.querySelectorAll('[data-cod]').forEach((li) => { li.onclick = () => { location.hash = '#scansione/' + li.dataset.cod; }; });
