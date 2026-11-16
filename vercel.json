@@ -15,7 +15,7 @@
   },
   "rewrites": [
     {
-      "source": "/((?!assets/|lib/|static/|css/|js/|guscio/|favicon|cosedil|admin\\.css|admin\\.js|magazzino/static/).*)",
+      "source": "/((?!assets/|lib/|static/|css/|js/|guscio/barra\\.js|favicon|cosedil|admin\\.css|admin\\.js|magazzino/static/).*)",
       "destination": "/api/index"
     }
   ],
