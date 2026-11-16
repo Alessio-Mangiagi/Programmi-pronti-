@@ -29,7 +29,7 @@ const linkTesto: React.CSSProperties = {
 };
 
 export const Login = ({ onSuccess }: LoginProps) => {
-  const [modo, setModo] = useState<'accedi' | 'richiedi'>('accedi');
+  const [modo, setModo] = useState<'accedi' | 'account' | 'password'>('accedi');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -59,7 +59,7 @@ export const Login = ({ onSuccess }: LoginProps) => {
     }
   };
 
-  if (modo === 'richiedi') return <RichiestaAccount onIndietro={() => setModo('accedi')} />;
+  if (modo !== 'accedi') return <Richiesta tipo={modo} onIndietro={() => setModo('accedi')} />;
 
   // Login centrato (deroga esplicita del design system Cosedil per pagine login/errore)
   return (
@@ -144,9 +144,11 @@ export const Login = ({ onSuccess }: LoginProps) => {
           {loading ? 'Accesso…' : 'Accedi'}
         </button>
 
-        <p style={{ fontSize: 13, color: '#434549', margin: '18px 0 0', textAlign: 'center' }}>
+        <p style={{ fontSize: 13, color: '#434549', margin: '18px 0 0', textAlign: 'center', lineHeight: 1.9 }}>
+          <button type="button" style={linkTesto} onClick={() => setModo('password')}>Password dimenticata?</button>
+          <br />
           Non hai un account?{' '}
-          <button type="button" style={linkTesto} onClick={() => setModo('richiedi')}>Richiedilo</button>
+          <button type="button" style={linkTesto} onClick={() => setModo('account')}>Richiedilo</button>
         </p>
 
         <p style={{
@@ -161,11 +163,33 @@ export const Login = ({ onSuccess }: LoginProps) => {
 };
 
 /**
- * Richiesta di account (16/11/2026): l'amministratore riceve un'email e approva o rifiuta. La password
- * scelta qui vale dal momento dell'approvazione; le commesse le assegna l'amministratore (l'elenco non si
- * mostra a chi non ha ancora un account).
+ * Richieste all'amministratore (16/11/2026), che riceve un'email e approva o rifiuta:
+ *  - account: chi non ha un account lo chiede; le commesse le assegna l'amministratore (l'elenco non si
+ *    mostra a chi non ha ancora un account);
+ *  - password: chi l'ha dimenticata ne sceglie una nuova; fino all'approvazione vale la vecchia.
+ * La password scelta qui vale dal momento dell'approvazione.
  */
-const RichiestaAccount = ({ onIndietro }: { onIndietro: () => void }) => {
+const TESTI = {
+  account: {
+    titolo: 'Richiedi un account',
+    intro: 'La richiesta arriva all’amministratore. Quando la approva entri con il nome utente e la password che scegli qui.',
+    url: '/auth/richiesta',
+    password: 'Password',
+    nota: 'Per cosa ti serve',
+    esempio: 'Es. capocantiere ad Augusta, commessa 208-148',
+  },
+  password: {
+    titolo: 'Password dimenticata',
+    intro: 'Scegli una nuova password: la richiesta arriva all’amministratore, che verifica che sia davvero tu. Quando la approva entri con la nuova; fino ad allora vale quella vecchia.',
+    url: '/auth/password-dimenticata',
+    password: 'Nuova password',
+    nota: 'Messaggio per l’amministratore',
+    esempio: 'Es. sono in cantiere, chiamami al 333…',
+  },
+} as const;
+
+const Richiesta = ({ tipo, onIndietro }: { tipo: 'account' | 'password'; onIndietro: () => void }) => {
+  const t = TESTI[tipo];
   const [dati, setDati] = useState({ nome: '', email: '', username: '', password: '', conferma: '', nota: '', sito: '' });
   const [errore, setErrore] = useState('');
   const [fatto, setFatto] = useState('');
@@ -179,7 +203,7 @@ const RichiestaAccount = ({ onIndietro }: { onIndietro: () => void }) => {
     setInvio(true);
     try {
       const { conferma: _conferma, ...corpo } = dati;
-      const r = await fetch('/auth/richiesta', {
+      const r = await fetch(t.url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
@@ -194,6 +218,16 @@ const RichiestaAccount = ({ onIndietro }: { onIndietro: () => void }) => {
       setInvio(false);
     }
   };
+
+  // per il nuovo account il nome si sceglie; per la password dimenticata è quello che si ha già
+  const campoUtente = (primo: boolean) => (
+    <>
+      <label style={etichetta} htmlFor="r-username">{primo ? 'Il tuo nome utente' : 'Nome utente'}</label>
+      <input id="r-username" style={{ ...campo, marginBottom: primo ? 16 : 4 }} value={dati.username} onChange={cambia('username')} required maxLength={64}
+        pattern="[A-Za-z0-9][A-Za-z0-9._@\-]{2,63}" placeholder="nome.cognome" autoComplete="username" autoFocus={primo} />
+      {!primo && <div style={{ fontSize: 12, color: '#6b6f75', marginBottom: 16 }}>Lettere, numeri e . _ @ - (es. mario.rossi)</div>}
+    </>
+  );
 
   if (fatto) {
     return (
@@ -214,33 +248,32 @@ const RichiestaAccount = ({ onIndietro }: { onIndietro: () => void }) => {
           Cosedil S.p.A.
         </div>
         <h1 style={{ fontFamily: "'Ubuntu','Segoe UI',sans-serif", fontWeight: 400, fontSize: 26, margin: '0 0 4px', color: '#212326', letterSpacing: '-0.01em' }}>
-          Richiedi un account
+          {t.titolo}
         </h1>
         <p style={{ fontSize: 13, color: '#434549', margin: '0 0 22px', lineHeight: 1.6 }}>
-          La richiesta arriva all’amministratore. Quando la approva entri con il nome utente e la password che scegli qui.
+          {t.intro}
         </p>
 
-        <label style={etichetta} htmlFor="r-nome">Nome e cognome</label>
-        <input id="r-nome" style={campo} value={dati.nome} onChange={cambia('nome')} required minLength={3} maxLength={80} autoComplete="name" autoFocus />
+        {tipo === 'password' && campoUtente(true)}
 
-        <label style={etichetta} htmlFor="r-email">Email</label>
+        <label style={etichetta} htmlFor="r-nome">Nome e cognome</label>
+        <input id="r-nome" style={campo} value={dati.nome} onChange={cambia('nome')} required minLength={3} maxLength={80} autoComplete="name" autoFocus={tipo === 'account'} />
+
+        <label style={etichetta} htmlFor="r-email">Email{tipo === 'password' && <span style={{ fontWeight: 400, color: '#6b6f75' }}> (quella che usi con l’azienda)</span>}</label>
         <input id="r-email" style={campo} type="email" value={dati.email} onChange={cambia('email')} required maxLength={200} autoComplete="email" />
 
-        <label style={etichetta} htmlFor="r-username">Nome utente</label>
-        <input id="r-username" style={{ ...campo, marginBottom: 4 }} value={dati.username} onChange={cambia('username')} required maxLength={64}
-          pattern="[A-Za-z0-9][A-Za-z0-9._@\-]{2,63}" placeholder="nome.cognome" autoComplete="username" />
-        <div style={{ fontSize: 12, color: '#6b6f75', marginBottom: 16 }}>Lettere, numeri e . _ @ - (es. mario.rossi)</div>
+        {tipo === 'account' && campoUtente(false)}
 
-        <label style={etichetta} htmlFor="r-password">Password</label>
+        <label style={etichetta} htmlFor="r-password">{t.password}</label>
         <input id="r-password" style={{ ...campo, marginBottom: 4 }} type="password" value={dati.password} onChange={cambia('password')} required minLength={10} maxLength={200} autoComplete="new-password" />
         <div style={{ fontSize: 12, color: '#6b6f75', marginBottom: 16 }}>Almeno 10 caratteri, non solo cifre, senza il nome utente</div>
 
         <label style={etichetta} htmlFor="r-conferma">Ripeti la password</label>
         <input id="r-conferma" style={campo} type="password" value={dati.conferma} onChange={cambia('conferma')} required minLength={10} maxLength={200} autoComplete="new-password" />
 
-        <label style={etichetta} htmlFor="r-nota">Per cosa ti serve <span style={{ fontWeight: 400, color: '#6b6f75' }}>(facoltativo)</span></label>
+        <label style={etichetta} htmlFor="r-nota">{t.nota} <span style={{ fontWeight: 400, color: '#6b6f75' }}>(facoltativo)</span></label>
         <textarea id="r-nota" style={{ ...campo, minHeight: 70, resize: 'vertical', fontFamily: 'inherit' }} value={dati.nota} onChange={cambia('nota')} maxLength={500}
-          placeholder="Es. capocantiere ad Augusta, commessa 208-148" />
+          placeholder={t.esempio} />
 
         {/* campo trappola contro i programmi automatici: nascosto alle persone e ai lettori di schermo */}
         <div aria-hidden="true" style={{ position: 'absolute', left: '-10000px', width: 1, height: 1, overflow: 'hidden' }}>
@@ -258,7 +291,7 @@ const RichiestaAccount = ({ onIndietro }: { onIndietro: () => void }) => {
         </button>
 
         <p style={{ fontSize: 13, color: '#434549', margin: '18px 0 0', textAlign: 'center' }}>
-          Hai già un account? <button type="button" style={linkTesto} onClick={onIndietro}>Accedi</button>
+          {tipo === 'password' ? 'Ti è tornata in mente?' : 'Hai già un account?'} <button type="button" style={linkTesto} onClick={onIndietro}>Accedi</button>
         </p>
       </form>
     </div>

@@ -31,6 +31,9 @@ fieldset { border: 1px solid var(--bordo); border-radius: 6px; padding: .6rem .9
 legend { font-family: 'Inter', sans-serif; font-weight: 600; font-size: .8rem; color: var(--grigio); padding: 0 .3rem; }
 .spunte { display: flex; flex-wrap: wrap; gap: .4rem 1rem; }
 .spunte label { flex-direction: row; align-items: center; font-weight: 400; font-family: 'Open Sans', sans-serif; font-size: .85rem; color: var(--testo); }
+/* casella da spuntare con il testo accanto (es. "Ho verificato che è il titolare") */
+label.spunta { flex-direction: row; align-items: center; gap: .55rem; font-size: .85rem; color: var(--testo); margin-top: .4rem; }
+input[type="checkbox"] { width: 1.05rem; height: 1.05rem; padding: 0; margin: 0; flex: none; accent-color: var(--blu); }
 .azioni { display: flex; gap: .5rem; justify-content: flex-end; flex-wrap: wrap; }
 .btn { font-family: 'Ubuntu', sans-serif; text-transform: uppercase; letter-spacing: .05em; font-size: .75rem; background: var(--blu); color: #fff; border: 1px solid var(--blu); border-radius: 4px; padding: .55rem 1.1rem; cursor: pointer; }
 .btn:hover { background: #0e5594; }

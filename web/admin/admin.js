@@ -68,13 +68,14 @@
     $('#righe-account').innerHTML = righe.map((u) => {
       const sono = io && u.id === io.id;
       return `<tr class="${u.attivo ? '' : 'spento'}">
-        <td><b>${h(u.nome)}</b><br><span class="muto">${h(u.username)}</span>${u.creatoDa ? `<br><span class="muto">creato da ${h(u.creatoDa)}</span>` : ''}</td>
+        <td><b>${h(u.nome)}</b><br><span class="muto">${h(u.username)}${u.email ? ` · ${h(u.email)}` : ''}</span>${u.creatoDa ? `<br><span class="muto">creato da ${h(u.creatoDa)}</span>` : ''}</td>
         <td>${u.ruolo === 'admin' ? '<span class="badge blu">Amministratore</span>' : 'Utente'}</td>
         <td>${u.attivo ? '<span class="badge verde">Attivo</span>' : '<span class="badge rosso">Disattivato</span>'}${u.deveCambiare ? '<br><span class="badge ambra">password da scegliere</span>' : ''}</td>
         <td>${u.ruolo === 'admin' ? '<span class="muto">tutte</span>' : u.commesse.length ? u.commesse.map((c) => `<span class="badge">${h(c)}</span>`).join('') : '<span class="muto">nessuna</span>'}</td>
         <td class="muto">${quando(u.ultimoAccesso)}</td>
         <td class="az">${sono ? '<span class="muto">sei tu</span>' : `
           <button class="btn sec piccolo" data-az="commesse" data-id="${u.id}">Commesse</button>
+          <button class="btn sec piccolo" data-az="email" data-id="${u.id}">Email</button>
           <button class="btn sec piccolo" data-az="password" data-id="${u.id}">Password</button>
           <button class="btn sec piccolo" data-az="ruolo" data-id="${u.id}">${u.ruolo === 'admin' ? 'Rendi utente' : 'Rendi admin'}</button>
           <button class="btn sec piccolo" data-az="attivo" data-id="${u.id}">${u.attivo ? 'Disattiva' : 'Riattiva'}</button>
@@ -91,6 +92,10 @@
       if (b.dataset.az === 'commesse') {
         finestra(`Commesse di ${u.nome}`, `<p class="muto">${u.ruolo === 'admin' ? 'È amministratore: vede comunque tutte le commesse.' : 'Le commesse in cui può lavorare (DDT e cantieri del magazzino).'}</p><div class="spunte">${spunteCommesse(u.commesse, 'c')}</div>`,
           async (box) => { await api(`/admin/api/users/${u.id}`, { method: 'PUT', body: { commesse: spuntate(box, 'c') } }); toast('Commesse aggiornate'); await caricaAccount(); return true; });
+      } else if (b.dataset.az === 'email') {
+        finestra(`Email di ${u.nome}`, `<label>Email<input name="email" type="email" maxlength="200" value="${h(u.email || '')}"></label>
+          <p class="muto">Se chiede una nuova password con «Password dimenticata?», la confronti con questa e l’esito gli arriva qui (non all’indirizzo scritto nella richiesta). Vuota = nessuna email.</p>`,
+          async (box) => { await api(`/admin/api/users/${u.id}`, { method: 'PUT', body: { email: box.querySelector('[name="email"]').value } }); toast('Email aggiornata'); await caricaAccount(); return true; });
       } else if (b.dataset.az === 'password') {
         finestra(`Nuova password per ${u.nome}`, `<label>Password (vuota = temporanea generata)<input name="pw" type="text" minlength="10" maxlength="200"></label>
           <p class="muto">Le sessioni aperte di ${h(u.username)} si chiudono e al prossimo accesso sceglierà una password sua.</p>`,
@@ -122,7 +127,7 @@
   $('#f-nuovo').addEventListener('submit', async (e) => {
     e.preventDefault();
     const f = e.target;
-    const corpo = { nome: f.nome.value.trim(), username: f.username.value.trim(), ruolo: f.ruolo.value, password: f.password.value.trim(), commesse: spuntate(f, 'nc') };
+    const corpo = { nome: f.nome.value.trim(), email: f.email.value.trim(), username: f.username.value.trim(), ruolo: f.ruolo.value, password: f.password.value.trim(), commesse: spuntate(f, 'nc') };
     try {
       const r = await api('/admin/api/users', { method: 'POST', body: corpo });
       f.reset();
@@ -139,38 +144,72 @@
     b.textContent = n;
     b.hidden = !n;
   }
+  const TIPO = (x) => (x.tipo === 'password' ? '<span class="badge ambra">Password dimenticata</span>' : '<span class="badge blu">Nuovo account</span>');
+  /** Password dimenticata: i dati registrati sull'account accanto a quelli scritti da chi chiede, differenze in rosso. */
+  function confronto(x) {
+    const a = x.account;
+    if (!a) return '<span class="badge rosso">L’account non esiste più</span>';
+    const diverso = (v, w) => String(v || '').trim().toLowerCase() !== String(w || '').trim().toLowerCase();
+    const avvisi = [
+      a.ruolo === 'admin' ? 'È un AMMINISTRATORE' : '',
+      !a.attivo ? 'Account disattivato' : '',
+      a.email && diverso(a.email, x.email) ? 'L’email non è quella registrata' : '',
+      diverso(a.nome, x.nome) ? 'Il nome non è quello registrato' : '',
+    ].filter(Boolean);
+    return `<span class="muto">Sull’account:</span> <b>${h(a.nome)}</b>${a.email ? ` · ${h(a.email)}` : ' · <span class="muto">nessuna email registrata</span>'}<br>
+      <span class="muto">Nella richiesta:</span> <b>${h(x.nome)}</b> · ${h(x.email)}${avvisi.length ? `<br>${avvisi.map((v) => `<span class="badge rosso">${h(v)}</span>`).join(' ')}` : ''}`;
+  }
   async function caricaRichieste() {
     const r = await api('/admin/api/richieste');
     richieste = r.inAttesa;
     badgeRichieste(richieste.length);
-    $('#nota-posta').textContent = r.postaAttiva
-      ? 'Ogni nuova richiesta ti arriva anche per email. Approvando scegli le commesse: la persona entra con la password che ha scelto lei.'
-      : 'Email non configurate (RESEND_API_KEY e ADMIN_EMAIL su Vercel): le richieste arrivano solo qui. Approvando scegli le commesse: la persona entra con la password che ha scelto lei.';
+    $('#nota-posta').textContent = (r.postaAttiva
+      ? 'Ogni nuova richiesta ti arriva anche per email. '
+      : 'Email non configurate (RESEND_API_KEY e ADMIN_EMAIL su Vercel): le richieste arrivano solo qui. ')
+      + 'Nuovo account: approvando scegli le commesse e la persona entra con la password che ha scelto. Password dimenticata: prima di approvare verifica che sia davvero il titolare (per esempio per telefono).';
     $('#righe-richieste').innerHTML = richieste.map((x) => `<tr>
       <td class="muto" style="white-space:nowrap">${quando(x.creatoIl)}</td>
-      <td><b>${h(x.nome)}</b><br><span class="muto">${h(x.email)}</span></td>
+      <td>${TIPO(x)}</td>
+      <td>${x.tipo === 'password' ? confronto(x) : `<b>${h(x.nome)}</b><br><span class="muto">${h(x.email)}</span>`}</td>
       <td>${h(x.username)}</td>
       <td>${h(x.nota || '')}</td>
       <td class="muto">${h(x.ip || '')}</td>
       <td class="az"><button class="btn piccolo" data-richiesta="approva" data-id="${h(x.id)}">Approva</button>
         <button class="btn rosso piccolo" data-richiesta="rifiuta" data-id="${h(x.id)}">Rifiuta</button></td></tr>`).join('')
-      || '<tr><td colspan="6" class="muto">Nessuna richiesta in attesa.</td></tr>';
+      || '<tr><td colspan="7" class="muto">Nessuna richiesta in attesa.</td></tr>';
     $('#righe-decise').innerHTML = r.decise.map((x) => `<tr>
       <td class="muto" style="white-space:nowrap">${quando(x.decisoIl)}</td>
+      <td>${TIPO(x)}</td>
       <td>${h(x.nome)} <span class="muto">${h(x.email)}</span></td>
       <td>${h(x.username)}</td>
       <td>${x.stato === 'approvata' ? '<span class="badge verde">Approvata</span>' : `<span class="badge rosso">Rifiutata</span>${x.motivo ? ` <span class="muto">${h(x.motivo)}</span>` : ''}`}</td>
       <td>${h(x.decisoDa || '')}</td></tr>`).join('')
-      || '<tr><td colspan="5" class="muto">Ancora nessuna.</td></tr>';
+      || '<tr><td colspan="6" class="muto">Ancora nessuna.</td></tr>';
   }
   $('#righe-richieste').addEventListener('click', async (e) => {
     const b = e.target.closest('button[data-richiesta]');
     if (!b) return;
     const x = richieste.find((r) => r.id === b.dataset.id);
     if (!x) return;
-    const esito = (r, cosa) => toast(r.avvisato ? `${cosa}: ${x.nome} è stato avvisato per email` : `${cosa}. Avvisa tu ${x.nome}: l'email automatica alla persona non è partita`);
+    const pw = x.tipo === 'password';
+    const esito = (r, cosa) => toast(r.avvisato
+      ? `${cosa}: ${pw ? 'avviso inviato all’email registrata sull’account' : `${x.nome} è stato avvisato per email`}`
+      : `${cosa}. Avvisa tu ${x.nome}: l’email automatica alla persona non è partita`);
     try {
-      if (b.dataset.richiesta === 'approva') {
+      if (b.dataset.richiesta === 'approva' && pw) {
+        finestra(`Nuova password per ${x.username}`, `<div class="avviso">${confronto(x)}</div>
+          ${x.nota ? `<p class="muto">Messaggio: ${h(x.nota)}</p>` : ''}
+          <p>La password dell’account diventa quella scelta nella richiesta; le sessioni aperte si chiudono e il blocco dei tentativi si toglie.</p>
+          <p><b>Chi approvi entra nel suo account.</b> Verifica prima che sia davvero il titolare, per esempio con una telefonata.</p>
+          <label class="spunta"><input type="checkbox" name="verificato"> Ho verificato che la richiesta è del titolare dell’account</label>`,
+          async (box) => {
+            if (!box.querySelector('[name="verificato"]').checked) { toast('Prima conferma di aver verificato che è il titolare', true); return false; }
+            const r = await api(`/admin/api/richieste/${x.id}/approva`, { method: 'POST', body: {} });
+            esito(r, 'Password cambiata');
+            await caricaRichieste();
+            return true;
+          }, 'Cambia la password');
+      } else if (b.dataset.richiesta === 'approva') {
         if (!commesse.length) await caricaCommesse();
         finestra(`Approva ${x.nome}`, `<p>Nome utente <b>${h(x.username)}</b> · ${h(x.email)}</p>
           ${x.nota ? `<p class="muto">Nota: ${h(x.nota)}</p>` : ''}
@@ -183,7 +222,8 @@
             return true;
           }, 'Approva');
       } else {
-        finestra(`Rifiuta la richiesta di ${x.nome}`, `<label>Motivo <span class="muto">(facoltativo, lo legge la persona se l'email parte)</span><input name="motivo" maxlength="300"></label>`,
+        finestra(pw ? `Rifiuta la nuova password per ${x.username}` : `Rifiuta la richiesta di ${x.nome}`,
+          `${pw ? '<p class="muto">La password dell’account resta quella di prima.</p>' : ''}<label>Motivo <span class="muto">(facoltativo, lo legge ${pw ? 'il titolare dell’account' : 'la persona'} se l’email parte)</span><input name="motivo" maxlength="300"></label>`,
           async (box) => {
             const r = await api(`/admin/api/richieste/${x.id}/rifiuta`, { method: 'POST', body: { motivo: box.querySelector('[name="motivo"]').value } });
             esito(r, 'Richiesta rifiutata');
@@ -242,7 +282,7 @@
   // ------------------------------------------------------------------ registri
   const NOMI_AZIONI = { login: 'Accesso', logout: 'Uscita', login_fallito: 'Password sbagliata', login_bloccato: 'Accesso bloccato', login_disattivato: 'Accesso di un account disattivato',
     password_cambiata: 'Password cambiata', password_reimpostata: 'Password reimpostata', account_creato: 'Account creato', account_modificato: 'Account modificato',
-    account_eliminato: 'Account eliminato', richiesta_account: 'Richiesta di account', richiesta_approvata: 'Richiesta approvata', richiesta_rifiutata: 'Richiesta rifiutata', commessa_creata: 'Commessa creata', commessa_modificata: 'Commessa modificata', commessa_eliminata: 'Commessa eliminata',
+    account_eliminato: 'Account eliminato', richiesta_account: 'Richiesta di account', richiesta_approvata: 'Richiesta approvata', richiesta_rifiutata: 'Richiesta rifiutata', richiesta_password: 'Richiesta di nuova password', password_da_richiesta: 'Password cambiata su richiesta', richiesta_password_rifiutata: 'Richiesta di password rifiutata', commessa_creata: 'Commessa creata', commessa_modificata: 'Commessa modificata', commessa_eliminata: 'Commessa eliminata',
     commessa_scelta: 'Commessa scelta', ddt_salvato: 'DDT salvato', ddt_convalidato: 'Excel convalidato', prompt_salvato: 'Prompt salvato',
     movimento: 'Movimento', scansione: 'Scansione', crea: 'Creazione', modifica: 'Modifica', elimina: 'Eliminazione', disattiva: 'Disattivazione',
     sposta: 'Spostamento mezzo', importazione: 'Importazione', foto: 'Foto', elimina_foto: 'Foto eliminata', elimina_movimento: 'Movimento eliminato' };

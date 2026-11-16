@@ -40,6 +40,7 @@
         <p class="muto">Gli account li crei tu qui, oppure le persone li chiedono dalla pagina di accesso e tu approvi nella scheda Richieste. Lascia vuota la password e il programma ne genera una temporanea da comunicare; al primo accesso la persona ne sceglie una sua.</p>
         <form id="f-nuovo" class="griglia" autocomplete="off">
           <label>Nome e cognome<input name="nome" required maxlength="80" placeholder="Mario Rossi"></label>
+          <label>Email <span class="muto">(per verificarlo se chiede una nuova password)</span><input name="email" type="email" maxlength="200" placeholder="mario.rossi@impresa.it"></label>
           <label>Nome utente<input name="username" required maxlength="64" pattern="[A-Za-z0-9][A-Za-z0-9._@\-]{2,63}" placeholder="mario.rossi"></label>
           <label>Ruolo
             <select name="ruolo"><option value="utente">Utente</option><option value="admin">Amministratore</option></select>
@@ -58,13 +59,13 @@
 
     <section id="s-richieste" class="scheda" hidden>
       <div class="card">
-        <h2>Richieste di account in attesa</h2>
+        <h2>Richieste in attesa</h2>
         <p class="muto" id="nota-posta"></p>
-        <div class="tabella"><table><thead><tr><th>Quando</th><th>Persona</th><th>Nome utente</th><th>Nota</th><th>IP</th><th></th></tr></thead><tbody id="righe-richieste"></tbody></table></div>
+        <div class="tabella"><table><thead><tr><th>Quando</th><th>Tipo</th><th>Persona</th><th>Nome utente</th><th>Nota</th><th>IP</th><th></th></tr></thead><tbody id="righe-richieste"></tbody></table></div>
       </div>
       <div class="card">
         <h2>Ultime decise</h2>
-        <div class="tabella"><table><thead><tr><th>Decisa</th><th>Persona</th><th>Nome utente</th><th>Esito</th><th>Da</th></tr></thead><tbody id="righe-decise"></tbody></table></div>
+        <div class="tabella"><table><thead><tr><th>Decisa</th><th>Tipo</th><th>Persona</th><th>Nome utente</th><th>Esito</th><th>Da</th></tr></thead><tbody id="righe-decise"></tbody></table></div>
       </div>
     </section>
 
