@@ -24,6 +24,17 @@ password e scrive per cosa gli serve. Ti arriva un'email (se le email sono confi
 
 Se non aspettavi una richiesta, rifiutala: approvare è l'unico modo per entrare.
 
+### Password dimenticata
+
+Nella stessa scheda arrivano le richieste di **nuova password** (badge giallo). Vedi affiancati i dati
+registrati sull'account e quelli scritti da chi chiede: le differenze, e gli account amministratore, sono
+in rosso. **Chi approvi entra in quell'account**: prima di approvare verifica che sia davvero il titolare,
+per esempio con una telefonata. Approvando, la password diventa quella scelta e le sessioni aperte si
+chiudono; rifiutando resta quella di prima.
+
+Per questo conviene dare a ogni account la sua **email** (Admin → Account → Email, o nel modulo Nuovo
+account): è il riferimento per il confronto e l'indirizzo a cui va l'esito.
+
 ## Account: concedere le credenziali
 
 **Admin → Account → Nuovo account**: nome, nome utente, ruolo, commesse abilitate.

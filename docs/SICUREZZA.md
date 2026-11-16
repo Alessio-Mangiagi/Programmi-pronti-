@@ -64,3 +64,14 @@ dati di chi compila passati da escape nell'HTML delle email e oggetto su una rig
 falsi); approvazione solo da amministratore entrato, in transazione (due admin insieme: vince il primo);
 dopo il login si torna solo a pagine `/admin` (il parametro `dopo` non porta su altri siti). Coperto da
 7 test (`test/richieste.test.ts`).
+
+## Password dimenticata (aggiunta il 16/11/2026)
+
+Rischio: chiunque può chiedere una nuova password per il nome utente di un altro, scegliendola lui; se
+l'amministratore approva senza verificare, consegna l'account. Difese: dati registrati sull'account
+mostrati accanto a quelli della richiesta, differenze e account amministratore in rosso (anche
+nell'oggetto dell'email), spunta obbligatoria "ho verificato che è il titolare", vecchia password
+valida fino alla decisione, sessioni chiuse all'approvazione, esito all'email registrata e mai a quella
+scritta. La pagina risponde allo stesso modo per nomi esistenti e inesistenti (la password si cifra in
+entrambi i casi); resta una differenza di tempo quando parte l'email all'amministratore, accettata: i
+nomi utente (nome.cognome) non sono un segreto. Coperto da 6 test.

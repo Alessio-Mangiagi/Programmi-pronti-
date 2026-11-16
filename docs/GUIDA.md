@@ -10,6 +10,10 @@ di fila, da quel PC aspetti 15 minuti.
 In alto c'è la **commessa** in cui lavori. Se ne hai più di una, sceglila con **Cambia commessa**.
 Vedi solo le commesse che l'amministratore ti ha abilitato.
 
+Password dimenticata? Nella pagina di accesso **Password dimenticata?**: scrivi il tuo nome utente e
+una password nuova. L'amministratore verifica che sia davvero tu (può chiamarti) e la approva; fino ad
+allora vale quella vecchia.
+
 ## Leggere un DDT
 
 1. Nella scheda **Importa** clicca il tipo di documento (DDT calcestruzzo, inerti, fattura...):

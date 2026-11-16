@@ -20,7 +20,8 @@ concessi dall'amministratore.
 - **Accesso singolo**: un login per DDT e Magazzino. Gli account li crea l'amministratore (password
   temporanea, al primo accesso la persona ne sceglie una sua) oppure le persone li **chiedono** dalla
   pagina di accesso: all'amministratore arriva un'email, lui approva scegliendo le commesse o rifiuta.
-  Nessuno entra senza la sua approvazione. Ogni movimento, ogni DDT e ogni modifica portano l'account
+  Nessuno entra senza la sua approvazione. Chi ha dimenticato la password ne chiede una nuova allo
+  stesso modo (**Password dimenticata?**). Ogni movimento, ogni DDT e ogni modifica portano l'account
   che li ha fatti.
 
 Rispetto alla suite installata in ufficio **non ci sono**: elaborazione automatica da cartelle del
@@ -74,7 +75,7 @@ npm install
 npm run build          # pagine in public/
 cp .env.example .env   # e metti ADMIN_PASSWORD
 npm start              # http://127.0.0.1:3000, database PGlite in .dati-locali/ (si ferma con Ctrl+C)
-npm test               # 37 test: accesso singolo, DDT → Excel → magazzino, prelievi, permessi, demo
+npm test               # 44 test: accesso singolo, DDT → Excel → magazzino, prelievi, permessi, demo
 ```
 
 Con `DATABASE_URL` nel `.env` si lavora sul Postgres vero (anche quello di Neon). In locale non lanciare
@@ -121,6 +122,20 @@ Difese della pagina pubblica: massimo 3 richieste per PC ogni 15 minuti e 30 in 
 trappola contro i programmi automatici, l'elenco delle commesse mai mostrato a chi non ha un account,
 il link nelle email preso dall'indirizzo ufficiale e non dalla richiesta, approvazione solo da
 amministratore entrato.
+
+## Password dimenticata
+
+Nella pagina di accesso, **Password dimenticata?**: nome utente, nome, email, nuova password scelta.
+All'amministratore arriva un'email con i dati registrati sull'account accanto a quelli scritti da chi
+chiede (in evidenza se non coincidono o se l'account è di un amministratore). Approvando, la password
+diventa quella scelta, le sessioni aperte si chiudono e il blocco dei tentativi si toglie; fino alla
+decisione vale la vecchia. Il pannello chiede di spuntare "ho verificato che è il titolare".
+
+- La risposta è la stessa che il nome utente esista o no: la pagina non dice quali account ci sono. I
+  nomi inesistenti non generano email ma restano nel registro attività.
+- L'esito va all'email **registrata** sull'account (Admin → Account → Email), mai a quella scritta nella
+  richiesta: così il vero titolare si accorge di una richiesta che non ha fatto (serve il dominio
+  verificato su Resend, come per le richieste di account).
 
 ## Amministratore bloccato fuori
 
