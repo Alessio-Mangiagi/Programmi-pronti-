@@ -2,6 +2,7 @@
 // Un file per volta: PGlite occupa memoria e i test girano comunque in pochi secondi.
 import { defineConfig } from 'vitest/config';
 
+// Su Windows si lancia con `npm test` (scripts/test.mjs): da "c:\..." minuscolo Vitest 4 non parte.
 export default defineConfig({
   test: {
     include: ['test/**/*.test.ts'],

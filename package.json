@@ -15,7 +15,7 @@
     "crea-admin": "tsx scripts/crea-admin.ts",
     "demo": "tsx scripts/demo.ts",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run",
+    "test": "node scripts/test.mjs",
     "vercel-build": "node scripts/build.mjs"
   },
   "dependencies": {
@@ -43,7 +43,10 @@
     "tsx": "^4.20.0",
     "typescript": "^5.9.3",
     "vite": "^7.1.0",
-    "vitest": "^3.2.4",
+    "vitest": "^4.1.12",
     "zustand": "^4.5.0"
+  },
+  "overrides": {
+    "uuid": "^11.1.1"
   }
 }
