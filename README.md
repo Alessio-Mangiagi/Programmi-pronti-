@@ -51,9 +51,12 @@ nel browser (1600 px) prima dell'invio, perché una richiesta su Vercel non può
    progetto. Vercel aggiunge da solo `DATABASE_URL` / `POSTGRES_URL`. Le tabelle si creano al primo avvio.
 4. **Variabili** (*Settings → Environment Variables*), vedi `.env.example`:
    - `SESSION_SECRET`: 64 caratteri a caso;
-   - `ADMIN_USERNAME`, `ADMIN_PASSWORD`, `ADMIN_NOME`: il primo amministratore.
+   - `ADMIN_USERNAME`, `ADMIN_PASSWORD`, `ADMIN_NOME`: il primo amministratore. La password deve
+     rispettare le regole del programma (vedi Sicurezza): se è debole l'account non si crea e il log
+     della funzione dice perché.
 5. **Deploy**. Apri l'indirizzo, entra con l'amministratore, poi in **Admin**:
-   crea le **commesse** e gli **account** delle persone.
+   crea le **commesse** e gli **account** delle persone. Il database online parte vuoto e contiene solo
+   i dati reali: la demo non ci si può caricare.
 6. Dopo il primo accesso puoi togliere `ADMIN_PASSWORD` dalle variabili (l'account resta).
 
 La funzione ha `maxDuration` 60 s e 1 GB di memoria (`vercel.json`): bastano, perché la lettura del
@@ -66,28 +69,32 @@ npm install
 npm run build          # pagine in public/
 cp .env.example .env   # e metti ADMIN_PASSWORD
 npm start              # http://127.0.0.1:3000, database PGlite in .dati-locali/ (si ferma con Ctrl+C)
-npm test               # 25 test: accesso singolo, DDT → Excel → magazzino, prelievi, permessi, demo
+npm test               # 28 test: accesso singolo, DDT → Excel → magazzino, prelievi, permessi, demo
 ```
 
 Con `DATABASE_URL` nel `.env` si lavora sul Postgres vero (anche quello di Neon). In locale non lanciare
 due programmi insieme sulla stessa cartella `.dati-locali/` (ad esempio `npm run demo` col server acceso):
 PGlite regge un processo alla volta.
 
-## Dati di esempio per il cliente
+## Dati di esempio per il cliente (solo sul PC)
+
+Online esistono solo i dati reali. La demo si carica **solo nel database locale** del PC (PGlite in
+`.dati-locali/`), per mostrare il programma in ufficio con `npm start`:
 
 ```bash
-npm run demo                    # riempie un magazzino vuoto (si rifiuta se ci sono già dati)
-npm run demo -- --conta         # quante righe ci sono, senza toccare niente
-npm run demo -- --azzera        # svuota il magazzino e ricarica la demo (database locale)
-npm run demo -- --azzera --si   # idem sul Postgres di Neon: cancella il magazzino di tutti
-npm run demo -- --svuota --si   # toglie la demo senza ricaricarla, per partire sul serio
+npm run demo                # riempie un magazzino locale vuoto (si rifiuta se ci sono già dati)
+npm run demo -- --conta     # quante righe ci sono, senza toccare niente
+npm run demo -- --azzera    # svuota il magazzino locale e ricarica la demo
+npm run demo -- --svuota    # toglie la demo dal database locale
 ```
+
+Con `DATABASE_URL` / `POSTGRES_URL` impostata il comando si rifiuta, e la funzione stessa rifiuta ogni
+database che non sia quello locale (anche su Vercel): la demo non può finire online.
 
 Mette le tre commesse della demo della suite (101-003, C-2024-015, 102-011), cinque ubicazioni, 26
 articoli, 12 mezzi, 16 DDT nell'archivio (si vedono anche in Archivio e Fornitori) e sei settimane di
 trasferimenti, prelievi, rettifiche e un inventario, con quattro persone inventate nella colonna **Chi**.
-Account, commesse esistenti e accessi non si toccano; per vedere la demo un account deve avere le tre
-commesse abilitate. Per caricarla online basta lanciarla dal PC con `DATABASE_URL` di Neon nel `.env`.
+Per vedere la demo un account deve avere le tre commesse abilitate.
 
 ## Amministratore bloccato fuori
 
@@ -101,11 +108,18 @@ una temporanea stampata a schermo; chiude le sue sessioni e toglie il blocco dei
 
 ## Sicurezza
 
+Controllo del 16/11/2026: vedi [docs/SICUREZZA.md](docs/SICUREZZA.md).
+
 - Password con scrypt e sale; tempo di risposta uguale per account esistenti e no.
+- Password di almeno 10 caratteri, non solo cifre, almeno 4 caratteri diversi, senza il nome utente,
+  non tra le più usate. Vale per tutti, amministratore compreso.
 - 5 errori dallo stesso PC bloccano quel nome utente per 15 minuti, 30 errori bloccano il PC.
 - Cookie di sessione `HttpOnly`, `SameSite=Lax`, `Secure` su Vercel; nuovo id a ogni login.
 - Password cambiata, account disattivato o ruolo cambiato: le sessioni aperte si chiudono subito.
 - Scritture solo dalle pagine del programma (Content-Type JSON, Origin, Sec-Fetch-Site).
-- CSP senza JavaScript inline; dati delle commesse mai in cache.
-- Un utente vede e usa solo le commesse che l'amministratore gli ha abilitato.
+- CSP senza JavaScript inline; dai CDN solo le cartelle delle librerie usate; dati mai in cache.
+- **DDT**: un utente vede e usa solo le commesse che l'amministratore gli ha abilitato.
+- **Magazzino**: è unico per l'impresa, come nella suite: chi ha un account vede tutte le ubicazioni
+  (deposito e cantieri) e registra movimenti a proprio nome; eliminare e amministrare resta agli admin.
+- I prompt personalizzati li modifica o cancella solo chi li ha creati (o un amministratore).
 - Nessuno può togliersi da solo i privilegi né lasciare il programma senza amministratori.

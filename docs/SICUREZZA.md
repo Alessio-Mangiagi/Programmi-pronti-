@@ -1,0 +1,56 @@
+# Controllo di sicurezza — 16/11/2026
+
+Versione cloud di DDT e Magazzino, prima della messa online su Vercel + Neon.
+
+## Dati
+
+- **Online solo dati reali.** Il database online parte vuoto; i dati di esempio si caricano solo nel
+  database locale del PC. Doppio blocco: `npm run demo` si rifiuta con `DATABASE_URL` impostata, e la
+  funzione (`server/magazzino/demo.ts`, `soloLocale`) rifiuta ogni database che non sia PGlite o
+  qualunque esecuzione su Vercel. Coperto da un test.
+- Cancellati i dati di prova locali (`.dati-locali/`: database con la demo e di prova, cookie dei
+  test, log). Non erano nel repository (`.gitignore`) e non sarebbero andati online.
+- Nel codice pubblicato non ci sono dati di prova né credenziali; la password `Password-Admin-1` esiste
+  solo nella configurazione dei test, su un database in memoria.
+- Storia di git controllata: nessuna password, chiave o stringa di connessione in nessun commit.
+
+## Falle trovate e chiuse
+
+| # | Gravità | Cosa | Correzione |
+|---|---|---|---|
+| 1 | Alta | Un utente poteva **riscrivere il prompt personalizzato di un altro** (bastava mandarne l'id). I prompt li copiano tutti in Claude.ai: si poteva alterare cosa estraggono gli altri dai DDT. | Modifica solo per chi l'ha creato o un admin, come già per l'eliminazione (`server/rotte/ddt.ts`). Test. |
+| 2 | Media | **SheetJS 0.18.5** nel Lettore DDT: prototype pollution leggendo un Excel preparato (CVE-2023-30533) e ReDoS (CVE-2024-22363). La pagina legge i file WBS caricati dagli utenti. | Aggiornato a 0.20.3 dal sito ufficiale SheetJS (`web/ddt/lib/xlsx.full.min.js`). |
+| 3 | Media | **Password deboli accettate** (bastavano 8 caratteri: `10101010` passava) su un login esposto a internet. | Almeno 10 caratteri, non solo cifre, almeno 4 caratteri diversi, senza nome utente, non tra le più usate. Vale anche per `ADMIN_PASSWORD`. Test. |
+| 4 | Bassa | La **CSP permetteva script da tutto** cdnjs e jsdelivr: con un XSS si sarebbe potuto caricare un pacchetto qualsiasi. | Solo le cartelle delle librerie usate (html5-qrcode 2.3.8, tesseract.js 5.1.1 e il suo motore), percorsi di tesseract fissati. Provato nel browser: lettore codici e OCR targhe funzionano, un altro pacchetto è bloccato. |
+| 5 | Bassa | `uuid` 8 dentro exceljs (avviso moderato; il difetto riguarda v3/v5/v6 con buffer, exceljs usa solo v4: non sfruttabile). | Forzato uuid 11.1.1 (`overrides` in package.json). |
+| 6 | Solo sviluppo | vitest 3 / tinypool con avvisi critici: strumenti dei test, non vanno online. | vitest 4.1.12. `npm test` passa da `scripts/test.mjs` (Vitest 4 su Windows non parte da `c:\` minuscolo). |
+
+`npm audit`: 0 vulnerabilità, dipendenze di produzione e di sviluppo.
+
+## Controllato e in ordine
+
+- **Accesso**: account riletto dal database a ogni richiesta (disattivato o password cambiata = fuori
+  subito); nuovo id di sessione al login; cookie HttpOnly, SameSite=Lax, Secure; `SESSION_SECRET`
+  obbligatorio su Vercel; freno ai tentativi nel database; tempo di risposta uguale per account
+  inesistenti.
+- **Permessi**: ogni rotta ha il suo controllo (accesso, admin, commessa). Le rotte del DDT filtrano
+  sempre per la commessa della sessione, verificata come abilitata all'account: archivio, paniere,
+  progetti e convalide di un'altra commessa non sono raggiungibili.
+- **CSRF**: scritture solo con JSON, Origin dello stesso sito, Sec-Fetch-Site same-origin.
+- **SQL**: valori sempre come parametri; i nomi di colonna e tabella composti vengono da elenchi fissi.
+- **XSS**: le pagine passano ogni dato da `h()` / escape prima di scriverlo; React nel Lettore DDT;
+  nessun `dangerouslySetInnerHTML`; CSP senza script inline.
+- **Errori**: gli errori interni rispondono con un messaggio generico (il dettaglio va solo nel log).
+- **Upload**: foto dei mezzi verificate come JPEG e limitate (1,8 MB / 200 kB); corpo massimo 4 MB.
+- **Build pubblicato** (`public/`): nessuna source map, nessun segreto.
+- **Intestazioni**: CSP, HSTS, X-Frame-Options DENY, nosniff, Referrer-Policy anche sui file statici
+  serviti da Vercel (`vercel.json`).
+
+## Da sapere (scelte, non falle)
+
+- **Il Magazzino è unico per l'impresa**, come nella suite: chi ha un account vede tutte le ubicazioni
+  e i movimenti, non solo quelli delle sue commesse (eliminare e amministrare resta agli admin). Se
+  servisse limitarlo per commessa, è una modifica da decidere.
+- Dopo il primo accesso conviene togliere `ADMIN_PASSWORD` dalle variabili di Vercel.
+- I pannelli InCampo e SkyTower rimasti nel codice del Magazzino non sono raggiungibili da nessuna
+  pagina (codice morto, nessuna chiamata possibile).

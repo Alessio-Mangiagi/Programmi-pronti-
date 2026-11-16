@@ -18,6 +18,8 @@ non ne ha ancora uno (lo crea comunque il primo DDT salvato).
 
 - Lascia vuota la password: il programma ne genera una temporanea e te la mostra **una volta sola**.
   Comunicala a voce. Al primo accesso la persona ne sceglie una sua.
+- Le password valgono se hanno almeno 10 caratteri, non solo cifre, almeno 4 caratteri diversi, senza
+  il nome utente e non tra le più usate (vale anche per la tua).
 - **Utente**: lavora solo nelle commesse abilitate. **Amministratore**: vede tutte le commesse,
   l'archivio, i fornitori, questo pannello e l'area Amministrazione del magazzino.
 
@@ -41,13 +43,10 @@ Non puoi togliere i privilegi a te stesso, e deve restare sempre almeno un ammin
 Nel Magazzino, **Amministrazione** mostra chi ha fatto cosa nel periodo, chi è collegato adesso e
 chi sta usando i mezzi.
 
-## Dati di esempio
+## Solo dati reali
 
-Per mostrare il programma prima di usarlo davvero: `npm run demo` dal PC (con `DATABASE_URL` di Neon
-nel `.env` per caricarla online) riempie il magazzino vuoto con tre commesse, articoli, mezzi, DDT e sei
-settimane di movimenti. Poi abilita le commesse `101-003`, `C-2024-015` e `102-011` agli account che
-devono vederla. Prima di partire sul serio, `npm run demo -- --svuota --si` toglie la demo: il magazzino
-torna al solo deposito, i DDT della demo spariscono dall'archivio; account, commesse e accessi restano.
+Il programma online contiene solo i dati reali: parte vuoto e la demo non ci si può caricare. I dati di
+esempio per mostrarlo al cliente si caricano solo sul PC (`npm run demo`, vedi README).
 
 ## Password dimenticata dell'amministratore
 

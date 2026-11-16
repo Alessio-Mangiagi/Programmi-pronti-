@@ -9,7 +9,7 @@
  *   - "Lettore DDT" e "Magazzino" per passare da una sezione all'altra (stesso indirizzo, /magazzino/);
  *   - la commessa corrente e "Cambia commessa";
  *   - la finestra "In che commessa lavori?", che si apre da sola finché la commessa non è scelta: si
- *     sceglie UNA VOLTA all'ingresso e vale per tutta la sessione (DDT convertiti, SkyTower, carichi in
+ *     sceglie UNA VOLTA all'ingresso e vale per tutta la sessione (DDT convertiti, carichi in
  *     magazzino). Dati da /guscio/stato e /guscio/commesse, scelta con POST /guscio/commessa
  *     (src/routes/guscio.routes.ts). Dopo la scelta la pagina si ricarica, così le due sezioni
  *     ripartono con la commessa nuova.
@@ -178,7 +178,7 @@
     velo.innerHTML =
       '<div class="gb-finestra" role="dialog" aria-modal="true" aria-labelledby="gb-titolo">' +
       '<div class="gb-testa"><h2 id="gb-titolo">In che commessa lavori?</h2>' +
-      '<p>La scegli una volta: vale per i DDT che converti, per i documenti che vanno in SkyTower e per i carichi in magazzino. Puoi cambiarla dalla barra in alto' +
+      '<p>La scegli una volta: vale per i DDT che converti e per i carichi e i prelievi in magazzino. Puoi cambiarla dalla barra in alto' +
       (sezione === 'ddt' ? ' (la pagina si ricarica)' : '') + '.</p></div>' +
       '<input class="gb-cerca" type="search" placeholder="Cerca per codice, nome o cliente" aria-label="Cerca commessa">' +
       '<div class="gb-lista" role="radiogroup" aria-label="Commesse">Caricamento…</div>' +

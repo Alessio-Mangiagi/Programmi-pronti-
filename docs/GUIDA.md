@@ -3,7 +3,7 @@
 ## Entrare
 
 Le credenziali te le dà l'amministratore. La prima volta il programma chiede di scegliere una password
-tua (almeno 8 caratteri): quella ricevuta vale solo per il primo accesso. Se sbagli la password 5 volte
+tua (almeno 10 caratteri, non solo cifre): quella ricevuta vale solo per il primo accesso. Se sbagli la password 5 volte
 di fila, da quel PC aspetti 15 minuti.
 
 In alto c'è la **commessa** in cui lavori. Se ne hai più di una, sceglila con **Cambia commessa**.
