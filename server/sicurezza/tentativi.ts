@@ -35,6 +35,12 @@ export async function segnaErrore(d: Db, chiave: string, massimo: number): Promi
      WHERE chiave = $1 AND falliti >= $3`,
     [chiave, String(BLOCCO_MS), massimo]
   );
+  if (Math.random() < 0.05) await pulisci(d); // ogni tanto, non a ogni errore
+}
+
+/** Righe vecchie (contatori scaduti da più di un giorno): via, così la tabella non cresce con gli IP di passaggio. */
+export async function pulisci(d: Db): Promise<void> {
+  await d.esegui(`DELETE FROM tentativi WHERE aggiornato < now() - interval '1 day' AND (bloccato_fino IS NULL OR bloccato_fino < now())`);
 }
 
 export async function azzera(d: Db, chiavi: string[]): Promise<void> {

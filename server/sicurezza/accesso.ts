@@ -101,14 +101,15 @@ export function richiedeCommessa(req: Request, res: Response, next: NextFunction
 
 /**
  * Richieste che modificano qualcosa: solo dalle pagine del programma stesso. Il cookie è SameSite=Lax,
- * ma in più: Content-Type JSON o multipart (un form di un altro sito non può impostare JSON), Origin
- * uguale all'host se c'è, Sec-Fetch-Site same-origin (o assente, per i client che non lo mandano).
+ * ma in più: Content-Type solo JSON (un form di un altro sito non può impostarlo; nel cloud niente invii
+ * multipart, le foto arrivano in JSON), Origin uguale all'host se c'è, Sec-Fetch-Site same-origin (o
+ * assente, per i client che non lo mandano).
  */
 export function controlloOrigine(req: Request, res: Response, next: NextFunction): void {
   if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) return next();
   const ct = String(req.headers['content-type'] || '').toLowerCase();
   const corpoVuoto = !req.headers['content-length'] || req.headers['content-length'] === '0';
-  if (!corpoVuoto && !ct.startsWith('application/json') && !ct.startsWith('multipart/form-data')) {
+  if (!corpoVuoto && !ct.startsWith('application/json')) {
     res.status(415).json({ error: 'Richiesta rifiutata: corpo non JSON', errore: 'Richiesta rifiutata: corpo non JSON' });
     return;
   }
