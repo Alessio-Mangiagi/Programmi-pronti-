@@ -44,6 +44,13 @@ function Root() {
   };
 
   const entrato = async (u: User) => {
+    // arrivati dal link di un'email (es. /?dopo=/admin%23richieste): dopo il login si torna lì. Solo
+    // pagine del pannello admin, così il parametro non può mandare su un altro sito.
+    const dopo = new URLSearchParams(window.location.search).get('dopo') || '';
+    if (!u.mustChange && /^\/admin(#[a-z]+)?$/.test(dopo)) {
+      window.location.replace(dopo);
+      return;
+    }
     if (!u.mustChange) await statoCommessa();
     setUser(u);
     (window as unknown as { GuscioDdt?: { ricarica: () => void } }).GuscioDdt?.ricarica();

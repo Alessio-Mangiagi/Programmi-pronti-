@@ -16,7 +16,7 @@
     if (o.body !== undefined) { o.headers['Content-Type'] = 'application/json'; o.body = JSON.stringify(o.body); }
     const r = await fetch(url, o);
     const d = await r.json().catch(() => ({}));
-    if (r.status === 401) { location.href = '/'; throw new Error('Accesso richiesto'); }
+    if (r.status === 401) { location.href = '/?dopo=' + encodeURIComponent('/admin' + (/^#[a-z]+$/.test(location.hash) ? location.hash : '')); throw new Error('Accesso richiesto'); }
     if (!r.ok) throw new Error(d.error || d.errore || `Errore ${r.status}`);
     return d;
   }
@@ -132,6 +132,68 @@
     } catch (err) { $('#esito-nuovo').innerHTML = `<div class="avviso errore">${h(err.message)}</div>`; }
   });
 
+  // ------------------------------------------------------------------ richieste di account (16/11/2026)
+  let richieste = [];
+  function badgeRichieste(n) {
+    const b = $('#n-richieste');
+    b.textContent = n;
+    b.hidden = !n;
+  }
+  async function caricaRichieste() {
+    const r = await api('/admin/api/richieste');
+    richieste = r.inAttesa;
+    badgeRichieste(richieste.length);
+    $('#nota-posta').textContent = r.postaAttiva
+      ? 'Ogni nuova richiesta ti arriva anche per email. Approvando scegli le commesse: la persona entra con la password che ha scelto lei.'
+      : 'Email non configurate (RESEND_API_KEY e ADMIN_EMAIL su Vercel): le richieste arrivano solo qui. Approvando scegli le commesse: la persona entra con la password che ha scelto lei.';
+    $('#righe-richieste').innerHTML = richieste.map((x) => `<tr>
+      <td class="muto" style="white-space:nowrap">${quando(x.creatoIl)}</td>
+      <td><b>${h(x.nome)}</b><br><span class="muto">${h(x.email)}</span></td>
+      <td>${h(x.username)}</td>
+      <td>${h(x.nota || '')}</td>
+      <td class="muto">${h(x.ip || '')}</td>
+      <td class="az"><button class="btn piccolo" data-richiesta="approva" data-id="${h(x.id)}">Approva</button>
+        <button class="btn rosso piccolo" data-richiesta="rifiuta" data-id="${h(x.id)}">Rifiuta</button></td></tr>`).join('')
+      || '<tr><td colspan="6" class="muto">Nessuna richiesta in attesa.</td></tr>';
+    $('#righe-decise').innerHTML = r.decise.map((x) => `<tr>
+      <td class="muto" style="white-space:nowrap">${quando(x.decisoIl)}</td>
+      <td>${h(x.nome)} <span class="muto">${h(x.email)}</span></td>
+      <td>${h(x.username)}</td>
+      <td>${x.stato === 'approvata' ? '<span class="badge verde">Approvata</span>' : `<span class="badge rosso">Rifiutata</span>${x.motivo ? ` <span class="muto">${h(x.motivo)}</span>` : ''}`}</td>
+      <td>${h(x.decisoDa || '')}</td></tr>`).join('')
+      || '<tr><td colspan="5" class="muto">Ancora nessuna.</td></tr>';
+  }
+  $('#righe-richieste').addEventListener('click', async (e) => {
+    const b = e.target.closest('button[data-richiesta]');
+    if (!b) return;
+    const x = richieste.find((r) => r.id === b.dataset.id);
+    if (!x) return;
+    const esito = (r, cosa) => toast(r.avvisato ? `${cosa}: ${x.nome} è stato avvisato per email` : `${cosa}. Avvisa tu ${x.nome}: l'email automatica alla persona non è partita`);
+    try {
+      if (b.dataset.richiesta === 'approva') {
+        if (!commesse.length) await caricaCommesse();
+        finestra(`Approva ${x.nome}`, `<p>Nome utente <b>${h(x.username)}</b> · ${h(x.email)}</p>
+          ${x.nota ? `<p class="muto">Nota: ${h(x.nota)}</p>` : ''}
+          <p class="muto">Scegli le commesse in cui può lavorare. Entra subito con la password che ha scelto; il ruolo è Utente (puoi renderlo amministratore dopo, dalla scheda Account).</p>
+          <div class="spunte">${spunteCommesse([], 'rc')}</div>`,
+          async (box) => {
+            const r = await api(`/admin/api/richieste/${x.id}/approva`, { method: 'POST', body: { commesse: spuntate(box, 'rc') } });
+            esito(r, 'Account creato');
+            await caricaRichieste();
+            return true;
+          }, 'Approva');
+      } else {
+        finestra(`Rifiuta la richiesta di ${x.nome}`, `<label>Motivo <span class="muto">(facoltativo, lo legge la persona se l'email parte)</span><input name="motivo" maxlength="300"></label>`,
+          async (box) => {
+            const r = await api(`/admin/api/richieste/${x.id}/rifiuta`, { method: 'POST', body: { motivo: box.querySelector('[name="motivo"]').value } });
+            esito(r, 'Richiesta rifiutata');
+            await caricaRichieste();
+            return true;
+          }, 'Rifiuta');
+      }
+    } catch (err) { toast(err.message, true); }
+  });
+
   // ------------------------------------------------------------------ commesse
   async function caricaCommesse() {
     commesse = (await api('/admin/api/commesse')).commesse;
@@ -180,7 +242,7 @@
   // ------------------------------------------------------------------ registri
   const NOMI_AZIONI = { login: 'Accesso', logout: 'Uscita', login_fallito: 'Password sbagliata', login_bloccato: 'Accesso bloccato', login_disattivato: 'Accesso di un account disattivato',
     password_cambiata: 'Password cambiata', password_reimpostata: 'Password reimpostata', account_creato: 'Account creato', account_modificato: 'Account modificato',
-    account_eliminato: 'Account eliminato', commessa_creata: 'Commessa creata', commessa_modificata: 'Commessa modificata', commessa_eliminata: 'Commessa eliminata',
+    account_eliminato: 'Account eliminato', richiesta_account: 'Richiesta di account', richiesta_approvata: 'Richiesta approvata', richiesta_rifiutata: 'Richiesta rifiutata', commessa_creata: 'Commessa creata', commessa_modificata: 'Commessa modificata', commessa_eliminata: 'Commessa eliminata',
     commessa_scelta: 'Commessa scelta', ddt_salvato: 'DDT salvato', ddt_convalidato: 'Excel convalidato', prompt_salvato: 'Prompt salvato',
     movimento: 'Movimento', scansione: 'Scansione', crea: 'Creazione', modifica: 'Modifica', elimina: 'Eliminazione', disattiva: 'Disattivazione',
     sposta: 'Spostamento mezzo', importazione: 'Importazione', foto: 'Foto', elimina_foto: 'Foto eliminata', elimina_movimento: 'Movimento eliminato' };
@@ -213,13 +275,19 @@
   }
 
   // ------------------------------------------------------------------ schede e avvio
-  const CARICA = { account: async () => { await caricaCommesse(); await caricaAccount(); }, commesse: caricaCommesse, registro: caricaRegistro, convalide: caricaConvalide, accessi: caricaAccessi };
+  const CARICA = { account: async () => { await caricaCommesse(); await caricaAccount(); }, richieste: async () => { await caricaCommesse(); await caricaRichieste(); }, commesse: caricaCommesse, registro: caricaRegistro, convalide: caricaConvalide, accessi: caricaAccessi };
+  function apriScheda(nome) {
+    const b = document.querySelector(`.schede [data-scheda="${nome}"]`);
+    if (!b) return Promise.resolve();
+    document.querySelectorAll('.schede button').forEach((x) => x.classList.toggle('attiva', x === b));
+    document.querySelectorAll('.scheda').forEach((s) => { s.hidden = s.id !== `s-${nome}`; });
+    return CARICA[nome]();
+  }
   document.querySelector('.schede').addEventListener('click', (e) => {
     const b = e.target.closest('[data-scheda]');
     if (!b) return;
-    document.querySelectorAll('.schede button').forEach((x) => x.classList.toggle('attiva', x === b));
-    document.querySelectorAll('.scheda').forEach((s) => { s.hidden = s.id !== `s-${b.dataset.scheda}`; });
-    CARICA[b.dataset.scheda]().catch((err) => toast(err.message, true));
+    history.replaceState(null, '', b.dataset.scheda === 'account' ? location.pathname : `#${b.dataset.scheda}`);
+    apriScheda(b.dataset.scheda).catch((err) => toast(err.message, true));
   });
   $('#esci').addEventListener('click', async () => {
     await fetch('/auth/logout', { method: 'POST', credentials: 'include' }).catch(() => {});
@@ -233,7 +301,10 @@
       const utenti = (await api('/admin/api/users')).users;
       io = utenti.find((u) => u.username === me.username) || null;
       $('#io').textContent = `${me.displayName} · amministratore`;
-      await CARICA.account();
+      const scheda = location.hash.slice(1);
+      await apriScheda(CARICA[scheda] ? scheda : 'account');
+      // quante richieste aspettano: il numero accanto alla scheda, anche se si apre su Account
+      if (scheda !== 'richieste') api('/admin/api/richieste').then((r) => badgeRichieste(r.inAttesa.length)).catch(() => {});
     } catch (err) { toast(err.message, true); }
   })();
 })();

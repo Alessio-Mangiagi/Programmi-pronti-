@@ -27,6 +27,7 @@
   <main>
     <nav class="schede" role="tablist">
       <button type="button" role="tab" data-scheda="account" class="attiva">Account</button>
+      <button type="button" role="tab" data-scheda="richieste">Richieste <span id="n-richieste" class="badge ambra" hidden></span></button>
       <button type="button" role="tab" data-scheda="commesse">Commesse</button>
       <button type="button" role="tab" data-scheda="registro">Registro attività</button>
       <button type="button" role="tab" data-scheda="convalide">DDT convalidati</button>
@@ -36,7 +37,7 @@
     <section id="s-account" class="scheda">
       <div class="card">
         <h2>Nuovo account</h2>
-        <p class="muto">Solo tu crei gli account: nessuno si registra da solo. Lascia vuota la password e il programma ne genera una temporanea da comunicare; al primo accesso la persona ne sceglie una sua.</p>
+        <p class="muto">Gli account li crei tu qui, oppure le persone li chiedono dalla pagina di accesso e tu approvi nella scheda Richieste. Lascia vuota la password e il programma ne genera una temporanea da comunicare; al primo accesso la persona ne sceglie una sua.</p>
         <form id="f-nuovo" class="griglia" autocomplete="off">
           <label>Nome e cognome<input name="nome" required maxlength="80" placeholder="Mario Rossi"></label>
           <label>Nome utente<input name="username" required maxlength="64" pattern="[A-Za-z0-9][A-Za-z0-9._@\-]{2,63}" placeholder="mario.rossi"></label>
@@ -52,6 +53,18 @@
       <div class="card">
         <div class="testa-card"><h2>Account</h2><input id="cerca-account" type="search" placeholder="Cerca nome o utente"></div>
         <div class="tabella"><table><thead><tr><th>Persona</th><th>Ruolo</th><th>Stato</th><th>Commesse</th><th>Ultimo accesso</th><th></th></tr></thead><tbody id="righe-account"></tbody></table></div>
+      </div>
+    </section>
+
+    <section id="s-richieste" class="scheda" hidden>
+      <div class="card">
+        <h2>Richieste di account in attesa</h2>
+        <p class="muto" id="nota-posta"></p>
+        <div class="tabella"><table><thead><tr><th>Quando</th><th>Persona</th><th>Nome utente</th><th>Nota</th><th>IP</th><th></th></tr></thead><tbody id="righe-richieste"></tbody></table></div>
+      </div>
+      <div class="card">
+        <h2>Ultime decise</h2>
+        <div class="tabella"><table><thead><tr><th>Decisa</th><th>Persona</th><th>Nome utente</th><th>Esito</th><th>Da</th></tr></thead><tbody id="righe-decise"></tbody></table></div>
       </div>
     </section>
 
