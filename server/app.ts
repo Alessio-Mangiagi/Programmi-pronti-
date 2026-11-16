@@ -18,7 +18,17 @@ import rotteMagazzino from './magazzino/rotte';
 export const RADICE = path.resolve(__dirname, '..');
 export const PUBBLICA = path.join(RADICE, 'public');
 
-const CDN = ['https://cdnjs.cloudflare.com', 'https://cdn.jsdelivr.net'];
+// Dai CDN solo le cartelle delle librerie usate, non tutto il CDN: con un eventuale XSS non si potrebbe
+// caricare un pacchetto qualsiasi. Lettore di codici (html5-qrcode) e OCR delle targhe (tesseract.js, che
+// scarica worker e motore da jsdelivr: percorsi fissati in web/magazzino/static/js/targa.js).
+const CDN_SCRIPT = [
+  'https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/',
+  'https://cdnjs.cloudflare.com/ajax/libs/tesseract.js/5.1.1/',
+  'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/',
+  'https://cdn.jsdelivr.net/npm/tesseract.js-core@5.1.1/',
+];
+const CDN_WORKER = ['https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/'];
+const CDN_DATI = ['https://cdn.jsdelivr.net/npm/tesseract.js-core@5.1.1/', 'https://tessdata.projectnaptha.com'];
 
 export function creaApp() {
   const app = express();
@@ -31,13 +41,12 @@ export function creaApp() {
       contentSecurityPolicy: {
         directives: {
           defaultSrc: ["'self'"],
-          // il Magazzino carica dal CDN il lettore di codici (html5-qrcode) e l'OCR delle targhe (tesseract.js)
-          scriptSrc: ["'self'", "'wasm-unsafe-eval'", ...CDN],
-          workerSrc: ["'self'", 'blob:', ...CDN],
+          scriptSrc: ["'self'", "'wasm-unsafe-eval'", ...CDN_SCRIPT],
+          workerSrc: ["'self'", 'blob:', ...CDN_WORKER],
           styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
           fontSrc: ["'self'", 'data:', 'https://fonts.gstatic.com'],
           imgSrc: ["'self'", 'data:', 'blob:'],
-          connectSrc: ["'self'", ...CDN, 'https://tessdata.projectnaptha.com'],
+          connectSrc: ["'self'", ...CDN_DATI],
           mediaSrc: ["'self'", 'blob:'],
           objectSrc: ["'none'"],
           baseUri: ["'self'"],

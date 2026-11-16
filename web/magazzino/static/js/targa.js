@@ -113,6 +113,11 @@ window.Targa = (function () {
     await libreria();
     const canvas = await prepara(file);
     const worker = await window.Tesseract.createWorker('eng', 1, {
+      // percorsi fissati (non quelli predefiniti, che seguono la versione): la CSP del programma online
+      // permette da jsdelivr solo queste due cartelle, non tutto il CDN
+      workerPath: 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/worker.min.js',
+      corePath: 'https://cdn.jsdelivr.net/npm/tesseract.js-core@5.1.1/',
+      langPath: 'https://tessdata.projectnaptha.com/4.0.0',
       logger: (m) => { if (avanzamento && m.status === 'recognizing text') avanzamento(Math.round((m.progress || 0) * 100)); },
     });
     try {
