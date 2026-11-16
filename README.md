@@ -13,7 +13,8 @@ concessi dall'amministratore.
   resta archiviato nella commessa e **carica subito il magazzino**, a nome di chi l'ha salvato.
   Ci sono anche archivio, controllo dei doppioni, paniere (più estrazioni in un Excel), fornitori,
   WBS / SAL / KPI e il costruttore di prompt.
-- **Magazzino**: giacenze per ubicazione, movimenti (carico, scarico, trasferimento, rettifica,
+- **Magazzino**: ricerca con **archivio condiviso** (per ogni articolo in quali magazzini e cantieri si
+  trova e quanto; per ogni mezzo dove sta e se è libero), giacenze per ubicazione, movimenti (carico, scarico, trasferimento, rettifica,
   inventario), **prelievo del materiale usato** da un selettore, mezzi propri e a nolo con foto e
   storico, scansione di codici a barre e QR, etichette da stampare, grafici dei flussi, registro di
   chi ha fatto cosa.
@@ -75,7 +76,7 @@ npm install
 npm run build          # pagine in public/
 cp .env.example .env   # e metti ADMIN_PASSWORD
 npm start              # http://127.0.0.1:3000, database PGlite in .dati-locali/ (si ferma con Ctrl+C)
-npm test               # 44 test: accesso singolo, DDT → Excel → magazzino, prelievi, permessi, demo
+npm test               # 45 test: accesso singolo, DDT → Excel → magazzino, prelievi, permessi, demo
 ```
 
 Con `DATABASE_URL` nel `.env` si lavora sul Postgres vero (anche quello di Neon). In locale non lanciare

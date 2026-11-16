@@ -36,9 +36,14 @@ Apri **Magazzino** dalla barra in alto.
 - **Prelievo**: togli dal cantiere il materiale usato. Scegli l'ubicazione, tocca gli articoli (o
   scansiona il codice), correggi le quantità, scrivi la causale e **Registra prelievo**. Ogni riga
   diventa uno scarico a tuo nome.
+- **Cerca**: scrivi un materiale, un mezzo o una targa. Per ogni articolo vedi **dove si trova e quanto**,
+  in tutti i magazzini e cantieri (anche di altre commesse; il tuo cantiere è in verde con «qui»); per
+  ogni mezzo dove sta e se è **libero**. Cercando un tipo di mezzo (es. «escavatore») vedi subito quanti
+  ce ne sono e quali sono liberi.
 - **Scansione**: inquadra codice a barre o QR di articoli, mezzi e ubicazioni.
 - **Giacenze** e **Movimenti**: cosa c'è e dove, e chi ha mosso cosa (colonna **Chi**).
-- **Mezzi**: dove sono, chi li usa, foto e storico degli spostamenti.
+- **Mezzi**: in alto il riquadro **Dove sono**: per ogni tipo di mezzo quanti ce ne sono, quali sono liberi
+  e dove. Sotto l'elenco con chi li usa, foto e storico degli spostamenti.
 - **Etichette**: fogli A4 con codice a barre e QR da stampare.
 
 Sul telefono la pagina si adatta e si può aggiungere alla schermata Home.
