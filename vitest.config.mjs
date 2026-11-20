@@ -7,8 +7,10 @@ export default defineConfig({
   test: {
     include: ['test/**/*.test.ts'],
     environment: 'node',
-    // con "forks" su Windows il processo di PGlite chiude il canale prima della fine: i thread vanno
-    pool: 'threads',
+    // Un processo per file: ogni file apre il suo PGlite (Postgres in WebAssembly) e la memoria si libera
+    // del tutto alla fine. Con "threads" la memoria WebAssembly si accumulava fra i file e V8 andava in
+    // errore fatale a intermittenza (20/11/2026, dal settimo file di test).
+    pool: 'forks',
     fileParallelism: false,
     testTimeout: 30000,
     hookTimeout: 60000,
