@@ -1,0 +1,25 @@
+# Controllo a ogni push e pull request: tipi, test, build. Su Vercel gli stessi test girano dentro la
+# build (vercel.json → buildCommand): se falliscono il sito resta alla versione precedente.
+name: Verifica
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verifica:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run verifica
+      - run: npm run build

@@ -16,6 +16,7 @@
     "demo": "tsx scripts/demo.ts",
     "typecheck": "tsc --noEmit",
     "test": "node scripts/test.mjs",
+    "verifica": "tsc --noEmit && node scripts/test.mjs",
     "vercel-build": "node scripts/build.mjs"
   },
   "dependencies": {

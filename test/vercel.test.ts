@@ -46,3 +46,17 @@ describe('vercel.json', () => {
     }
   });
 });
+
+describe('i test non toccano il database vero', () => {
+  it('con DATABASE_URL impostata, sotto i test il database si rifiuta di collegarsi', async () => {
+    const { db, _azzeraDb } = await import('../server/db/index');
+    await _azzeraDb();
+    process.env.DATABASE_URL = 'postgres://utente:segreto@finto.neon.tech/db';
+    try {
+      await expect(db()).rejects.toThrow(/non toccare il database vero/);
+    } finally {
+      process.env.DATABASE_URL = '';
+      await _azzeraDb();
+    }
+  });
+});

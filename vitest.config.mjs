@@ -13,6 +13,16 @@ export default defineConfig({
     testTimeout: 30000,
     hookTimeout: 60000,
     env: {
+      // Nella build di Vercel (dove girano i test prima di pubblicare) ci sono le variabili di produzione:
+      // si spengono qui, così i test non toccano Neon, non mandano email vere e non si credono online.
+      DATABASE_URL: '',
+      POSTGRES_URL: '',
+      RESEND_API_KEY: '',
+      ADMIN_EMAIL: '',
+      APP_URL: '',
+      VERCEL: '',
+      VERCEL_URL: '',
+      VERCEL_PROJECT_PRODUCTION_URL: '',
       DB_MEMORIA: '1',
       SESSION_SECRET: 'segreto-dei-test-lungo-almeno-trentadue-caratteri',
       ADMIN_USERNAME: 'a.mangiagi',

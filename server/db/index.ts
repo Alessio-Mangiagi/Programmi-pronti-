@@ -142,6 +142,10 @@ export function db(): Promise<Db> {
   if (!promessa) {
     promessa = (async () => {
       const url = (process.env.DATABASE_URL || process.env.POSTGRES_URL || '').trim();
+      // i test non toccano mai un database vero: nella build di Vercel le variabili di produzione ci sono
+      if (url && (process.env.VITEST || process.env.DB_MEMORIA === '1')) {
+        throw new Error('Test o database in memoria con DATABASE_URL impostata: rifiutato per non toccare il database vero');
+      }
       const d = url
         ? await creaPostgres(url)
         : await creaPglite(
