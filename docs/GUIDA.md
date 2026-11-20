@@ -55,6 +55,8 @@ Apri **Magazzino** dalla barra in alto.
   mesi / N ore). Quando il lavoro è fatto, **Fatta**: si registra chi e quando, e la successiva si crea da
   sola. *Aggiorna ore* tiene il contaore. La plancia (**Riepilogo**) mostra le scadenze passate o entro
   30 giorni / 50 ore e i noli che finiscono entro 7 giorni; nell'elenco Mezzi un'etichetta rossa o gialla.
+- **Rapporti**: giacenze per ubicazione, movimenti del periodo, inventari e rettifiche con le differenze,
+  scadenze dei mezzi. Ognuno in **Excel** o **Stampa / PDF** (nella finestra di stampa «Salva come PDF»).
 - **Etichette**: fogli A4 con codice a barre e QR da stampare.
 
 Sul telefono la pagina si adatta e si può aggiungere alla schermata Home.
