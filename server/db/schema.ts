@@ -288,6 +288,49 @@ CREATE TABLE IF NOT EXISTS foto_mezzi (
 );
 CREATE INDEX IF NOT EXISTS idx_foto_mezzo ON foto_mezzi(mezzo_id);
 
+-- Registro degli interventi sui mezzi (20/11/2026, come manutenzioni.py della suite): ogni lavoro fatto,
+-- scritto a mano, caricato da Excel o nato da una scadenza segnata "fatta". chiave = impronta per non
+-- registrare due volte lo stesso intervento (stesso Excel caricato di nuovo).
+CREATE TABLE IF NOT EXISTS interventi_mezzi (
+  id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  mezzo_id integer NOT NULL REFERENCES mezzi(id) ON DELETE CASCADE,
+  data date NOT NULL,
+  tipo text NOT NULL CHECK (tipo IN ('ordinaria','straordinaria','revisione','verifica','gomme','altro')),
+  descrizione text NOT NULL,
+  ore double precision,
+  km double precision,
+  officina text,
+  eseguita_da text,
+  costo double precision,
+  note text,
+  scadenza_id integer REFERENCES scadenze_mezzi(id) ON DELETE SET NULL,
+  origine text NOT NULL DEFAULT 'manuale' CHECK (origine IN ('manuale','excel','scadenza')),
+  file_origine text,
+  chiave text NOT NULL UNIQUE,
+  utente text,
+  creato_il timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_interventi_mezzo ON interventi_mezzi(mezzo_id, data DESC);
+
+-- Documenti dei mezzi (20/11/2026): libretto, assicurazione, certificati, manuali, fatture... in PDF o in
+-- foto, nel database come le foto (su Vercel non c'è un disco). Facoltativi: l'intervento a cui si
+-- riferiscono e la data in cui il documento scade.
+CREATE TABLE IF NOT EXISTS documenti_mezzi (
+  id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  mezzo_id integer NOT NULL REFERENCES mezzi(id) ON DELETE CASCADE,
+  intervento_id integer REFERENCES interventi_mezzi(id) ON DELETE SET NULL,
+  categoria text NOT NULL CHECK (categoria IN ('libretto','assicurazione','revisione','certificato','manuale','fattura','rapporto','altro')),
+  titolo text NOT NULL,
+  nome_file text NOT NULL,
+  tipo_file text NOT NULL CHECK (tipo_file IN ('application/pdf','image/jpeg','image/png')),
+  byte integer NOT NULL,
+  dati bytea NOT NULL,
+  scade_il date,
+  utente text,
+  caricato_il timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_documenti_mezzo ON documenti_mezzi(mezzo_id);
+
 -- Chi è collegato adesso (battito della pagina ogni 30 s): nel database perché le istanze di Vercel
 -- non condividono la memoria. Una riga per account, sovrascritta a ogni battito.
 CREATE TABLE IF NOT EXISTS presenze (
@@ -317,6 +360,15 @@ export async function dopoSchema(db: Db): Promise<void> {
   await db.esegui(
     `INSERT INTO ubicazioni (codice, nome, tipo) VALUES ('UBI-00001', $1, 'deposito') ON CONFLICT DO NOTHING`,
     [UBICAZIONE_DEFAULT]
+  );
+  // le scadenze segnate "fatta" prima del registro degli interventi entrano nel registro (una volta sola)
+  await db.esegui(
+    `INSERT INTO interventi_mezzi (mezzo_id, data, tipo, descrizione, note, scadenza_id, origine, chiave, utente, creato_il)
+     SELECT s.mezzo_id, (s.fatta_il AT TIME ZONE 'Europe/Rome')::date,
+            CASE s.tipo WHEN 'tagliando' THEN 'ordinaria' WHEN 'revisione' THEN 'revisione' WHEN 'verifica' THEN 'verifica' ELSE 'altro' END,
+            COALESCE(NULLIF(s.descrizione, ''), initcap(s.tipo)), s.nota_fatta, s.id, 'scadenza', 'scadenza-' || s.id, s.fatta_da, s.fatta_il
+     FROM scadenze_mezzi s WHERE s.fatta_il IS NOT NULL
+     ON CONFLICT (chiave) DO NOTHING`
   );
   await creaAdminDaAmbiente(db);
 }

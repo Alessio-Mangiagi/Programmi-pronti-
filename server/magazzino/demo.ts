@@ -630,7 +630,7 @@ export async function magazzinoPieno(d: Db): Promise<boolean> {
 export async function azzera(d: Db): Promise<void> {
   soloLocale(d);
   await d.tx(async (t) => {
-    await t.script('TRUNCATE scadenze_mezzi, foto_mezzi, movimenti_mezzi, movimenti, importazioni, mezzi, articoli, ubicazioni, presenze RESTART IDENTITY');
+    await t.script('TRUNCATE documenti_mezzi, interventi_mezzi, scadenze_mezzi, foto_mezzi, movimenti_mezzi, movimenti, importazioni, mezzi, articoli, ubicazioni, presenze RESTART IDENTITY');
     await t.esegui(`DELETE FROM attivita WHERE programma = 'magazzino'`);
     await t.esegui(`DELETE FROM attivita WHERE programma = 'ddt' AND azione = 'ddt_salvato' AND descrizione ~ '^DDT 1[0-9]{3} '`);
     await t.esegui(`DELETE FROM ddt_export WHERE nome ~ '^DDT 1[0-9]{3} .*\\.json$' AND commessa = ANY($1)`, [COMMESSE_DEMO.map((c) => c.codice)]);

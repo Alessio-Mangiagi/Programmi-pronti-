@@ -17,6 +17,7 @@ import { db, type Db } from '../db/index';
 import { registra } from '../attivita';
 import { ApiError, corpo, dataIso, intero, numero, oggiRoma, scelta, testo } from './aiuti';
 import { controllaMezzo, visibili } from './limitati';
+import { interventoDaScadenza } from './manutenzioni';
 
 const router = express.Router();
 
@@ -188,6 +189,8 @@ router.post('/api/scadenze/:id/fatta', async (req: Request, res: Response) => {
       chi(req),
       nota,
     ]);
+    // il lavoro fatto entra nel registro degli interventi del mezzo
+    await interventoDaScadenza(t, s, quando, oreFatta, nota, chi(req));
     // il contaore letto durante il lavoro aggiorna quello del mezzo, se è più avanti
     if (oreFatta != null && (m.ore_motore == null || oreFatta > m.ore_motore)) {
       await t.esegui('UPDATE mezzi SET ore_motore = $2, ore_aggiornate_il = now() WHERE id = $1', [s.mezzo_id, oreFatta]);

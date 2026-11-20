@@ -28,6 +28,7 @@ export const PERMESSE: ReadonlyArray<readonly [string, RegExp]> = [
   ['GET', /^\/mezzi$/],
   ['GET', /^\/mezzi\/\d+\/foto(\/\d+)?$/],
   ['GET', /^\/scadenze$/],
+  ['GET', /^\/documenti\/\d+$/],
   ['GET', /^\/rapporti\/[a-z]+$/],
   ['GET', /^\/codici\/[^/]+$/],
   ['POST', /^\/movimenti$/],
@@ -35,6 +36,8 @@ export const PERMESSE: ReadonlyArray<readonly [string, RegExp]> = [
   ['POST', /^\/mezzi\/\d+\/sposta$/],
   ['POST', /^\/presenza$/],
   ['POST', /^\/scadenze\/\d+\/fatta$/],
+  ['POST', /^\/mezzi\/\d+\/interventi$/],
+  ['POST', /^\/mezzi\/\d+\/documenti$/],
   ['PUT', /^\/mezzi\/\d+\/ore$/],
 ];
 

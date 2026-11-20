@@ -4,7 +4,7 @@
  * browser la salva anche in PDF): stessi dati, due uscite.
  *
  *   GET /api/rapporti/:tipo?formato=xlsx|stampa&ubicazione_id=&dal=&al=&tipo_movimento=
- *       tipo: giacenze | movimenti | inventario | scadenze
+ *       tipo: giacenze | movimenti | inventario | scadenze | manutenzioni
  */
 import ExcelJS from 'exceljs';
 import express, { Request, Response } from 'express';
@@ -218,6 +218,41 @@ export async function scadenze(d: Db, _q?: Request['query'], vis: Vis = null): P
   };
 }
 
+export async function manutenzioni(d: Db, q: Request['query'], vis: Vis = null): Promise<Rapporto> {
+  const { dal, al } = periodo(q);
+  const p: unknown[] = [dal, al];
+  if (vis) p.push(vis);
+  const righe = await d.q<{ costo: number | null }>(
+    `SELECT to_char(i.data, 'YYYY-MM-DD') AS data, concat_ws(' ', m.tipo_mezzo, m.marca, m.modello) AS mezzo, m.codice, m.targa,
+            i.tipo, i.descrizione, i.ore, i.km, i.officina, i.eseguita_da, i.costo, i.utente
+     FROM interventi_mezzi i JOIN mezzi m ON m.id = i.mezzo_id
+     WHERE i.data BETWEEN $1::date AND $2::date ${vis ? 'AND m.ubicazione_id = ANY($3)' : ''}
+     ORDER BY i.data, m.codice, i.id LIMIT ${MAX_RIGHE}`,
+    p
+  );
+  const tipi: Record<string, string> = { ordinaria: 'Tagliando', straordinaria: 'Riparazione', revisione: 'Revisione', verifica: 'Verifica', gomme: 'Gomme/cingoli', altro: 'Altro' };
+  for (const r of righe as Array<Record<string, unknown>>) r.tipo = tipi[String(r.tipo)] || r.tipo;
+  const costo = righe.reduce((s, r) => s + (Number(r.costo) || 0), 0);
+  return {
+    titolo: 'Registro manutenzioni dei mezzi',
+    filtri: [`Dal ${fmtIt(dal)} al ${fmtIt(al)}`],
+    nota: righe.length ? `${righe.length} interventi · costo totale ${costo.toLocaleString('it-IT', { style: 'currency', currency: 'EUR' })}` : undefined,
+    colonne: [
+      { chiave: 'data', titolo: 'Data', tipo: 'data', larghezza: 11 },
+      { chiave: 'mezzo', titolo: 'Mezzo', larghezza: 30 },
+      { chiave: 'codice', titolo: 'Codice', larghezza: 11 },
+      { chiave: 'targa', titolo: 'Targa', larghezza: 10 },
+      { chiave: 'tipo', titolo: 'Tipo', larghezza: 13 },
+      { chiave: 'descrizione', titolo: 'Lavori', larghezza: 44 },
+      { chiave: 'ore', titolo: 'Ore', tipo: 'num', larghezza: 9 },
+      { chiave: 'km', titolo: 'Km', tipo: 'num', larghezza: 9 },
+      { chiave: 'officina', titolo: 'Officina', larghezza: 20 },
+      { chiave: 'costo', titolo: 'Costo €', tipo: 'num', larghezza: 11 },
+    ],
+    righe,
+  };
+}
+
 // ----------------------------------------------------------------------------- le uscite
 export async function inExcel(r: Rapporto): Promise<Buffer> {
   const wb = new ExcelJS.Workbook();
@@ -323,7 +358,7 @@ export function inStampa(r: Rapporto): string {
 }
 
 // ----------------------------------------------------------------------------- la rotta
-const RAPPORTI = { giacenze, movimenti, inventario, scadenze } as const;
+const RAPPORTI = { giacenze, movimenti, inventario, scadenze, manutenzioni } as const;
 
 router.get('/api/rapporti/:tipo', async (req: Request, res: Response) => {
   const tipo = String(req.params.tipo) as keyof typeof RAPPORTI;

@@ -21,6 +21,7 @@ import { andamentoArticolo, flussi, importazioniPerGiorno, movimentiPerGiorno, t
 import { caricaRighe } from './importaDdt';
 import rotteRapporti from './rapporti';
 import { controllaMezzo, controllaUbicazione, eLimitato, filtroLimitati, visibili } from './limitati';
+import rotteManutenzioni, { documentiMezzo, interventiMezzo } from './manutenzioni';
 import rotteScadenze, { GIORNI_AVVISO, noliInScadenza, ORE_AVVISO, scadenzeAperte, scadenzeMezzo } from './scadenze';
 import { estraiConsegne } from '../servizi/consegne';
 
@@ -108,6 +109,8 @@ router.use('/api', filtroLimitati);
 
 // scadenze e manutenzioni dei mezzi (stesse regole d'accesso: DELETE solo agli amministratori)
 router.use(rotteScadenze);
+// archivio dei mezzi: registro degli interventi (anche da Excel) e documenti
+router.use(rotteManutenzioni);
 // rapporti in Excel o da stampare (giacenze, movimenti, inventari, scadenze)
 router.use(rotteRapporti);
 
@@ -218,7 +221,15 @@ async function dettaglioMezzo(d: Db, id: number) {
      WHERE s.mezzo_id = $1 ORDER BY s.id DESC LIMIT 20`,
     [id]
   );
-  return { tipo: 'mezzo', mezzo: m, storico, foto: await fotoMezzo(d, id), scadenze: await scadenzeMezzo(d, id) };
+  return {
+    tipo: 'mezzo',
+    mezzo: m,
+    storico,
+    foto: await fotoMezzo(d, id),
+    scadenze: await scadenzeMezzo(d, id),
+    interventi: await interventiMezzo(d, id),
+    documenti: await documentiMezzo(d, id),
+  };
 }
 
 async function dettaglioUbicazione(d: Db, id: number) {
