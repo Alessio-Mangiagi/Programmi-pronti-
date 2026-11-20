@@ -19,6 +19,7 @@ import { ApiError, attivoDa, corpo, intero, like, messaggioDb, numero, oggiRoma,
 import { code128Svg, CodiceError, inserisciConCodice, normalizza, normalizzaCodice, qrSvg, risolvi } from './codici';
 import { andamentoArticolo, flussi, importazioniPerGiorno, movimentiPerGiorno, totaliPeriodo, ubicazioniAttive } from './statistiche';
 import { caricaRighe } from './importaDdt';
+import rotteScadenze, { GIORNI_AVVISO, noliInScadenza, ORE_AVVISO, scadenzeAperte, scadenzeMezzo } from './scadenze';
 import { estraiConsegne } from '../servizi/consegne';
 
 const router = express.Router();
@@ -100,6 +101,9 @@ router.use('/api', (req: Request, res: Response, next: NextFunction) => {
   next();
 });
 
+// scadenze e manutenzioni dei mezzi (stesse regole d'accesso: DELETE solo agli amministratori)
+router.use(rotteScadenze);
+
 router.get('/api/me', (req: Request, res: Response) => {
   const u = req.utente!;
   res.json({ username: u.username, nome: u.nome, admin: eAdmin(req), qr: true, base: '/magazzino', unico: true, commessa: req.commessa || '', ddt: '/' });
@@ -149,6 +153,10 @@ router.get('/api/dashboard', async (_req: Request, res: Response) => {
     ultimi_movimenti: ultimi,
     per_ubicazione: perUbicazione,
     ultima_importazione: ultima,
+    // da guardare: scadenze dei mezzi passate o vicine (30 giorni / 50 ore) e noli che finiscono entro 7 giorni
+    scadenze: (await scadenzeAperte(d, true)).slice(0, 12),
+    noli_in_scadenza: await noliInScadenza(d),
+    avviso: { giorni: GIORNI_AVVISO, ore: ORE_AVVISO },
   });
 });
 
@@ -192,7 +200,7 @@ async function dettaglioMezzo(d: Db, id: number) {
      WHERE s.mezzo_id = $1 ORDER BY s.id DESC LIMIT 20`,
     [id]
   );
-  return { tipo: 'mezzo', mezzo: m, storico, foto: await fotoMezzo(d, id) };
+  return { tipo: 'mezzo', mezzo: m, storico, foto: await fotoMezzo(d, id), scadenze: await scadenzeMezzo(d, id) };
 }
 
 async function dettaglioUbicazione(d: Db, id: number) {
@@ -651,6 +659,12 @@ router.delete('/api/movimenti/:id', async (req: Request, res: Response) => {
 router.get('/api/mezzi', async (req: Request, res: Response) => {
   const p: unknown[] = [];
   let sql = `SELECT m.*, u.nome AS ubicazione, u.tipo AS ubicazione_tipo, u.commessa AS ubicazione_commessa,
+               (SELECT COUNT(*) FROM scadenze_mezzi s WHERE s.mezzo_id = m.id AND s.fatta_il IS NULL AND (
+                  (s.data_scadenza IS NOT NULL AND s.data_scadenza < ${OGGI} + ${GIORNI_AVVISO + 1}) OR
+                  (s.ore_scadenza IS NOT NULL AND m.ore_motore IS NOT NULL AND s.ore_scadenza - m.ore_motore <= ${ORE_AVVISO}))) AS scadenze_vicine,
+               (SELECT COUNT(*) FROM scadenze_mezzi s WHERE s.mezzo_id = m.id AND s.fatta_il IS NULL AND (
+                  (s.data_scadenza IS NOT NULL AND s.data_scadenza < ${OGGI}) OR
+                  (s.ore_scadenza IS NOT NULL AND m.ore_motore IS NOT NULL AND s.ore_scadenza <= m.ore_motore))) AS scadenze_passate,
                (SELECT id FROM foto_mezzi f WHERE f.mezzo_id = m.id ORDER BY f.principale DESC, f.id DESC LIMIT 1) AS foto_id,
                (SELECT COUNT(*) FROM foto_mezzi f WHERE f.mezzo_id = m.id) AS n_foto
              FROM mezzi m LEFT JOIN ubicazioni u ON u.id = m.ubicazione_id WHERE 1=1 `;

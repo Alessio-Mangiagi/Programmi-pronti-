@@ -557,11 +557,37 @@ class Demo {
     await this.inserisci('attivita', ['ts', 'programma', 'utente', 'ip', 'azione', 'oggetto', 'oggetto_id', 'commessa', 'descrizione'], ordina(this.attivitaBuf).map((x) => x[2] as unknown[]));
   }
 
+  /** Scadenze dei mezzi (20/11/2026): qualcosa di scaduto, qualcosa in arrivo, il resto in regola. */
+  async scadenze() {
+    const id = async (codiceMarcaModello: string) =>
+      (await this.d.valore<number>(`SELECT id FROM mezzi WHERE concat_ws(' ', marca, modello) = $1`, [codiceMarcaModello]))!;
+    const data = (giorni: number) => this.giorno(-giorni);
+    const voci: Array<[string, string, string | null, string | null, number | null, number | null, number | null, number | null]> = [
+      // mezzo (marca modello), tipo, descrizione, data, ore scadenza, ore motore attuali, ogni mesi, ogni ore
+      ['Iveco Eurocargo 120E', 'revisione', null, data(-4), null, null, 12, null],
+      ['Iveco Eurocargo 120E', 'assicurazione', null, data(75), null, null, 12, null],
+      ['Caterpillar 320 GC', 'tagliando', 'Tagliando 500 h', null, 4500, 4462, null, 500],
+      ['Komatsu WA270-8', 'tagliando', 'Tagliando 500 h', null, 3000, 2710, null, 500],
+      ['Fiat Ducato', 'revisione', null, data(18), null, null, 24, null],
+      ['Haulotte HA16 RTJ', 'verifica', 'Verifica periodica INAIL', data(160), null, null, 12, null],
+    ];
+    for (const [mezzo, tipo, descrizione, scade, ore, oreMotore, mesi, ogniOre] of voci) {
+      const m = await id(mezzo);
+      if (!m) continue;
+      if (oreMotore != null) await this.d.esegui('UPDATE mezzi SET ore_motore = $2, ore_aggiornate_il = now() WHERE id = $1', [m, oreMotore]);
+      await this.d.esegui(
+        `INSERT INTO scadenze_mezzi (mezzo_id, tipo, descrizione, data_scadenza, ore_scadenza, ogni_mesi, ogni_ore, creato_da) VALUES ($1, $2, $3, $4, $5, $6, $7, 'marta.colombo')`,
+        [m, tipo, descrizione, scade, ore, mesi, ogniOre]
+      );
+    }
+  }
+
   async carica() {
     await this.commesse();
     await this.ubicazioni();
     await this.articoli();
     await this.mezzi();
+    await this.scadenze();
     await this.consegne();
     this.trasferimenti();
     this.prelievi();
@@ -604,7 +630,7 @@ export async function magazzinoPieno(d: Db): Promise<boolean> {
 export async function azzera(d: Db): Promise<void> {
   soloLocale(d);
   await d.tx(async (t) => {
-    await t.script('TRUNCATE foto_mezzi, movimenti_mezzi, movimenti, importazioni, mezzi, articoli, ubicazioni, presenze RESTART IDENTITY');
+    await t.script('TRUNCATE scadenze_mezzi, foto_mezzi, movimenti_mezzi, movimenti, importazioni, mezzi, articoli, ubicazioni, presenze RESTART IDENTITY');
     await t.esegui(`DELETE FROM attivita WHERE programma = 'magazzino'`);
     await t.esegui(`DELETE FROM attivita WHERE programma = 'ddt' AND azione = 'ddt_salvato' AND descrizione ~ '^DDT 1[0-9]{3} '`);
     await t.esegui(`DELETE FROM ddt_export WHERE nome ~ '^DDT 1[0-9]{3} .*\\.json$' AND commessa = ANY($1)`, [COMMESSE_DEMO.map((c) => c.codice)]);

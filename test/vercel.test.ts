@@ -19,6 +19,7 @@ function rotteDichiarate(): string[] {
     ['server/rotte/admin.ts', ''],
     ['server/rotte/ddt.ts', ''],
     ['server/magazzino/rotte.ts', '/magazzino'],
+    ['server/magazzino/scadenze.ts', '/magazzino'],
     ['server/app.ts', ''],
   ];
   const out = new Set<string>();

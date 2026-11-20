@@ -248,6 +248,27 @@ CREATE TABLE IF NOT EXISTS importazioni (
 );
 CREATE INDEX IF NOT EXISTS idx_imp_chiave ON importazioni(sorgente, chiave);
 
+-- Scadenze e manutenzioni dei mezzi (20/11/2026): data, ore motore o tutte e due; ricorrenti ogni N mesi / N ore
+ALTER TABLE mezzi ADD COLUMN IF NOT EXISTS ore_motore double precision;
+ALTER TABLE mezzi ADD COLUMN IF NOT EXISTS ore_aggiornate_il timestamptz;
+CREATE TABLE IF NOT EXISTS scadenze_mezzi (
+  id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  mezzo_id integer NOT NULL REFERENCES mezzi(id) ON DELETE CASCADE,
+  tipo text NOT NULL CHECK (tipo IN ('revisione','tagliando','assicurazione','bollo','verifica','altro')),
+  descrizione text,
+  data_scadenza date,
+  ore_scadenza double precision,
+  ogni_mesi integer,
+  ogni_ore double precision,
+  fatta_il timestamptz,
+  fatta_da text,
+  nota_fatta text,
+  creato_il timestamptz NOT NULL DEFAULT now(),
+  creato_da text,
+  CHECK (data_scadenza IS NOT NULL OR ore_scadenza IS NOT NULL)
+);
+CREATE INDEX IF NOT EXISTS idx_scadenze_mezzo ON scadenze_mezzi(mezzo_id) WHERE fatta_il IS NULL;
+
 CREATE TABLE IF NOT EXISTS foto_mezzi (
   id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   mezzo_id integer NOT NULL REFERENCES mezzi(id),

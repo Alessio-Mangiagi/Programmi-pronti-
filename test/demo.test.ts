@@ -33,6 +33,8 @@ describe('dati di esempio', () => {
     const dash = await admin.get('/magazzino/api/dashboard');
     expect(dash.status).toBe(200);
     expect(dash.body.sotto_scorta.length).toBeGreaterThan(0);
+    // scadenze dei mezzi: la revisione dell'autocarro è scaduta, il tagliando dell'escavatore è vicino (ore)
+    expect(dash.body.scadenze.map((x: { tipo: string; stato: string }) => `${x.tipo}:${x.stato}`)).toEqual(expect.arrayContaining(['revisione:scaduta', 'tagliando:in_scadenza']));
     const giorno = new Intl.DateTimeFormat('en-US', { timeZone: 'Europe/Rome', weekday: 'short' }).format(new Date());
     // nei giorni lavorativi la plancia mostra già i prelievi di oggi (prima delle 6 possono essere pochi, mai zero)
     if (!['Sat', 'Sun'].includes(giorno)) expect(dash.body.movimenti_oggi).toBeGreaterThan(0);
