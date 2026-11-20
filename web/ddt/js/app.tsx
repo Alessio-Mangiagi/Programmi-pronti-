@@ -157,6 +157,98 @@ interface AppProps {
   onLogout?: () => void;
 }
 
+// Lettura diretta del DDT con Claude (20/11/2026): il PDF va al server, che lo legge con l'API di Claude
+// e restituisce il JSON; si apre l'anteprima di sempre. C'è solo se sul server c'è la chiave dell'API.
+// Fuori da App per lo stesso motivo di ClaudeJsonBox: dentro, a ogni render si rimonterebbe a metà lettura.
+type PromptBreve = { id: string; label: string; custom?: boolean };
+const LetturaDiretta = React.memo(function LetturaDiretta({
+  prompts, maxMb, onLetto, notify,
+}: {
+  prompts: PromptBreve[];
+  maxMb: number;
+  onLetto: (json: string, nomeFile: string) => void;
+  notify: (msg: string, tipo?: string) => void;
+}) {
+  const [tipo, setTipo] = useState(() => {
+    try { return localStorage.getItem('cosedil-tipo-lettura') || ''; } catch { return ''; }
+  });
+  const [stato, setStato] = useState<'' | 'lettura'>('');
+  const [file, setFile] = useState('');
+  const [sopra, setSopra] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const scelto = prompts.find((p) => p.id === tipo) || prompts[0];
+
+  const leggi = async (f: File) => {
+    if (!scelto) { notify('Tipi di documento non ancora caricati: riprova tra un attimo', 'error'); return; }
+    if (!/\.pdf$/i.test(f.name)) { notify(/\.p7m$/i.test(f.name) ? 'I PDF firmati (.p7m) vanno prima estratti: carica il PDF non firmato' : 'Serve un file PDF', 'error'); return; }
+    if (f.size > maxMb * 1048576) { notify(`PDF troppo grande (${(f.size / 1048576).toFixed(1)} MB, massimo ${maxMb} MB): usa il flusso con Claude.ai qui sotto`, 'error'); return; }
+    setStato('lettura');
+    setFile(f.name);
+    try {
+      const base64 = await new Promise<string>((ok, ko) => {
+        const r = new FileReader();
+        r.onload = () => ok(String(r.result).replace(/^data:[^,]*,/, ''));
+        r.onerror = () => ko(new Error('PDF non leggibile dal browser'));
+        r.readAsDataURL(f);
+      });
+      const res = await fetch('/ddt/leggi', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ pdf: base64, promptId: scelto.id, nomeFile: f.name }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(d.error || `Errore ${res.status}`);
+      notify('✅ DDT letto: controlla l’anteprima prima di scaricare l’Excel', 'success');
+      onLetto(d.json, f.name);
+    } catch (e: any) {
+      notify('❌ ' + e.message, 'error');
+    } finally {
+      setStato('');
+    }
+  };
+
+  return (
+    <div style={{ ...S.card, borderLeft: '4px solid #65bc7b' }}>
+      <div style={S.cardTitle}>⚡ Leggi il DDT con Claude</div>
+      <p style={{ fontSize: 14, color: '#434549', margin: '0 0 14px', lineHeight: 1.6 }}>
+        Scegli il tipo di documento e trascina il PDF: Claude lo legge e si apre l’anteprima da controllare. Niente copia e incolla.
+      </p>
+      <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', marginBottom: 14 }}>
+        <label style={{ fontSize: 13, fontWeight: 600, color: '#434549' }} htmlFor="tipo-lettura">Tipo di documento</label>
+        <select
+          id="tipo-lettura"
+          value={scelto ? scelto.id : ''}
+          onChange={(e) => { setTipo(e.target.value); try { localStorage.setItem('cosedil-tipo-lettura', e.target.value); } catch {} }}
+          disabled={stato === 'lettura'}
+          style={{ padding: '8px 10px', borderRadius: 6, border: '1px solid #d2d2d2', fontSize: 14, minWidth: 240 }}
+        >
+          {prompts.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
+        </select>
+      </div>
+      <input ref={inputRef} type="file" accept=".pdf" style={{ display: 'none' }}
+        onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) leggi(f); }} />
+      <div
+        role="button"
+        tabIndex={0}
+        onClick={() => stato !== 'lettura' && inputRef.current?.click()}
+        onKeyDown={(e) => { if ((e.key === 'Enter' || e.key === ' ') && stato !== 'lettura') inputRef.current?.click(); }}
+        onDragOver={(e) => { e.preventDefault(); setSopra(true); }}
+        onDragLeave={() => setSopra(false)}
+        onDrop={(e) => { e.preventDefault(); setSopra(false); const f = e.dataTransfer.files?.[0]; if (f && stato !== 'lettura') leggi(f); }}
+        style={{
+          border: `2px dashed ${sopra ? '#3f8f55' : '#bfe3c8'}`, borderRadius: 10, padding: '22px 20px', textAlign: 'center',
+          background: sopra ? '#e4f3e8' : '#f6fbf7', cursor: stato === 'lettura' ? 'wait' : 'pointer', transition: 'all 0.15s ease',
+        }}
+      >
+        {stato === 'lettura'
+          ? <span style={{ fontSize: 14, color: '#3f8f55' }}>⏳ Claude sta leggendo <strong>{file}</strong>… (di solito 20-60 secondi)</span>
+          : <span style={{ fontSize: 14, color: '#3f8f55' }}>📄 Trascina qui il PDF, o clicca per sceglierlo (massimo {maxMb} MB)</span>}
+      </div>
+    </div>
+  );
+});
+
 export default function App({ user, onLogout }: AppProps = {}) {
   const isUndoing = React.useRef(false);
   const [project, setProject] = useState(() => {
@@ -176,10 +268,11 @@ export default function App({ user, onLogout }: AppProps = {}) {
   // Prompt preimpostati: arrivano dal server (/prompts, fonte unica condivisa
   // col batch) — la vecchia copia statica divergeva in silenzio.
   const [prompts, setPrompts] = useState<Array<{ id: string; label: string; description: string; text: string; custom?: boolean }>>([]);
+  const [lettura, setLettura] = useState<{ attiva: boolean; maxMb: number }>({ attiva: false, maxMb: 3 });
   const caricaPrompts = useCallback(() => {
     fetch('/prompts', { credentials: 'include' })
       .then(r => (r.ok ? r.json() : { prompts: [] }))
-      .then(d => setPrompts(d.prompts || []))
+      .then(d => { setPrompts(d.prompts || []); setLettura(d.letturaDiretta || { attiva: false, maxMb: 3 }); })
       .catch(() => setPrompts([]));
   }, []);
   useEffect(() => { caricaPrompts(); }, [caricaPrompts]);
@@ -521,6 +614,14 @@ export default function App({ user, onLogout }: AppProps = {}) {
       notify('JSON non valido: ' + e.message, 'error');
     }
   }, [openPreviewWithChecks]);
+
+  // Lettura diretta riuscita: il nome del PDF diventa quello dell'export, poi l'anteprima di sempre
+  const letturaFatta = useCallback((json: string, nomeFile: string) => {
+    setPdfFileName(nomeFile);
+    try { localStorage.setItem('cosedil-last-pdf-name', nomeFile); } catch {}
+    setPdfTempId('');
+    handleClaudeToExcel(json);
+  }, [handleClaudeToExcel]);
 
   // Riapre un export archiviato in anteprima (tab Archivio)
   const handleReopenExport = useCallback((parsed: any, name: string) => {
@@ -932,9 +1033,13 @@ export default function App({ user, onLogout }: AppProps = {}) {
         onChange={handlePdfFileSelected}
       />
 
+      {lettura.attiva && (
+        <LetturaDiretta prompts={prompts} maxMb={lettura.maxMb} notify={notify} onLetto={letturaFatta} />
+      )}
+
       {/* Scegli prompt e apri Claude */}
       <div style={{ ...S.card, borderLeft: "4px solid #0c4577" }}>
-        <div style={S.cardTitle}>🤖 Analisi PDF con Claude</div>
+        <div style={S.cardTitle}>{lettura.attiva ? '🤖 Oppure con Claude.ai (copia e incolla)' : '🤖 Analisi PDF con Claude'}</div>
         <p style={{ fontSize: 14, color: "#434549", marginBottom: 20, lineHeight: 1.6 }}>
           Scegli il tipo di documento: il prompt viene copiato e Claude.ai si apre. Lì allega il PDF e incolla il prompt — l'export prenderà automaticamente il nome del PDF allegato.
         </p>
