@@ -15,7 +15,8 @@ concessi dall'amministratore.
   WBS / SAL / KPI e il costruttore di prompt.
 - **Magazzino**: ricerca con **archivio condiviso** (per ogni articolo in quali magazzini e cantieri si
   trova e quanto; per ogni mezzo dove sta e se è libero), **scadenze e manutenzioni dei mezzi** (data o
-  ore motore, ricorrenti, in plancia con i noli in scadenza), **rapporti** in Excel o da stampare (giacenze,
+  ore motore, ricorrenti, in plancia con i noli in scadenza), **archivio dei mezzi** (registro degli interventi
+  anche da Excel, documenti in PDF o foto), **rapporti** in Excel o da stampare (giacenze,
   movimenti, inventari, scadenze), **prelievi anche senza segnale** (salvati sul telefono, inviati da soli
   quando torna la rete, mai doppi), giacenze per ubicazione, movimenti (carico, scarico, trasferimento, rettifica,
   inventario), **prelievo del materiale usato** da un selettore, mezzi propri e a nolo con foto e

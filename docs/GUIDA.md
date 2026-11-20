@@ -55,8 +55,18 @@ Apri **Magazzino** dalla barra in alto.
   mesi / N ore). Quando il lavoro è fatto, **Fatta**: si registra chi e quando, e la successiva si crea da
   sola. *Aggiorna ore* tiene il contaore. La plancia (**Riepilogo**) mostra le scadenze passate o entro
   30 giorni / 50 ore e i noli che finiscono entro 7 giorni; nell'elenco Mezzi un'etichetta rossa o gialla.
+- **Archivio del mezzo** (pulsante **Scheda** nell'elenco Mezzi; un mezzo nuovo apre subito la sua):
+  - *Registro interventi*: **Nuovo intervento** per ogni lavoro fatto (data, tipo, lavori, ore, km,
+    officina, costo), con fattura o rapporto allegati. Anche le scadenze segnate «Fatta» finiscono qui.
+  - *Carica da Excel*: lo storico passato. Scarica il **Modello Excel** (dalla scheda ha già il codice
+    del mezzo; dalla pagina Mezzi vale per tutta la flotta, con la colonna Mezzo = codice, targa o
+    matricola), compilalo e caricalo: prima vedi l'anteprima (cosa entra, cosa c'è già, cosa ha errori),
+    poi **Salva**. Lo stesso file caricato due volte non crea doppioni. Vanno bene anche i CSV.
+  - *Documenti*: **Carica documento** per libretto, assicurazione, revisione, certificati CE, manuale,
+    fatture: PDF fino a 2,9 MB o foto (dal telefono si fotografa il documento). Con *Scade il* il
+    documento si colora quando sta per scadere.
 - **Rapporti**: giacenze per ubicazione, movimenti del periodo, inventari e rettifiche con le differenze,
-  scadenze dei mezzi. Ognuno in **Excel** o **Stampa / PDF** (nella finestra di stampa «Salva come PDF»).
+  scadenze dei mezzi, registro manutenzioni del periodo con i costi. Ognuno in **Excel** o **Stampa / PDF** (nella finestra di stampa «Salva come PDF»).
 - **Etichette**: fogli A4 con codice a barre e QR da stampare.
 
 Sul telefono la pagina si adatta e si può aggiungere alla schermata Home.
