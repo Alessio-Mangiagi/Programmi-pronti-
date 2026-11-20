@@ -141,6 +141,19 @@
     }).join('')}</div>`;
   }
 
+  // ------------------------------------------------------------------ scadenze dei mezzi (20/11/2026)
+  const TIPI_SCADENZA = [['revisione', 'Revisione'], ['tagliando', 'Tagliando'], ['assicurazione', 'Assicurazione'], ['bollo', 'Bollo'], ['verifica', 'Verifica periodica'], ['altro', 'Altro']];
+  const nomeScadenza = (s) => s.descrizione || (TIPI_SCADENZA.find(([v]) => v === s.tipo) || [, s.tipo])[1];
+  /** "scaduta da 3 giorni", "tra 12 giorni", "mancano 40 ore": il più urgente fra data e ore. */
+  function quandoScadenza(s) {
+    const parti = [];
+    if (s.giorni_mancanti != null) parti.push(s.giorni_mancanti < 0 ? `scaduta da ${-s.giorni_mancanti} ${-s.giorni_mancanti === 1 ? 'giorno' : 'giorni'}` : s.giorni_mancanti === 0 ? 'scade oggi' : `tra ${s.giorni_mancanti} ${s.giorni_mancanti === 1 ? 'giorno' : 'giorni'} (${fmtData(s.data_scadenza)})`);
+    if (s.ore_mancanti != null) parti.push(s.ore_mancanti <= 0 ? `ore superate di ${fmtN(-s.ore_mancanti)}` : `mancano ${fmtN(s.ore_mancanti)} ore`);
+    else if (s.ore_scadenza != null) parti.push(`a ${fmtN(s.ore_scadenza)} ore (contaore non inserito)`);
+    return parti.join(' · ');
+  }
+  const badgeScadenza = (stato) => stato === 'scaduta' ? '<span class="badge badge-rosso">Scaduta</span>' : stato === 'in_scadenza' ? '<span class="badge badge-ambra">In scadenza</span>' : '<span class="badge badge-verde">In regola</span>';
+
   const badgeTipoMov = (t) => {
     const m = { carico: 'verde', scarico: 'rosso', trasferimento: 'blu', rettifica: 'ambra', inventario: 'ambra' };
     return `<span class="badge badge-${m[t] || ''}">${h(t)}</span>`;
@@ -274,6 +287,12 @@
           </tbody></table></div>` : '<p class="muto">Nessun articolo sotto la scorta minima. Le soglie si impostano nella scheda articolo.</p>'}
         </div>
       </div>
+      ${(d.scadenze && d.scadenze.length) || (d.noli_in_scadenza && d.noli_in_scadenza.length) ? `<div style="height:1.25rem"></div>
+      <div class="card"><div class="card-testa"><h3>Scadenze dei mezzi</h3><span class="muto">scadute, entro ${d.avviso.giorni} giorni o ${d.avviso.ore} ore · noli entro 7 giorni</span></div>
+        <div class="tabella-wrap"><table><thead><tr><th>Mezzo</th><th>Cosa</th><th>Quando</th><th>Stato</th></tr></thead><tbody>
+        ${d.scadenze.map((x) => `<tr class="riga-link" data-vai="#scansione/${h(x.codice)}"><td>${h([x.tipo_mezzo, x.marca, x.modello].filter(Boolean).join(' '))} <span class="muto mono">${h(x.codice)}</span></td><td>${h(nomeScadenza(x))}</td><td>${h(quandoScadenza(x))}</td><td>${badgeScadenza(x.stato)}</td></tr>`).join('')}
+        ${d.noli_in_scadenza.map((n) => `<tr class="riga-link" data-vai="#scansione/${h(n.codice)}"><td>${h([n.tipo_mezzo, n.marca].filter(Boolean).join(' '))} <span class="muto mono">${h(n.codice)}</span></td><td>Fine nolo${n.ditta ? ' · ' + h(n.ditta) : ''}</td><td>${n.giorni_mancanti < 0 ? `finito da ${-n.giorni_mancanti} giorni: da restituire o rinnovare` : n.giorni_mancanti === 0 ? 'finisce oggi' : `tra ${n.giorni_mancanti} giorni (${fmtData(n.nolo_al)})`}</td><td>${n.giorni_mancanti < 0 ? '<span class="badge badge-rosso">Nolo finito</span>' : '<span class="badge badge-ambra">Nolo in scadenza</span>'}</td></tr>`).join('')}
+        </tbody></table></div></div>` : ''}
       <div style="height:1.25rem"></div>
       <div class="card"><div class="card-testa"><h3>Ultimi movimenti</h3><a href="#movimenti" class="muto">Tutti i movimenti</a>
         ${d.ultima_importazione ? `<span class="muto">Ultima importazione: ${fmtData(d.ultima_importazione.ts)} (${h(d.ultima_importazione.sorgente)}, ${h(d.ultima_importazione.esito)})</span>` : ''}</div>
@@ -374,6 +393,7 @@
       }
       if (d.tipo === 'mezzo') {
         agganciaGalleria(ris, d.mezzo, () => cerca(d.mezzo.codice));
+        agganciaScadenze(ris, d, () => cerca(d.mezzo.codice));
         const seg = ris.querySelector('[data-segnala]');
         if (seg) seg.onclick = async () => {
           const m = d.mezzo;
@@ -429,7 +449,85 @@
           <div><h4>Storico spostamenti</h4>${d.storico.length ? `<table><thead><tr><th>Data</th><th>Da</th><th>A</th><th>Stato</th><th>Chi</th></tr></thead><tbody>
             ${d.storico.map((s) => `<tr><td class="muto" style="white-space:nowrap">${fmtData(s.ts)}</td><td>${h(s.da_nome || '—')}</td><td>${h(s.a_nome || '—')}</td><td>${s.stato ? badgeStato(s.stato) : ''}</td><td class="muto">${h(s.utente || '')}${s.note ? ` <span title="${h(s.note)}">·</span>` : ''}</td></tr>`).join('')}
             </tbody></table>` : '<p class="muto">Nessuno spostamento registrato.</p>'}</div>
-        </div>${galleriaMezzo(m, d.foto)}</div>`;
+        </div>${sezioneScadenze(d)}${galleriaMezzo(m, d.foto)}</div>`;
+    }
+
+    function sezioneScadenze(d) {
+      const m = d.mezzo;
+      const sc = d.scadenze || { aperte: [], fatte: [] };
+      return `<div class="scadenze-mezzo" style="margin-top:1.25rem"><div class="card-testa"><h4>Scadenze e manutenzioni</h4>
+          <div class="azioni"><span class="muto">Contaore: <strong>${m.ore_motore != null ? fmtN(m.ore_motore) + ' ore' : 'non inserito'}</strong>${m.ore_aggiornate_il ? ` (${fmtData(m.ore_aggiornate_il)})` : ''}</span>
+          <button class="btn btn-sec btn-piccolo" type="button" data-ore>Aggiorna ore</button><button class="btn btn-piccolo" type="button" data-nuova-scadenza>Nuova scadenza</button></div></div>
+        ${sc.aperte.length ? `<div class="tabella-wrap"><table><thead><tr><th>Cosa</th><th>Quando</th><th>Si ripete</th><th>Stato</th><th class="azioni"></th></tr></thead><tbody>
+          ${sc.aperte.map((x) => `<tr><td>${h(nomeScadenza(x))}</td><td>${h(quandoScadenza(x))}</td><td class="muto">${[x.ogni_mesi ? `ogni ${x.ogni_mesi} mesi` : '', x.ogni_ore ? `ogni ${fmtN(x.ogni_ore)} ore` : ''].filter(Boolean).join(' · ') || '—'}</td><td>${badgeScadenza(x.stato)}</td>
+            <td class="azioni"><button class="btn btn-verde btn-piccolo" type="button" data-fatta="${x.id}">Fatta</button> <button class="btn btn-sec btn-piccolo" type="button" data-mod-scadenza="${x.id}">Modifica</button>${me.admin ? ` <button class="btn btn-rosso btn-piccolo" type="button" data-del-scadenza="${x.id}">Elimina</button>` : ''}</td></tr>`).join('')}
+          </tbody></table></div>` : '<p class="muto">Nessuna scadenza: aggiungi revisione, tagliando, assicurazione… con «Nuova scadenza».</p>'}
+        ${sc.fatte.length ? `<details style="margin-top:.6rem"><summary class="muto">Ultimi lavori fatti (${sc.fatte.length})</summary><ul class="elenco-semplice">${sc.fatte.map((f) => `<li>${fmtData(f.fatta_il)} · <strong>${h(nomeScadenza(f))}</strong> · ${h(f.fatta_da || '')}${f.nota_fatta ? ' · ' + h(f.nota_fatta) : ''}</li>`).join('')}</ul></details>` : ''}
+      </div>`;
+    }
+
+    function formScadenza(m, x, dopo) {
+      x = x || {};
+      modale(x.id ? `Modifica scadenza · ${m.codice}` : `Nuova scadenza · ${m.codice}`, `<form id="f" class="form">
+        ${campo('Tipo', select('tipo', TIPI_SCADENZA, x.tipo || 'revisione'))}
+        ${campo('Descrizione (facoltativa)', input('descrizione', x.descrizione, 'maxlength="200" placeholder="Es. Tagliando 500 h"'))}
+        ${campo('Scade il', input('data_scadenza', x.data_scadenza, 'type="date"'))}
+        ${campo('Oppure (o anche) a ore motore', input('ore_scadenza', x.ore_scadenza, 'inputmode="decimal" placeholder="Es. 1500"'))}
+        ${campo('Si ripete ogni (mesi)', input('ogni_mesi', x.ogni_mesi, 'type="number" min="1" max="120" placeholder="Es. 12"'))}
+        ${campo('Si ripete ogni (ore)', input('ogni_ore', x.ogni_ore, 'inputmode="decimal" placeholder="Es. 500"'))}
+        <p class="muto pieno">Serve almeno la data o le ore. Se si ripete, segnandola «Fatta» si crea da sola la successiva.</p>
+        <div class="form-azioni"><button class="btn btn-sec" type="button" id="annulla">Annulla</button><button class="btn" type="submit">Salva</button></div></form>`, (box) => {
+        $('#annulla', box).onclick = chiudiModale;
+        $('#f', box).onsubmit = async (e) => {
+          e.preventDefault();
+          try {
+            await api(x.id ? `/api/scadenze/${x.id}` : `/api/mezzi/${m.id}/scadenze`, { method: x.id ? 'PUT' : 'POST', body: datiForm(e.target) });
+            toast('Scadenza salvata', 'ok'); chiudiModale(); dopo();
+          } catch (err) { toast(err.message, 'errore'); }
+        };
+      });
+    }
+
+    function agganciaScadenze(box, d, dopo) {
+      const m = d.mezzo;
+      const sc = d.scadenze || { aperte: [] };
+      const trova = (idS) => sc.aperte.find((x) => String(x.id) === String(idS));
+      const b = box.querySelector('[data-nuova-scadenza]');
+      if (b) b.onclick = () => formScadenza(m, null, dopo);
+      const o = box.querySelector('[data-ore]');
+      if (o) o.onclick = () => modale(`Contaore · ${m.codice}`, `<form id="f" class="form">${campo('Ore motore adesso', input('ore', m.ore_motore, 'inputmode="decimal" required'))}
+          <div class="form-azioni"><button class="btn btn-sec" type="button" id="annulla">Annulla</button><button class="btn" type="submit">Salva</button></div></form>`, (mb) => {
+        $('#annulla', mb).onclick = chiudiModale;
+        $('#f', mb).onsubmit = async (e) => {
+          e.preventDefault();
+          try { await api(`/api/mezzi/${m.id}/ore`, { method: 'PUT', body: datiForm(e.target) }); toast('Contaore aggiornato', 'ok'); chiudiModale(); dopo(); } catch (err) { toast(err.message, 'errore'); }
+        };
+      });
+      box.querySelectorAll('[data-mod-scadenza]').forEach((x) => { x.onclick = () => formScadenza(m, trova(x.dataset.modScadenza), dopo); });
+      box.querySelectorAll('[data-del-scadenza]').forEach((x) => {
+        x.onclick = async () => { if (!confirm('Eliminare questa scadenza?')) return; try { await api(`/api/scadenze/${x.dataset.delScadenza}`, { method: 'DELETE' }); toast('Eliminata', 'ok'); dopo(); } catch (err) { toast(err.message, 'errore'); } };
+      });
+      box.querySelectorAll('[data-fatta]').forEach((x) => {
+        x.onclick = () => {
+          const s = trova(x.dataset.fatta);
+          modale(`${nomeScadenza(s)} fatta · ${m.codice}`, `<form id="f" class="form">
+            ${campo('Fatta il', input('data', new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Rome' }).format(new Date()), 'type="date" required'))}
+            ${campo('Ore motore al momento (facoltative)', input('ore', m.ore_motore, 'inputmode="decimal"'))}
+            ${campo('Nota (officina, fattura…)', input('nota', '', 'maxlength="300"'), 'pieno')}
+            ${s.ogni_mesi || s.ogni_ore ? `<p class="muto pieno">Si ripete: la prossima si crea da sola (${[s.ogni_mesi ? `+${s.ogni_mesi} mesi` : '', s.ogni_ore ? `+${fmtN(s.ogni_ore)} ore` : ''].filter(Boolean).join(', ')}).</p>` : ''}
+            <div class="form-azioni"><button class="btn btn-sec" type="button" id="annulla">Annulla</button><button class="btn btn-verde" type="submit">Segna fatta</button></div></form>`, (mb) => {
+            $('#annulla', mb).onclick = chiudiModale;
+            $('#f', mb).onsubmit = async (e) => {
+              e.preventDefault();
+              try {
+                const r = await api(`/api/scadenze/${s.id}/fatta`, { method: 'POST', body: datiForm(e.target) });
+                toast(r.prossima ? `Fatta. Prossima: ${[r.prossima.data_scadenza ? fmtData(r.prossima.data_scadenza) : '', r.prossima.ore_scadenza != null ? fmtN(r.prossima.ore_scadenza) + ' ore' : ''].filter(Boolean).join(' / ')}` : 'Fatta', 'ok');
+                chiudiModale(); dopo();
+              } catch (err) { toast(err.message, 'errore'); }
+            };
+          });
+        };
+      });
     }
 
     function cardUbicazione(d) {
@@ -797,7 +895,7 @@
       $('#dove-mezzi').innerHTML = riep ? `<div class="card-testa"><h3>Dove sono${$('#q').value.trim() ? ` · «${h($('#q').value.trim())}»` : ''}</h3><span class="muto">tutti i magazzini e cantieri</span></div>${riep}` : '';
       $('#tab').innerHTML = l.length ? `<div class="tabella-wrap"><table><thead><tr><th>Codice</th><th>Mezzo</th><th>Targa / matricola</th><th>Proprietà</th><th>Ubicazione</th><th>Stato</th><th>Nolo fino al</th><th class="azioni"></th></tr></thead><tbody>
         ${l.map((m) => `<tr><td class="mono"><a href="#scansione/${h(m.codice)}">${h(m.codice)}</a></td><td><div style="display:flex;align-items:center;gap:.6rem">${m.foto_id ? `<img class="foto-mini" src="${BASE}/api/mezzi/${m.id}/foto/${m.foto_id}?dim=min" alt="" loading="lazy">` : `<a class="foto-mini foto-vuota" href="${h(urlRicercaMezzo(m))}" target="_blank" rel="noopener" title="Nessuna foto: cerca su internet">${ICONE_FOTO}</a>`}<span>${h([m.tipo_mezzo, m.marca, m.modello].filter(Boolean).join(' '))}${m.n_foto ? `<br><span class="muto">${m.n_foto} foto</span>` : ''}</span></div></td><td class="mono">${h(m.targa || '')}${m.matricola ? `<br><span class="muto">${h(m.matricola)}</span>` : ''}</td>
-          <td>${m.proprieta === 'nolo' ? `<span class="badge badge-ambra">Nolo</span><br><span class="muto">${h(m.ditta || '')}</span>` : '<span class="badge badge-verde">Proprio</span>'}</td><td>${h(m.ubicazione ? nomeUbi(m.ubicazione, m.ubicazione_commessa) : '—')}${COMMESSA && m.ubicazione_commessa === COMMESSA ? ' <span class="dove dove-qui">qui</span>' : ''}</td><td>${badgeStato(m.stato)}${m.assegnato_a ? `<br><span class="muto">${h(m.assegnato_a)}</span>` : ''}</td>
+          <td>${m.proprieta === 'nolo' ? `<span class="badge badge-ambra">Nolo</span><br><span class="muto">${h(m.ditta || '')}</span>` : '<span class="badge badge-verde">Proprio</span>'}</td><td>${h(m.ubicazione ? nomeUbi(m.ubicazione, m.ubicazione_commessa) : '—')}${COMMESSA && m.ubicazione_commessa === COMMESSA ? ' <span class="dove dove-qui">qui</span>' : ''}</td><td>${badgeStato(m.stato)}${m.assegnato_a ? `<br><span class="muto">${h(m.assegnato_a)}</span>` : ''}${m.scadenze_passate ? `<br><span class="badge badge-rosso" title="Scadenze passate: apri la scheda">${m.scadenze_passate} scadut${m.scadenze_passate === 1 ? 'a' : 'e'}</span>` : m.scadenze_vicine ? `<br><span class="badge badge-ambra" title="Scadenze entro 30 giorni o 50 ore">${m.scadenze_vicine} in scadenza</span>` : ''}</td>
           <td class="muto">${m.nolo_al ? fmtData(m.nolo_al) : ''}</td>
           <td class="azioni"><button class="btn btn-piccolo" data-sposta="${m.id}">Sposta</button> <button class="btn btn-sec btn-piccolo" data-mod="${m.id}">Modifica</button> ${me.admin ? `<button class="btn btn-rosso btn-piccolo" data-del="${m.id}">Elimina</button>` : ''}</td></tr>`).join('')}
         </tbody></table></div>` : vuoto('Nessun mezzo. Importa le pratiche di nolo o registrane uno.');

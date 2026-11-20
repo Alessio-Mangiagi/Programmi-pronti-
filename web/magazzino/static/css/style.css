@@ -620,3 +620,7 @@ td.azioni > span.muto { display: block; font-size: 0.78rem; }
   .prelievo { grid-template-columns: minmax(0, 1fr); }
   .selettore { max-height: none; }
 }
+
+/* scadenze dei mezzi (20/11/2026): ultimi lavori fatti nella scheda del mezzo */
+.elenco-semplice { list-style: none; margin: 0.4rem 0 0; padding: 0; font-size: 0.85rem; }
+.elenco-semplice li { padding: 0.3rem 0; border-bottom: 1px solid var(--cosedil-border-soft); }
