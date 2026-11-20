@@ -200,7 +200,7 @@
   const VISTE = [
     ['operatore', 'Operatore', 'operatore'], ['dashboard', 'Riepilogo', 'home'], ['scansione', 'Scansione', 'scan'], ['prelievo', 'Prelievo', 'preleva'], ['cerca', 'Cerca', 'cerca'], ['giacenze', 'Giacenze', 'box'],
     ['movimenti', 'Movimenti', 'swap'], ['flussi', 'Flussi', 'flow'], ['sez', 'Anagrafiche'], ['articoli', 'Articoli', 'lista'], ['mezzi', 'Mezzi', 'truck'],
-    ['ubicazioni', 'Ubicazioni', 'pin'], ['sez', 'Strumenti'], ['importazioni', 'Importazioni', 'import'], ['etichette', 'Etichette', 'tag'], ['amministrazione', 'Amministrazione', 'utenti', 'admin'],
+    ['ubicazioni', 'Ubicazioni', 'pin'], ['sez', 'Strumenti'], ['importazioni', 'Importazioni', 'import'], ['rapporti', 'Rapporti', 'lista'], ['etichette', 'Etichette', 'tag'], ['amministrazione', 'Amministrazione', 'utenti', 'admin'],
   ];
   function disegnaSidebar(attiva) {
     $('#sidebar').innerHTML = '<div class="sidebar-brand"><strong>Cosedil S.p.A.</strong><span>Costruiamo il tuo domani</span></div>' + VISTE.filter(([, , , solo]) => !solo || me.admin).map(([id, nome, icona]) =>
@@ -1568,6 +1568,40 @@
   }
 
   // ------------------------------------------------------------------ etichette
+  // ------------------------------------------------------------------ rapporti (20/11/2026)
+  // Giacenze, movimenti, inventari e scadenze: in Excel o da stampare (la stampa si salva anche in PDF).
+  viste.rapporti = async (cont) => {
+    const lista = await ubicazioni();
+    const oggi = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Rome' }).format(new Date());
+    const meseFa = new Date(Date.parse(oggi + 'T12:00:00Z') - 30 * 86_400_000).toISOString().slice(0, 10);
+    const ubi = (id) => `<select data-f="ubicazione_id" aria-label="Ubicazione">${opzioniUbicazioni(lista, '', 'Tutte le ubicazioni')}</select>`;
+    const periodo = `<input type="date" data-f="dal" value="${meseFa}" aria-label="Dal"><input type="date" data-f="al" value="${oggi}" aria-label="Al">`;
+    const scheda = (tipo, titolo, testo, filtri) => `<div class="card rapporto" data-rapporto="${tipo}">
+        <div class="card-testa"><h3>${titolo}</h3></div><p class="muto">${testo}</p>
+        ${filtri ? `<div class="filtri">${filtri}</div>` : ''}
+        <div class="azioni"><a class="btn" data-formato="xlsx" href="#">Excel</a><a class="btn btn-sec" data-formato="stampa" href="#" target="_blank" rel="noopener">Stampa / PDF</a></div></div>`;
+    cont.innerHTML = `<div class="vista-testa"><div><div class="sopratitolo">Strumenti</div><h2>Rapporti</h2></div></div>
+      <p class="muto">Ogni rapporto in Excel o in una pagina da stampare: nella finestra di stampa scegli «Salva come PDF» per avere il file.</p>
+      <div class="griglia griglia-2">
+        ${scheda('giacenze', 'Giacenze', 'Cosa c’è e quanto, ubicazione per ubicazione, alla data di oggi.', ubi())}
+        ${scheda('movimenti', 'Movimenti', 'Carichi, scarichi, trasferimenti, rettifiche e inventari del periodo, con chi li ha fatti.', `${ubi()}${periodo}<select data-f="tipo_movimento" aria-label="Tipo"><option value="">Tutti i tipi</option>${['carico', 'scarico', 'trasferimento', 'rettifica', 'inventario'].map((t) => `<option>${t}</option>`).join('')}</select>`)}
+        ${scheda('inventario', 'Inventari e rettifiche', 'Le differenze trovate contando, in più o in meno rispetto a quanto risultava.', `${ubi()}${periodo}`)}
+        ${scheda('scadenze', 'Scadenze dei mezzi', 'Revisioni, tagliandi, assicurazioni aperte e noli che finiscono entro 7 giorni.', '')}
+      </div>`;
+    cont.querySelectorAll('[data-rapporto]').forEach((card) => {
+      const aggiorna = () => {
+        const p = new URLSearchParams();
+        card.querySelectorAll('[data-f]').forEach((el) => { if (el.value) p.set(el.dataset.f, el.value); });
+        card.querySelectorAll('[data-formato]').forEach((a) => {
+          const q = new URLSearchParams(p); q.set('formato', a.dataset.formato);
+          a.href = `${BASE}/api/rapporti/${card.dataset.rapporto}?${q}`;
+        });
+      };
+      card.querySelectorAll('[data-f]').forEach((el) => { el.onchange = aggiorna; });
+      aggiorna();
+    });
+  };
+
   viste.etichette = async (cont) => {
     cont.innerHTML = `<div class="vista-testa"><div><div class="sopratitolo">Stampa</div><h2>Etichette</h2></div></div>
       ${me.qr ? '' : '<div class="avviso">Il pacchetto <span class="mono">segno</span> non è installato: le etichette hanno solo il Code 128, niente QR. Esegui installa.bat.</div>'}
