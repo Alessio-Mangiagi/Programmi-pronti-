@@ -416,14 +416,6 @@
       if (d.tipo === 'mezzo') {
         agganciaGalleria(ris, d.mezzo, () => cerca(d.mezzo.codice));
         agganciaScadenze(ris, d, () => cerca(d.mezzo.codice));
-        const seg = ris.querySelector('[data-segnala]');
-        if (seg) seg.onclick = async () => {
-          const m = d.mezzo;
-          const nome = [m.tipo_mezzo, m.marca, m.modello].filter(Boolean).join(' ');
-          let cantieri = [];
-          try { cantieri = (await api(`/api/incampo/commessa/${encodeURIComponent(m.ubicazione_commessa)}`)).cantieri || []; } catch (e) { toast(e.message, 'errore'); return; }
-          modaleSegnalaInCampo(m.ubicazione_commessa, { mezzo_id: m.id, cantieri, titolo: `${nome}${m.targa ? ' ' + m.targa : ''}: `, descrizione: `Segnalazione dal Magazzino sul mezzo ${nome} (${m.targa || m.codice}), ora in ${m.ubicazione || 'ubicazione non registrata'}.` });
-        };
       }
     }
 
@@ -1003,11 +995,11 @@
   // ------------------------------------------------------------------ ubicazioni
   viste.ubicazioni = async (cont) => {
     cont.innerHTML = `<div class="vista-testa"><div><div class="sopratitolo">Anagrafica</div><h2>Ubicazioni</h2></div>
-      <div class="azioni"><a class="btn btn-sec" href="${BASE}/api/etichette?tipo=ubicazioni" target="_blank">Stampa etichette</a>${me.admin ? '<button class="btn btn-sec" id="btn-incampo" title="Crea un\'ubicazione di tipo cantiere per ogni commessa del registro che non ne ha ancora una">Crea cantieri dalle commesse</button>' : ''}<button class="btn" id="btn-nuovo">Nuova ubicazione</button></div></div>
+      <div class="azioni"><a class="btn btn-sec" href="${BASE}/api/etichette?tipo=ubicazioni" target="_blank">Stampa etichette</a>${me.admin ? '<button class="btn btn-sec" id="btn-cantieri" title="Crea un\'ubicazione di tipo cantiere per ogni commessa del registro che non ne ha ancora una">Crea cantieri dalle commesse</button>' : ''}<button class="btn" id="btn-nuovo">Nuova ubicazione</button></div></div>
       ${COMMESSA ? `<div class="filtri"><label class="muto"><input type="checkbox" id="solo-commessa" checked> solo la commessa ${h(COMMESSA)}</label></div>` : ''}
       <div class="card" id="tab"></div>`;
-    if ($('#btn-incampo')) $('#btn-incampo').onclick = async () => {
-      const b = $('#btn-incampo'); b.disabled = true;
+    if ($('#btn-cantieri')) $('#btn-cantieri').onclick = async () => {
+      const b = $('#btn-cantieri'); b.disabled = true;
       try {
         const r = await api('/api/cantieri-da-commesse', { method: 'POST', body: {} });
         toast(r.nuove ? `${r.nuove} cantieri creati dal registro delle commesse` : 'Tutte le commesse hanno già il loro cantiere', 'ok');
@@ -1499,125 +1491,6 @@
         });
       });
     });
-  }
-
-  // ------------------------------------------------------------------ dialogo con InCampo e SkyTower
-  // Nella scheda di un'ubicazione con codice commessa: task e non conformità del cantiere (InCampo),
-  // documenti pubblicati (SkyTower), segnalazioni e invio del report giacenze. Le altre app possono
-  // essere spente: il pannello lo dice e basta, il resto della scheda funziona.
-  const MARCHIO = (n) => `<span class="suite-marchio">${h(n)}</span>`;
-  const fmtStatoTask = (s) => ({ open: 'Aperto', assigned: 'Assegnato', resolved: 'Risolto', verified: 'Verificato' }[s] || s);
-
-  function pannelliSuite(commessa) {
-    return `<div class="griglia griglia-2 suite-pannelli" data-commessa="${h(commessa)}">
-      <div class="suite-pannello" id="suite-incampo"><div class="card-testa"><h4>${MARCHIO('InCampo')} Cantiere</h4></div><div class="skeleton"></div><div class="skeleton"></div></div>
-      <div class="suite-pannello" id="suite-skytower"><div class="card-testa"><h4>${MARCHIO('SkyTower')} Documenti pubblicati</h4></div><div class="skeleton"></div><div class="skeleton"></div></div>
-    </div>`;
-  }
-
-  async function caricaPannelliSuite(box, commessa, contesto) {
-    const inc = $('#suite-incampo', box), sky = $('#suite-skytower', box);
-    if (!inc || !sky) return;
-    const errore = (el, e, nome) => { el.innerHTML = `<div class="card-testa"><h4>${MARCHIO(nome)}</h4></div><p class="muto">${h(e.message)}</p>`; };
-    api(`/api/incampo/commessa/${encodeURIComponent(commessa)}`).then((d) => {
-      const cant = d.cantieri || [];
-      inc.innerHTML = `<div class="card-testa"><h4>${MARCHIO('InCampo')} ${h(d.commessa && d.commessa.name || 'Cantiere')}</h4>
-          <div class="azioni"><button class="btn btn-piccolo" type="button" id="btn-segnala">Segnala in InCampo</button>${d.commessa && d.commessa.url ? `<a class="btn btn-sec btn-piccolo" href="${h(d.commessa.url)}" target="_blank" rel="noopener">Apri</a>` : ''}</div></div>
-        ${cant.length ? `<div class="chip-riga">${cant.map((c) => `<a class="chip" href="${h(c.url || '#')}" target="_blank" rel="noopener" title="${h(c.address || '')}">${h(c.name)} <b>${c.task_aperti}</b> task · <b>${c.nc_aperte}</b> NC</a>`).join('')}</div>` : '<p class="muto">Nessun cantiere InCampo con questa commessa.</p>'}
-        <h4 style="margin-top:.5rem">Task aperti (${(d.task || []).length})</h4>
-        ${(d.task || []).length ? `<ul class="elenco">${d.task.slice(0, 8).map((t) => `<li onclick="window.open('${h(t.url || '#')}','_blank')"><div class="testo"><strong>${h(t.title)}</strong><span>${fmtStatoTask(t.status)}${t.assigned_to_name ? ' · ' + h(t.assigned_to_name) : ''}${t.due_date ? ' · scade ' + fmtData(t.due_date) : ''}${t.plan_name ? ' · ' + h(t.plan_name) : ''}${t.pin_label ? ' / ' + h(t.pin_label) : ''}</span></div>${ICONE.freccia}</li>`).join('')}</ul>${d.task.length > 8 ? `<p class="muto">e altri ${d.task.length - 8}</p>` : ''}` : '<p class="muto">Nessun task aperto.</p>'}
-        <h4 style="margin-top:.75rem">Non conformità (${(d.nc || []).length})</h4>
-        ${(d.nc || []).length ? `<ul class="elenco">${d.nc.slice(0, 8).map((n) => `<li onclick="window.open('${h(n.url || '#')}','_blank')"><div class="testo"><strong>${h(n.template_name || 'Modulo')}${n.value ? ' · ' + h(n.value) : ''}</strong><span>${fmtData(n.created_at)}${n.plan_name ? ' · ' + h(n.plan_name) : ''}${n.pin_label ? ' / ' + h(n.pin_label) : ''}${n.submitted_by_name ? ' · ' + h(n.submitted_by_name) : ''}</span></div>${ICONE.freccia}</li>`).join('')}</ul>` : '<p class="muto">Nessuna non conformità aperta.</p>'}`;
-      $('#btn-segnala', inc).onclick = () => modaleSegnalaInCampo(commessa, Object.assign({ cantieri: cant }, contesto || {}));
-    }).catch((e) => errore(inc, e, 'InCampo'));
-    api(`/api/skytower/commessa/${encodeURIComponent(commessa)}/documenti`).then((d) => {
-      const voci = d.items || [];
-      sky.innerHTML = `<div class="card-testa"><h4>${MARCHIO('SkyTower')} ${h(d.project && d.project.name || 'Documenti pubblicati')}</h4>
-          <div class="azioni"><button class="btn btn-piccolo" type="button" id="btn-report">Invia report giacenze</button>${puoRiepilogo(commessa) ? '<button class="btn btn-sec btn-piccolo" type="button" id="btn-riepilogo-ubi">Riepilogo di oggi</button>' : ''}${d.project && d.project.url ? `<a class="btn btn-sec btn-piccolo" href="${h(d.project.url)}" target="_blank" rel="noopener">Apri</a>` : ''}</div></div>
-        ${voci.length ? `<ul class="elenco">${voci.slice(0, 8).map((v) => `<li onclick="window.open('${h(v.url || '#')}','_blank')"><div class="testo"><strong>${h(v.title)}</strong><span class="mono">${h(v.identifier)} · ${h(v.revision_code || '')}${v.updated_at ? ' · ' + fmtData(v.updated_at) : ''}</span></div>${ICONE.freccia}</li>`).join('')}</ul>${voci.length > 8 ? `<p class="muto">e altri ${voci.length - 8}: aprili in SkyTower</p>` : ''}` : '<p class="muto">Nessun documento pubblicato per questa commessa.</p>'}`;
-      $('#btn-report', sky).onclick = () => inviaReportSkyTower(commessa, $('#btn-report', sky));
-      if ($('#btn-riepilogo-ubi', sky)) $('#btn-riepilogo-ubi', sky).onclick = () => inviaRiepilogo(commessa, $('#btn-riepilogo-ubi', sky));
-    }).catch((e) => errore(sky, e, 'SkyTower'));
-  }
-
-  // Apre un task in InCampo sul cantiere della commessa (es. mezzo fermo, materiale finito).
-  function modaleSegnalaInCampo(commessa, pre) {
-    const cantieri = (pre && pre.cantieri) || [];
-    const html = `<form id="f" class="form">
-      ${cantieri.length > 1 ? campo('Cantiere', select('project_id', cantieri.map((c) => [c.id, c.name]), pre.project_id), 'pieno') : ''}
-      ${campo('Titolo', input('titolo', (pre && pre.titolo) || '', 'required maxlength="200"'), 'pieno')}
-      ${campo('Descrizione', `<textarea name="descrizione" rows="4">${h((pre && pre.descrizione) || '')}</textarea>`, 'pieno')}
-      <p class="muto pieno">Il task nasce in InCampo sul cantiere, aperto e non assegnato: chi segue il cantiere lo prende in carico da lì.</p>
-      <div class="form-azioni"><button class="btn btn-sec" type="button" id="annulla">Annulla</button><button class="btn" type="submit">Apri il task in InCampo</button></div></form>`;
-    modale(`Segnala in InCampo · ${commessa}`, html, (box) => {
-      $('#annulla', box).onclick = chiudiModale;
-      $('#f', box).onsubmit = async (e) => {
-        e.preventDefault();
-        const d = datiForm(e.target);
-        if (pre && pre.mezzo_id) d.mezzo_id = pre.mezzo_id;
-        if (pre && pre.ubicazione_id) d.ubicazione_id = pre.ubicazione_id;
-        if (!d.project_id && cantieri.length === 1) d.project_id = cantieri[0].id;
-        try {
-          const r = await api(`/api/incampo/commessa/${encodeURIComponent(commessa)}/task`, { method: 'POST', body: d });
-          toast(`Task aperto in InCampo: ${r.title || d.titolo}`, 'ok'); chiudiModale();
-          const pan = document.querySelector('.suite-pannelli');
-          if (pan) caricaPannelliSuite(pan.parentElement, commessa, pre);
-        } catch (err) { toast(err.message, 'errore'); }
-      };
-    });
-  }
-
-  async function inviaReportSkyTower(commessa, btn) {
-    if (!confirm(`Creare su SkyTower un documento PDF con giacenze e mezzi della commessa ${commessa}?`)) return;
-    if (btn) { btn.disabled = true; btn.textContent = 'Invio in corso…'; }
-    try {
-      const r = await api(`/api/skytower/commessa/${encodeURIComponent(commessa)}/report`, { method: 'POST', body: {} });
-      toast(`Report caricato su SkyTower: ${r.identifier || ''} (${r.revision_code || 'WIP'})`, 'ok');
-      if (r.url) window.open(r.url, '_blank');
-    } catch (e) { toast(e.message, 'errore'); }
-    if (btn) { btn.disabled = false; btn.textContent = 'Invia report giacenze'; }
-  }
-
-  // ------------------------------------------------------------------ riepilogo giornaliero in SkyTower
-  // Ogni giorno, per ogni commessa con movimenti, il Magazzino carica in SkyTower un PDF e un Excel con i
-  // movimenti del giorno e le giacenze del cantiere (riepilogo.py, programma unico "DDT e Magazzino" del
-  // 09/11/2026). Qui: gli ultimi invii e il pulsante per mandarlo subito. Lo manda l'amministratore, o chi
-  // lavora nella commessa scelta all'accesso del programma unico (il server ricontrolla: 403 agli altri).
-  const puoRiepilogo = (commessa) => me.admin || (COMMESSA && normCom(COMMESSA) === normCom(commessa));
-  const ESITO_RIEPILOGO = { ok: '<span class="badge badge-verde">in SkyTower</span>', parziale: '<span class="badge badge-ambra">solo il PDF</span>',
-    errore: '<span class="badge badge-rosso">non inviato</span>' };
-
-  async function caricaRiepiloghi(box) {
-    if (!box) return;
-    let d;
-    try { d = await api('/api/riepiloghi?limite=6' + (COMMESSA && !me.admin ? '&commessa=' + encodeURIComponent(COMMESSA) : '')); }
-    catch (_) { box.innerHTML = ''; return; }
-    if (!d.puo_inviare.length && !d.voci.length) { box.innerHTML = ''; return; }
-    const voce = (v) => `<li ${v.url ? `onclick="window.open('${h(v.url)}','_blank')"` : ''}><div class="testo"><strong>${h(v.commessa)} · ${fmtData(v.giorno)}</strong>
-      <span>${h([v.pdf, v.xlsx].filter(Boolean).join(' · '))} · ${v.movimenti} movimenti · ${v.automatico ? 'automatico' : h(v.utente || '')}${v.esito !== 'ok' && v.dettaglio ? ' · ' + h(v.dettaglio) : ''}</span></div>
-      <div class="destra">${ESITO_RIEPILOGO[v.esito] || ''}</div>${v.url ? ICONE.freccia : ''}</li>`;
-    box.innerHTML = `<div style="height:1.25rem"></div><div class="card"><div class="card-testa"><h3>${MARCHIO('SkyTower')} Riepilogo del giorno</h3>
-        <div class="azioni">${d.puo_inviare.length > 1 ? `<select id="riep-commessa" aria-label="Commessa">${d.puo_inviare.map((c) => `<option>${h(c)}</option>`).join('')}</select>` : ''}
-        ${d.puo_inviare.length ? `<button class="btn btn-piccolo" type="button" id="btn-riepilogo">Invia il riepilogo di oggi${d.puo_inviare.length === 1 ? ' · ' + h(d.puo_inviare[0]) : ''}</button>` : ''}</div></div>
-      <p class="muto">${d.automatico ? `Parte da solo ogni giorno alle ${h(d.automatico)} per ogni commessa con movimenti: un PDF e un Excel con i movimenti del giorno e le giacenze del cantiere, nei documenti della commessa in SkyTower.` : 'Invio automatico spento: il riepilogo si manda da questo pulsante.'}</p>
-      ${d.voci.length ? `<ul class="elenco">${d.voci.map(voce).join('')}</ul>` : '<p class="muto">Nessun riepilogo inviato finora.</p>'}</div>`;
-    const b = $('#btn-riepilogo', box);
-    if (b) b.onclick = () => inviaRiepilogo(($('#riep-commessa', box) || {}).value || d.puo_inviare[0], b, () => caricaRiepiloghi(box));
-  }
-
-  async function inviaRiepilogo(commessa, btn, dopo) {
-    const testoBtn = btn ? btn.textContent : '';
-    if (btn) { btn.disabled = true; btn.textContent = 'Invio in corso…'; }
-    try {
-      let r = await api('/api/riepiloghi/invia', { method: 'POST', body: { commessa } });
-      // già in SkyTower con gli stessi movimenti: si rimanda solo se chi guarda lo chiede (nuovo documento "aggiornamento")
-      if (r.esito === 'gia_inviato' && confirm(r.messaggio + '\n\nMandarne comunque un altro?')) {
-        r = await api('/api/riepiloghi/invia', { method: 'POST', body: { commessa, forza: true } });
-      }
-      toast(r.messaggio, r.esito === 'ok' ? 'ok' : (r.esito === 'errore' ? 'errore' : ''));
-    } catch (e) { toast(e.message, 'errore'); }
-    if (btn) { btn.disabled = false; btn.textContent = testoBtn; }
-    if (dopo) dopo();
   }
 
   // ------------------------------------------------------------------ etichette
