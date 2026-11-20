@@ -61,6 +61,12 @@ Apri **Magazzino** dalla barra in alto.
 
 Sul telefono la pagina si adatta e si può aggiungere alla schermata Home.
 
+**Senza segnale** (in cantiere succede): aperto almeno una volta con la rete, il Magazzino si apre anche
+senza, con le quantità dell'ultima volta (lo dice in alto). Un prelievo registrato senza rete resta sul
+telefono: la barra in basso dice quanti ne aspettano, e partono da soli appena torna il segnale, con
+l'ora in cui li hai fatti. Se uno non passa (per esempio la giacenza nel frattempo non basta) resta
+**da rivedere**: *Invia comunque* oppure *Scarta*. Lo stesso prelievo non viene mai registrato due volte.
+
 ## Problemi
 
 - *"Scegli la commessa"*: non hai una commessa abilitata o non l'hai ancora scelta.
