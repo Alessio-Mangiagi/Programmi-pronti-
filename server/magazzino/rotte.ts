@@ -19,6 +19,7 @@ import { ApiError, attivoDa, corpo, intero, like, messaggioDb, numero, oggiRoma,
 import { code128Svg, CodiceError, inserisciConCodice, normalizza, normalizzaCodice, qrSvg, risolvi } from './codici';
 import { andamentoArticolo, flussi, importazioniPerGiorno, movimentiPerGiorno, totaliPeriodo, ubicazioniAttive } from './statistiche';
 import { caricaRighe } from './importaDdt';
+import rotteRapporti from './rapporti';
 import rotteScadenze, { GIORNI_AVVISO, noliInScadenza, ORE_AVVISO, scadenzeAperte, scadenzeMezzo } from './scadenze';
 import { estraiConsegne } from '../servizi/consegne';
 
@@ -103,6 +104,8 @@ router.use('/api', (req: Request, res: Response, next: NextFunction) => {
 
 // scadenze e manutenzioni dei mezzi (stesse regole d'accesso: DELETE solo agli amministratori)
 router.use(rotteScadenze);
+// rapporti in Excel o da stampare (giacenze, movimenti, inventari, scadenze)
+router.use(rotteRapporti);
 
 router.get('/api/me', (req: Request, res: Response) => {
   const u = req.utente!;
