@@ -633,6 +633,29 @@ router.post('/api/prelievi', async (req: Request, res: Response) => {
   const d = await db();
   const ubi = (await esiste(d, 'ubicazioni', intero(b, 'ubicazione_id', true)))!;
   controllaUbicazione(res, ubi);
+  // Prelievi salvati sul telefono senza rete (20/11/2026): "chiave" unica del prelievo (se il segnale cade
+  // mentre il server risponde, il telefono lo rimanda: già registrato = nessun doppione) e "quando" fatto.
+  const chiave = typeof b.chiave === 'string' && /^[0-9a-f-]{36}$/i.test(b.chiave) ? b.chiave.toLowerCase() : null;
+  const giaRegistrato = async () => {
+    if (!chiave) return null;
+    const mov = await d.q(
+      `SELECT m.*, a.codice, a.descrizione, a.um, ud.nome AS da_nome FROM movimenti m JOIN articoli a ON a.id = m.articolo_id
+       LEFT JOIN ubicazioni ud ON ud.id = m.da_ubicazione_id WHERE m.chiave_riga LIKE $1 ORDER BY m.id`,
+      [`prelievo:${chiave}:%`]
+    );
+    if (!mov.length) return null;
+    return { ok: true, gia_registrato: true, riferimento: mov[0].riferimento, utente: mov[0].utente, ubicazione: mov[0].da_nome, movimenti: mov, forzati: 0 };
+  };
+  const gia = await giaRegistrato();
+  if (gia) return res.json(gia);
+  let quando: Date | null = null;
+  if (b.quando !== undefined && b.quando !== null && b.quando !== '') {
+    quando = new Date(String(b.quando));
+    const ora = Date.now();
+    if (!Number.isFinite(quando.getTime()) || quando.getTime() > ora + 5 * 60_000 || quando.getTime() < ora - 7 * 86_400_000) {
+      throw new ApiError('Ora del prelievo non valida: deve essere degli ultimi 7 giorni');
+    }
+  }
   const righeIn = b.righe;
   if (!Array.isArray(righeIn) || !righeIn.length) throw new ApiError("Il prelievo vuole almeno un articolo (campo 'righe')");
   if (righeIn.length > PRELIEVO_MAX_RIGHE) throw new ApiError(`Troppi articoli in un prelievo (massimo ${PRELIEVO_MAX_RIGHE})`);
@@ -661,22 +684,30 @@ router.post('/api/prelievi', async (req: Request, res: Response) => {
       .join('; ');
     throw new ApiError(`Giacenza insufficiente in ${nomeUbi}: ${elenco}.`, 400, { insufficienti });
   }
-  const adesso = new Date();
+  const adesso = quando || new Date();
   const ora = new Intl.DateTimeFormat('it-IT', { timeZone: 'Europe/Rome', dateStyle: 'short', timeStyle: 'short' }).format(adesso);
-  const riferimento = testo(b, 'riferimento', false, 120) || `Prelievo del ${ora}`;
-  const ids = await d.tx(async (t) => {
-    const out: number[] = [];
-    for (const [art, qta] of richieste) {
-      const r = await t.uno<{ id: number }>(
-        `INSERT INTO movimenti (data, tipo, articolo_id, quantita, da_ubicazione_id, riferimento, origine, utente, note)
-         VALUES ($1, 'scarico', $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
-        [oggiRoma(adesso), art, qta, ubi, riferimento, origine, chi(req), note]
-      );
-      out.push(r!.id);
-      await reg(t, req, 'movimento', 'articolo', art, `scarico ${fmt(qta)} da ${nomeUbi} (prelievo)`);
-    }
-    return out;
-  });
+  const riferimento = testo(b, 'riferimento', false, 120) || `Prelievo del ${ora}${quando ? ' (salvato senza rete)' : ''}`;
+  let ids: number[];
+  try {
+    ids = await d.tx(async (t) => {
+      const out: number[] = [];
+      for (const [art, qta] of richieste) {
+        const r = await t.uno<{ id: number }>(
+          `INSERT INTO movimenti (ts, data, tipo, articolo_id, quantita, da_ubicazione_id, riferimento, origine, utente, note, chiave_riga)
+           VALUES ($1, $2, 'scarico', $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id`,
+          [adesso.toISOString(), oggiRoma(adesso), art, qta, ubi, riferimento, origine, chi(req), note, chiave ? `prelievo:${chiave}:${art}` : null]
+        );
+        out.push(r!.id);
+        await reg(t, req, 'movimento', 'articolo', art, `scarico ${fmt(qta)} da ${nomeUbi} (prelievo${quando ? ', salvato senza rete' : ''})`);
+      }
+      return out;
+    });
+  } catch (e) {
+    // due invii dello stesso prelievo insieme: il secondo trova la chiave già usata
+    const doppio = chiave && (e as { code?: string }).code === '23505' ? await giaRegistrato() : null;
+    if (doppio) return res.json(doppio);
+    throw e;
+  }
   const movimenti = await d.q(
     `SELECT m.*, a.codice, a.descrizione, a.um, ud.nome AS da_nome FROM movimenti m JOIN articoli a ON a.id = m.articolo_id
      LEFT JOIN ubicazioni ud ON ud.id = m.da_ubicazione_id WHERE m.id = ANY($1) ORDER BY m.id`,
