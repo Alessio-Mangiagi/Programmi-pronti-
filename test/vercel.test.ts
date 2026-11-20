@@ -6,6 +6,7 @@
 import fs from 'fs';
 import path from 'path';
 import { describe, expect, it } from 'vitest';
+import { _azzeraDb, db } from '../server/db/index';
 
 const vercel = JSON.parse(fs.readFileSync(path.resolve('vercel.json'), 'utf8'));
 const regola = vercel.rewrites.find((r: { destination: string }) => r.destination === '/api/index');
@@ -49,7 +50,6 @@ describe('vercel.json', () => {
 
 describe('i test non toccano il database vero', () => {
   it('con DATABASE_URL impostata, sotto i test il database si rifiuta di collegarsi', async () => {
-    const { db, _azzeraDb } = await import('../server/db/index');
     await _azzeraDb();
     process.env.DATABASE_URL = 'postgres://utente:segreto@finto.neon.tech/db';
     try {
