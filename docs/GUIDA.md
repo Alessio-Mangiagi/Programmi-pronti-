@@ -16,6 +16,12 @@ allora vale quella vecchia.
 
 ## Leggere un DDT
 
+**Con la lettura diretta** (riquadro verde *Leggi il DDT con Claude*, se l'amministratore l'ha attivata):
+scegli il tipo di documento e trascina il PDF. Dopo 20-60 secondi si apre l'anteprima: controlla e
+scarica l'Excel come sempre. Se il PDF è troppo grande o la lettura non riesce, usa il flusso qui sotto.
+
+**Con Claude.ai** (copia e incolla):
+
 1. Nella scheda **Importa** clicca il tipo di documento (DDT calcestruzzo, inerti, fattura...):
    il prompt si copia e si apre Claude.ai.
 2. In Claude.ai allega il PDF e incolla il prompt (Ctrl+V).

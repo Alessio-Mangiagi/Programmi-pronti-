@@ -59,6 +59,7 @@ nel browser (1600 px) prima dell'invio, perché una richiesta su Vercel non può
      rispettare le regole del programma (vedi Sicurezza): se è debole l'account non si crea e il log
      della funzione dice perché.
    - `RESEND_API_KEY`, `ADMIN_EMAIL` (facoltative): le email delle richieste di account, vedi sotto.
+   - `ANTHROPIC_API_KEY` (facoltativa): la lettura diretta dei DDT con Claude, vedi sotto.
 5. **Deploy**. Apri l'indirizzo, entra con l'amministratore, poi in **Admin**:
    crea le **commesse** e gli **account** delle persone. Il database online parte vuoto e contiene solo
    i dati reali: la demo non ci si può caricare.
@@ -69,6 +70,14 @@ PDF la fa Claude.ai e il server trasforma solo il JSON.
 Funzione e database stanno entrambi a Francoforte (`regions: ["fra1"]` in `vercel.json`, Neon in
 `fra1`): vicini fra loro e agli utenti in Italia.
 
+## Controlli prima di pubblicare
+
+Ogni push su `main` passa da due controlli: GitHub Actions (`.github/workflows/verifica.yml`: tipi, test,
+build) e la build di Vercel, che esegue `npm run verifica` prima di `npm run build`. Se un test fallisce
+il deploy non parte e il sito resta alla versione precedente. I test girano sempre su un database in
+memoria: la configurazione spegne le variabili di produzione e il database rifiuta un Postgres vero
+sotto i test.
+
 ## In locale
 
 ```bash
@@ -76,7 +85,7 @@ npm install
 npm run build          # pagine in public/
 cp .env.example .env   # e metti ADMIN_PASSWORD
 npm start              # http://127.0.0.1:3000, database PGlite in .dati-locali/ (si ferma con Ctrl+C)
-npm test               # 45 test: accesso singolo, DDT → Excel → magazzino, prelievi, permessi, demo
+npm test               # 53 test: accesso singolo, DDT → Excel → magazzino, prelievi, permessi, demo
 ```
 
 Con `DATABASE_URL` nel `.env` si lavora sul Postgres vero (anche quello di Neon). In locale non lanciare
@@ -102,6 +111,15 @@ Mette le tre commesse della demo della suite (101-003, C-2024-015, 102-011), cin
 articoli, 12 mezzi, 16 DDT nell'archivio (si vedono anche in Archivio e Fornitori) e sei settimane di
 trasferimenti, prelievi, rettifiche e un inventario, con quattro persone inventate nella colonna **Chi**.
 Per vedere la demo un account deve avere le tre commesse abilitate.
+
+## Lettura diretta dei DDT con Claude
+
+Con `ANTHROPIC_API_KEY` su Vercel, nella scheda Importa compare **Leggi il DDT con Claude**: si sceglie
+il tipo di documento, si trascina il PDF (massimo 3 MB), il server lo legge con l'API di Claude
+(`claude-opus-5-5`, stesso prompt dei bottoni) e si apre l'anteprima di sempre, da controllare prima di
+scaricare l'Excel. La chiave resta sul server. Tetti al giorno per persona (`LETTURE_GIORNO_UTENTE`,
+60) e per tutti (`LETTURE_GIORNO_TOTALE`, 400); ogni lettura va nel registro con i token e il costo
+stimato. Senza chiave il riquadro non compare e resta il flusso manuale con Claude.ai.
 
 ## Richieste di account
 
