@@ -25,9 +25,10 @@ export interface Utente {
   creato_da: string | null;
   ultimo_accesso: Date | null;
   email: string | null;
+  magazzino_limitato: boolean;
 }
 
-const CAMPI = 'id, username, nome, ruolo, attivo, deve_cambiare, commesse, versione_sessione, creato_il, creato_da, ultimo_accesso, email';
+const CAMPI = 'id, username, nome, ruolo, attivo, deve_cambiare, commesse, versione_sessione, creato_il, creato_da, ultimo_accesso, email, magazzino_limitato';
 export const USERNAME_RE = /^[a-z0-9][a-z0-9._@-]{2,63}$/;
 
 /** Email dell'account: serve a verificare chi chiede una nuova password e ad avvisare il titolare. */

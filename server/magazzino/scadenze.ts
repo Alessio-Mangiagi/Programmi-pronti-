@@ -16,6 +16,7 @@ import express, { Request, Response } from 'express';
 import { db, type Db } from '../db/index';
 import { registra } from '../attivita';
 import { ApiError, corpo, dataIso, intero, numero, oggiRoma, scelta, testo } from './aiuti';
+import { controllaMezzo, visibili } from './limitati';
 
 const router = express.Router();
 
@@ -64,8 +65,8 @@ const urgenza = (x: { stato: string; giorni_mancanti: number | null; ore_mancant
 
 /** Scadenze aperte (dei mezzi attivi, non restituiti), con lo stato; solo quelle da guardare se `soloAvvisi`. */
 export async function scadenzeAperte(d: Db, soloAvvisi = false) {
-  const righe = await d.q<Scadenza & { codice: string; tipo_mezzo: string; marca: string | null; modello: string | null; targa: string | null }>(
-    `SELECT s.*, m.ore_motore, m.codice, m.tipo_mezzo, m.marca, m.modello, m.targa
+  const righe = await d.q<Scadenza & { codice: string; tipo_mezzo: string; marca: string | null; modello: string | null; targa: string | null; ubicazione_id: number | null }>(
+    `SELECT s.*, m.ore_motore, m.codice, m.tipo_mezzo, m.marca, m.modello, m.targa, m.ubicazione_id
      FROM scadenze_mezzi s JOIN mezzi m ON m.id = s.mezzo_id
      WHERE s.fatta_il IS NULL AND m.attivo = 1 AND m.stato <> 'restituito'`
   );
@@ -77,8 +78,8 @@ export async function scadenzeAperte(d: Db, soloAvvisi = false) {
 /** Noli che finiscono entro 7 giorni (o già finiti e non restituiti): da rinnovare o restituire. */
 export async function noliInScadenza(d: Db) {
   const oggi = oggiRoma();
-  const righe = await d.q<{ id: number; codice: string; tipo_mezzo: string; marca: string | null; ditta: string | null; nolo_al: string }>(
-    `SELECT id, codice, tipo_mezzo, marca, modello, ditta, nolo_al FROM mezzi
+  const righe = await d.q<{ id: number; codice: string; tipo_mezzo: string; marca: string | null; ditta: string | null; nolo_al: string; ubicazione_id: number | null }>(
+    `SELECT id, codice, tipo_mezzo, marca, modello, ditta, nolo_al, ubicazione_id FROM mezzi
      WHERE attivo = 1 AND proprieta = 'nolo' AND stato <> 'restituito' AND nolo_al IS NOT NULL AND nolo_al <> ''
      ORDER BY nolo_al`
   );
@@ -135,7 +136,10 @@ async function mezzoEsiste(d: Db, mezzoId: number): Promise<{ codice: string; or
 
 router.get('/api/scadenze', async (_req: Request, res: Response) => {
   const d = await db();
-  res.json({ scadenze: await scadenzeAperte(d), noli: await noliInScadenza(d), giorni_avviso: GIORNI_AVVISO, ore_avviso: ORE_AVVISO });
+  // account limitato: solo i mezzi dei suoi cantieri
+  const vis = visibili(res);
+  const suoi = <T extends { ubicazione_id: number | null }>(l: T[]) => (vis ? l.filter((x) => x.ubicazione_id != null && vis.includes(Number(x.ubicazione_id))) : l);
+  res.json({ scadenze: suoi(await scadenzeAperte(d)), noli: suoi(await noliInScadenza(d)), giorni_avviso: GIORNI_AVVISO, ore_avviso: ORE_AVVISO });
 });
 
 router.post('/api/mezzi/:id/scadenze', async (req: Request, res: Response) => {
@@ -176,6 +180,7 @@ router.post('/api/scadenze/:id/fatta', async (req: Request, res: Response) => {
     const s = await t.uno<Scadenza>('SELECT * FROM scadenze_mezzi WHERE id = $1 FOR UPDATE', [id(req)]);
     if (!s) throw new ApiError('Scadenza non trovata', 404);
     if (s.fatta_il) throw new ApiError('Scadenza già segnata come fatta', 409);
+    await controllaMezzo(t, res, s.mezzo_id);
     const m = await mezzoEsiste(t, s.mezzo_id);
     await t.esegui(`UPDATE scadenze_mezzi SET fatta_il = ($2::date + time '12:00') AT TIME ZONE 'Europe/Rome', fatta_da = $3, nota_fatta = $4 WHERE id = $1`, [
       s.id,
@@ -220,6 +225,7 @@ router.put('/api/mezzi/:id/ore', async (req: Request, res: Response) => {
   const d = await db();
   const mezzoId = id(req);
   const m = await mezzoEsiste(d, mezzoId);
+  await controllaMezzo(d, res, mezzoId);
   const ore = numero(corpo(req.body), 'ore', true);
   if (ore! < 0 || ore! > 1_000_000) throw new ApiError('Ore motore non valide');
   await d.esegui('UPDATE mezzi SET ore_motore = $2, ore_aggiornate_il = now() WHERE id = $1', [mezzoId, ore]);

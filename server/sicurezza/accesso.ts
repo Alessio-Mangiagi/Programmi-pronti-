@@ -38,7 +38,7 @@ export async function caricaUtente(req: Request, _res: Response, next: NextFunct
     if (s?.utenteId) {
       const d = await db();
       const u = await d.uno<Utente>(
-        'SELECT id, username, nome, ruolo, attivo, deve_cambiare, commesse, versione_sessione, creato_il, creato_da, ultimo_accesso FROM utenti WHERE id = $1',
+        'SELECT id, username, nome, ruolo, attivo, deve_cambiare, commesse, versione_sessione, creato_il, creato_da, ultimo_accesso, email, magazzino_limitato FROM utenti WHERE id = $1',
         [s.utenteId]
       );
       if (u && u.attivo && u.versione_sessione === s.versione) {

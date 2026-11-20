@@ -4,7 +4,7 @@
  *   GET    /admin/api/users                       elenco account
  *   POST   /admin/api/users                       { username, nome, email?, password?, ruolo, commesse }
  *                                                 senza password → temporanea, restituita UNA volta
- *   PUT    /admin/api/users/:id                   { nome?, email?, ruolo?, commesse?, attivo? }
+ *   PUT    /admin/api/users/:id                   { nome?, email?, ruolo?, commesse?, attivo?, limitato? }
  *   POST   /admin/api/users/:id/password          { password? } reimposta (temporanea se vuota)
  *   DELETE /admin/api/users/:id
  *   GET    /admin/api/commesse                    registro delle commesse
@@ -41,6 +41,7 @@ const pubblico = (u: Utente) => ({
   creatoDa: u.creato_da,
   ultimoAccesso: u.ultimo_accesso,
   email: u.email,
+  limitato: u.magazzino_limitato,
 });
 
 async function commesseValide(lista: unknown): Promise<{ commesse: string[]; errore?: string }> {
@@ -102,6 +103,11 @@ router.put('/admin/api/users/:id', async (req: Request, res: Response) => {
   let commesse = u.commesse;
   let nome = u.nome;
   let email = u.email;
+  let limitato = u.magazzino_limitato;
+  if (b.limitato !== undefined) {
+    limitato = b.limitato === true;
+    if (limitato !== u.magazzino_limitato) cambi.push(limitato ? 'magazzino: solo i suoi cantieri' : 'magazzino: tutto');
+  }
   if (b.email !== undefined) {
     const posta = pulisciEmail(b.email);
     if (posta.errore) return res.status(400).json({ error: posta.errore });
@@ -146,9 +152,9 @@ router.put('/admin/api/users/:id', async (req: Request, res: Response) => {
   const chiudi = ruolo !== u.ruolo || attivo !== u.attivo;
   const nuovo = await d.uno<Utente>(
     `UPDATE utenti SET nome = $2, ruolo = $3, attivo = $4, commesse = $5,
-       versione_sessione = versione_sessione + $6, email = $7 WHERE id = $1
-     RETURNING id, username, nome, ruolo, attivo, deve_cambiare, commesse, versione_sessione, creato_il, creato_da, ultimo_accesso, email`,
-    [u.id, nome, ruolo, attivo, commesse, chiudi ? 1 : 0, email]
+       versione_sessione = versione_sessione + $6, email = $7, magazzino_limitato = $8 WHERE id = $1
+     RETURNING id, username, nome, ruolo, attivo, deve_cambiare, commesse, versione_sessione, creato_il, creato_da, ultimo_accesso, email, magazzino_limitato`,
+    [u.id, nome, ruolo, attivo, commesse, chiudi ? 1 : 0, email, limitato]
   );
   await registra(d, req, { programma: 'accesso', azione: 'account_modificato', descrizione: `${u.username}: ${cambi.join('; ')}` });
   res.json({ user: pubblico(nuovo!) });

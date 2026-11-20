@@ -20,6 +20,7 @@ import { code128Svg, CodiceError, inserisciConCodice, normalizza, normalizzaCodi
 import { andamentoArticolo, flussi, importazioniPerGiorno, movimentiPerGiorno, totaliPeriodo, ubicazioniAttive } from './statistiche';
 import { caricaRighe } from './importaDdt';
 import rotteRapporti from './rapporti';
+import { controllaMezzo, controllaUbicazione, eLimitato, filtroLimitati, visibili } from './limitati';
 import rotteScadenze, { GIORNI_AVVISO, noliInScadenza, ORE_AVVISO, scadenzeAperte, scadenzeMezzo } from './scadenze';
 import { estraiConsegne } from '../servizi/consegne';
 
@@ -102,6 +103,9 @@ router.use('/api', (req: Request, res: Response, next: NextFunction) => {
   next();
 });
 
+// account "solo i suoi cantieri": lista di permesso e ubicazioni visibili (limitati.ts)
+router.use('/api', filtroLimitati);
+
 // scadenze e manutenzioni dei mezzi (stesse regole d'accesso: DELETE solo agli amministratori)
 router.use(rotteScadenze);
 // rapporti in Excel o da stampare (giacenze, movimenti, inventari, scadenze)
@@ -109,7 +113,7 @@ router.use(rotteRapporti);
 
 router.get('/api/me', (req: Request, res: Response) => {
   const u = req.utente!;
-  res.json({ username: u.username, nome: u.nome, admin: eAdmin(req), qr: true, base: '/magazzino', unico: true, commessa: req.commessa || '', ddt: '/' });
+  res.json({ username: u.username, nome: u.nome, admin: eAdmin(req), limitato: eLimitato(u), qr: true, base: '/magazzino', unico: true, commessa: req.commessa || '', ddt: '/' });
 });
 
 /** Registro delle commesse (per il menu "Commessa" delle ubicazioni): solo quelle che l'account vede. */
@@ -126,7 +130,10 @@ router.get('/api/commesse', async (req: Request, res: Response) => {
 // ----------------------------------------------------------------------------- riepilogo
 router.get('/api/dashboard', async (_req: Request, res: Response) => {
   const d = await db();
-  const sottoScorta = await d.q(
+  const vis = visibili(res);
+  // account limitato: solo i suoi cantieri ($1 = le sue ubicazioni); niente scorte e importazioni generali
+  const fv = vis ? [vis] : [];
+  const sottoScorta = vis ? [] : await d.q(
     `SELECT a.id, a.codice, a.descrizione, a.um, a.scorta_minima, COALESCE(SUM(g.quantita), 0) AS totale
      FROM articoli a LEFT JOIN giacenze g ON g.articolo_id = a.id
      WHERE a.attivo = 1 AND a.scorta_minima IS NOT NULL GROUP BY a.id
@@ -137,28 +144,32 @@ router.get('/api/dashboard', async (_req: Request, res: Response) => {
             ud.nome AS da_nome, ua.nome AS a_nome
      FROM movimenti m JOIN articoli a ON a.id = m.articolo_id
      LEFT JOIN ubicazioni ud ON ud.id = m.da_ubicazione_id LEFT JOIN ubicazioni ua ON ua.id = m.a_ubicazione_id
-     ORDER BY m.id DESC LIMIT 10`
+     ${vis ? 'WHERE (m.da_ubicazione_id = ANY($1) OR m.a_ubicazione_id = ANY($1))' : ''}
+     ORDER BY m.id DESC LIMIT 10`,
+    fv
   );
   const perUbicazione = await d.q(
     `SELECT u.id, u.nome, u.tipo,
        COUNT(DISTINCT CASE WHEN g.quantita > 0 THEN g.articolo_id END) AS articoli,
        (SELECT COUNT(*) FROM mezzi m WHERE m.ubicazione_id = u.id AND m.attivo = 1 AND m.stato <> 'restituito') AS mezzi
-     FROM ubicazioni u LEFT JOIN giacenze g ON g.ubicazione_id = u.id WHERE u.attivo = 1
-     GROUP BY u.id ORDER BY (u.tipo = 'deposito') DESC, u.nome`
+     FROM ubicazioni u LEFT JOIN giacenze g ON g.ubicazione_id = u.id WHERE u.attivo = 1 ${vis ? 'AND u.id = ANY($1)' : ''}
+     GROUP BY u.id ORDER BY (u.tipo = 'deposito') DESC, u.nome`,
+    fv
   );
-  const ultima = await d.uno('SELECT ts, sorgente, esito FROM importazioni ORDER BY id DESC LIMIT 1');
+  const ultima = vis ? null : await d.uno('SELECT ts, sorgente, esito FROM importazioni ORDER BY id DESC LIMIT 1');
+  const neiCantieri = <T extends { ubicazione_id?: number | null }>(l: T[]) => (vis ? l.filter((x) => x.ubicazione_id != null && vis.includes(Number(x.ubicazione_id))) : l);
   res.json({
     articoli: Number(await d.valore('SELECT COUNT(*) FROM articoli WHERE attivo = 1')),
-    mezzi: Number(await d.valore("SELECT COUNT(*) FROM mezzi WHERE attivo = 1 AND stato <> 'restituito'")),
-    ubicazioni: Number(await d.valore('SELECT COUNT(*) FROM ubicazioni WHERE attivo = 1')),
-    movimenti_oggi: Number(await d.valore(`SELECT COUNT(*) FROM movimenti WHERE ${GIORNO('ts')} = ${OGGI}`)),
+    mezzi: Number(await d.valore(`SELECT COUNT(*) FROM mezzi WHERE attivo = 1 AND stato <> 'restituito' ${vis ? 'AND ubicazione_id = ANY($1)' : ''}`, fv)),
+    ubicazioni: Number(await d.valore(`SELECT COUNT(*) FROM ubicazioni WHERE attivo = 1 ${vis ? 'AND id = ANY($1)' : ''}`, fv)),
+    movimenti_oggi: Number(await d.valore(`SELECT COUNT(*) FROM movimenti WHERE ${GIORNO('ts')} = ${OGGI} ${vis ? 'AND (da_ubicazione_id = ANY($1) OR a_ubicazione_id = ANY($1))' : ''}`, fv)),
     sotto_scorta: sottoScorta,
     ultimi_movimenti: ultimi,
     per_ubicazione: perUbicazione,
     ultima_importazione: ultima,
     // da guardare: scadenze dei mezzi passate o vicine (30 giorni / 50 ore) e noli che finiscono entro 7 giorni
-    scadenze: (await scadenzeAperte(d, true)).slice(0, 12),
-    noli_in_scadenza: await noliInScadenza(d),
+    scadenze: neiCantieri(await scadenzeAperte(d, true)).slice(0, 12),
+    noli_in_scadenza: neiCantieri(await noliInScadenza(d)),
     avviso: { giorni: GIORNI_AVVISO, ore: ORE_AVVISO },
   });
 });
@@ -168,16 +179,20 @@ const SQL_MOV = `SELECT m.*, a.codice, a.descrizione, a.um, ud.nome AS da_nome, 
   JOIN articoli a ON a.id = m.articolo_id
   LEFT JOIN ubicazioni ud ON ud.id = m.da_ubicazione_id LEFT JOIN ubicazioni ua ON ua.id = m.a_ubicazione_id`;
 
-async function dettaglioArticolo(d: Db, id: number) {
+async function dettaglioArticolo(d: Db, id: number, vis: number[] | null = null) {
   const a = await d.uno('SELECT * FROM articoli WHERE id = $1', [id]);
   if (!a) throw new ApiError('Articolo non trovato', 404);
+  // account limitato: giacenze e movimenti solo dei suoi cantieri
   const giacenze = await d.q<{ quantita: number }>(
     `SELECT g.ubicazione_id, u.nome AS ubicazione, u.tipo, u.indirizzo, u.lat, u.lng, g.quantita, g.ultimo_movimento
      FROM giacenze g JOIN ubicazioni u ON u.id = g.ubicazione_id WHERE g.articolo_id = $1 AND g.quantita <> 0
-     ORDER BY g.quantita DESC`,
-    [id]
+     ${vis ? 'AND g.ubicazione_id = ANY($2)' : ''} ORDER BY g.quantita DESC`,
+    vis ? [id, vis] : [id]
   );
-  const movimenti = await d.q(`${SQL_MOV} WHERE m.articolo_id = $1 ORDER BY m.id DESC LIMIT 20`, [id]);
+  const movimenti = await d.q(
+    `${SQL_MOV} WHERE m.articolo_id = $1 ${vis ? 'AND (m.da_ubicazione_id = ANY($2) OR m.a_ubicazione_id = ANY($2))' : ''} ORDER BY m.id DESC LIMIT 20`,
+    vis ? [id, vis] : [id]
+  );
   return { tipo: 'articolo', articolo: a, giacenze, totale: giacenze.reduce((s, g) => s + g.quantita, 0), movimenti };
 }
 
@@ -232,15 +247,19 @@ router.get('/api/scansione', async (req: Request, res: Response) => {
       `SELECT id, codice, descrizione, um FROM articoli WHERE attivo = 1 AND (descrizione ILIKE $1 OR codice ILIKE $1) ORDER BY descrizione LIMIT 8`,
       [q]
     );
+    const vis = visibili(res);
     const mezzi = await d.q(
       `SELECT id, codice, tipo_mezzo, marca, modello, targa FROM mezzi WHERE attivo = 1 AND
-       (tipo_mezzo ILIKE $1 OR targa ILIKE $1 OR matricola ILIKE $1 OR codice ILIKE $1) ORDER BY tipo_mezzo LIMIT 8`,
-      [q]
+       (tipo_mezzo ILIKE $1 OR targa ILIKE $1 OR matricola ILIKE $1 OR codice ILIKE $1) ${vis ? 'AND ubicazione_id = ANY($2)' : ''} ORDER BY tipo_mezzo LIMIT 8`,
+      vis ? [q, vis] : [q]
     );
     return res.status(404).json({ tipo: null, codice, suggerimenti: { articoli, mezzi }, errore: 'Codice non trovato' });
   }
+  // account limitato: ubicazioni e mezzi solo dei suoi cantieri; un articolo sì, con le sole sue giacenze
+  if (esito.tipo === 'ubicazione') controllaUbicazione(res, esito.id);
+  if (esito.tipo === 'mezzo') await controllaMezzo(d, res, esito.id);
   await reg(d, req, 'scansione', esito.tipo, esito.id, normalizzaCodice(codice));
-  if (esito.tipo === 'articolo') return res.json(await dettaglioArticolo(d, esito.id));
+  if (esito.tipo === 'articolo') return res.json(await dettaglioArticolo(d, esito.id, visibili(res)));
   if (esito.tipo === 'mezzo') return res.json(await dettaglioMezzo(d, esito.id));
   res.json(await dettaglioUbicazione(d, esito.id));
 });
@@ -248,11 +267,14 @@ router.get('/api/scansione', async (req: Request, res: Response) => {
 // ----------------------------------------------------------------------------- ubicazioni
 router.get('/api/ubicazioni', async (req: Request, res: Response) => {
   const tutte = req.query.tutte === '1';
+  const vis = visibili(res);
+  const filtri = [tutte ? '' : 'u.attivo = 1', vis ? 'u.id = ANY($1)' : ''].filter(Boolean);
   res.json(
     await (await db()).q(
       `SELECT u.*, (SELECT COUNT(*) FROM giacenze g WHERE g.ubicazione_id = u.id AND g.quantita > 0) AS articoli,
               (SELECT COUNT(*) FROM mezzi m WHERE m.ubicazione_id = u.id AND m.attivo = 1) AS mezzi
-       FROM ubicazioni u ${tutte ? '' : 'WHERE u.attivo = 1'} ORDER BY (u.tipo = 'deposito') DESC, u.nome`
+       FROM ubicazioni u ${filtri.length ? 'WHERE ' + filtri.join(' AND ') : ''} ORDER BY (u.tipo = 'deposito') DESC, u.nome`,
+      vis ? [vis] : []
     )
   );
 });
@@ -362,11 +384,14 @@ router.post('/api/cantieri-da-commesse', async (req: Request, res: Response) => 
 router.get('/api/articoli', async (req: Request, res: Response) => {
   const q = String(req.query.q ?? '').trim();
   const p: unknown[] = [];
-  let sql = `SELECT a.*, COALESCE((SELECT SUM(quantita) FROM giacenze g WHERE g.articolo_id = a.id), 0) AS totale FROM articoli a WHERE 1=1 `;
+  const vis = visibili(res);
+  if (vis) p.push(vis);
+  let sql = `SELECT a.*, COALESCE((SELECT SUM(quantita) FROM giacenze g WHERE g.articolo_id = a.id ${vis ? 'AND g.ubicazione_id = ANY($1)' : ''}), 0) AS totale FROM articoli a WHERE 1=1 `;
   if (req.query.tutti !== '1') sql += 'AND a.attivo = 1 ';
   if (q) {
     p.push(like(q));
-    sql += 'AND (a.descrizione ILIKE $1 OR a.codice ILIKE $1 OR a.codice_esterno ILIKE $1 OR a.categoria ILIKE $1) ';
+    const n = `$${p.length}`;
+    sql += `AND (a.descrizione ILIKE ${n} OR a.codice ILIKE ${n} OR a.codice_esterno ILIKE ${n} OR a.categoria ILIKE ${n}) `;
   }
   const d = await db();
   const articoli = await d.q<Record<string, unknown> & { id: number }>(sql + 'ORDER BY a.descrizione LIMIT 500', p);
@@ -376,9 +401,9 @@ router.get('/api/articoli', async (req: Request, res: Response) => {
     const righe = await d.q<{ articolo_id: number; ubicazione_id: number; nome: string; tipo: string; commessa: string | null; quantita: number }>(
       `SELECT g.articolo_id, u.id AS ubicazione_id, u.nome, u.tipo, u.commessa, g.quantita
        FROM giacenze g JOIN ubicazioni u ON u.id = g.ubicazione_id
-       WHERE g.articolo_id = ANY($1) AND g.quantita > 0.000001
+       WHERE g.articolo_id = ANY($1) AND g.quantita > 0.000001 ${vis ? 'AND u.id = ANY($2)' : ''}
        ORDER BY (u.tipo = 'deposito') DESC, g.quantita DESC, u.nome`,
-      [articoli.map((x) => x.id)]
+      vis ? [articoli.map((x) => x.id), vis] : [articoli.map((x) => x.id)]
     );
     const per = new Map<number, unknown[]>();
     for (const r of righe) {
@@ -460,7 +485,7 @@ router.delete('/api/articoli/:id', async (req: Request, res: Response) => {
 });
 
 router.get('/api/articoli/:id', async (req: Request, res: Response) => {
-  res.json(await dettaglioArticolo(await db(), idParam(req)));
+  res.json(await dettaglioArticolo(await db(), idParam(req), visibili(res)));
 });
 
 function periodo(req: Request): { giorni: number; ubi: number | null } {
@@ -494,6 +519,11 @@ router.get('/api/giacenze', async (req: Request, res: Response) => {
     p.push(ubi);
     sql += `AND g.ubicazione_id = $${p.length} `;
   }
+  const vis = visibili(res);
+  if (vis) {
+    p.push(vis);
+    sql += `AND g.ubicazione_id = ANY($${p.length}) `;
+  }
   res.json(await (await db()).q(sql + 'ORDER BY a.descrizione, u.nome LIMIT 1000', p));
 });
 
@@ -517,6 +547,11 @@ router.get('/api/movimenti', async (req: Request, res: Response) => {
     p.push(like(q));
     sql += `AND (a.descrizione ILIKE $${p.length} OR m.riferimento ILIKE $${p.length} OR m.fornitore ILIKE $${p.length} OR m.utente ILIKE $${p.length}) `;
   }
+  const vis = visibili(res);
+  if (vis) {
+    p.push(vis);
+    sql += `AND (m.da_ubicazione_id = ANY($${p.length}) OR m.a_ubicazione_id = ANY($${p.length})) `;
+  }
   p.push(Math.min(Number(req.query.limite) || 200, 2000));
   res.json(await (await db()).q(sql + `ORDER BY m.id DESC LIMIT $${p.length}`, p));
 });
@@ -532,6 +567,9 @@ router.post('/api/movimenti', async (req: Request, res: Response) => {
   const art = (await esiste(d, 'articoli', intero(b, 'articolo_id', true)))!;
   let da = await esiste(d, 'ubicazioni', intero(b, 'da_ubicazione_id'));
   let a = await esiste(d, 'ubicazioni', intero(b, 'a_ubicazione_id'));
+  // account limitato: partenza e arrivo solo nei suoi cantieri (niente prelievi dal deposito)
+  controllaUbicazione(res, da);
+  controllaUbicazione(res, a);
   const origine = scelta(b, 'origine', ['manuale', 'scansione'] as const, 'manuale');
   let qta: number;
   if (tipo === 'carico') {
@@ -594,6 +632,7 @@ router.post('/api/prelievi', async (req: Request, res: Response) => {
   const b = corpo(req.body);
   const d = await db();
   const ubi = (await esiste(d, 'ubicazioni', intero(b, 'ubicazione_id', true)))!;
+  controllaUbicazione(res, ubi);
   const righeIn = b.righe;
   if (!Array.isArray(righeIn) || !righeIn.length) throw new ApiError("Il prelievo vuole almeno un articolo (campo 'righe')");
   if (righeIn.length > PRELIEVO_MAX_RIGHE) throw new ApiError(`Troppi articoli in un prelievo (massimo ${PRELIEVO_MAX_RIGHE})`);
@@ -672,6 +711,11 @@ router.get('/api/mezzi', async (req: Request, res: Response) => {
                (SELECT COUNT(*) FROM foto_mezzi f WHERE f.mezzo_id = m.id) AS n_foto
              FROM mezzi m LEFT JOIN ubicazioni u ON u.id = m.ubicazione_id WHERE 1=1 `;
   if (req.query.tutti !== '1') sql += 'AND m.attivo = 1 ';
+  const vis = visibili(res);
+  if (vis) {
+    p.push(vis);
+    sql += `AND m.ubicazione_id = ANY($${p.length}) `;
+  }
   const q = String(req.query.q ?? '').trim();
   if (q) {
     p.push(like(q));
@@ -761,6 +805,9 @@ router.post('/api/mezzi/:id/sposta', async (req: Request, res: Response) => {
     [id]
   ))!;
   const a = await esiste(d, 'ubicazioni', intero(b, 'a_ubicazione_id'));
+  // account limitato: solo i mezzi dei suoi cantieri, e solo verso i suoi cantieri
+  await controllaMezzo(d, res, id);
+  controllaUbicazione(res, a);
   const stato = scelta(b, 'stato', STATI_MEZZO, m.stato);
   // "In uso da": chi ha il mezzo. Si azzera quando il mezzo non è più in uso.
   let assegnato = 'assegnato_a' in b ? testo(b, 'assegnato_a', false, 80) : m.assegnato_a;
@@ -805,6 +852,7 @@ router.get('/api/mezzi/:id/foto', async (req: Request, res: Response) => {
   const id = idParam(req);
   const d = await db();
   await esiste(d, 'mezzi', id);
+  await controllaMezzo(d, res, id);
   res.json(await fotoMezzo(d, id));
 });
 
@@ -845,6 +893,7 @@ router.get('/api/mezzi/:id/foto/:fid', async (req: Request, res: Response) => {
   const id = idParam(req);
   const fid = idParam(req, 'fid');
   const mini = req.query.dim === 'min';
+  await controllaMezzo(await db(), res, id);
   const r = await (await db()).uno<{ img: Buffer }>(`SELECT ${mini ? 'miniatura' : 'dati'} AS img FROM foto_mezzi WHERE id = $1 AND mezzo_id = $2`, [fid, id]);
   if (!r) throw new ApiError('Foto non trovata', 404);
   res.setHeader('Cache-Control', 'private, max-age=3600');

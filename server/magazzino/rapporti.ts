@@ -11,6 +11,7 @@ import express, { Request, Response } from 'express';
 import { db, GIORNO, type Db } from '../db/index';
 import { ApiError, dataIso, oggiRoma } from './aiuti';
 import { noliInScadenza, scadenzeAperte } from './scadenze';
+import { controllaUbicazione, visibili } from './limitati';
 
 const router = express.Router();
 const MAX_RIGHE = 20000;
@@ -35,6 +36,9 @@ export interface Rapporto {
 const ETICHETTA_TIPO: Record<string, string> = { deposito: 'Deposito', cantiere: 'Cantiere', officina: 'Officina', fornitore: 'Fornitore', altro: 'Altro' };
 const fmtIt = (iso: string) => iso.split('-').reverse().join('/');
 
+/** Ubicazioni visibili all'account (null = tutte): i rapporti di un account limitato restano nei suoi cantieri. */
+type Vis = number[] | null;
+
 async function ubicazione(d: Db, v: unknown): Promise<{ id: number; nome: string } | null> {
   if (v === undefined || v === null || v === '') return null;
   const id = Number(v);
@@ -54,15 +58,15 @@ function periodo(q: Request['query']): { dal: string; al: string } {
 }
 
 // ----------------------------------------------------------------------------- i dati
-export async function giacenze(d: Db, q: Request['query']): Promise<Rapporto> {
+export async function giacenze(d: Db, q: Request['query'], vis: Vis = null): Promise<Rapporto> {
   const u = await ubicazione(d, q.ubicazione_id);
   const righe = await d.q(
     `SELECT u.nome AS ubicazione, u.tipo AS tipo_ubicazione, u.commessa, a.codice, a.descrizione, a.categoria, a.um,
             g.quantita, a.scorta_minima, ${GIORNO('g.ultimo_movimento')}::text AS ultimo_movimento
      FROM giacenze g JOIN articoli a ON a.id = g.articolo_id JOIN ubicazioni u ON u.id = g.ubicazione_id
-     WHERE g.quantita > 0.000001 ${u ? 'AND u.id = $1' : ''}
+     WHERE g.quantita > 0.000001 ${u ? 'AND u.id = $1' : ''} ${vis ? `AND u.id = ANY($${u ? 2 : 1})` : ''}
      ORDER BY (u.tipo = 'deposito') DESC, u.nome, a.descrizione LIMIT ${MAX_RIGHE}`,
-    u ? [u.id] : []
+    [...(u ? [u.id] : []), ...(vis ? [vis] : [])]
   );
   return {
     titolo: 'Giacenze per ubicazione',
@@ -82,7 +86,7 @@ export async function giacenze(d: Db, q: Request['query']): Promise<Rapporto> {
   };
 }
 
-export async function movimenti(d: Db, q: Request['query']): Promise<Rapporto> {
+export async function movimenti(d: Db, q: Request['query'], vis: Vis = null): Promise<Rapporto> {
   const u = await ubicazione(d, q.ubicazione_id);
   const { dal, al } = periodo(q);
   const tipi = ['carico', 'scarico', 'trasferimento', 'rettifica', 'inventario'];
@@ -97,6 +101,10 @@ export async function movimenti(d: Db, q: Request['query']): Promise<Rapporto> {
   if (tipo) {
     p.push(tipo);
     filtro += ` AND m.tipo = $${p.length}`;
+  }
+  if (vis) {
+    p.push(vis);
+    filtro += ` AND (m.da_ubicazione_id = ANY($${p.length}) OR m.a_ubicazione_id = ANY($${p.length}))`;
   }
   const righe = await d.q(
     `SELECT ${GIORNO('m.ts')}::text AS giorno, m.tipo, a.codice, a.descrizione, m.quantita, a.um, ud.nome AS da, ua.nome AS a,
@@ -128,11 +136,12 @@ export async function movimenti(d: Db, q: Request['query']): Promise<Rapporto> {
   };
 }
 
-export async function inventario(d: Db, q: Request['query']): Promise<Rapporto> {
+export async function inventario(d: Db, q: Request['query'], vis: Vis = null): Promise<Rapporto> {
   const u = await ubicazione(d, q.ubicazione_id);
   const { dal, al } = periodo(q);
   const p: unknown[] = [dal, al];
   if (u) p.push(u.id);
+  if (vis) p.push(vis);
   // la differenza ha il segno: in più se entra nell'ubicazione, in meno se esce
   const righe = await d.q<Record<string, unknown> & { differenza: number }>(
     `SELECT ${GIORNO('m.ts')}::text AS giorno, m.tipo, COALESCE(ua.nome, ud.nome) AS ubicazione, a.codice, a.descrizione, a.um,
@@ -141,6 +150,7 @@ export async function inventario(d: Db, q: Request['query']): Promise<Rapporto> 
      LEFT JOIN ubicazioni ud ON ud.id = m.da_ubicazione_id LEFT JOIN ubicazioni ua ON ua.id = m.a_ubicazione_id
      WHERE m.tipo IN ('inventario', 'rettifica') AND ${GIORNO('m.ts')} BETWEEN $1::date AND $2::date
        ${u ? 'AND COALESCE(m.a_ubicazione_id, m.da_ubicazione_id) = $3' : ''}
+       ${vis ? `AND COALESCE(m.a_ubicazione_id, m.da_ubicazione_id) = ANY($${u ? 4 : 3})` : ''}
      ORDER BY m.ts, m.id LIMIT ${MAX_RIGHE}`,
     p
   );
@@ -164,9 +174,10 @@ export async function inventario(d: Db, q: Request['query']): Promise<Rapporto> 
   };
 }
 
-export async function scadenze(d: Db): Promise<Rapporto> {
-  const voci = await scadenzeAperte(d);
-  const noli = await noliInScadenza(d);
+export async function scadenze(d: Db, _q?: Request['query'], vis: Vis = null): Promise<Rapporto> {
+  const suoi = <T extends { ubicazione_id: number | null }>(l: T[]) => (vis ? l.filter((x) => x.ubicazione_id != null && vis.includes(Number(x.ubicazione_id))) : l);
+  const voci = suoi(await scadenzeAperte(d));
+  const noli = suoi(await noliInScadenza(d));
   const stato = { scaduta: 'Scaduta', in_scadenza: 'In scadenza', ok: 'In regola' } as const;
   const righe = [
     ...voci.map((s) => ({
@@ -312,13 +323,16 @@ export function inStampa(r: Rapporto): string {
 }
 
 // ----------------------------------------------------------------------------- la rotta
-const RAPPORTI = { giacenze, movimenti, inventario, scadenze: (d: Db) => scadenze(d) } as const;
+const RAPPORTI = { giacenze, movimenti, inventario, scadenze } as const;
 
 router.get('/api/rapporti/:tipo', async (req: Request, res: Response) => {
   const tipo = String(req.params.tipo) as keyof typeof RAPPORTI;
   if (!(tipo in RAPPORTI)) throw new ApiError('Rapporto non trovato', 404);
   const d = await db();
-  const r = await RAPPORTI[tipo](d, req.query);
+  // account limitato: l'ubicazione scelta deve essere sua, e i dati restano nei suoi cantieri
+  const vis = visibili(res);
+  if (req.query.ubicazione_id) controllaUbicazione(res, Number(req.query.ubicazione_id));
+  const r = await RAPPORTI[tipo](d, req.query, vis);
   if (req.query.formato === 'xlsx') {
     const nome = `${tipo}_${oggiRoma()}.xlsx`;
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
