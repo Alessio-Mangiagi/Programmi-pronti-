@@ -50,6 +50,11 @@ Apri **Magazzino** dalla barra in alto.
 - **Giacenze** e **Movimenti**: cosa c'è e dove, e chi ha mosso cosa (colonna **Chi**).
 - **Mezzi**: in alto il riquadro **Dove sono**: per ogni tipo di mezzo quanti ce ne sono, quali sono liberi
   e dove. Sotto l'elenco con chi li usa, foto e storico degli spostamenti.
+- **Scadenze dei mezzi**: nella scheda di un mezzo, *Nuova scadenza* (revisione, tagliando, assicurazione,
+  bollo, verifica periodica) con una data, un limite di ore motore o tutti e due, e se si ripete (ogni N
+  mesi / N ore). Quando il lavoro è fatto, **Fatta**: si registra chi e quando, e la successiva si crea da
+  sola. *Aggiorna ore* tiene il contaore. La plancia (**Riepilogo**) mostra le scadenze passate o entro
+  30 giorni / 50 ore e i noli che finiscono entro 7 giorni; nell'elenco Mezzi un'etichetta rossa o gialla.
 - **Etichette**: fogli A4 con codice a barre e QR da stampare.
 
 Sul telefono la pagina si adatta e si può aggiungere alla schermata Home.
