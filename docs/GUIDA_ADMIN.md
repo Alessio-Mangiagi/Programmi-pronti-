@@ -52,6 +52,10 @@ Sulla riga di ogni account:
 - **Password**: ne dà una nuova (temporanea). Le sessioni aperte si chiudono e il blocco per
   tentativi sbagliati si toglie.
 - **Rendi admin / Rendi utente**.
+- **Solo i suoi cantieri** (per capocantiere e personale esterno): nel Magazzino vede e usa solo le
+  ubicazioni delle sue commesse (giacenze, movimenti, prelievi, mezzi, scadenze, rapporti); niente
+  deposito, cantieri di altri, anagrafiche, importazioni e statistiche generali. **Magazzino: tutto**
+  lo riporta come prima. Vale subito, senza che debba rientrare. Gli amministratori vedono sempre tutto.
 - **Disattiva**: la persona esce subito e non rientra; i suoi dati restano. **Riattiva** la rimette.
 - **Elimina**: toglie l'account; DDT e movimenti restano a suo nome.
 

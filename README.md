@@ -87,7 +87,7 @@ npm install
 npm run build          # pagine in public/
 cp .env.example .env   # e metti ADMIN_PASSWORD
 npm start              # http://127.0.0.1:3000, database PGlite in .dati-locali/ (si ferma con Ctrl+C)
-npm test               # 68 test: accesso singolo, DDT → Excel → magazzino, prelievi, permessi, demo
+npm test               # 76 test: accesso singolo, DDT → Excel → magazzino, prelievi, permessi, demo
 ```
 
 Con `DATABASE_URL` nel `.env` si lavora sul Postgres vero (anche quello di Neon). In locale non lanciare
@@ -183,5 +183,7 @@ Controllo del 16/11/2026: vedi [docs/SICUREZZA.md](docs/SICUREZZA.md).
 - **DDT**: un utente vede e usa solo le commesse che l'amministratore gli ha abilitato.
 - **Magazzino**: è unico per l'impresa, come nella suite: chi ha un account vede tutte le ubicazioni
   (deposito e cantieri) e registra movimenti a proprio nome; eliminare e amministrare resta agli admin.
+  Gli account **"solo i suoi cantieri"** vedono e usano solo le ubicazioni delle loro commesse: lista di
+  permesso in `server/magazzino/limitati.ts`, ogni rotta non elencata risponde 403.
 - I prompt personalizzati li modifica o cancella solo chi li ha creati (o un amministratore).
 - Nessuno può togliersi da solo i privilegi né lasciare il programma senza amministratori.

@@ -93,3 +93,17 @@ limitato a `/admin`; email di esito sempre all'indirizzo registrato; `npm audit`
 Restano fuori dal codice, e vanno fatti dall'amministratore: cambiare la password iniziale
 dell'amministratore (generata e comunicata in chat), rigenerare la chiave Resend se è passata da una
 chat, togliere `ADMIN_PASSWORD` dalle variabili di Vercel dopo il primo accesso.
+
+## Account "solo i suoi cantieri" (20/11/2026)
+
+Un account limitato vede e usa nel Magazzino solo le ubicazioni delle sue commesse. Applicato con una
+**lista di permesso** (`server/magazzino/limitati.ts`): ogni rotta del Magazzino non elencata risponde
+403, così una rotta aggiunta in futuro nasce chiusa e va aperta di proposito, con il suo filtro. Le rotte
+aperte filtrano per le ubicazioni visibili (elenchi, plancia, quantità e "dove" degli articoli, scansioni,
+foto, scadenze, rapporti) e rifiutano partenze e arrivi fuori dai suoi cantieri (movimenti, prelievi,
+spostamenti dei mezzi). L'account si rilegge a ogni richiesta: togliere o mettere il limite vale subito.
+Gli amministratori non sono mai limitati. 8 test (`test/limitati.test.ts`), fra cui uno che prova dieci
+rotte non previste.
+
+Trovato durante i test: il caricamento dell'account a ogni richiesta (`caricaUtente`) aveva un suo elenco
+di campi e non leggeva il nuovo flag, quindi il limite non scattava. Corretto prima della pubblicazione.
