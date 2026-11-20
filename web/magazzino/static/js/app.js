@@ -65,8 +65,26 @@
   $('#modale').addEventListener('click', (e) => { if (e.target === $('#modale')) chiudiModale(); });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#modale').hidden) chiudiModale(); });
 
+  // ------------------------------------------------------------------ senza rete (20/11/2026)
+  // Copia sul telefono dell'ultimo elenco di ubicazioni e delle giacenze viste, per lavorare in cantiere
+  // senza segnale; i prelievi fatti senza rete aspettano nella coda (più sotto) e partono da soli.
+  const memoria = {
+    chiave: (k) => `magazzino:${me.username || 'anonimo'}:${k}`,
+    leggi(k) { try { return JSON.parse(localStorage.getItem(this.chiave(k)) || 'null'); } catch (_) { return null; } },
+    scrivi(k, v) { try { localStorage.setItem(this.chiave(k), JSON.stringify(v)); } catch (_) { /* memoria piena o negata */ } },
+  };
+  const senzaRete = (e) => !e.status; // fetch fallita: niente risposta dal server
   async function ubicazioni(forza) {
-    if (!ubicazioniCache || forza) ubicazioniCache = await api('/api/ubicazioni');
+    if (!ubicazioniCache || forza) {
+      try {
+        ubicazioniCache = await api('/api/ubicazioni');
+        memoria.scrivi('ubicazioni', ubicazioniCache);
+      } catch (e) {
+        const copia = senzaRete(e) && memoria.leggi('ubicazioni');
+        if (!copia) throw e;
+        ubicazioniCache = copia;
+      }
+    }
     return ubicazioniCache;
   }
   // Ubicazione della commessa scelta all'accesso (il cantiere, se ce n'è uno): proposta nei filtri di
@@ -665,6 +683,7 @@
       <div class="griglia griglia-2 prelievo">
         <div class="card">
           <div class="card-testa"><h3>Cosa c'è qui</h3><span class="muto" id="disp-n"></span></div>
+          <p class="avviso-copia" id="disp-copia" aria-live="polite"></p>
           <div class="filtri"><select id="ubi" aria-label="Ubicazione">${opzioniUbicazioni(lista, ubiIniziale)}</select><input id="q" placeholder="Cerca articolo..." autocomplete="off" aria-label="Cerca articolo"></div>
           <form id="form-cod" class="scanner-riga" style="margin-bottom:0.75rem"><input id="codice" placeholder="Scansiona o digita un codice (MAG-00001, EAN...)" autocomplete="off" autocapitalize="off" aria-label="Codice"><button class="btn btn-sec" type="submit">Aggiungi</button></form>
           <ul class="elenco selettore" id="disponibili"></ul>
@@ -692,13 +711,28 @@
       $('#disponibili').querySelectorAll('[data-art]').forEach((li) => { li.onclick = () => aggiungi(+li.dataset.art, 1, false); });
     };
     const caricaDisponibili = async () => {
-      disponibili = ubiSel() ? (await api(`/api/giacenze?ubicazione_id=${ubiSel()}`)).filter((g) => g.quantita > 0) : [];
+      $('#disp-copia').textContent = '';
+      if (!ubiSel()) { disponibili = []; return disegnaDisponibili(); }
+      try {
+        disponibili = (await api(`/api/giacenze?ubicazione_id=${ubiSel()}`)).filter((g) => g.quantita > 0);
+        memoria.scrivi(`giacenze-${ubiSel()}`, { quando: new Date().toISOString(), righe: disponibili });
+      } catch (e) {
+        const copia = senzaRete(e) && memoria.leggi(`giacenze-${ubiSel()}`);
+        if (!copia) throw e;
+        disponibili = copia.righe;
+        $('#disp-copia').textContent = `Senza rete: quantità del ${fmtData(copia.quando)}`;
+      }
       disegnaDisponibili();
     };
     const caricaUltimi = async () => {
       $('#ultimi-ubi').textContent = nomeUbi();
-      const m = ubiSel() ? await api(`/api/movimenti?tipo=scarico&ubicazione_id=${ubiSel()}&limite=30`) : [];
-      $('#ultimi').innerHTML = tabellaMovimenti(m, false);
+      try {
+        const m = ubiSel() ? await api(`/api/movimenti?tipo=scarico&ubicazione_id=${ubiSel()}&limite=30`) : [];
+        $('#ultimi').innerHTML = tabellaMovimenti(m, false);
+      } catch (e) {
+        if (!senzaRete(e)) throw e;
+        $('#ultimi').innerHTML = '<p class="muto">Senza rete: lo storico torna con il segnale.</p>';
+      }
     };
     function aggiungi(artId, qta, scansionato) {
       const g = disponibili.find((x) => x.articolo_id === artId);
@@ -736,6 +770,7 @@
       const body = {
         ubicazione_id: +ubiSel(), righe: voci.map((v) => ({ articolo_id: v.articolo_id, quantita: v.qta })),
         note: $('#note').value.trim(), origine: voci.every((v) => v.scansionato) ? 'scansione' : 'manuale', forza: !!forza,
+        chiave: nuovaChiave(), // stessa chiave = stesso prelievo: rimandarlo non lo duplica
       };
       $('#registra').disabled = true;
       try {
@@ -746,6 +781,20 @@
         disegnaPaniere();
         await Promise.all([caricaDisponibili(), caricaUltimi()]);
       } catch (e) {
+        if (senzaRete(e)) {
+          // senza segnale: il prelievo resta sul telefono e parte da solo; la copia delle quantità scende subito
+          mettiInCoda(body, `${voci.length} ${voci.length === 1 ? 'articolo' : 'articoli'} da ${nomeUbi()}`);
+          const copia = memoria.leggi(`giacenze-${ubiSel()}`);
+          if (copia) {
+            for (const v of voci) { const g = copia.righe.find((x) => x.articolo_id === v.articolo_id); if (g) g.quantita = Math.max(0, g.quantita - v.qta); }
+            memoria.scrivi(`giacenze-${ubiSel()}`, copia);
+          }
+          toast('Senza rete: prelievo salvato sul telefono. Parte da solo appena torna il segnale.', 'ok');
+          paniere.clear(); $('#note').value = '';
+          disegnaPaniere();
+          await caricaDisponibili().catch(() => {});
+          return;
+        }
         if (!forza && /insufficiente/.test(e.message) && confirm(e.message + '\n\nRegistrare comunque? La giacenza andrà sotto zero.')) return registra(true);
         toast(e.message, 'errore');
       } finally { $('#registra').disabled = !paniere.size; }
@@ -1634,10 +1683,78 @@
     await carica();
   };
 
+  // ------------------------------------------------------------------ coda dei prelievi senza rete
+  // Ogni prelievo ha la sua chiave: se il segnale cade mentre il server risponde e il telefono lo rimanda,
+  // il server lo riconosce e non lo duplica. "quando" è l'ora in cui è stato fatto in cantiere.
+  const nuovaChiave = () => (crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = (crypto.getRandomValues(new Uint8Array(1))[0] & 15); return (c === 'x' ? r : (r & 3) | 8).toString(16);
+  }));
+  const codaPrelievi = () => memoria.leggi('coda-prelievi') || [];
+  const salvaCoda = (l) => { memoria.scrivi('coda-prelievi', l); disegnaCoda(); };
+  function mettiInCoda(body, descrizione) {
+    salvaCoda([...codaPrelievi(), { body: Object.assign({}, body, { quando: body.quando || new Date().toISOString() }), descrizione, salvato: new Date().toISOString(), stato: 'in_attesa' }]);
+  }
+  let inviando = false;
+  async function inviaCoda(manuale) {
+    if (inviando || !codaPrelievi().length) return;
+    inviando = true;
+    let inviati = 0;
+    let fermo = '';
+    try {
+      for (const voce of codaPrelievi()) {
+        if (voce.stato === 'da_rivedere' && !voce.forza) continue;
+        try {
+          await api('/api/prelievi', { method: 'POST', body: Object.assign({}, voce.body, voce.forza ? { forza: true } : {}) });
+          salvaCoda(codaPrelievi().filter((x) => x.body.chiave !== voce.body.chiave));
+          inviati++;
+        } catch (e) {
+          if (senzaRete(e)) { fermo = 'rete'; break; }
+          if (e.status === 401) { fermo = 'accesso'; break; }
+          // giacenza insufficiente, cantiere non più tuo...: resta da rivedere, con il motivo
+          salvaCoda(codaPrelievi().map((x) => (x.body.chiave === voce.body.chiave ? Object.assign({}, x, { stato: 'da_rivedere', forza: false, errore: e.message }) : x)));
+        }
+      }
+    } finally { inviando = false; }
+    if (inviati) {
+      toast(`${inviati} ${inviati === 1 ? 'prelievo salvato senza rete è stato registrato' : 'prelievi salvati senza rete sono stati registrati'}`, 'ok');
+      ubicazioniCache = null;
+      if (/^#(prelievo|giacenze|movimenti|dashboard)/.test(location.hash || '#dashboard')) naviga();
+    }
+    if (manuale && fermo === 'rete') toast('Ancora senza rete: riprovo da solo appena torna il segnale', 'errore');
+    if (fermo === 'accesso') toast('Per inviare i prelievi salvati devi entrare di nuovo', 'errore');
+  }
+  function disegnaCoda() {
+    let barra = $('#coda-prelievi');
+    const l = codaPrelievi();
+    if (!l.length) { if (barra) barra.remove(); return; }
+    if (!barra) { barra = document.createElement('div'); barra.id = 'coda-prelievi'; barra.setAttribute('role', 'status'); document.body.appendChild(barra); }
+    const attesa = l.filter((x) => x.stato !== 'da_rivedere');
+    const rivedere = l.filter((x) => x.stato === 'da_rivedere');
+    barra.innerHTML = `<div class="coda-testa"><strong>${!navigator.onLine ? 'Senza rete · ' : ''}${attesa.length ? `${attesa.length} ${attesa.length === 1 ? 'prelievo salvato' : 'prelievi salvati'} sul telefono` : ''}${attesa.length && rivedere.length ? ' · ' : ''}${rivedere.length ? `${rivedere.length} da rivedere` : ''}</strong>
+        ${attesa.length ? `<span class="muto">${navigator.onLine ? 'in invio…' : 'partono da soli quando torna il segnale'}</span><button type="button" class="btn btn-piccolo" data-coda-invia>Invia ora</button>` : ''}</div>
+      ${rivedere.map((x) => `<div class="coda-voce"><span><strong>${h(x.descrizione || 'Prelievo')}</strong> · ${fmtData(x.body.quando)}<br><span class="errore-testo">${h(x.errore || '')}</span></span>
+        <span class="coda-azioni"><button type="button" class="btn btn-piccolo" data-coda-forza="${h(x.body.chiave)}">Invia comunque</button><button type="button" class="btn btn-rosso btn-piccolo" data-coda-scarta="${h(x.body.chiave)}">Scarta</button></span></div>`).join('')}`;
+    const inv = barra.querySelector('[data-coda-invia]');
+    if (inv) inv.onclick = () => inviaCoda(true);
+    barra.querySelectorAll('[data-coda-forza]').forEach((b) => {
+      b.onclick = () => { salvaCoda(codaPrelievi().map((x) => (x.body.chiave === b.dataset.codaForza ? Object.assign({}, x, { forza: true }) : x))); inviaCoda(true); };
+    });
+    barra.querySelectorAll('[data-coda-scarta]').forEach((b) => {
+      b.onclick = () => { if (confirm('Scartare questo prelievo salvato? Non verrà registrato.')) salvaCoda(codaPrelievi().filter((x) => x.body.chiave !== b.dataset.codaScarta)); };
+    });
+  }
+
   // ------------------------------------------------------------------ avvio
   (async () => {
     try {
-      me = await api('/api/me');
+      try {
+        me = await api('/api/me');
+        try { localStorage.setItem('magazzino:ultimo-me', JSON.stringify(me)); } catch (_) { /* niente */ }
+      } catch (e) {
+        const copia = senzaRete(e) && (() => { try { return JSON.parse(localStorage.getItem('magazzino:ultimo-me') || 'null'); } catch (_) { return null; } })();
+        if (!copia) throw e;
+        me = copia;
+      }
       const nomeUtente = me.nome || me.username || '';
       const iniziali = nomeUtente.split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0].toUpperCase()).join('') || '?';
       $('#testata-utente').innerHTML = `<span class="avatar">${h(iniziali)}</span><span>${h(nomeUtente)}${me.admin ? ' · admin' : ''}</span>`;
@@ -1650,5 +1767,11 @@
     if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register(BASE + '/sw.js', { scope: BASE + '/' }).catch(() => {});
     const rete = () => { const c = $('#chip-rete'); if (c) { c.classList.toggle('offline', !navigator.onLine); c.textContent = navigator.onLine ? 'In linea' : 'Senza rete'; } if (!navigator.onLine) toast('Connessione assente: le registrazioni non partono finché non torna la rete.', 'errore'); };
     window.addEventListener('online', rete); window.addEventListener('offline', rete);
+    // prelievi salvati senza rete: partono appena c'è segnale, e comunque ogni minuto
+    window.addEventListener('online', () => inviaCoda());
+    window.addEventListener('offline', disegnaCoda);
+    setInterval(() => { if (codaPrelievi().some((x) => x.stato !== 'da_rivedere')) inviaCoda(); }, 60_000);
+    disegnaCoda();
+    inviaCoda();
   })();
 })();

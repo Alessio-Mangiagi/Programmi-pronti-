@@ -7,9 +7,10 @@
 // "/magazzino/" dentro il programma unico "DDT e Magazzino" (il Lettore DDT lo inoltra lì).
 // Così lo stesso file vale nei due casi e non tocca mai le pagine del Lettore DDT.
 const BASE = new URL('./', self.location).pathname;
-const CACHE = 'magazzino-v2';
+const CACHE = 'magazzino-v3';
 const GUSCIO = [BASE, BASE + 'static/css/style.css', BASE + 'static/js/app.js', BASE + 'static/js/grafici.js',
-  BASE + 'static/js/targa.js', BASE + 'manifest.webmanifest'];
+  BASE + 'static/js/targa.js', BASE + 'manifest.webmanifest', BASE + 'config.js'];
+// config.js (dal 20/11/2026): senza, la pagina aperta senza rete non sa il prefisso dei link
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(GUSCIO)).catch(() => {}));
@@ -27,7 +28,7 @@ self.addEventListener('fetch', (e) => {
       || url.pathname.startsWith(BASE + 'api/')) return;
   e.respondWith(
     fetch(e.request).then((r) => {
-      if (r.ok && (url.pathname === BASE || url.pathname.startsWith(BASE + 'static/') || url.pathname === BASE + 'manifest.webmanifest')) {
+      if (r.ok && (url.pathname === BASE || url.pathname.startsWith(BASE + 'static/') || url.pathname === BASE + 'manifest.webmanifest' || url.pathname === BASE + 'config.js')) {
         const copia = r.clone();
         caches.open(CACHE).then((c) => c.put(e.request, copia)).catch(() => {});
       }

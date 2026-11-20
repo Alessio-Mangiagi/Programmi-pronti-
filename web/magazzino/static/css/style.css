@@ -628,3 +628,16 @@ td.azioni > span.muto { display: block; font-size: 0.78rem; }
 /* account "solo i suoi cantieri" (20/11/2026): niente pulsanti delle anagrafiche (le API rispondono 403) */
 body.limitato [data-solo-tutti], body.limitato [data-modifica], body.limitato a[href*="/api/etichette"],
 body.limitato [data-nuova-scadenza], body.limitato [data-mod-scadenza] { display: none !important; }
+
+/* prelievi salvati senza rete (20/11/2026): barra in basso, sopra la barra delle schede del telefono */
+#coda-prelievi { position: fixed; left: 50%; transform: translateX(-50%); bottom: 1rem; z-index: 60; width: min(560px, calc(100% - 2rem));
+  background: #fff; border: 1px solid #f0d9a8; border-left: 4px solid var(--ambra); border-radius: 8px; box-shadow: 0 8px 24px rgba(12, 69, 119, 0.18);
+  padding: 0.7rem 0.9rem; font-size: 0.85rem; }
+#coda-prelievi .coda-testa { display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap; }
+#coda-prelievi .coda-testa .btn { margin-left: auto; }
+#coda-prelievi .coda-voce { display: flex; gap: 0.6rem; align-items: center; justify-content: space-between; border-top: 1px solid var(--cosedil-border-soft); margin-top: 0.5rem; padding-top: 0.5rem; }
+#coda-prelievi .coda-azioni { display: flex; gap: 0.35rem; flex-shrink: 0; }
+#coda-prelievi .errore-testo { color: var(--rosso); }
+.avviso-copia:empty { display: none; }
+.avviso-copia { margin: -0.4rem 0 0.75rem; font-size: 0.8rem; color: var(--ambra); }
+@media (max-width: 760px) { #coda-prelievi { bottom: calc(72px + env(safe-area-inset-bottom, 0px)); } }
