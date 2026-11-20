@@ -23,7 +23,7 @@ import crypto from 'crypto';
 import express, { Request, Response } from 'express';
 import fs from 'fs';
 import path from 'path';
-import { db, type Db } from '../db/index';
+import { db, GIORNO, OGGI, type Db } from '../db/index';
 import { registra } from '../attivita';
 import { eAdmin, richiedeAccesso, richiedeAdmin, richiedeCommessa } from '../sicurezza/accesso';
 import { caricaRighe, type EsitoCarico } from '../magazzino/importaDdt';
@@ -32,6 +32,7 @@ import { extractDdtNumbers, extractM3ByDate } from '../servizi/ddtArchive';
 import { ExcelService } from '../servizi/excelService';
 import { mergeSheets, safeFileBase, writeMergedXlsx, writeXlsxForData, type MergeEntry } from '../servizi/mergeSheets';
 import { tuttiIPrompt } from '../servizi/prompts';
+import { controllaPdf, ErroreLettura, leggiDdt, letturaAttiva, limiteTotale, limiteUtente, MAX_PDF_BYTE } from '../servizi/letturaDdt';
 import { eliminaPromptCustom, getPromptCustom, listaPromptCustom, MAX_PROMPT_CUSTOM, salvaPromptCustom } from '../servizi/promptCustom';
 
 const router = express.Router();
@@ -52,7 +53,50 @@ function inviaXlsx(res: Response, buf: Buffer, nome: string): void {
 router.get('/prompts', richiedeAccesso, async (_req: Request, res: Response) => {
   res.json({
     prompts: (await tuttiIPrompt(await db())).map((p) => ({ id: p.id, label: p.label, description: p.description, text: p.text, custom: p.id.startsWith('custom-') })),
+    // lettura diretta del DDT con Claude: c'è solo con la chiave dell'API sul server
+    letturaDiretta: { attiva: letturaAttiva(), maxMb: MAX_PDF_BYTE / 1048576 },
   });
+});
+
+// ----------------------------------------------------------------------------- lettura diretta con Claude
+/**
+ * POST /ddt/leggi { pdf (base64), promptId, nomeFile } -> { json }. Il JSON torna alla pagina e passa
+ * dall'anteprima di sempre: niente si salva né entra in magazzino senza il controllo di chi legge.
+ * Tetti al giorno per persona e per tutti (la lettura ha un costo); ogni lettura va nel registro con i
+ * token e il costo stimato.
+ */
+router.post('/ddt/leggi', richiedeCommessa, async (req: Request, res: Response) => {
+  if (!letturaAttiva()) return res.status(503).json({ error: 'Lettura diretta non configurata: usa il flusso con Claude.ai' });
+  const d = await db();
+  try {
+    const pdf = controllaPdf(req.body?.pdf);
+    const nomeFile = String(req.body?.nomeFile || 'documento.pdf').slice(0, 200);
+    const promptId = String(req.body?.promptId || '');
+    const prompt = (await tuttiIPrompt(d)).find((p) => p.id === promptId);
+    if (!prompt) return res.status(400).json({ error: 'Tipo di documento non trovato: ricarica la pagina' });
+    const oggi = `SELECT COUNT(*) FROM attivita WHERE azione = 'ddt_letto_claude' AND ${GIORNO('ts')} = ${OGGI}`;
+    const mie = Number(await d.valore(`${oggi} AND utente = $1`, [req.utente!.username]));
+    if (mie >= limiteUtente()) {
+      return res.status(429).json({ error: `Hai già fatto ${mie} letture oggi (massimo ${limiteUtente()}): continua con il flusso Claude.ai o riprova domani` });
+    }
+    const tutte = Number(await d.valore(oggi));
+    if (tutte >= limiteTotale()) {
+      return res.status(429).json({ error: `Raggiunto il tetto di ${limiteTotale()} letture di oggi per l’azienda: continua con il flusso Claude.ai o riprova domani` });
+    }
+    const esito = await leggiDdt(pdf, prompt.text, nomeFile);
+    const tin = esito.token.input + esito.token.cacheLettura + esito.token.cacheScrittura;
+    await registra(d, req, {
+      azione: 'ddt_letto_claude',
+      descrizione: `${nomeFile} · ${prompt.label} · ${esito.modello} · ${tin} token in, ${esito.token.output} out · ~$${esito.costoStimato.toFixed(3)}`,
+    });
+    res.json({ json: esito.json, modello: esito.modello, costoStimato: esito.costoStimato });
+  } catch (e) {
+    if (e instanceof ErroreLettura) {
+      await registra(d, req, { azione: 'ddt_lettura_fallita', descrizione: e.message.slice(0, 200) });
+      return res.status(e.status).json({ error: e.message });
+    }
+    throw e;
+  }
 });
 
 router.get('/prompts/custom', richiedeAccesso, async (_req: Request, res: Response) => {
