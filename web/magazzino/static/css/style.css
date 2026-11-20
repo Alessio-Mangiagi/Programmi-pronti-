@@ -632,3 +632,9 @@ body.limitato [data-nuova-scadenza], body.limitato [data-mod-scadenza] { display
 .avviso-copia:empty { display: none; }
 .avviso-copia { margin: -0.4rem 0 0.75rem; font-size: 0.8rem; color: var(--ambra); }
 @media (max-width: 760px) { #coda-prelievi { bottom: calc(72px + env(safe-area-inset-bottom, 0px)); } }
+
+/* ---------- archivio del mezzo: registro interventi e documenti (20/11/2026) ---------- */
+.archivio-mezzo .card-testa { flex-wrap: wrap; gap: 0.5rem; }
+.documenti-mezzo li { cursor: default; flex-wrap: wrap; }
+.documenti-mezzo .destra { display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; }
+.doc-tipo { font-family: var(--font-ui); font-size: 0.62rem; font-weight: 700; letter-spacing: 0.04em; color: var(--cosedil-blue); }

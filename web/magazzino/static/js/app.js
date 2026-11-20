@@ -416,6 +416,7 @@
       if (d.tipo === 'mezzo') {
         agganciaGalleria(ris, d.mezzo, () => cerca(d.mezzo.codice));
         agganciaScadenze(ris, d, () => cerca(d.mezzo.codice));
+        agganciaArchivio(ris, d, () => cerca(d.mezzo.codice));
       }
     }
 
@@ -463,7 +464,7 @@
           <div><h4>Storico spostamenti</h4>${d.storico.length ? `<table><thead><tr><th>Data</th><th>Da</th><th>A</th><th>Stato</th><th>Chi</th></tr></thead><tbody>
             ${d.storico.map((s) => `<tr><td class="muto" style="white-space:nowrap">${fmtData(s.ts)}</td><td>${h(s.da_nome || '—')}</td><td>${h(s.a_nome || '—')}</td><td>${s.stato ? badgeStato(s.stato) : ''}</td><td class="muto">${h(s.utente || '')}${s.note ? ` <span title="${h(s.note)}">·</span>` : ''}</td></tr>`).join('')}
             </tbody></table>` : '<p class="muto">Nessuno spostamento registrato.</p>'}</div>
-        </div>${sezioneScadenze(d)}${galleriaMezzo(m, d.foto)}</div>`;
+        </div>${sezioneScadenze(d)}${sezioneInterventi(d)}${sezioneDocumenti(d)}${galleriaMezzo(m, d.foto)}</div>`;
     }
 
     function sezioneScadenze(d) {
@@ -476,7 +477,7 @@
           ${sc.aperte.map((x) => `<tr><td>${h(nomeScadenza(x))}</td><td>${h(quandoScadenza(x))}</td><td class="muto">${[x.ogni_mesi ? `ogni ${x.ogni_mesi} mesi` : '', x.ogni_ore ? `ogni ${fmtN(x.ogni_ore)} ore` : ''].filter(Boolean).join(' · ') || '—'}</td><td>${badgeScadenza(x.stato)}</td>
             <td class="azioni"><button class="btn btn-verde btn-piccolo" type="button" data-fatta="${x.id}">Fatta</button> <button class="btn btn-sec btn-piccolo" type="button" data-mod-scadenza="${x.id}">Modifica</button>${me.admin ? ` <button class="btn btn-rosso btn-piccolo" type="button" data-del-scadenza="${x.id}">Elimina</button>` : ''}</td></tr>`).join('')}
           </tbody></table></div>` : '<p class="muto">Nessuna scadenza: aggiungi revisione, tagliando, assicurazione… con «Nuova scadenza».</p>'}
-        ${sc.fatte.length ? `<details style="margin-top:.6rem"><summary class="muto">Ultimi lavori fatti (${sc.fatte.length})</summary><ul class="elenco-semplice">${sc.fatte.map((f) => `<li>${fmtData(f.fatta_il)} · <strong>${h(nomeScadenza(f))}</strong> · ${h(f.fatta_da || '')}${f.nota_fatta ? ' · ' + h(f.nota_fatta) : ''}</li>`).join('')}</ul></details>` : ''}
+        <p class="muto">Le scadenze segnate «Fatta» finiscono nel registro degli interventi qui sotto.</p>
       </div>`;
     }
 
@@ -927,7 +928,8 @@
   // ------------------------------------------------------------------ mezzi
   viste.mezzi = async (cont) => {
     cont.innerHTML = `<div class="vista-testa"><div><div class="sopratitolo">Anagrafica</div><h2>Mezzi</h2></div>
-      <div class="azioni"><a class="btn btn-sec" data-solo-tutti href="${BASE}/api/etichette?tipo=mezzi" target="_blank">Stampa tutte le etichette</a><button class="btn" data-solo-tutti id="btn-nuovo">Nuovo mezzo</button></div></div>
+      <div class="azioni"><a class="btn btn-sec" data-solo-tutti href="${BASE}/api/etichette?tipo=mezzi" target="_blank">Stampa tutte le etichette</a>${me.limitato ? '' : `<a class="btn btn-sec" href="${BASE}/api/interventi/modello" title="Modello Excel per lo storico delle manutenzioni di tutti i mezzi">Modello Excel interventi</a><label class="btn btn-sec" style="cursor:pointer" title="Storico delle manutenzioni di più mezzi: colonna Mezzo con codice, targa o matricola">Carica interventi da Excel<input type="file" id="imp-interventi" accept=".xlsx,.csv" hidden></label>`}<button class="btn" data-solo-tutti id="btn-nuovo">Nuovo mezzo</button></div></div>
+      <div id="esito-interventi"></div>
       <div class="filtri"><input id="q" placeholder="Cerca tipo, marca, targa, matricola, ditta..."><select id="stato"><option value="">Tutti gli stati</option>${['disponibile', 'in_uso', 'manutenzione', 'fermo', 'restituito'].map((s) => `<option value="${s}">${s.replace('_', ' ')}</option>`).join('')}</select>
       <select id="prop"><option value="">Proprietà e nolo</option><option value="proprio">Di proprietà</option><option value="nolo">A nolo</option></select></div>
       <div class="card" id="dove-mezzi"></div>
@@ -942,7 +944,7 @@
         ${l.map((m) => `<tr><td class="mono"><a href="#scansione/${h(m.codice)}">${h(m.codice)}</a></td><td><div style="display:flex;align-items:center;gap:.6rem">${m.foto_id ? `<img class="foto-mini" src="${BASE}/api/mezzi/${m.id}/foto/${m.foto_id}?dim=min" alt="" loading="lazy">` : `<a class="foto-mini foto-vuota" href="${h(urlRicercaMezzo(m))}" target="_blank" rel="noopener" title="Nessuna foto: cerca su internet">${ICONE_FOTO}</a>`}<span>${h([m.tipo_mezzo, m.marca, m.modello].filter(Boolean).join(' '))}${m.n_foto ? `<br><span class="muto">${m.n_foto} foto</span>` : ''}</span></div></td><td class="mono">${h(m.targa || '')}${m.matricola ? `<br><span class="muto">${h(m.matricola)}</span>` : ''}</td>
           <td>${m.proprieta === 'nolo' ? `<span class="badge badge-ambra">Nolo</span><br><span class="muto">${h(m.ditta || '')}</span>` : '<span class="badge badge-verde">Proprio</span>'}</td><td>${h(m.ubicazione ? nomeUbi(m.ubicazione, m.ubicazione_commessa) : '—')}${COMMESSA && m.ubicazione_commessa === COMMESSA ? ' <span class="dove dove-qui">qui</span>' : ''}</td><td>${badgeStato(m.stato)}${m.assegnato_a ? `<br><span class="muto">${h(m.assegnato_a)}</span>` : ''}${m.scadenze_passate ? `<br><span class="badge badge-rosso" title="Scadenze passate: apri la scheda">${m.scadenze_passate} scadut${m.scadenze_passate === 1 ? 'a' : 'e'}</span>` : m.scadenze_vicine ? `<br><span class="badge badge-ambra" title="Scadenze entro 30 giorni o 50 ore">${m.scadenze_vicine} in scadenza</span>` : ''}</td>
           <td class="muto">${m.nolo_al ? fmtData(m.nolo_al) : ''}</td>
-          <td class="azioni"><button class="btn btn-piccolo" data-sposta="${m.id}">Sposta</button> <button class="btn btn-sec btn-piccolo" data-solo-tutti data-mod="${m.id}">Modifica</button> ${me.admin ? `<button class="btn btn-rosso btn-piccolo" data-del="${m.id}">Elimina</button>` : ''}</td></tr>`).join('')}
+          <td class="azioni"><a class="btn btn-sec btn-piccolo" href="#scansione/${h(m.codice)}" title="Scadenze, interventi, documenti e foto">Scheda</a> <button class="btn btn-piccolo" data-sposta="${m.id}">Sposta</button> <button class="btn btn-sec btn-piccolo" data-solo-tutti data-mod="${m.id}">Modifica</button> ${me.admin ? `<button class="btn btn-rosso btn-piccolo" data-del="${m.id}">Elimina</button>` : ''}</td></tr>`).join('')}
         </tbody></table></div>` : vuoto('Nessun mezzo. Importa le pratiche di nolo o registrane uno.');
       $('#tab').querySelectorAll('[data-mod]').forEach((b) => { b.onclick = () => formMezzo(l.find((x) => x.id == b.dataset.mod), carica); });
       $('#tab').querySelectorAll('[data-sposta]').forEach((b) => { b.onclick = () => formSpostaMezzo(l.find((x) => x.id == b.dataset.sposta), carica); });
@@ -953,6 +955,8 @@
     let t; $('#q').oninput = () => { clearTimeout(t); t = setTimeout(carica, 250); };
     $('#stato').onchange = carica; $('#prop').onchange = carica;
     $('#btn-nuovo').onclick = () => formMezzo(null, carica);
+    const imp = $('#imp-interventi');
+    if (imp) imp.onchange = () => { const f = imp.files[0]; imp.value = ''; if (f) importaInterventi(null, f, $('#esito-interventi'), carica); };
     await carica();
   };
 
@@ -973,6 +977,7 @@
       ${!m.id ? campo('Ubicazione iniziale', `<select name="ubicazione_id">${opzioniUbicazioni(lista, '', 'Non ancora assegnata')}</select>`) : ''}
       ${!m.id ? campo('Stato', select('stato', [['disponibile', 'Disponibile'], ['in_uso', 'In uso'], ['manutenzione', 'In manutenzione'], ['fermo', 'Fermo']], 'disponibile')) : campo('Attivo', select('attivo', [['1', 'Sì'], ['0', 'No (dismesso)']], m.attivo ? '1' : '0'))}
       ${campo('Note', `<textarea name="note">${h(m.note || '')}</textarea>`, 'pieno')}
+      ${m.id ? '' : '<p class="muto pieno">Dopo il salvataggio si apre la scheda del mezzo: lì aggiungi scadenze, interventi fatti (anche da Excel), documenti e foto.</p>'}
       <div class="form-azioni"><button class="btn btn-sec" type="button" id="annulla">Annulla</button><button class="btn" type="submit">Salva</button></div></form>`;
     modale(m.id ? `Modifica ${m.codice}` : 'Nuovo mezzo', html, (box) => {
       $('#annulla', box).onclick = chiudiModale;
@@ -985,8 +990,11 @@
         e.preventDefault();
         try {
           const d = datiForm(e.target);
-          await api(m.id ? '/api/mezzi/' + m.id : '/api/mezzi', { method: m.id ? 'PUT' : 'POST', body: d });
-          toast('Mezzo salvato', 'ok'); chiudiModale(); dopo && dopo();
+          const r = await api(m.id ? '/api/mezzi/' + m.id : '/api/mezzi', { method: m.id ? 'PUT' : 'POST', body: d });
+          chiudiModale();
+          // mezzo nuovo: si apre la sua scheda, dove stanno scadenze, interventi e documenti
+          if (!m.id && r && r.mezzo && r.mezzo.codice) { toast('Mezzo salvato: aggiungi qui scadenze, interventi e documenti', 'ok'); location.hash = '#scansione/' + r.mezzo.codice; return; }
+          toast('Mezzo salvato', 'ok'); dopo && dopo();
         } catch (err) { toast(err.message, 'errore'); }
       };
     });
@@ -1289,6 +1297,190 @@
     timerAdmin = setInterval(() => { if (location.hash.startsWith('#amministrazione')) caricaRiepilogo(); else clearInterval(timerAdmin); }, 15000);
   };
 
+  // ------------------------------------------------------------------ archivio del mezzo (20/11/2026)
+  // Registro degli interventi fatti (a mano, da Excel o dalle scadenze segnate "fatta") e documenti del
+  // mezzo (libretto, assicurazione, certificati, manuali, fatture: PDF o foto).
+  const TIPI_INTERVENTO = [['ordinaria', 'Tagliando / ordinaria'], ['straordinaria', 'Riparazione / straordinaria'], ['revisione', 'Revisione / collaudo'],
+    ['verifica', 'Verifica periodica'], ['gomme', 'Gomme / cingoli'], ['altro', 'Altro']];
+  const CATEGORIE_DOC = [['libretto', 'Libretto / carta di circolazione'], ['assicurazione', 'Assicurazione'], ['revisione', 'Revisione / collaudo'],
+    ['certificato', 'Certificato / dichiarazione CE'], ['manuale', 'Manuale d’uso e manutenzione'], ['fattura', 'Fattura / preventivo'],
+    ['rapporto', 'Rapporto d’intervento'], ['altro', 'Altro']];
+  const nomeDi = (lista, k) => (lista.find((x) => x[0] === k) || [k, k])[1];
+  const DOC_MAX = 2900000; // come DOC_MAX_BYTE del server: in base64 resta sotto i 4 MB di un invio
+  const fmtEuro = (n) => (n == null ? '' : Number(n).toLocaleString('it-IT', { style: 'currency', currency: 'EUR' }));
+  const fmtByte = (b) => (b >= 1e6 ? (b / 1e6).toFixed(1).replace('.', ',') + ' MB' : Math.max(1, Math.round(b / 1e3)) + ' kB');
+  const oggiIso = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Rome' }).format(new Date());
+  const traGiorni = (n) => new Date(Date.parse(oggiIso() + 'T12:00:00Z') + n * 86400000).toISOString().slice(0, 10);
+
+  function sezioneInterventi(d) {
+    const m = d.mezzo;
+    const l = d.interventi || [];
+    const totale = l.reduce((s, i) => s + (Number(i.costo) || 0), 0);
+    return `<div class="archivio-mezzo" style="margin-top:1.25rem"><div class="card-testa"><h4>Registro interventi${l.length ? ` (${l.length})` : ''}</h4>
+        <div class="azioni">${me.limitato ? '' : `<a class="btn btn-sec btn-piccolo" href="${BASE}/api/interventi/modello?mezzo_id=${m.id}" title="Modello Excel con il codice di questo mezzo già scritto">Modello Excel</a><label class="btn btn-sec btn-piccolo" style="cursor:pointer" title="Storico degli interventi da un file Excel o CSV">Carica da Excel<input type="file" data-importa-interventi accept=".xlsx,.csv" hidden></label>`}<button class="btn btn-piccolo" type="button" data-nuovo-intervento>Nuovo intervento</button></div></div>
+      ${l.length ? `<div class="tabella-wrap"><table><thead><tr><th>Data</th><th>Tipo</th><th>Lavori</th><th class="num">Ore</th><th class="num">Km</th><th>Officina</th><th class="num">Costo</th><th>Chi</th><th class="azioni"></th></tr></thead><tbody>
+        ${l.map((i) => `<tr><td style="white-space:nowrap">${fmtData(i.data)}</td><td>${h(nomeDi(TIPI_INTERVENTO, i.tipo))}</td>
+          <td>${h(i.descrizione)}${i.documenti ? ` <span class="badge" title="Documenti collegati: li trovi in Documenti">${i.documenti} doc.</span>` : ''}${i.note ? `<br><span class="muto">${h(i.note)}</span>` : ''}</td>
+          <td class="num">${fmtN(i.ore)}</td><td class="num">${fmtN(i.km)}</td><td>${h(i.officina || '')}${i.eseguita_da ? `<br><span class="muto">${h(i.eseguita_da)}</span>` : ''}</td>
+          <td class="num">${fmtEuro(i.costo)}</td><td class="muto">${h(i.utente || '')}${i.origine === 'excel' ? '<br>da Excel' : i.origine === 'scadenza' ? '<br>da scadenza' : ''}</td>
+          <td class="azioni">${me.limitato ? '' : `<button class="btn btn-sec btn-piccolo" type="button" data-mod-intervento="${i.id}">Modifica</button>`}${me.admin ? ` <button class="btn btn-rosso btn-piccolo" type="button" data-del-intervento="${i.id}">Elimina</button>` : ''}</td></tr>`).join('')}
+        </tbody></table></div>${totale ? `<p class="muto">Costo totale registrato: <strong>${fmtEuro(totale)}</strong></p>` : ''}`
+        : '<p class="muto">Nessun intervento registrato: aggiungi i lavori fatti con «Nuovo intervento», oppure carica lo storico da Excel (scarica prima il modello).</p>'}
+      <div data-esito-import></div></div>`;
+  }
+
+  function sezioneDocumenti(d) {
+    const l = d.documenti || [];
+    const oggi = oggiIso(); const fra30 = traGiorni(30);
+    return `<div class="archivio-mezzo" style="margin-top:1.25rem"><div class="card-testa"><h4>Documenti${l.length ? ` (${l.length})` : ''}</h4>
+        <div class="azioni"><button class="btn btn-piccolo" type="button" data-nuovo-documento>Carica documento</button></div></div>
+      ${l.length ? `<ul class="elenco documenti-mezzo">${l.map((x) => {
+        const scaduto = x.scade_il && x.scade_il < oggi;
+        const vicino = x.scade_il && !scaduto && x.scade_il <= fra30;
+        return `<li><span class="icona-tipo doc-tipo">${x.tipo_file === 'application/pdf' ? 'PDF' : 'FOTO'}</span>
+          <div class="testo"><strong><a href="${BASE}/api/documenti/${x.id}" target="_blank" rel="noopener">${h(x.titolo)}</a></strong>
+            <span>${h(nomeDi(CATEGORIE_DOC, x.categoria))} · ${fmtByte(x.byte)} · ${fmtData(x.caricato_il)}${x.utente ? ' · ' + h(x.utente) : ''}${x.intervento_id ? ' · di un intervento' : ''}</span></div>
+          <div class="destra">${x.scade_il ? `<span class="badge ${scaduto ? 'badge-rosso' : vicino ? 'badge-ambra' : ''}">${scaduto ? 'scaduto' : 'scade'} il ${fmtData(x.scade_il)}</span> ` : ''}<a class="btn btn-sec btn-piccolo" href="${BASE}/api/documenti/${x.id}?scarica=1">Scarica</a>${me.admin ? ` <button class="btn btn-rosso btn-piccolo" type="button" data-del-documento="${x.id}">Elimina</button>` : ''}</div></li>`;
+      }).join('')}</ul>`
+        : '<p class="muto">Nessun documento: carica libretto, assicurazione, certificati, manuale o fatture, in PDF o in foto (anche dal telefono).</p>'}</div>`;
+  }
+
+  // File → base64. Le foto si riducono (lato lungo 2000 px, JPEG) come quelle del mezzo; PDF ed Excel passano interi.
+  async function fileBase64(file, riduciFoto) {
+    if (riduciFoto && file.type.startsWith('image/')) {
+      const r = await riduci(file, 2000, 0.85);
+      return { dati: r.dati, nome: file.name.replace(/\.[^.]+$/, '') + '.jpg' };
+    }
+    if (file.size > DOC_MAX) throw new Error(`${file.name}: troppo grande (${fmtByte(file.size)}, massimo ${fmtByte(DOC_MAX)}). Comprimi il PDF o dividilo.`);
+    const buf = new Uint8Array(await file.arrayBuffer());
+    let s = '';
+    for (let i = 0; i < buf.length; i += 0x8000) s += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
+    return { dati: btoa(s), nome: file.name };
+  }
+
+  async function caricaDocumenti(mezzoId, files, opz) {
+    const elenco = [...files].slice(0, 10);
+    const ok = []; const errori = [];
+    for (const f of elenco) {
+      try {
+        const x = await fileBase64(f, true);
+        // con più file il titolo scritto vale solo se ce n'è uno: altrimenti ognuno prende il nome del suo file
+        await api(`/api/mezzi/${mezzoId}/documenti`, { method: 'POST', body: Object.assign({}, opz, { nome: x.nome, dati: x.dati, titolo: elenco.length === 1 ? opz.titolo || '' : '' }) });
+        ok.push(f.name);
+      } catch (e) { errori.push(`${f.name}: ${e.message}`); }
+    }
+    return { ok, errori };
+  }
+
+  function formIntervento(m, x, dopo) {
+    x = x || {};
+    modale(x.id ? `Modifica intervento · ${m.codice}` : `Nuovo intervento · ${m.codice}`, `<form id="f" class="form">
+      ${campo('Data', input('data', x.data || oggiIso(), `type="date" max="${oggiIso()}" required`))}
+      ${campo('Tipo', select('tipo', TIPI_INTERVENTO, x.tipo || 'ordinaria'))}
+      ${campo('Lavori eseguiti', `<textarea name="descrizione" maxlength="500" required placeholder="Es. Cambio olio motore e filtri">${h(x.descrizione || '')}</textarea>`, 'pieno')}
+      ${campo('Ore motore', input('ore', x.id ? x.ore : '', `inputmode="decimal"${m.ore_motore != null ? ` placeholder="contaore adesso: ${h(fmtN(m.ore_motore))}"` : ''}`))}
+      ${campo('Km', input('km', x.km, 'inputmode="decimal"'))}
+      ${campo('Officina / fornitore', input('officina', x.officina, 'maxlength="120"'))}
+      ${campo('Eseguito da', input('eseguita_da', x.eseguita_da, 'maxlength="80"'))}
+      ${campo('Costo €', input('costo', x.costo, 'inputmode="decimal" placeholder="Es. 450,00"'))}
+      ${campo('Note', input('note', x.note, 'maxlength="500"'))}
+      ${x.id ? '' : `${campo('Allegati (facoltativi): fattura, rapporto…', '<input type="file" name="allegati" accept="application/pdf,image/*" multiple>')}${campo('Tipo degli allegati', select('categoria_allegati', CATEGORIE_DOC, 'fattura'))}`}
+      <div class="form-azioni"><button class="btn btn-sec" type="button" id="annulla">Annulla</button><button class="btn" type="submit">Salva</button></div></form>`, (box) => {
+      $('#annulla', box).onclick = chiudiModale;
+      $('#f', box).onsubmit = async (e) => {
+        e.preventDefault();
+        const form = e.target;
+        const allegati = form.elements.allegati ? [...form.elements.allegati.files] : [];
+        const dati = datiForm(form);
+        const categoria = dati.categoria_allegati;
+        delete dati.allegati; delete dati.categoria_allegati;
+        const b = form.querySelector('[type=submit]'); b.disabled = true;
+        try {
+          const r = await api(x.id ? `/api/interventi/${x.id}` : `/api/mezzi/${m.id}/interventi`, { method: x.id ? 'PUT' : 'POST', body: dati });
+          if (allegati.length) {
+            b.textContent = 'Carico gli allegati…';
+            const c = await caricaDocumenti(m.id, allegati, { categoria, intervento_id: r.id, titolo: '' });
+            if (c.errori.length) toast('Intervento salvato, ma alcuni allegati no: ' + c.errori.join('; '), 'errore');
+          }
+          toast('Intervento salvato', 'ok'); chiudiModale(); dopo();
+        } catch (err) { toast(err.message, 'errore'); b.disabled = false; b.textContent = 'Salva'; }
+      };
+    });
+  }
+
+  function formDocumento(m, interventi, dopo) {
+    modale(`Carica documento · ${m.codice}`, `<form id="f" class="form">
+      ${campo('File: PDF o foto, anche più di uno', '<input type="file" name="file" accept="application/pdf,image/*" multiple required>', 'pieno')}
+      ${campo('Tipo di documento', select('categoria', CATEGORIE_DOC, 'libretto'))}
+      ${campo('Titolo (facoltativo)', input('titolo', '', 'maxlength="150" placeholder="Es. Polizza RCA 2027"'))}
+      ${campo('Scade il (facoltativo)', input('scade_il', '', 'type="date"'))}
+      ${interventi.length ? campo('Riferito all’intervento (facoltativo)', `<select name="intervento_id"><option value="">Nessuno</option>${interventi.slice(0, 100).map((i) => `<option value="${i.id}">${fmtData(i.data)} · ${h(String(i.descrizione).slice(0, 60))}</option>`).join('')}</select>`) : ''}
+      <p class="muto pieno">PDF fino a ${fmtByte(DOC_MAX)}; le foto si riducono da sole. Dal telefono puoi fotografare direttamente il documento.</p>
+      <div class="form-azioni"><button class="btn btn-sec" type="button" id="annulla">Annulla</button><button class="btn" type="submit">Carica</button></div></form>`, (box) => {
+      $('#annulla', box).onclick = chiudiModale;
+      $('#f', box).onsubmit = async (e) => {
+        e.preventDefault();
+        const files = [...e.target.elements.file.files];
+        if (!files.length) return;
+        const opz = datiForm(e.target);
+        delete opz.file;
+        const b = e.target.querySelector('[type=submit]'); b.disabled = true; b.textContent = 'Caricamento…';
+        const r = await caricaDocumenti(m.id, files, opz);
+        if (r.ok.length) toast(r.ok.length === 1 ? 'Documento caricato' : `${r.ok.length} documenti caricati`, 'ok');
+        if (r.errori.length) toast(r.errori.join('; '), 'errore');
+        if (!r.ok.length) { b.disabled = false; b.textContent = 'Carica'; return; }
+        chiudiModale(); dopo();
+      };
+    });
+  }
+
+  // Excel o CSV dello storico: prima l'anteprima (cosa entra, cosa è già registrato, cosa ha errori), poi il salvataggio.
+  async function importaInterventi(mezzoId, file, esito, dopo) {
+    let x;
+    try { x = await fileBase64(file, false); } catch (e) { toast(e.message, 'errore'); return; }
+    const corpoInvio = { nome: x.nome, dati: x.dati, mezzo_id: mezzoId || undefined };
+    esito.innerHTML = '<div class="avviso">Controllo il file…</div>';
+    let a;
+    try { a = await api('/api/interventi/importa', { method: 'POST', body: corpoInvio }); } catch (e) { esito.innerHTML = `<div class="avviso avviso-errore">${h(e.message)}</div>`; return; }
+    const ESITO = { ok: '<span class="badge badge-verde">da salvare</span>', doppione: '<span class="badge">già presente</span>', errore: '<span class="badge badge-rosso">errore</span>' };
+    const righe = [...a.righe.filter((r) => r.esito === 'errore'), ...a.righe.filter((r) => r.esito !== 'errore')].slice(0, 200);
+    esito.innerHTML = `<div class="card" style="margin-top:1rem"><div class="card-testa"><h4>Anteprima · ${h(file.name)}</h4></div>
+      <p><strong>${a.valide}</strong> da salvare · ${a.doppioni} già presenti · ${a.errori} con errori</p>
+      <p class="muto">Colonne lette: ${h(a.colonne.riconosciute.join(', '))}${a.colonne.ignorate.length ? ` · non usate: ${h(a.colonne.ignorate.join(', '))}` : ''}</p>
+      ${righe.length ? `<div class="tabella-wrap"><table><thead><tr><th>Riga</th><th>Mezzo</th><th>Data</th><th>Lavori</th><th class="num">Costo</th><th>Esito</th></tr></thead><tbody>
+        ${righe.map((r) => `<tr><td class="muto">${r.riga}</td><td>${h(r.mezzo ? r.mezzo.codice : r.grezzi.mezzo)}</td><td>${r.dati ? fmtData(r.dati.data) : h(r.grezzi.data)}</td>
+          <td>${h(r.dati ? r.dati.descrizione : r.grezzi.descrizione)}</td><td class="num">${r.dati ? fmtEuro(r.dati.costo) : h(r.grezzi.costo)}</td><td>${ESITO[r.esito]}${r.errore ? `<br><span class="muto">${h(r.errore)}</span>` : ''}</td></tr>`).join('')}
+      </tbody></table></div>` : '<p class="muto">Nel file non ci sono righe con interventi.</p>'}
+      <div class="form-azioni">${a.valide ? `<button class="btn" type="button" data-conferma>Salva ${a.valide} interventi</button>` : ''}<button class="btn btn-sec" type="button" data-annulla>Chiudi</button></div></div>`;
+    esito.querySelector('[data-annulla]').onclick = () => { esito.innerHTML = ''; };
+    const conf = esito.querySelector('[data-conferma]');
+    if (conf) conf.onclick = async () => {
+      conf.disabled = true; conf.textContent = 'Salvataggio…';
+      try {
+        const r = await api('/api/interventi/importa', { method: 'POST', body: Object.assign(corpoInvio, { conferma: true }) });
+        toast(`${r.salvate} interventi salvati`, 'ok'); esito.innerHTML = ''; dopo();
+      } catch (e) { toast(e.message, 'errore'); conf.disabled = false; conf.textContent = `Salva ${a.valide} interventi`; }
+    };
+  }
+
+  function agganciaArchivio(box, d, dopo) {
+    const m = d.mezzo;
+    const interventi = d.interventi || [];
+    const ni = box.querySelector('[data-nuovo-intervento]');
+    if (ni) ni.onclick = () => formIntervento(m, null, dopo);
+    box.querySelectorAll('[data-mod-intervento]').forEach((b) => { b.onclick = () => formIntervento(m, interventi.find((i) => String(i.id) === b.dataset.modIntervento), dopo); });
+    box.querySelectorAll('[data-del-intervento]').forEach((b) => {
+      b.onclick = async () => { if (!confirm('Eliminare questo intervento dal registro?')) return; try { await api(`/api/interventi/${b.dataset.delIntervento}`, { method: 'DELETE' }); toast('Eliminato', 'ok'); dopo(); } catch (e) { toast(e.message, 'errore'); } };
+    });
+    const imp = box.querySelector('[data-importa-interventi]');
+    if (imp) imp.onchange = () => { const f = imp.files[0]; imp.value = ''; if (f) importaInterventi(m.id, f, box.querySelector('[data-esito-import]'), dopo); };
+    const nd = box.querySelector('[data-nuovo-documento]');
+    if (nd) nd.onclick = () => formDocumento(m, interventi, dopo);
+    box.querySelectorAll('[data-del-documento]').forEach((b) => {
+      b.onclick = async () => { if (!confirm('Eliminare questo documento?')) return; try { await api(`/api/documenti/${b.dataset.delDocumento}`, { method: 'DELETE' }); toast('Documento eliminato', 'ok'); dopo(); } catch (e) { toast(e.message, 'errore'); } };
+    });
+  }
+
   // ------------------------------------------------------------------ foto dei mezzi e lettura targa
   const urlRicercaMezzo = (m) => `https://www.google.com/search?tbm=isch&q=${encodeURIComponent([m.marca, m.modello, m.tipo_mezzo].filter(Boolean).join(' '))}`;
 
@@ -1513,6 +1705,7 @@
         ${scheda('movimenti', 'Movimenti', 'Carichi, scarichi, trasferimenti, rettifiche e inventari del periodo, con chi li ha fatti.', `${ubi()}${periodo}<select data-f="tipo_movimento" aria-label="Tipo"><option value="">Tutti i tipi</option>${['carico', 'scarico', 'trasferimento', 'rettifica', 'inventario'].map((t) => `<option>${t}</option>`).join('')}</select>`)}
         ${scheda('inventario', 'Inventari e rettifiche', 'Le differenze trovate contando, in più o in meno rispetto a quanto risultava.', `${ubi()}${periodo}`)}
         ${scheda('scadenze', 'Scadenze dei mezzi', 'Revisioni, tagliandi, assicurazioni aperte e noli che finiscono entro 7 giorni.', '')}
+        ${scheda('manutenzioni', 'Registro manutenzioni', 'Gli interventi fatti sui mezzi nel periodo, con officina e costi.', periodo)}
       </div>`;
     cont.querySelectorAll('[data-rapporto]').forEach((card) => {
       const aggiorna = () => {
