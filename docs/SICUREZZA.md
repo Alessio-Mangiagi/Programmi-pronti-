@@ -52,8 +52,8 @@ Versione cloud di DDT e Magazzino, prima della messa online su Vercel + Neon.
   e i movimenti, non solo quelli delle sue commesse (eliminare e amministrare resta agli admin). Se
   servisse limitarlo per commessa, è una modifica da decidere.
 - Dopo il primo accesso conviene togliere `ADMIN_PASSWORD` dalle variabili di Vercel.
-- I pannelli InCampo e SkyTower rimasti nel codice del Magazzino non sono raggiungibili da nessuna
-  pagina (codice morto, nessuna chiamata possibile).
+- I pannelli InCampo e SkyTower e la pagina "Conversione automatica" del DDT, ereditati dalla suite e
+  non raggiungibili, sono stati tolti dal codice il 20/11/2026.
 
 ## Richieste di account (aggiunte il 16/11/2026)
 

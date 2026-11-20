@@ -22,7 +22,7 @@
  */
 import React from 'react';
 import { S } from '../styles';
-import { api, Notify } from './batch/tipi';
+import { api, Notify } from './api';
 import {
   PARAMETRI_DEFAULT,
   ParametriPrompt,

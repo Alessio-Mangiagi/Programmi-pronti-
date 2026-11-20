@@ -325,9 +325,6 @@ export default function App({ user, onLogout }: AppProps = {}) {
   const [magazzinoDopoExcel, setMagazzinoDopoExcel] = useState<{ registrati: boolean; messaggio: string } | null>(null);
   // Nome del PDF scansionato: persiste in localStorage così l'export mantiene
   // lo stesso nome anche se la pagina viene ricaricata durante il lavoro su Claude.ai
-  // temp_id del PDF caricato con /prepare-claude: con un solo PDF il server
-  // lo collega all'export e lo manda in SkyTower come documento della commessa.
-  const [pdfTempId, setPdfTempId] = useState<string>('');
   // DDT firmati digitalmente (.p7m) dell'ultimo caricamento: esito della firma e link al PDF estratto,
   // quello da allegare a Claude.ai (che i .p7m non li apre).
   const [firmeCaricate, setFirmeCaricate] = useState<Array<{ file_name: string; firma: FirmaDdt; pdf_estratto: string }>>([]);
@@ -619,7 +616,6 @@ export default function App({ user, onLogout }: AppProps = {}) {
   const letturaFatta = useCallback((json: string, nomeFile: string) => {
     setPdfFileName(nomeFile);
     try { localStorage.setItem('cosedil-last-pdf-name', nomeFile); } catch {}
-    setPdfTempId('');
     handleClaudeToExcel(json);
   }, [handleClaudeToExcel]);
 
@@ -637,7 +633,7 @@ export default function App({ user, onLogout }: AppProps = {}) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify({ response: claudeResponse, pdfFileName, temp_id: pdfTempId || undefined })
+        body: JSON.stringify({ response: claudeResponse, pdfFileName })
       });
       if (!res.ok) {
         const errData = await fetchJSON(res);
@@ -696,7 +692,7 @@ export default function App({ user, onLogout }: AppProps = {}) {
     } finally {
       setClaudeLoading(false);
     }
-  }, [claudeResponse, pdfFileName, pdfTempId]);
+  }, [claudeResponse, pdfFileName]);
 
   // Mette l'estrazione in anteprima nel paniere invece di scaricarla subito:
   // serve quando i dati di più PDF devono finire in un unico Excel.
@@ -981,8 +977,7 @@ export default function App({ user, onLogout }: AppProps = {}) {
         : files.map(f => senzaP7m(f.name).replace(/\.pdf$/i, '')).join(' + ').slice(0, 150) + '.pdf';
       setPdfFileName(exportName);
       try { localStorage.setItem('cosedil-last-pdf-name', exportName); } catch {}
-      setPdfTempId('');
-      setFirmeCaricate([]);
+        setFirmeCaricate([]);
       if (files.some(f => /\.p7m$/i.test(f.name))) {
         notify('⚠️ I PDF firmati (.p7m) non si aprono in Claude.ai: allega il PDF non firmato.', 'info');
       }

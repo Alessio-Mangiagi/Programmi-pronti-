@@ -28,14 +28,6 @@ export interface Consegna {
   um: string;
   destinazione: string;
   targa: string;
-  /**
-   * Codice della commessa nel registro della suite (shared/suite/commesse.json, es. "101-003"), quando è
-   * noto al salvataggio: il codiceCommessa dell'account che converte o, senza, la cartella se è già un
-   * codice del registro (services/skytower.codiceCommessaPer). Facoltativo: assente nelle righe salvate
-   * prima e in quelle ricostruite dagli export. Lo legge il Magazzino (importa_ddt.py) per mettere i
-   * carichi nel cantiere con lo stesso codice di InCampo e SkyTower invece che in "Cantiere <cartella>".
-   */
-  codiceCommessa?: string;
 }
 
 // ── Colonne riconosciute (alias per i diversi prompt) ───────────────────────
