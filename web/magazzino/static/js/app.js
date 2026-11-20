@@ -202,8 +202,11 @@
     ['movimenti', 'Movimenti', 'swap'], ['flussi', 'Flussi', 'flow'], ['sez', 'Anagrafiche'], ['articoli', 'Articoli', 'lista'], ['mezzi', 'Mezzi', 'truck'],
     ['ubicazioni', 'Ubicazioni', 'pin'], ['sez', 'Strumenti'], ['importazioni', 'Importazioni', 'import'], ['rapporti', 'Rapporti', 'lista'], ['etichette', 'Etichette', 'tag'], ['amministrazione', 'Amministrazione', 'utenti', 'admin'],
   ];
+  // Account "solo i suoi cantieri" (20/11/2026): le viste che può usare; le altre spariscono dal menu
+  const VISTE_LIMITATO = ['operatore', 'dashboard', 'scansione', 'prelievo', 'cerca', 'giacenze', 'movimenti', 'mezzi', 'rapporti'];
+  const vistaPermessa = (id) => !me.limitato || id === 'sez' || VISTE_LIMITATO.includes(id);
   function disegnaSidebar(attiva) {
-    $('#sidebar').innerHTML = '<div class="sidebar-brand"><strong>Cosedil S.p.A.</strong><span>Costruiamo il tuo domani</span></div>' + VISTE.filter(([, , , solo]) => !solo || me.admin).map(([id, nome, icona]) =>
+    $('#sidebar').innerHTML = '<div class="sidebar-brand"><strong>Cosedil S.p.A.</strong><span>Costruiamo il tuo domani</span></div>' + VISTE.filter(([id, , , solo]) => (!solo || me.admin) && vistaPermessa(id)).filter(([id], i, l) => id !== 'sez' || (l[i + 1] && l[i + 1][0] !== 'sez')).map(([id, nome, icona]) =>
       id === 'sez' ? `<div class="sezione">${nome}</div>` :
         `<a href="#${id}" class="${id === attiva ? 'attiva' : ''}" title="${nome}">${ICONE[icona]}<span>${nome}</span></a>`).join('') + '<div class="sidebar-piede">Suite Cosedil · Magazzino Operativo</div>';
   }
@@ -224,6 +227,7 @@
   async function naviga() {
     const [vista, arg] = location.hash.replace('#', '').split('/');
     const nome = vista || (MOBILE.matches ? 'operatore' : 'dashboard');
+    if (!vistaPermessa(nome)) { location.hash = '#dashboard'; return; }
     disegnaSidebar(nome);
     disegnaTabbar(nome);
     apriMenu(false);
@@ -276,7 +280,7 @@
       </div>
       <div style="height:1.25rem"></div>
       <div class="griglia griglia-2">
-        <div class="card"><div class="card-testa"><h3>Dove sta cosa</h3><a href="#ubicazioni" class="muto">Tutte le ubicazioni</a></div>
+        <div class="card"><div class="card-testa"><h3>Dove sta cosa</h3><a href="#ubicazioni" class="muto" data-solo-tutti>Tutte le ubicazioni</a></div>
           ${d.per_ubicazione.length ? `<div class="tabella-wrap"><table><thead><tr><th>Ubicazione</th><th>Tipo</th><th class="num">Articoli</th><th class="num">Mezzi</th></tr></thead><tbody>
           ${d.per_ubicazione.map((u) => `<tr class="riga-link" data-vai="#scansione/${h(u.id)}:ubicazione"><td>${h(u.nome)}</td><td><span class="badge">${h(ETICH_TIPO_UBI[u.tipo] || u.tipo)}</span></td><td class="num">${u.articoli}</td><td class="num">${u.mezzi}</td></tr>`).join('')}
           </tbody></table></div>` : vuoto('Nessuna ubicazione')}
@@ -284,7 +288,7 @@
         <div class="card"><div class="card-testa"><h3>Sotto scorta</h3></div>
           ${d.sotto_scorta.length ? `<div class="tabella-wrap"><table><thead><tr><th>Articolo</th><th class="num">Giacenza</th><th class="num">Minimo</th></tr></thead><tbody>
           ${d.sotto_scorta.map((a) => `<tr class="riga-link" data-vai="#scansione/${h(a.codice)}"><td>${h(a.descrizione)} <span class="muto mono">${h(a.codice)}</span></td><td class="num" style="color:var(--rosso)">${fmtN(a.totale)} ${h(a.um)}</td><td class="num">${fmtN(a.scorta_minima)}</td></tr>`).join('')}
-          </tbody></table></div>` : '<p class="muto">Nessun articolo sotto la scorta minima. Le soglie si impostano nella scheda articolo.</p>'}
+          </tbody></table></div>` : me.limitato ? '<p class="muto">Le scorte minime si calcolano su tutti i magazzini: le controlla l’ufficio.</p>' : '<p class="muto">Nessun articolo sotto la scorta minima. Le soglie si impostano nella scheda articolo.</p>'}
         </div>
       </div>
       ${(d.scadenze && d.scadenze.length) || (d.noli_in_scadenza && d.noli_in_scadenza.length) ? `<div style="height:1.25rem"></div>
@@ -389,7 +393,7 @@
       if (mod) mod.onclick = () => (d.tipo === 'articolo' ? formArticolo(d.articolo, () => cerca(d.articolo.codice)) : formMezzo(d.mezzo, () => cerca(d.mezzo.codice)));
       if (d.tipo === 'articolo') {
         ris.querySelectorAll('[data-gg]').forEach((b) => { b.onclick = () => caricaAndamento(d.articolo, +b.dataset.gg); });
-        caricaAndamento(d.articolo, 90);
+        if (!me.limitato) caricaAndamento(d.articolo, 90); else { const an = ris.querySelector('#andamento'); if (an) an.remove(); }
       }
       if (d.tipo === 'mezzo') {
         agganciaGalleria(ris, d.mezzo, () => cerca(d.mezzo.codice));
@@ -882,7 +886,7 @@
   // ------------------------------------------------------------------ mezzi
   viste.mezzi = async (cont) => {
     cont.innerHTML = `<div class="vista-testa"><div><div class="sopratitolo">Anagrafica</div><h2>Mezzi</h2></div>
-      <div class="azioni"><a class="btn btn-sec" href="${BASE}/api/etichette?tipo=mezzi" target="_blank">Stampa tutte le etichette</a><button class="btn" id="btn-nuovo">Nuovo mezzo</button></div></div>
+      <div class="azioni"><a class="btn btn-sec" data-solo-tutti href="${BASE}/api/etichette?tipo=mezzi" target="_blank">Stampa tutte le etichette</a><button class="btn" data-solo-tutti id="btn-nuovo">Nuovo mezzo</button></div></div>
       <div class="filtri"><input id="q" placeholder="Cerca tipo, marca, targa, matricola, ditta..."><select id="stato"><option value="">Tutti gli stati</option>${['disponibile', 'in_uso', 'manutenzione', 'fermo', 'restituito'].map((s) => `<option value="${s}">${s.replace('_', ' ')}</option>`).join('')}</select>
       <select id="prop"><option value="">Proprietà e nolo</option><option value="proprio">Di proprietà</option><option value="nolo">A nolo</option></select></div>
       <div class="card" id="dove-mezzi"></div>
@@ -897,7 +901,7 @@
         ${l.map((m) => `<tr><td class="mono"><a href="#scansione/${h(m.codice)}">${h(m.codice)}</a></td><td><div style="display:flex;align-items:center;gap:.6rem">${m.foto_id ? `<img class="foto-mini" src="${BASE}/api/mezzi/${m.id}/foto/${m.foto_id}?dim=min" alt="" loading="lazy">` : `<a class="foto-mini foto-vuota" href="${h(urlRicercaMezzo(m))}" target="_blank" rel="noopener" title="Nessuna foto: cerca su internet">${ICONE_FOTO}</a>`}<span>${h([m.tipo_mezzo, m.marca, m.modello].filter(Boolean).join(' '))}${m.n_foto ? `<br><span class="muto">${m.n_foto} foto</span>` : ''}</span></div></td><td class="mono">${h(m.targa || '')}${m.matricola ? `<br><span class="muto">${h(m.matricola)}</span>` : ''}</td>
           <td>${m.proprieta === 'nolo' ? `<span class="badge badge-ambra">Nolo</span><br><span class="muto">${h(m.ditta || '')}</span>` : '<span class="badge badge-verde">Proprio</span>'}</td><td>${h(m.ubicazione ? nomeUbi(m.ubicazione, m.ubicazione_commessa) : '—')}${COMMESSA && m.ubicazione_commessa === COMMESSA ? ' <span class="dove dove-qui">qui</span>' : ''}</td><td>${badgeStato(m.stato)}${m.assegnato_a ? `<br><span class="muto">${h(m.assegnato_a)}</span>` : ''}${m.scadenze_passate ? `<br><span class="badge badge-rosso" title="Scadenze passate: apri la scheda">${m.scadenze_passate} scadut${m.scadenze_passate === 1 ? 'a' : 'e'}</span>` : m.scadenze_vicine ? `<br><span class="badge badge-ambra" title="Scadenze entro 30 giorni o 50 ore">${m.scadenze_vicine} in scadenza</span>` : ''}</td>
           <td class="muto">${m.nolo_al ? fmtData(m.nolo_al) : ''}</td>
-          <td class="azioni"><button class="btn btn-piccolo" data-sposta="${m.id}">Sposta</button> <button class="btn btn-sec btn-piccolo" data-mod="${m.id}">Modifica</button> ${me.admin ? `<button class="btn btn-rosso btn-piccolo" data-del="${m.id}">Elimina</button>` : ''}</td></tr>`).join('')}
+          <td class="azioni"><button class="btn btn-piccolo" data-sposta="${m.id}">Sposta</button> <button class="btn btn-sec btn-piccolo" data-solo-tutti data-mod="${m.id}">Modifica</button> ${me.admin ? `<button class="btn btn-rosso btn-piccolo" data-del="${m.id}">Elimina</button>` : ''}</td></tr>`).join('')}
         </tbody></table></div>` : vuoto('Nessun mezzo. Importa le pratiche di nolo o registrane uno.');
       $('#tab').querySelectorAll('[data-mod]').forEach((b) => { b.onclick = () => formMezzo(l.find((x) => x.id == b.dataset.mod), carica); });
       $('#tab').querySelectorAll('[data-sposta]').forEach((b) => { b.onclick = () => formSpostaMezzo(l.find((x) => x.id == b.dataset.sposta), carica); });
@@ -1638,6 +1642,7 @@
       const iniziali = nomeUtente.split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0].toUpperCase()).join('') || '?';
       $('#testata-utente').innerHTML = `<span class="avatar">${h(iniziali)}</span><span>${h(nomeUtente)}${me.admin ? ' · admin' : ''}</span>`;
       const tc = $('#testata-commessa-codice'); if (tc) tc.textContent = COMMESSA || 'da scegliere';
+      document.body.classList.toggle('limitato', !!me.limitato);
     } catch (_) { /* senza identità si lavora lo stesso */ }
     naviga();
     battito();

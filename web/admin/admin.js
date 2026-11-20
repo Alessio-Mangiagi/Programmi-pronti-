@@ -71,11 +71,12 @@
         <td><b>${h(u.nome)}</b><br><span class="muto">${h(u.username)}${u.email ? ` · ${h(u.email)}` : ''}</span>${u.creatoDa ? `<br><span class="muto">creato da ${h(u.creatoDa)}</span>` : ''}</td>
         <td>${u.ruolo === 'admin' ? '<span class="badge blu">Amministratore</span>' : 'Utente'}</td>
         <td>${u.attivo ? '<span class="badge verde">Attivo</span>' : '<span class="badge rosso">Disattivato</span>'}${u.deveCambiare ? '<br><span class="badge ambra">password da scegliere</span>' : ''}</td>
-        <td>${u.ruolo === 'admin' ? '<span class="muto">tutte</span>' : u.commesse.length ? u.commesse.map((c) => `<span class="badge">${h(c)}</span>`).join('') : '<span class="muto">nessuna</span>'}</td>
+        <td>${u.ruolo === 'admin' ? '<span class="muto">tutte</span>' : u.commesse.length ? u.commesse.map((c) => `<span class="badge">${h(c)}</span>`).join('') : '<span class="muto">nessuna</span>'}${u.ruolo !== 'admin' && u.limitato ? '<br><span class="badge ambra" title="Nel Magazzino vede e usa solo le ubicazioni di queste commesse">Magazzino: solo i suoi cantieri</span>' : ''}</td>
         <td class="muto">${quando(u.ultimoAccesso)}</td>
         <td class="az">${sono ? '<span class="muto">sei tu</span>' : `
           <button class="btn sec piccolo" data-az="commesse" data-id="${u.id}">Commesse</button>
           <button class="btn sec piccolo" data-az="email" data-id="${u.id}">Email</button>
+          ${u.ruolo !== 'admin' ? `<button class="btn sec piccolo" data-az="limitato" data-id="${u.id}" title="Nel Magazzino: solo le ubicazioni delle sue commesse, oppure tutto">${u.limitato ? 'Magazzino: tutto' : 'Solo i suoi cantieri'}</button>` : ''}
           <button class="btn sec piccolo" data-az="password" data-id="${u.id}">Password</button>
           <button class="btn sec piccolo" data-az="ruolo" data-id="${u.id}">${u.ruolo === 'admin' ? 'Rendi utente' : 'Rendi admin'}</button>
           <button class="btn sec piccolo" data-az="attivo" data-id="${u.id}">${u.attivo ? 'Disattiva' : 'Riattiva'}</button>
@@ -92,6 +93,11 @@
       if (b.dataset.az === 'commesse') {
         finestra(`Commesse di ${u.nome}`, `<p class="muto">${u.ruolo === 'admin' ? 'È amministratore: vede comunque tutte le commesse.' : 'Le commesse in cui può lavorare (DDT e cantieri del magazzino).'}</p><div class="spunte">${spunteCommesse(u.commesse, 'c')}</div>`,
           async (box) => { await api(`/admin/api/users/${u.id}`, { method: 'PUT', body: { commesse: spuntate(box, 'c') } }); toast('Commesse aggiornate'); await caricaAccount(); return true; });
+      } else if (b.dataset.az === 'limitato') {
+        const nuovo = !u.limitato;
+        if (nuovo && !confirm(`${u.nome}: nel Magazzino vedrà e userà solo le ubicazioni delle sue commesse (${u.commesse.join(', ') || 'nessuna'}): niente deposito, cantieri di altri, anagrafiche, importazioni e statistiche generali. Confermi?`)) return;
+        await api(`/admin/api/users/${u.id}`, { method: 'PUT', body: { limitato: nuovo } });
+        toast(nuovo ? 'Ora vede solo i suoi cantieri' : 'Ora vede tutto il magazzino'); await caricaAccount();
       } else if (b.dataset.az === 'email') {
         finestra(`Email di ${u.nome}`, `<label>Email<input name="email" type="email" maxlength="200" value="${h(u.email || '')}"></label>
           <p class="muto">Se chiede una nuova password con «Password dimenticata?», la confronti con questa e l’esito gli arriva qui (non all’indirizzo scritto nella richiesta). Vuota = nessuna email.</p>`,
