@@ -28,6 +28,12 @@ export const OCR_WORKER = path.join(ROOT, 'ocr_worker.py')
 // celle già lette si rileggono (server/ocr.ts, completaRiletture). Misura e scelta:
 // docs/RICERCA_OCR_SOLUZIONE.md §28.
 export const MODELLI_CELLE = process.env.PADDLE_REC_CELLE || 'PP-OCRv5_server_rec'
+// Seconda passata sulle pagine con voci i cui conti non tornano (quelle con celle da
+// rileggere): la pagina intera si rilegge col rilevamento grande PP-OCRv5_server_det, che sul
+// fondo retinato trova le celle saltate dal mobile (server/ocr.ts, secondaPassata).
+// PADDLE_DET_SECONDA=0 la spegne; un altro nome di modello la fa con quello.
+// Misura e costo: docs/RICERCA_OCR_SOLUZIONE.md §28 e §29.
+export const RILEVAMENTO_GRANDE = process.env.PADDLE_DET_SECONDA === '0' ? '' : (process.env.PADDLE_DET_SECONDA || 'PP-OCRv5_server_det')
 
 // Fallback vision: quando PaddleOCR non riesce a leggere una scansione (grana/retino),
 // un modello vision locale in Ollama ri-trascrive la tabella articoli. Attivo di default;

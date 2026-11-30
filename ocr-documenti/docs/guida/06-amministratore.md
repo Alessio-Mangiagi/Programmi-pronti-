@@ -39,7 +39,10 @@ al primo avvio (`shared\firma\installa.bat`, serve la rete); se la pagina dice
   rileggono cella per cella: il programma ritaglia solo le celle dei valori, toglie il
   retino, le ingrandisce e le rilegge, e tiene i numeri solo se tornano sia i lavori sia
   gli oneri della sicurezza (`PADDLE_RILEGGI_CELLE=0` lo spegne). Costa 10-25 secondi per
-  pagina, una volta sola: le letture restano in cache con la pagina;
+  pagina, una volta sola: le letture restano in cache con la pagina. Le stesse pagine si
+  rileggono anche intere con un modello di rilevamento più grande, che sul retino trova le
+  celle saltate dalla prima lettura (`PADDLE_DET_SECONDA=0` lo spegne): sulla scheda video
+  circa un secondo in più a pagina (sul processore di più, non ancora misurato);
 - nelle tabelle **senza linee fra le voci** (elenchi prezzi ANAS con WBS, lavori e oneri)
   le voci si dividono sui codici di tariffa (`B.03.031.c`). Prezzo e importo escono
   complessivi (lavori + oneri della sicurezza). Una voce con le cifre illeggibili esce

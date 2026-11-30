@@ -76,7 +76,7 @@ const noCache = process.argv.includes('--no-cache')
 const noNativo = process.argv.includes('--no-nativo')
 const filtri = process.argv.slice(2).filter((a, k, tutti) => !a.startsWith('--') && tutti[k - 1] !== '--cartella')
 
-const { ocrPaddle, componiTesto, completaRiletture, grigliaPagina, letturaDaCache, letturaPerCache, setDumpBlocchi, estraiAssistito, strutturaAlyante, strutturaContratto, normalizzaRisultatoAlyante, testoGarbled, unisciMigliaiaSpazio, risultatoDaModulo } =
+const { ocrPaddle, componiTesto, completaPagina, grigliaPagina, letturaDaCache, letturaPerCache, setDumpBlocchi, estraiAssistito, strutturaAlyante, strutturaContratto, normalizzaRisultatoAlyante, testoGarbled, unisciMigliaiaSpazio, risultatoDaModulo } =
   await import('../server.ts')
 
 const { moduloDaRisultato, eModulo, descriviErrori } = await import('../src/lib/modulo-contratto.ts')
@@ -127,9 +127,9 @@ const ocrConCache = async (png: string): Promise<string> => {
         inCache.griglia = await grigliaPagina(png, inCache.rotazione ?? 0)
         cambiata = true
       }
-      // celle numeriche rilette (voci i cui conti non tornano), come in server/ocr.ts:
-      // una volta per pagina, poi dalla cache
-      if (await completaRiletture(inCache, png)) cambiata = true
+      // celle numeriche rilette (voci i cui conti non tornano) e seconda passata col
+      // rilevamento grande, come in server/ocr.ts: una volta per pagina, poi dalla cache
+      if (await completaPagina(inCache, png)) cambiata = true
       if (cambiata) await fs.writeFile(cache, letturaPerCache(inCache), 'utf8')
       return componiTesto(inCache.blocchi, inCache.griglia, inCache.celle)
     }

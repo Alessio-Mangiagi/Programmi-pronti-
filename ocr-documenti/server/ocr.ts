@@ -7,7 +7,7 @@ import { immagineInBuffer, type ImmagineOcr } from './immagine.ts'
 import { existsSync } from 'fs'
 import { createHash } from 'crypto'
 import { spawn } from 'child_process'
-import { MODELLI_CELLE, OCR_WORKER, PYTHON_BIN, VISION_FALLBACK, ROOT } from './config.ts'
+import { MODELLI_CELLE, OCR_WORKER, PYTHON_BIN, RILEVAMENTO_GRANDE, VISION_FALLBACK, ROOT } from './config.ts'
 import { tabellaDaTsv } from './tabella-tsv.ts'
 import { TITOLO_CELLE, celleDaRileggere, senzaMacchieNumeriche, tabellaDaGriglia, type CellaRiletta, type Griglia, type LetturaCella } from './tabella-griglia.ts'
 import { normalizzaNumeriOcr } from './testo.ts'
@@ -26,7 +26,9 @@ export type BloccoOcr = { text: string; conf: number; x: number; y: number; w: n
 // celle: celle numeriche rilette una per una (completaRiletture); undefined = mai chieste.
 // letture: risposta grezza del worker a una richiesta "rileggi" (una lista per cella).
 // modelliCelle: i modelli con cui sono state rilette le celle (MODELLI_CELLE di quel momento).
-export type LetturaOcr = { blocchi: BloccoOcr[]; griglia?: Griglia | null; rotazione?: number; celle?: CellaRiletta[]; modelliCelle?: string; letture?: LetturaCella[][] }
+// rilevamento: il modello della seconda passata (secondaPassata), se la pagina l'ha avuta:
+// allora i blocchi sono i suoi; assente = blocchi della prima lettura.
+export type LetturaOcr = { blocchi: BloccoOcr[]; griglia?: Griglia | null; rotazione?: number; celle?: CellaRiletta[]; modelliCelle?: string; rilevamento?: string; letture?: LetturaCella[][] }
 export type SlotWorker = {
   proc: ReturnType<typeof spawn>
   ready: Promise<void>
@@ -228,11 +230,16 @@ export const letturaDaCache = (dato: unknown): LetturaOcr | null => {
     blocchi: l.blocchi, griglia: l.griglia ?? null, rotazione: l.rotazione ?? 0,
     ...(Array.isArray(l.celle) ? { celle: l.celle } : {}),
     ...(typeof l.modelliCelle === 'string' ? { modelliCelle: l.modelliCelle } : {}),
+    ...(typeof l.rilevamento === 'string' ? { rilevamento: l.rilevamento } : {}),
   }
 }
 export const letturaPerCache = (l: LetturaOcr): string =>
   // celle appena rilette (lettura nuova o completaRiletture): sono dei modelli di adesso
-  JSON.stringify({ v: 2, blocchi: l.blocchi, griglia: l.griglia ?? null, rotazione: l.rotazione ?? 0, ...(l.celle ? { celle: l.celle, modelliCelle: l.modelliCelle ?? MODELLI_CELLE } : {}) })
+  JSON.stringify({
+    v: 2, blocchi: l.blocchi, griglia: l.griglia ?? null, rotazione: l.rotazione ?? 0,
+    ...(l.celle ? { celle: l.celle, modelliCelle: l.modelliCelle ?? MODELLI_CELLE } : {}),
+    ...(l.rilevamento ? { rilevamento: l.rilevamento } : {}),
+  })
 const leggiCache = async (chiave: string): Promise<LetturaOcr | null> => {
   if (!OCR_CACHE_DIR) return null
   const f = path.join(OCR_CACHE_DIR, `${chiave}.json`)
@@ -316,6 +323,42 @@ export const completaRiletture = async (lettura: LetturaOcr, pngPath: string): P
   }
 }
 
+// ── Seconda passata col rilevamento grande ──────────────────────────────────────────
+// Pagina con celle da rileggere = ci sono voci i cui conti non tornano nella prima lettura:
+// quasi sempre numeri su fondo retinato, dove il rilevamento mobile salta celle intere. Lì la
+// pagina si rilegge col rilevamento grande (RILEVAMENTO_GRANDE, ocr_worker.py ocr_rilevamento),
+// i suoi blocchi prendono il posto dei primi e le celle si rileggono sui blocchi nuovi.
+// Una volta per pagina: il modello resta in cache (`rilevamento`) e la pagina non si rifà.
+// Sul banco dei 31 contratti tocca 19 pagine OCR su 748 (docs/RICERCA_OCR_SOLUZIONE.md §28-§29);
+// sulle pagine pulite non costa niente perché non ci sono celle da rileggere.
+// Errore o worker assente → restano i blocchi della prima lettura.
+/** true se la pagina è stata riletta (blocchi e celle nuovi: la cache va riscritta). */
+export const secondaPassata = async (lettura: LetturaOcr, pngPath: string): Promise<boolean> => {
+  if (!RILEVAMENTO_GRANDE || !RILEGGI_CELLE) return false
+  if (lettura.rilevamento === RILEVAMENTO_GRANDE || !lettura.celle?.length) return false
+  try {
+    const t0 = Date.now()
+    const nuova = await chiediAlWorker({ path: pngPath, det: RILEVAMENTO_GRANDE, rotazione: lettura.rotazione ?? 0 })
+    if (!nuova.blocchi.length) throw new Error('nessun blocco letto')
+    console.log(`[OCR] pagina riletta col rilevamento grande ${RILEVAMENTO_GRANDE}: ${lettura.blocchi.length} → ${nuova.blocchi.length} blocchi (${Math.round((Date.now() - t0) / 1000)} s)`)
+    lettura.blocchi = nuova.blocchi
+    lettura.rilevamento = RILEVAMENTO_GRANDE
+    lettura.celle = undefined                 // erano sui blocchi di prima: si rifanno sui nuovi
+    await completaRiletture(lettura, pngPath)
+    return true
+  } catch (e) {
+    console.error(`[OCR] seconda passata non fatta: ${e instanceof Error ? e.message : e}`)
+    return false
+  }
+}
+
+/** Celle da rileggere e, se servono, seconda passata: true se la cache va riscritta.
+ * Unico punto usato dal server (ocrPaddleDettagli) e dal banco di prova (tools/harness.ts). */
+export const completaPagina = async (lettura: LetturaOcr, pngPath: string): Promise<boolean> => {
+  const rilette = await completaRiletture(lettura, pngPath)
+  return (await secondaPassata(lettura, pngPath)) || rilette
+}
+
 // Blocchi sotto soglia con almeno due caratteri alfanumerici (un "|" o un "." letto
 // male non interessa a nessuno).
 const blocchiIncerti = (blocchi: BloccoOcr[]): BloccoIncerto[] =>
@@ -338,18 +381,19 @@ export const ocrPaddleDettagli = async (image: ImmagineOcr, dumpId?: string): Pr
   try {
     const inCache = await leggiCache(chiave)
     const lettura = inCache ?? await chiediAlWorker({ path: tmp })
-    const blocchi = lettura.blocchi
     let daScrivere = !inCache
     if (inCache) {
-      console.log(`[OCR] pagina dalla cache (${chiave.slice(0, 8)}, ${blocchi.length} blocchi)`)
+      console.log(`[OCR] pagina dalla cache (${chiave.slice(0, 8)}, ${lettura.blocchi.length} blocchi)`)
       // cache scritta prima della griglia: si cercano ora le linee, una volta sola
       if (inCache.griglia === undefined) {
         lettura.griglia = await grigliaPagina(tmp, inCache.rotazione ?? 0)
         daScrivere = true
       }
     }
-    // celle numeriche da rileggere (voci i cui conti non tornano): una volta per pagina
-    if (await completaRiletture(lettura, tmp)) daScrivere = true
+    // celle numeriche da rileggere (voci i cui conti non tornano) e, se ce ne sono, seconda
+    // passata col rilevamento grande: una volta per pagina. Può cambiare i blocchi.
+    if (await completaPagina(lettura, tmp)) daScrivere = true
+    const blocchi = lettura.blocchi
     if (daScrivere) await scriviCache(chiave, { ...lettura, blocchi: blocchi.map(b => ({ ...b })) })    // blocchi grezzi, prima della normalizzazione
     for (const b of blocchi) b.text = normalizzaNumeriOcr(b.text)
     const incerte = blocchiIncerti(blocchi)

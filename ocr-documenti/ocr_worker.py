@@ -13,6 +13,9 @@ poi ogni pagina costa solo l'inferenza. Protocollo a righe JSON:
   stdin  → {"id": 3, "path": "...", "rileggi": [[x0, y0, x1, y1], ...], "rotazione": 270}
   stdout → {"id": 3, "celle": [[{"text": "15,90", "conf": 86.0}, ...], ...]}
            celle numeriche rilette una per una (vedi rileggi_celle), tre letture per cella
+  stdin  → {"id": 4, "path": "...", "det": "PP-OCRv5_server_det", "rotazione": 270}
+  stdout → {"id": 4, "lines": [...]}           pagina riletta col rilevamento indicato, già
+           raddrizzata della rotazione data (seconda passata, vedi ocr_rilevamento)
   stdout → {"id": 1, "error": "..."}          in caso di problema sulla singola pagina
   stdout → {"ready": true, "engine": "..."}   una volta, a modello caricato
 
@@ -538,6 +541,38 @@ def rileggi_celle(path, gradi, celle, device):
     return risposta
 
 
+# ── Seconda passata col rilevamento grande ──────────────────────────────────
+# Sulle pagine con voci i cui conti non tornano (le sole che hanno celle da rileggere) il
+# server chiede di rileggere la pagina intera col rilevamento PP-OCRv5_server_det al posto
+# del mobile: sul fondo retinato trova le celle che il mobile salta. Misura del 27/11/2026
+# (docs/RICERCA_OCR_SOLUZIONE.md §28): sulle 11 pagine così di Progetto Costruzioni le voci
+# esatte passano da 74 a 95 su 142 (banco 823 → 844 su 948). Il riconoscimento resta il
+# latin di sempre (il grande legge male l'italiano). La rotazione la dà il server, già
+# trovata nella prima lettura: niente prove d'orientamento, una lettura sola.
+# Pipeline caricata al primo uso, una per modello: chi non la chiede non la carica.
+_OCR_DET = {}
+
+
+def ocr_rilevamento(det, device):
+    if det not in _OCR_DET:
+        from paddleocr import PaddleOCR
+        extra = {"text_recognition_batch_size": int(os.environ.get("PADDLE_REC_BATCH") or "8")}
+        if device == "cpu" and os.environ.get("PADDLE_CPU_THREADS"):
+            extra["cpu_threads"] = int(os.environ["PADDLE_CPU_THREADS"])
+        _OCR_DET[det] = PaddleOCR(
+            lang="it",
+            use_doc_orientation_classify=False,
+            use_doc_unwarping=False,
+            use_textline_orientation=False,
+            text_detection_model_name=det,
+            text_recognition_model_name=os.environ.get("PADDLE_REC_MODEL", "latin_PP-OCRv5_mobile_rec"),
+            enable_mkldnn=False,
+            device=device,
+            **extra,
+        )
+    return _OCR_DET[det]
+
+
 def spiega_errore_avvio(e):
     """Messaggio umano per il server (campo `fatal`): la traccia Python la vede solo
     chi legge i log. WinError 4551 = Windows App Control (WDAC) rifiuta di caricare
@@ -589,6 +624,17 @@ def main():
             if req.get("rileggi") is not None:
                 manda({"id": req["id"], "celle": rileggi_celle(
                     req["path"], int(req.get("rotazione") or 0), req["rileggi"], device)})
+                continue
+            # seconda passata: pagina intera col rilevamento indicato, sulla pagina già
+            # raddrizzata (stesse coordinate della prima lettura e della griglia)
+            if req.get("det"):
+                gradi = int(req.get("rotazione") or 0)
+                path = ruota_su_file(req["path"], gradi) if gradi else req["path"]
+                try:
+                    manda({"id": req["id"], "lines": ocr_pagina(ocr_rilevamento(req["det"], device), path)})
+                finally:
+                    if gradi:
+                        os.remove(path)
                 continue
             lines, gradi = ocr_orientato(ocr, req["path"])
             risposta = {"id": req["id"], "lines": lines}

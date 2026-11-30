@@ -43,6 +43,7 @@ Pipeline ibrida:
 | `PADDLE_GRIGLIA` | acceso | linee della tabella trovate con OpenCV: le voci si leggono dalle celle (`server/tabella-griglia.ts`). `0` spegne il passo |
 | `PADDLE_RILEGGI_CELLE` | acceso | per le voci i cui conti non tornano il worker rilegge le sole celle dei valori, ritagliate e ripulite dal retino (`rileggi_celle` in `ocr_worker.py`, scelta in `tabella-griglia.ts`); letture in cache con la pagina. `0` spegne il passo |
 | `PADDLE_REC_CELLE` | `PP-OCRv5_server_rec` | modelli con cui si rileggono le celle dei numeri (separati da virgola). Il riconoscitore grande legge meglio le cifre sul fondo retinato: banco dei 31 contratti 809 → 823 voci esatte (docs/RICERCA_OCR_SOLUZIONE.md §28). Si scarica da solo al primo uso (82 MB). Le celle in cache lette con altri modelli si rileggono una volta |
+| `PADDLE_DET_SECONDA` | `PP-OCRv5_server_det` | seconda passata: le sole pagine con voci i cui conti non tornano si rileggono intere col rilevamento grande, che sul fondo retinato trova le celle saltate dal mobile (`secondaPassata` in `server/ocr.ts`). Sulla GPU ~1 s in più a pagina (sulla CPU di più, non misurato), e le pagine pulite non lo pagano. Una volta per pagina, poi dalla cache (`rilevamento` nel file). Si scarica da solo al primo uso (85 MB). `0` la spegne (docs/RICERCA_OCR_SOLUZIONE.md §29) |
 | `PORT` | `3007` | porta backend Express |
 | `OLLAMA_BASE` | `http://localhost:11434` | endpoint Ollama |
 | `ASSIST_MODEL` | `qwen2.5:3b` | modello assist |
