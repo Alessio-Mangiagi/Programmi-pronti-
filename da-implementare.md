@@ -12,9 +12,13 @@ non sono qui: restano nel foglio.
 - **Auguri è escluso dal giro di lavoro** (indicazione del 26/11/2026): le sue due voci restano in elenco
   ma non si toccano.
 - **Copilota è finito** (dichiarato dall'utente il 27/11/2026): la voce degli straordinari esce dal giro di
-  lavoro e resta nel foglio come «dopo la consegna, solo se richiesto». Il sito su Vercel resta com'è fino
-  all'approvazione per lo spostamento sul server privato.
+  lavoro e resta nel foglio come «dopo la consegna, solo se richiesto». Il sito su Vercel si aggiorna solo
+  su richiesta dell'utente (l'ultima il 30/11/2026: più proprietari, paga per periodo, Excel con le formule,
+  pubblicata solo la cartella Logbook su `main`).
 - Il 27/11/2026 le chiusure del registro qui sotto sono state riportate nel foglio: 75 attività aperte.
+- Il 30/11/2026 riportate anche quelle del 27 e del 30/11 (166, 24, 22, 32, 167, 33, la 10 rimandata
+  come «Bloccato») più il riavvio di InCampo (145): 69 attività aperte, suite al 93,3%, fine stimata
+  29/03/2027.
 
 Stato: `[ ]` da fare, `[x]` fatto, `[-]` escluso o rimandato.
 
