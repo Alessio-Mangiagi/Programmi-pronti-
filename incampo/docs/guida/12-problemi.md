@@ -28,6 +28,7 @@ messaggio: riprova quando sei online.*
 | *Email o password errati* | email o password sbagliate | ricontrolla; prova anche la password del Portale; se non ricordi nessuna delle due chiedi all'amministratore |
 | Vieni rimandato al login del Portale | non sei entrato nel Portale (o la sessione è scaduta) | entra nel Portale e riapri InCampo dal suo riquadro |
 | Login di InCampo invece dell'accesso automatico | il Portale non risponde, InCampo non è abilitato per te o il tuo account è disattivato | entra con la tua email e la password di InCampo o del Portale; se non funziona, Contatta l'amministratore o scrivigli |
+| Le email delle notifiche non arrivano | hai scelto il riepilogo (arriva alle 7, dal lunedì al venerdì, solo se c'è qualcosa) o «Nessuna email», oppure il server non ha ancora la casella di posta | controlla **Preferenze email** nella campanella; se è «Una email per ogni notifica» e non arriva niente, avvisa l'amministratore (appendice, *Posta elettronica*) |
 | *Invito non valido* | link già usato, scaduto (7 giorni) o revocato | chiedi a chi ti ha invitato di usare **Rimanda** |
 | *Campo obbligatorio*, *N campi da correggere* | nel modulo manca qualcosa | compila i campi segnati in rosso |
 | *Modulo salvato ma N allegati non caricati* | il modulo c'è, qualche foto no | apri il modulo, **Modifica**, riaggiungi la foto |

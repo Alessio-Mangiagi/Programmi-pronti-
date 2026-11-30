@@ -11,13 +11,15 @@ I sender sono oggetti con `send(...)`: SMTP ed Expo per davvero, console in
 sviluppo (nessun SMTP configurato), finti nei test.
 
 Configurazione (.env): SMTP_HOST, SMTP_PORT (587), SMTP_USER, SMTP_PASSWORD,
-SMTP_FROM, SMTP_TLS (1), WEB_URL (base dei link, es. https://fieldview.example),
+SMTP_FROM, SMTP_TLS (1, STARTTLS sulla 587), SMTP_SSL (connessione cifrata da subito: di default
+sì con la porta 465, quella di Aruba smtps.aruba.it), WEB_URL (base dei link, es. https://fieldview.example),
 EXPO_PUSH_URL (default https://exp.host/--/api/v2/push/send), EXPO_ACCESS_TOKEN (opzionale).
 """
 import json
 import logging
 import os
 import smtplib
+import ssl
 import urllib.request
 from dataclasses import dataclass
 from email.message import EmailMessage
@@ -39,6 +41,9 @@ TYPE_LABEL = {
     "task.created": "Nuovo task",
     "support.message": "Segnalazione all'amministratore",
 }
+# Stati del task come li chiama il sito (web/src/labels.ts): nelle email e nella campanella usciva il nome
+# interno inglese ("Task resolved"), visto il 30/11/2026 con la campanella (voce 33).
+STATO_TASK = {"open": "aperto", "assigned": "assegnato", "resolved": "risolto", "verified": "verificato"}
 
 
 @dataclass
@@ -56,20 +61,20 @@ def render(db: Session, n: models.Notification) -> Message:
     who = actor.name if actor else "Qualcuno"
     project = db.get(models.Project, ev.project_id) if ev.project_id else None
     pname = project.name if project else ev.project_id
+    url = f"{WEB_URL}{entity_path(db, ev)}"
     if ev.type == "support.message":
         where = f" dal cantiere {pname}" if project else ""
         page = f"\nPagina: {p['page']}" if p.get("page") else ""
         email = f" ({actor.email})" if actor else ""
-        url = f"{WEB_URL}/admin/segnalazioni"
         body = f"{who}{email} ha scritto all'amministratore{where}:\n\n{p.get('message', '')}{page}\n\nApri: {url}"
         return Message(f"Segnalazione da {who}", body, url)
-    url = _entity_url(db, ev)
     if ev.type == "task.assigned":
         subject = f"[{pname}] Task assegnato: {p.get('title')}"
         body = f"{who} ti ha assegnato il task \"{p.get('title')}\" nel progetto {pname}."
     elif ev.type == "task.status_changed":
-        subject = f"[{pname}] Task {p.get('to')}: {p.get('title')}"
-        body = f"{who} ha portato il task \"{p.get('title')}\" da {p.get('from')} a {p.get('to')}."
+        da, a = STATO_TASK.get(p.get("from"), p.get("from")), STATO_TASK.get(p.get("to"), p.get("to"))
+        subject = f"[{pname}] Task {a}: {p.get('title')}"
+        body = f"{who} ha portato il task \"{p.get('title')}\" da {da} a {a}."
     elif ev.type == "submission.created":
         nc = p.get("non_conformity") or {}
         subject = f"[{pname}] {nc.get('value', 'Non conformità')} — {p.get('template_name') or 'modulo'}"
@@ -83,24 +88,28 @@ def render(db: Session, n: models.Notification) -> Message:
     return Message(subject, body, url)
 
 
-def _entity_url(db: Session, ev: models.Event) -> Optional[str]:
-    """Link diretto sul web: plan view con il pin selezionato (task o modulo)."""
+def entity_path(db: Session, ev: models.Event) -> str:
+    """Percorso sul web (senza WEB_URL) di ciò di cui parla l'evento: plan view con il pin selezionato (task o
+    modulo), la vista task, la WBS o le segnalazioni. Le email lo mettono dopo WEB_URL; la campanella del sito lo
+    apre così com'è (voce 33)."""
+    if ev.type == "support.message":
+        return "/admin/segnalazioni"
     pin = None
     if ev.entity_type == "task":
         t = db.get(models.Task, ev.entity_id)
         if t is not None and not t.pin_id:
-            return f"{WEB_URL}/projects/{ev.project_id}/tasks"
+            return f"/projects/{ev.project_id}/tasks"
         pin = t.pin if t else None
     elif ev.entity_type == "submission":
         s = db.get(models.FormSubmission, ev.entity_id)
         if s is not None and s.wbs_node_id:
-            return f"{WEB_URL}/projects/{ev.project_id}/wbs?node={s.wbs_node_id}"
+            return f"/projects/{ev.project_id}/wbs?node={s.wbs_node_id}"
         if s is not None and s.project_id:
-            return f"{WEB_URL}/projects/{ev.project_id}/moduli"
+            return f"/projects/{ev.project_id}/moduli"
         pin = s.pin if s else None
     if pin is None:
-        return f"{WEB_URL}/projects/{ev.project_id}/plans"
-    return f"{WEB_URL}/projects/{ev.project_id}/plans/{pin.plan_id}?pin={pin.id}"
+        return f"/projects/{ev.project_id}/plans"
+    return f"/projects/{ev.project_id}/plans/{pin.plan_id}?pin={pin.id}"
 
 
 # ---------- Sender ----------
@@ -128,15 +137,24 @@ class ConsoleEmailSender:
 
 
 class SmtpEmailSender:
-    def __init__(self, host: str, port: int, user: Optional[str], password: Optional[str], sender: str, tls: bool = True):
+    """SMTP con STARTTLS (587, `tls`) oppure cifrato da subito (465, `ssl_diretto`: la casella Aruba della suite,
+    smtps.aruba.it, accetta solo questo)."""
+    def __init__(self, host: str, port: int, user: Optional[str], password: Optional[str], sender: str, tls: bool = True,
+                 ssl_diretto: bool = False):
         self.host, self.port, self.user, self.password, self.sender, self.tls = host, port, user, password, sender, tls
+        self.ssl_diretto = ssl_diretto
+
+    def connetti(self) -> smtplib.SMTP:
+        if self.ssl_diretto:
+            return smtplib.SMTP_SSL(self.host, self.port, timeout=20, context=ssl.create_default_context())
+        return smtplib.SMTP(self.host, self.port, timeout=20)
 
     def send(self, to: str, subject: str, body: str) -> None:
         msg = EmailMessage()
         msg["From"], msg["To"], msg["Subject"] = self.sender, to, subject
         msg.set_content(body)
-        with smtplib.SMTP(self.host, self.port, timeout=20) as smtp:
-            if self.tls:
+        with self.connetti() as smtp:
+            if self.tls and not self.ssl_diretto:
                 smtp.starttls()
             if self.user:
                 smtp.login(self.user, self.password or "")
@@ -175,9 +193,12 @@ class NoPushSender:
 
 def senders_from_env() -> tuple[EmailSender, PushSender]:
     host = os.getenv("SMTP_HOST")
-    email: EmailSender = (SmtpEmailSender(host, int(os.getenv("SMTP_PORT", "587")), os.getenv("SMTP_USER"),
+    port = int(os.getenv("SMTP_PORT", "587"))
+    # SMTP_SSL non impostato: cifrato da subito solo sulla 465 (Aruba); "1"/"0" lo forzano
+    ssl_diretto = (os.getenv("SMTP_SSL") or ("1" if port == 465 else "0")) == "1"
+    email: EmailSender = (SmtpEmailSender(host, port, os.getenv("SMTP_USER"),
                                           os.getenv("SMTP_PASSWORD"), os.getenv("SMTP_FROM", "incampo@localhost"),
-                                          os.getenv("SMTP_TLS", "1") == "1")
+                                          os.getenv("SMTP_TLS", "1") == "1", ssl_diretto)
                           if host else ConsoleEmailSender())
     push_url = os.getenv("EXPO_PUSH_URL", "https://exp.host/--/api/v2/push/send")  # "" = disattivato
     push: PushSender = ExpoPushSender(push_url, os.getenv("EXPO_ACCESS_TOKEN")) if push_url else NoPushSender()

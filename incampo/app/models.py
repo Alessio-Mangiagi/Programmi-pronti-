@@ -99,6 +99,12 @@ class User(Base):
     # Preferenze di notifica minime (giorno 26): canali attivi.
     notify_email = Column(Boolean, default=True, nullable=False)
     notify_push = Column(Boolean, default=True, nullable=False)
+    # Email accese: una alla volta (False) o un riepilogo al giorno (True, il default scelto il 30/11/2026,
+    # voce 33). Le notifiche nella campanella del sito arrivano comunque. Vedi email_mode e app/digest.py.
+    email_digest = Column(Boolean, default=True, nullable=False)
+    # Ultimo riepilogo giornaliero (anche quando non c'era niente da mandare): uno al giorno, e le notifiche
+    # del riepilogo dopo sono quelle arrivate da qui in poi.
+    digest_sent_at = Column(DateTime, nullable=True)
     # Collegamento stabile con l'utente del Portale Suite Cosedil (regola dell'11/11/2026, "il profilo del
     # portale vale in ogni programma"). Si scrive al primo ingresso dal portale (trovato per email o per
     # username@dominio come prima) e da lì l'utente si ritrova per username: un cambio di email nel portale
@@ -115,6 +121,21 @@ class User(Base):
     def dal_portale(self) -> bool:
         """True se l'account è collegato a un utente del portale: allora l'amministratore lo decide il portale."""
         return bool(self.portale_username)
+
+    @property
+    def email_mode(self) -> str:
+        """Come gli arrivano le email delle notifiche: "subito" (una per evento), "riepilogo" (una al giorno,
+        app/digest.py) o "niente". Salvato in notify_email + email_digest: gli inviti con etichetta che
+        accendono le email danno così il riepilogo (default) senza toccare le etichette."""
+        if not self.notify_email:
+            return "niente"
+        return "subito" if self.email_digest is False else "riepilogo"
+
+    @email_mode.setter
+    def email_mode(self, mode: str) -> None:
+        self.notify_email = mode != "niente"
+        if mode != "niente":
+            self.email_digest = mode == "riepilogo"
 
 
 class ProjectMember(Base):
@@ -477,20 +498,29 @@ class SupportMessage(Base):
 
 
 class Notification(Base):
-    """Una consegna da fare: evento × destinatario × canale. Il worker la porta a sent/failed."""
+    """Una consegna da fare: evento × destinatario × canale. Il worker la porta a sent/failed.
+
+    Canale "inapp" (voce 33, 30/11/2026): la riga nella campanella del sito. Nasce già "sent" (non c'è niente da
+    spedire, il worker non la tocca) e `read_at` dice quando l'utente l'ha letta; le non lette finiscono anche nel
+    riepilogo giornaliero via email di chi lo ha scelto."""
     __tablename__ = "notifications"
 
     id = Column(String, primary_key=True, default=gen_uuid)
     event_id = Column(String, ForeignKey("events.id"), nullable=False, index=True)
     user_id = Column(String, ForeignKey("users.id"), nullable=False, index=True)
-    channel = Column(String, nullable=False)      # email | push
+    channel = Column(String, nullable=False)      # email | push | inapp
     status = Column(String, nullable=False, default="pending", index=True)  # pending | sent | failed
     error = Column(Text, nullable=True)
     created_at = Column(DateTime, default=utcnow, nullable=False)
     sent_at = Column(DateTime, nullable=True)
+    read_at = Column(DateTime, nullable=True)     # solo inapp: letta nella campanella
 
     event = relationship("Event", back_populates="notifications")
     user = relationship("User")
+
+
+# la campanella chiede le righe inapp di un utente, le più recenti prima (migrazione 3d4e5f607182)
+Index("ix_notifications_inbox", Notification.user_id, Notification.channel, Notification.created_at)
 
 
 class PushToken(Base):

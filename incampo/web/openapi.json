@@ -107,6 +107,7 @@
     "/auth/me/preferences": {
       "patch": {
         "summary": "Update Preferences",
+        "description": "Canali delle notifiche. `email_mode` (subito / riepilogo / niente, voce 33) è una proprietà del modello\nsalvata in notify_email + email_digest: arriva per ultimo nel dump, quindi vince su notify_email. I null\nnon toccano niente (prima un null finiva in una colonna NOT NULL).",
         "operationId": "update_preferences_auth_me_preferences_patch",
         "requestBody": {
           "content": {
@@ -257,6 +258,107 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/me/inbox": {
+      "get": {
+        "summary": "My Inbox",
+        "description": "Le ultime notifiche della campanella (più recenti prima) e quante non sono ancora lette. Il sito la\nrichiede ogni minuto. Testo e link sono quelli dell'email della stessa notifica (notify.render).",
+        "operationId": "my_inbox_auth_me_inbox_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 30,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InboxOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/me/inbox/read-all": {
+      "post": {
+        "summary": "Read All Inbox",
+        "description": "«Segna tutte come lette».",
+        "operationId": "read_all_inbox_auth_me_inbox_read_all_post",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/auth/me/inbox/{notification_id}/read": {
+      "post": {
+        "summary": "Read Inbox Item",
+        "description": "Una notifica letta (clic sulla riga). Solo le proprie: quelle degli altri sono 404.",
+        "operationId": "read_inbox_item_auth_me_inbox__notification_id__read_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "notification_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Notification Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
           },
           "422": {
             "description": "Validation Error",
@@ -5807,6 +5909,74 @@
         "type": "object",
         "title": "HTTPValidationError"
       },
+      "InboxItemOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "type": {
+            "type": "string",
+            "title": "Type"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "read_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Read At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "type",
+          "title",
+          "path",
+          "created_at"
+        ],
+        "title": "InboxItemOut",
+        "description": "Una riga della campanella del sito (voce 33): il testo è l'oggetto dell'email della stessa notifica,\n`path` il percorso da aprire nel sito (lo stesso link dell'email, senza l'indirizzo del server)."
+      },
+      "InboxOut": {
+        "properties": {
+          "unread": {
+            "type": "integer",
+            "title": "Unread"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/InboxItemOut"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "unread",
+          "items"
+        ],
+        "title": "InboxOut"
+      },
       "InvioSkyTowerIn": {
         "properties": {
           "title": {
@@ -7100,6 +7270,22 @@
               }
             ],
             "title": "Notify Push"
+          },
+          "email_mode": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "subito",
+                  "riepilogo",
+                  "niente"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email Mode"
           }
         },
         "type": "object",
@@ -8826,6 +9012,16 @@
             "type": "boolean",
             "title": "Notify Push",
             "default": true
+          },
+          "email_mode": {
+            "type": "string",
+            "enum": [
+              "subito",
+              "riepilogo",
+              "niente"
+            ],
+            "title": "Email Mode",
+            "default": "riepilogo"
           },
           "dal_portale": {
             "type": "boolean",

@@ -236,7 +236,7 @@ Non blocca la settimana 1 (il backend si consolida comunque). Blocca il giorno 5
 - Ruoli e permessi granulari per modulo.
 - ✅ Export PDF di submission (report ispezione firmato) e CSV task: `GET /submissions/{id}/pdf` (pulsante "Scarica PDF", con la firma) ed "Esporta CSV" nella pagina Task, fatti prima dell'arrivo nella suite. Il 27/11/2026: formule disinnescate nei CSV, testata del PDF "INCAMPO", firma nel PDF coperta da test.
 - Pin su più pagine PDF / più livelli per planimetria.
-- Notifiche in-app e digest giornaliero.
+- ✅ Notifiche in-app e digest giornaliero (30/11/2026, voce 33 della suite): campanella nel sito con le non lette, clic che apre il task/pin/modulo, «Segna tutte come lette»; email a scelta di ognuno (subito / riepilogo alle 7 lun-ven / niente, default riepilogo); SMTP cifrato per Aruba (465).
 - Clustering pin per planimetrie con migliaia di segnalazioni.
 
 ## Come usare questo file

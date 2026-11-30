@@ -281,3 +281,16 @@ con `POST /auth/me/push-token`; `DeviceNotRegistered` rimuove il token). Esiti i
 `notifications.status/error`, `events.processed_at` a fine consegna. Avvio: in
 sviluppo `NOTIFY_WORKER=thread` (thread dentro uvicorn), in produzione il servizio
 `worker` del compose (`python -m app.worker`, `NOTIFY_INTERVAL` secondi).
+SMTP cifrato da subito con `SMTP_SSL=1`, già di default sulla porta 465 (Aruba, `smtps.aruba.it`).
+
+Campanella e riepilogo (voce 33 della suite, 30/11/2026): ogni regola sopra scrive anche una
+riga `channel="inapp"` già `sent` (la campanella del sito, `read_at` quando letta): `GET
+/auth/me/inbox` (non lette + ultime 30, testo e percorso come l'email), `POST
+/auth/me/inbox/{id}/read`, `POST /auth/me/inbox/read-all`. Le email: `email_mode` dell'utente
+(`subito` / `riepilogo` / `niente`, salvato in `notify_email` + `email_digest`; default
+`riepilogo`) in `PATCH /auth/me/preferences`; con `riepilogo` nessuna email singola, e il worker
+manda alle 7 ora italiana, lunedì-venerdì, un'email con le notifiche non lette dopo il
+riepilogo precedente e i task aperti/scaduti dell'utente, solo se c'è qualcosa (`app/digest.py`;
+`DIGEST_HOUR` 7, `DIGEST_ENTRO` 5 ore di finestra, `DIGEST_TZ` Europe/Rome; uno al giorno con
+`users.digest_sent_at`). Migrazione `3d4e5f607182`. I test spengono il worker vero
+(`tests/conftest.py`: prima accendeva il thread sul database del `.env`).

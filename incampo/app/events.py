@@ -1,3 +1,4 @@
+# "><(((º> sabusabu <º)))><"
 """
 Eventi di dominio (outbox) e regole di notifica dell'MVP.
 
@@ -12,6 +13,10 @@ Regole:
 - submission.created     -> se contiene una non conformità: i manager/admin
                             membri del progetto (l'autore escluso)
 - support.message        -> tutti gli admin attivi (segnalazione "Contatta l'amministratore")
+
+Canali per destinatario (voce 33, 30/11/2026): la campanella del sito ("inapp") sempre; l'email una alla
+volta solo per chi ha scelto "subito" (chi ha il riepilogo la ritrova nell'email delle 7, app/digest.py);
+il push se acceso.
 """
 import re
 from typing import Iterable, Optional
@@ -48,13 +53,16 @@ def _event(db: Session, type_: str, entity_type: str, entity_id: str, project_id
 
 
 def _notify(db: Session, ev: models.Event, user_ids: Iterable[Optional[str]]) -> int:
-    """Una notifica per canale attivo, senza duplicati e senza notificare l'autore."""
+    """Una notifica per canale attivo, senza duplicati e senza notificare l'autore. Ritorna le consegne da fare
+    (email e push): la riga della campanella non si spedisce e non conta."""
     n = 0
     for uid in dict.fromkeys(u for u in user_ids if u and u != ev.actor_id):
         user = db.get(models.User, uid)
         if user is None or not user.is_active:
             continue
-        for channel, enabled in (("email", user.notify_email), ("push", user.notify_push)):
+        # campanella: già consegnata, il worker non la vede (cerca solo le pending)
+        db.add(models.Notification(event_id=ev.id, user_id=uid, channel="inapp", status="sent", sent_at=models.utcnow()))
+        for channel, enabled in (("email", user.email_mode == "subito"), ("push", user.notify_push)):
             if enabled:
                 db.add(models.Notification(event_id=ev.id, user_id=uid, channel=channel))
                 n += 1

@@ -146,6 +146,57 @@ input:focus, select:focus, textarea:focus {
 .sidebar-footer > .btn { display: flex; width: 100%; justify-content: center; }
 .sidebar-footer .btn:hover { background: #fff; color: var(--primary); }
 
+/* Campanella delle notifiche (Campanella.tsx, voce 33): accanto al nome del programma in cima alla colonna.
+   Il pannello sta in un portal a posizione fissa, con i colori chiari della pagina. */
+.campanella {
+  position: relative; margin-left: auto; flex: none; width: 36px; height: 36px; border-radius: 6px;
+  display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
+  background: transparent; color: #dce7f1; border: 1px solid rgba(255,255,255,0.25);
+  transition: background-color 0.2s var(--ease-out), color 0.2s var(--ease-out);
+}
+.campanella .icon { width: 20px; height: 20px; vertical-align: 0; }
+.campanella:hover, .campanella[aria-expanded="true"] { background: #fff; color: var(--primary); }
+.campanella:focus-visible { outline: 2px solid var(--cosedil-green); outline-offset: 2px; }
+.campanella-nuove { color: #fff; }
+.campanella-numero {
+  position: absolute; top: -6px; right: -6px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px;
+  background: var(--cosedil-green); color: #0b2f4f; font: 700 0.68rem/18px var(--font-ui); text-align: center;
+  box-shadow: 0 0 0 2px var(--primary);
+}
+.campanella-pannello {
+  position: fixed; z-index: 70; width: min(360px, calc(100vw - 16px)); max-height: min(70vh, 560px);
+  display: flex; flex-direction: column; padding: 0; color: var(--text); box-shadow: var(--shadow-hover);
+}
+.campanella-testa { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; padding: 0.75rem 1rem; border-bottom: 1px solid var(--border); }
+.campanella-vuota { margin: 0; padding: 1rem; }
+.campanella-lista { list-style: none; margin: 0; padding: 0; overflow-y: auto; }
+.campanella-voce {
+  display: flex; flex-direction: column; gap: 0.15rem; width: 100%; text-align: left; cursor: pointer;
+  padding: 0.6rem 1rem 0.6rem 1.6rem; background: transparent; border: 0; border-bottom: 1px solid var(--border);
+  font: inherit; color: var(--muted); position: relative;
+}
+.campanella-voce:hover, .campanella-voce:focus-visible { background: var(--row-hover); outline: none; }
+.campanella-voce.da-leggere { color: var(--text-strong); font-weight: 600; }
+.campanella-voce.da-leggere::before {
+  content: ''; position: absolute; left: 0.7rem; top: 1.05rem; width: 7px; height: 7px; border-radius: 50%; background: var(--cosedil-green-text);
+}
+.campanella-titolo { overflow-wrap: anywhere; }
+.campanella-piede { display: flex; flex-wrap: wrap; gap: 0.5rem; padding: 0.6rem 1rem; border-top: 1px solid var(--border); }
+.campanella-piede .btn { padding: 0.4rem 0.7rem; font-size: 0.85rem; }
+.scelte-email { border: 0; margin: 0.75rem 0; padding: 0; display: grid; gap: 0.5rem; }
+/* label e input globali sono a blocco, grassetto e larghi 100%: qui radio e casella tornano piccole, a sinistra */
+.scelta-email {
+  display: flex; gap: 0.6rem; align-items: flex-start; margin: 0; padding: 0.6rem 0.75rem; text-align: left;
+  border: 1px solid var(--border); border-radius: var(--radius); cursor: pointer; font-weight: 400; color: var(--text);
+}
+.scelta-email input, .scelta-push input { width: auto; flex: none; margin: 0.2rem 0 0; padding: 0; }
+.scelta-email > span { display: flex; flex-direction: column; gap: 0.1rem; }
+.scelta-email strong { color: var(--text-strong); font-weight: 600; }
+.scelta-email.scelta { border-color: var(--primary); background: var(--row-hover); }
+.scelta-push { display: flex; justify-content: flex-start; align-items: flex-start; gap: 0.6rem; margin: 0.25rem 0 0; font-weight: 400; color: var(--text); }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+@media (prefers-reduced-motion: reduce) { .campanella { transition: none; } }
+
 .main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: auto; }
 .topbar {
   display: flex; align-items: center; justify-content: space-between; gap: 1rem;

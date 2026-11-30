@@ -8,6 +8,7 @@ import ContactAdmin from './ContactAdmin'
 import Icon from './Icon'
 import { compileUrl } from '../routes'
 import BrandMark from './BrandMark'
+import Campanella from './Campanella'
 
 const ROLE_LABEL: Record<string, string> = { admin: 'Amministratore', manager: 'Ufficio', field: 'Cantiere' }
 
@@ -28,6 +29,8 @@ export default function Layout() {
             InCampo
             <span className="brand-sub">Cosedil S.p.A.</span>
           </span>
+          {/* notifiche in-app (voce 33): sempre visibile, anche con la colonna diventata barra sul telefono */}
+          <Campanella />
         </div>
         <nav className="nav">
           <NavLink to="/projects" end>

@@ -102,5 +102,47 @@ invitato di rimandarlo.
   *Amministratore*), il pulsante **Contatta l'amministratore** (per segnalare un problema,
   vedi capitolo 12), **Cambia password** ed **Esci**.
 - **In alto** c'è la barra **Commessa / Cantiere**, spiegata nel capitolo successivo.
+- **Accanto al nome InCampo** c'è la **campanella** delle notifiche (sezione qui sotto).
 
 Per uscire clicca **Esci** in basso a sinistra.
+
+## La campanella delle notifiche
+
+![La campanella con il numero delle notifiche da leggere](img/01-campanella-numero.png)
+
+Il numero sulla campanella dice quante notifiche non hai ancora letto. Arrivano qui:
+
+- i **task assegnati a te**;
+- i task **che hai creato**, quando chi li ha in carico li porta a *Risolto*;
+- per l'*Ufficio* e l'*Amministratore* dei cantieri di cui fanno parte, i **moduli con una non
+  conformità**;
+- per l'*Amministratore*, le **segnalazioni** mandate con *Contatta l'amministratore*.
+
+Non ricevi notifiche delle cose che fai tu. Il numero si aggiorna da solo ogni minuto, e
+quando torni sulla scheda del browser.
+
+![Il pannello della campanella con le ultime notifiche](img/01-campanella-pannello.png)
+
+Clicca la campanella per aprire l'elenco delle ultime notifiche, le più recenti in alto.
+Quelle da leggere sono in grassetto con il pallino verde. **Clicca una notifica** per aprire
+quello di cui parla (il pin sulla planimetria, la vista task, il modulo o le segnalazioni):
+diventa letta. **Segna tutte come lette** azzera il numero senza aprirle.
+
+### Le email delle notifiche
+
+In fondo al pannello, **Preferenze email** apre la scelta di come ricevere le stesse
+notifiche anche via email:
+
+![Le preferenze email](img/01-preferenze-email.png)
+
+- **Un riepilogo al giorno** (la scelta di partenza): una sola email alle 7 del mattino, dal
+  lunedì al venerdì, solo quando c'è qualcosa. Dentro trovi le notifiche **non ancora lette**
+  arrivate dopo il riepilogo precedente (il lunedì anche quelle del fine settimana), i **tuoi
+  task scaduti** e i **tuoi task aperti**, ognuno con il link per aprirlo. Una notifica che hai
+  già letto nella campanella non torna nel riepilogo.
+- **Una email per ogni notifica**: appena succede, come la campanella.
+- **Nessuna email**: restano la campanella e il telefono.
+
+La casella **Notifiche sul telefono** accende o spegne le notifiche dell'app InCampo
+(capitolo 11). Premi **Salva**: compare *Preferenze salvate*. Se le email non arrivano mai,
+vedi il capitolo 12: può darsi che il server non abbia ancora la casella di posta configurata.

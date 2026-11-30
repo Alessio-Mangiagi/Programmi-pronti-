@@ -1,8 +1,10 @@
+# "><(((º> sabusabu <º)))><"
 """Worker notifiche: template, invio email/push con sender finti, esiti, token push."""
 import json
 
 from app import models, notify
 from app.notify import process_pending
+from tests.conftest import email_subito
 
 
 class FakeEmail:
@@ -32,6 +34,7 @@ def pending(db_factory):
 def test_email_and_push_delivery_with_links(client, project, pin, users, monkeypatch):
     monkeypatch.setattr(notify, "WEB_URL", "https://fv.example")
     anna = users["field"]
+    email_subito(client, anna["email"])
     client.post("/auth/me/push-token", headers=anna["headers"], json={"token": "ExponentPushToken[anna-1]", "platform": "android"})
     client.post("/tasks", headers=users["manager"]["headers"], json={"pin_id": pin, "title": "Fix quadro", "assigned_to": anna["id"]})
     assert pending(client.session_factory) == 2
@@ -58,6 +61,7 @@ def test_email_and_push_delivery_with_links(client, project, pin, users, monkeyp
 
 def test_failures_are_recorded_and_do_not_block(client, project, pin, users):
     anna = users["field"]
+    email_subito(client, anna["email"])
     # nessun token push registrato -> push fallisce; email ok
     client.post("/tasks", headers=users["manager"]["headers"], json={"pin_id": pin, "title": "A", "assigned_to": anna["id"]})
     email, push = FakeEmail(), FakePush()
@@ -105,6 +109,7 @@ def test_invalid_push_tokens_are_removed(client, project, pin, users):
 
 
 def test_submission_non_conformity_email_text(client, project, pin, users):
+    email_subito(client, users["manager"]["email"], "admin@test.local")
     client.post("/submissions", headers=users["field"]["headers"],
                 json={"template_id": project["template"]["id"], "pin_id": pin, "data_json": {"esito": "Non conforme"}})
     email = FakeEmail()

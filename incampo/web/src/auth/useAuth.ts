@@ -1,3 +1,4 @@
+// "><(((º> sabusabu <º)))><"
 import { createContext, useContext } from 'react'
 import type { User } from '../api/types'
 
@@ -8,6 +9,8 @@ export type AuthState = {
   /** Sessione aperta senza passare dal login (accettazione di un invito). */
   applySession: (accessToken: string, user: User) => void
   logout: () => void
+  /** Profilo aggiornato da una risposta del server (preferenze delle notifiche, Campanella.tsx). */
+  updateUser: (user: User) => void
 }
 
 export const AuthContext = createContext<AuthState | null>(null)

@@ -3,7 +3,7 @@
 import uuid
 
 from app import events, models
-from tests.conftest import push
+from tests.conftest import email_subito, push
 
 
 def evs(client, db_factory, pid):
@@ -22,11 +22,14 @@ def test_task_events_and_notifications_from_web(client, project, pin, users):
     pid = project["project"]["id"]
     anna = users["field"]["id"]
     manager = users["manager"]
-    # manager crea un task assegnato ad Anna -> task.created + task.assigned, Anna notificata su email e push
+    email_subito(client, users["field"]["email"])
+    # manager crea un task assegnato ad Anna -> task.created + task.assigned, Anna notificata su email e push,
+    # più la riga della campanella del sito (già consegnata)
     t = client.post("/tasks", headers=manager["headers"], json={"pin_id": pin, "title": "Fix", "assigned_to": anna}).json()
     types = [e[0] for e in evs(client, client.session_factory, pid)]
     assert types == ["task.created", "task.assigned"]
-    assert sorted(notifs(client.session_factory, anna)) == [("email", "pending", "task.assigned"), ("push", "pending", "task.assigned")]
+    assert sorted(notifs(client.session_factory, anna)) == [
+        ("email", "pending", "task.assigned"), ("inapp", "sent", "task.assigned"), ("push", "pending", "task.assigned")]
     assert notifs(client.session_factory, manager["id"]) == []  # l'autore non si autonotifica
 
     # Anna risolve -> status_changed, il creatore (manager) notificato
@@ -38,7 +41,8 @@ def test_task_events_and_notifications_from_web(client, project, pin, users):
     # verifica dal manager: evento sì, nessuna notifica (regola solo su resolved)
     client.patch(f"/tasks/{t['id']}", headers=manager["headers"], json={"status": "verified"})
     assert evs(client, client.session_factory, pid)[-1][2]["to"] == "verified"
-    assert len(notifs(client.session_factory, manager["id"])) == 2
+    # manager col riepilogo (default): campanella + push, nessuna email singola
+    assert sorted(n[0] for n in notifs(client.session_factory, manager["id"])) == ["inapp", "push"]
     # PATCH senza cambi di stato/assegnatario: nessun evento nuovo
     n = len(evs(client, client.session_factory, pid))
     client.patch(f"/tasks/{t['id']}", headers=manager["headers"], json={"description": "x"})
@@ -78,13 +82,15 @@ def test_preferences_disable_channels(client, project, pin, users):
     anna = users["field"]
     r = client.patch("/auth/me/preferences", headers=anna["headers"], json={"notify_email": False})
     assert r.status_code == 200 and r.json()["notify_email"] is False and r.json()["notify_push"] is True
+    assert r.json()["email_mode"] == "niente"
     client.post("/tasks", headers=users["manager"]["headers"], json={"pin_id": pin, "title": "Fix", "assigned_to": anna["id"]})
-    assert notifs(client.session_factory, anna["id"]) == [("push", "pending", "task.assigned")]
+    # la campanella del sito c'è sempre, anche con le email spente
+    assert sorted(notifs(client.session_factory, anna["id"])) == [("inapp", "sent", "task.assigned"), ("push", "pending", "task.assigned")]
     client.patch("/auth/me/preferences", headers=anna["headers"], json={"notify_push": False})
     client.post("/tasks", headers=users["manager"]["headers"], json={"pin_id": pin, "title": "Fix2", "assigned_to": anna["id"]})
-    assert len(notifs(client.session_factory, anna["id"])) == 1
-    # le vede via API
-    mine = client.get("/auth/me/notifications", headers=anna["headers"]).json()
+    assert sorted(n[0] for n in notifs(client.session_factory, anna["id"])) == ["inapp", "inapp", "push"]
+    # le vede via API (le righe della campanella hanno la loro API, /auth/me/inbox)
+    mine = [m for m in client.get("/auth/me/notifications", headers=anna["headers"]).json() if m["channel"] != "inapp"]
     assert len(mine) == 1 and mine[0]["event"]["type"] == "task.assigned" and mine[0]["status"] == "pending"
 
 

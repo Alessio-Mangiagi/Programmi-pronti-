@@ -744,3 +744,50 @@ test("contatta l'amministratore: il manager scrive dal cantiere, l'admin legge e
   await page.getByLabel('Mostra').selectOption('closed')
   await expect(page.getByRole('row', { name: /E2E: non vedo la planimetria/ })).toContainText('chiusa')
 })
+
+test('campanella: notifica di un task assegnato, clic che la apre e preferenze email', async ({ page }) => {
+  // token via API (stessa origine, /api): l'admin assegna un task a Maria Manager
+  const token = async (u: { email: string; password: string }) =>
+    (await (await page.request.post('/api/auth/login', { data: u })).json()).access_token as string
+  const admin = { Authorization: `Bearer ${await token(ADMIN)}` }
+  const manager = { Authorization: `Bearer ${await token(MANAGER)}` }
+  // si parte da zero: le notifiche lasciate dagli altri test sono già lette
+  expect((await page.request.post('/api/auth/me/inbox/read-all', { headers: manager })).status()).toBe(204)
+  const progetto = ((await (await page.request.get('/api/projects', { headers: admin })).json()) as { id: string; name: string }[])
+    .find((p) => p.name === 'Cantiere demo')!
+  const maria = ((await (await page.request.get('/api/users', { headers: admin })).json()) as { id: string; email: string }[])
+    .find((u) => u.email === MANAGER.email)!
+  const res = await page.request.post('/api/tasks', {
+    headers: admin,
+    data: { project_id: progetto.id, title: 'campanella-e2e', assigned_to: maria.id },
+  })
+  expect(res.status()).toBe(201)
+  const taskId = (await res.json()).id
+
+  await login(page)
+  const campanella = page.getByRole('button', { name: 'Notifiche: 1 da leggere' })
+  await expect(campanella).toBeVisible()
+  await campanella.click()
+  const pannello = page.getByRole('dialog', { name: 'Notifiche' })
+  const voce = pannello.getByRole('button', { name: /\[Cantiere demo\] Task assegnato: campanella-e2e/ })
+  await expect(voce).toHaveClass(/da-leggere/)
+  // task senza pin: il clic porta alla vista task del cantiere e la segna letta
+  await voce.click()
+  await page.waitForURL(`**/projects/${progetto.id}/tasks`)
+  await expect(pannello).toBeHidden()
+  await expect(page.getByRole('button', { name: 'Notifiche', exact: true })).toBeVisible()
+
+  // preferenze email: di base il riepilogo, si passa a «una email per ogni notifica»
+  await page.getByRole('button', { name: 'Notifiche', exact: true }).click()
+  await pannello.getByRole('button', { name: 'Preferenze email' }).click()
+  const prefs = page.getByRole('dialog', { name: 'Preferenze email' })
+  await expect(prefs.getByRole('radio', { name: /Un riepilogo al giorno/ })).toBeChecked()
+  await prefs.getByRole('radio', { name: /Una email per ogni notifica/ }).check()
+  await prefs.getByRole('button', { name: 'Salva' }).click()
+  await expect(page.locator('.toast-success')).toContainText('Preferenze salvate')
+  expect((await (await page.request.get('/api/auth/me', { headers: manager })).json()).email_mode).toBe('subito')
+
+  // pulizia: scelta di base e task tolto
+  await page.request.patch('/api/auth/me/preferences', { headers: manager, data: { email_mode: 'riepilogo' } })
+  expect((await page.request.delete(`/api/tasks/${taskId}`, { headers: admin })).status()).toBe(204)
+})

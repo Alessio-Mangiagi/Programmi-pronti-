@@ -8,7 +8,13 @@ import uuid
 from datetime import datetime, timezone
 
 import pytest
-from fastapi.testclient import TestClient
+
+# Prima di importare app.*: il .env della suite accende il worker delle notifiche dentro l'API
+# (NOTIFY_WORKER=thread) e il TestClient lo farebbe partire sul database VERO (DATABASE_URL del .env), non su
+# quello dei test: spedirebbe le notifiche pendenti vere. I test chiamano process_pending/send_digests da sé.
+os.environ["NOTIFY_WORKER"] = "off"
+
+from fastapi.testclient import TestClient  # noqa: E402
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
@@ -30,6 +36,15 @@ def make_user(session, email, role, name=None):
     session.commit()
     session.refresh(u)
     return u
+
+
+def email_subito(client, *emails):
+    """Email una alla volta per gli utenti indicati, come tutti prima del 30/11/2026: ora il default è il
+    riepilogo giornaliero (voce 33) e senza questo i test delle email singole non vedrebbero niente."""
+    with client.session_factory() as s:
+        for u in s.query(models.User).filter(models.User.email.in_(emails)):
+            u.email_digest = False
+        s.commit()
 
 
 def login(client, email, password=PASSWORD) -> dict:

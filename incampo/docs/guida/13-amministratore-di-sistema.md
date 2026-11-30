@@ -55,7 +55,18 @@ Senza le impostazioni `SMTP_...` nel `.env` (come nella configurazione predefini
 suite) InCampo **non manda email**: notifiche e inviti finiscono solo nel registro del
 server. La finestra del link d'invito però scrive comunque *Email inviata*: avvisare chi
 manda gli inviti di copiare sempre il link (capitolo 9). Le notifiche sull'app partono
-lo stesso, se il server raggiunge internet.
+lo stesso, se il server raggiunge internet, e la campanella del sito funziona sempre.
+
+Con la casella Aruba della suite: `SMTP_HOST=smtps.aruba.it`, `SMTP_PORT=465` (connessione
+cifrata da subito, scelta da sola sulla 465; `SMTP_SSL=1` o `0` la forza), `SMTP_USER` =
+l'indirizzo completo, `SMTP_PASSWORD` la sua password (solo nel `.env`, mai altrove),
+`SMTP_FROM` lo stesso indirizzo. Dopo il cambio va riavviato InCampo.
+
+Il **riepilogo giornaliero** lo manda il worker delle notifiche (`NOTIFY_WORKER=thread`, già
+così nella suite): dal lunedì al venerdì dalle 7 (`DIGEST_HOUR`), ora italiana
+(`DIGEST_TZ`, Europe/Rome). Se alle 7 il server era spento parte appena si riaccende, fino
+alle 12 (`DIGEST_ENTRO` ore). Uno al giorno per persona, anche dopo un riavvio. Se la casella
+non risponde l'errore va nel registro e quel riepilogo salta.
 
 ## Accesso dal Portale
 

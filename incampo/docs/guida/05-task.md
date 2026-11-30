@@ -40,7 +40,8 @@ La finestra è la stessa:
 4. **Scadenza**: dal calendario.
 5. **Crea e assegna** (o **Crea task**). Compare *Task creato e assegnato* (o *Task creato*).
 
-La persona assegnata riceve una notifica (email, se configurata, e sull'app).
+La persona assegnata riceve una notifica: nella **campanella** in alto, sull'app e via email,
+subito o nel riepilogo delle 7 secondo la sua scelta (capitolo 1, *La campanella delle notifiche*).
 
 ## La pagina Task
 

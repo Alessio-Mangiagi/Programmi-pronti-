@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from .. import models, schemas, auth, audit
+from .. import models, notify, schemas, auth, audit
 from ..auth import current_user, require_role
 from ..database import get_db
 from ..models import utcnow, UserRole
@@ -113,7 +113,10 @@ def change_my_password(payload: schemas.PasswordChange, request: Request, db: Se
 @router.patch("/auth/me/preferences", response_model=schemas.UserOut)
 def update_preferences(payload: schemas.PreferencesUpdate, db: Session = Depends(get_db),
                        user: models.User = Depends(current_user)):
-    for k, v in payload.model_dump(exclude_unset=True).items():
+    """Canali delle notifiche. `email_mode` (subito / riepilogo / niente, voce 33) è una proprietà del modello
+    salvata in notify_email + email_digest: arriva per ultimo nel dump, quindi vince su notify_email. I null
+    non toccano niente (prima un null finiva in una colonna NOT NULL)."""
+    for k, v in payload.model_dump(exclude_unset=True, exclude_none=True).items():
         setattr(user, k, v)
     db.commit()
     db.refresh(user)
@@ -146,6 +149,50 @@ def my_notifications(limit: int = 50, db: Session = Depends(get_db), user: model
     """Le mie notifiche (più recenti prima), con l'evento che le ha generate."""
     return (db.query(models.Notification).filter(models.Notification.user_id == user.id)
             .order_by(models.Notification.created_at.desc()).limit(min(limit, 200)).all())
+
+
+# ---------- Campanella del sito (voce 33) ----------
+
+def _my_inbox_row(db: Session, user: models.User, notification_id: str) -> models.Notification:
+    n = db.get(models.Notification, notification_id)
+    if n is None or n.user_id != user.id or n.channel != "inapp":
+        raise HTTPException(404, "Notifica non trovata")
+    return n
+
+
+@router.get("/auth/me/inbox", response_model=schemas.InboxOut)
+def my_inbox(limit: int = 30, db: Session = Depends(get_db), user: models.User = Depends(current_user)):
+    """Le ultime notifiche della campanella (più recenti prima) e quante non sono ancora lette. Il sito la
+    richiede ogni minuto. Testo e link sono quelli dell'email della stessa notifica (notify.render)."""
+    q = db.query(models.Notification).filter(models.Notification.user_id == user.id,
+                                             models.Notification.channel == "inapp")
+    unread = q.filter(models.Notification.read_at.is_(None)).count()
+    items = []
+    for n in q.order_by(models.Notification.created_at.desc()).limit(max(1, min(limit, 100))).all():
+        msg = notify.render(db, n)
+        items.append(schemas.InboxItemOut(id=n.id, type=n.event.type, title=msg.subject,
+                                          path=(msg.url or "").removeprefix(notify.WEB_URL) or "/",
+                                          created_at=n.created_at, read_at=n.read_at))
+    return schemas.InboxOut(unread=unread, items=items)
+
+
+@router.post("/auth/me/inbox/read-all", status_code=204)
+def read_all_inbox(db: Session = Depends(get_db), user: models.User = Depends(current_user)):
+    """«Segna tutte come lette»."""
+    (db.query(models.Notification)
+     .filter(models.Notification.user_id == user.id, models.Notification.channel == "inapp",
+             models.Notification.read_at.is_(None))
+     .update({models.Notification.read_at: utcnow()}, synchronize_session=False))
+    db.commit()
+
+
+@router.post("/auth/me/inbox/{notification_id}/read", status_code=204)
+def read_inbox_item(notification_id: str, db: Session = Depends(get_db), user: models.User = Depends(current_user)):
+    """Una notifica letta (clic sulla riga). Solo le proprie: quelle degli altri sono 404."""
+    n = _my_inbox_row(db, user, notification_id)
+    if n.read_at is None:
+        n.read_at = utcnow()
+        db.commit()
 
 
 @router.get("/projects/{project_id}/events", response_model=list[schemas.EventOut])

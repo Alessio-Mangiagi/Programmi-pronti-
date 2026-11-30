@@ -44,6 +44,8 @@ class UserOut(BaseModel):
     is_active: bool
     notify_email: bool = True
     notify_push: bool = True
+    # Come arrivano le email delle notifiche (voce 33): "subito", "riepilogo" (una al giorno, default) o "niente"
+    email_mode: Literal["subito", "riepilogo", "niente"] = "riepilogo"
     # Collegato a un utente del Portale (users.portale_username): allora amministratore, nome ed email li decide
     # il portale a ogni ingresso, e la pagina Utenti lo dice ("deciso dal portale").
     dal_portale: bool = False
@@ -203,6 +205,8 @@ class PushTokenIn(BaseModel):
 class PreferencesUpdate(BaseModel):
     notify_email: Optional[bool] = None
     notify_push: Optional[bool] = None
+    # scelta delle email dalla campanella del sito (voce 33); vince su notify_email se arrivano tutti e due
+    email_mode: Optional[Literal["subito", "riepilogo", "niente"]] = None
 
 
 class EventOut(BaseModel):
@@ -254,6 +258,22 @@ class NotificationOut(BaseModel):
     created_at: datetime
     sent_at: Optional[datetime] = None
     event: EventOut
+
+
+class InboxItemOut(BaseModel):
+    """Una riga della campanella del sito (voce 33): il testo è l'oggetto dell'email della stessa notifica,
+    `path` il percorso da aprire nel sito (lo stesso link dell'email, senza l'indirizzo del server)."""
+    id: str
+    type: str
+    title: str
+    path: str
+    created_at: datetime
+    read_at: Optional[datetime] = None
+
+
+class InboxOut(BaseModel):
+    unread: int
+    items: list[InboxItemOut]
 
 
 class TokenResponse(BaseModel):

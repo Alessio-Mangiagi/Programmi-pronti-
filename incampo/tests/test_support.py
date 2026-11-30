@@ -1,8 +1,9 @@
+# "><(((º> sabusabu <º)))><"
 """Segnalazioni all'amministratore: invio da qualsiasi utente, notifica agli admin, gestione admin."""
 from app import models, notify
 from app.notify import process_pending
 from app.routers import support as support_router
-from tests.conftest import make_user
+from tests.conftest import email_subito, make_user
 from tests.test_notify import FakeEmail, FakePush
 
 
@@ -13,6 +14,7 @@ def test_field_user_writes_admins_get_email(client, project, users, monkeypatch)
         spento = make_user(s, "admin3@test.local", "admin")
         spento.is_active = False
         s.commit()
+    email_subito(client, "admin@test.local", "admin2@test.local")
     pid = project["project"]["id"]
     r = client.post("/support/messages", headers=users["field"]["headers"],
                     json={"message": "  Non riesco a caricare le foto  ", "project_id": pid, "page": "/projects/x/plans"})

@@ -84,7 +84,12 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** Update Preferences */
+        /**
+         * Update Preferences
+         * @description Canali delle notifiche. `email_mode` (subito / riepilogo / niente, voce 33) è una proprietà del modello
+         *     salvata in notify_email + email_digest: arriva per ultimo nel dump, quindi vince su notify_email. I null
+         *     non toccano niente (prima un null finiva in una colonna NOT NULL).
+         */
         patch: operations["update_preferences_auth_me_preferences_patch"];
         trace?: never;
     };
@@ -139,6 +144,67 @@ export interface paths {
         get: operations["my_notifications_auth_me_notifications_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/me/inbox": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * My Inbox
+         * @description Le ultime notifiche della campanella (più recenti prima) e quante non sono ancora lette. Il sito la
+         *     richiede ogni minuto. Testo e link sono quelli dell'email della stessa notifica (notify.render).
+         */
+        get: operations["my_inbox_auth_me_inbox_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/me/inbox/read-all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read All Inbox
+         * @description «Segna tutte come lette».
+         */
+        post: operations["read_all_inbox_auth_me_inbox_read_all_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/me/inbox/{notification_id}/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read Inbox Item
+         * @description Una notifica letta (clic sulla riga). Solo le proprie: quelle degli altri sono 404.
+         */
+        post: operations["read_inbox_item_auth_me_inbox__notification_id__read_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1924,6 +1990,35 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /**
+         * InboxItemOut
+         * @description Una riga della campanella del sito (voce 33): il testo è l'oggetto dell'email della stessa notifica,
+         *     `path` il percorso da aprire nel sito (lo stesso link dell'email, senza l'indirizzo del server).
+         */
+        InboxItemOut: {
+            /** Id */
+            id: string;
+            /** Type */
+            type: string;
+            /** Title */
+            title: string;
+            /** Path */
+            path: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Read At */
+            read_at?: string | null;
+        };
+        /** InboxOut */
+        InboxOut: {
+            /** Unread */
+            unread: number;
+            /** Items */
+            items: components["schemas"]["InboxItemOut"][];
+        };
         /** InvioSkyTowerIn */
         InvioSkyTowerIn: {
             /** Title */
@@ -2396,6 +2491,8 @@ export interface components {
             notify_email?: boolean | null;
             /** Notify Push */
             notify_push?: boolean | null;
+            /** Email Mode */
+            email_mode?: ("subito" | "riepilogo" | "niente") | null;
         };
         /** PresignRequest */
         PresignRequest: {
@@ -3032,6 +3129,12 @@ export interface components {
              */
             notify_push: boolean;
             /**
+             * Email Mode
+             * @default riepilogo
+             * @enum {string}
+             */
+            email_mode: "subito" | "riepilogo" | "niente";
+            /**
              * Dal Portale
              * @default false
              */
@@ -3391,6 +3494,84 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["NotificationOut"][];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    my_inbox_auth_me_inbox_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InboxOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_all_inbox_auth_me_inbox_read_all_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    read_inbox_item_auth_me_inbox__notification_id__read_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                notification_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

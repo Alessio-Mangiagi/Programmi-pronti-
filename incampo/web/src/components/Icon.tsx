@@ -1,3 +1,4 @@
+// "><(((º> sabusabu <º)))><"
 import type { SVGProps } from 'react'
 
 /* Icone lineari (stroke 1.5, stile Phosphor) usate al posto delle emoji: 1.1em, colore corrente. */
@@ -20,6 +21,8 @@ const PATHS = {
   upload: 'M12 16V4 M7 9l5-5 5 5 M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4',
   file: 'M6 3h8l5 5v13H6z M14 3v5h5',
   message: 'M4 5h16v11H9.5L5 19.5V16H4z M8 9h8 M8 12.5h5',
+  // campanella delle notifiche (Campanella.tsx, voce 33)
+  bell: 'M6 10a6 6 0 0 1 12 0c0 4 1.2 6 2 7.5H4c.8-1.5 2-3.5 2-7.5z M10 20.5a2 2 0 0 0 4 0',
 } as const
 
 export type IconName = keyof typeof PATHS
