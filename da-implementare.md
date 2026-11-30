@@ -57,7 +57,7 @@ Stato: `[ ]` da fare, `[x]` fatto, `[-]` escluso o rimandato.
 | Stato | Programma | Cosa | Aspetta |
 |---|---|---|---|
 | [x] | InCampo | Export PDF del modulo inviato (report firmato) e CSV dei task (32) | già fatto: vedi registro |
-| [ ] | InCampo | Notifiche in-app (badge, lista) e riepilogo giornaliero via email (33) | — |
+| [x] | InCampo | Notifiche in-app (badge, lista) e riepilogo giornaliero via email (33) | — |
 | [ ] | Scadenzario | Notifiche WhatsApp reali (18) | scelta del provider |
 | [ ] | SkyTower | Test di carico su staging: 500 utenti, upload 1 GB, 1M documenti (44) | server con Docker |
 | [ ] | VFP Transfer | Prima prova reale contro VFP e Microsoft 365 (66) | credenziali VFP, app Azure |
@@ -76,7 +76,7 @@ Stato: `[ ]` da fare, `[x]` fatto, `[-]` escluso o rimandato.
 
 ## In sintesi
 
-- Fattibili subito, senza aspettare nessuno: 26 attività, circa 26 giorni di lavoro (al 26/11 sera ne sono chiuse 12, il 27/11 la 166, la 24, la 22, la 32 e la 167, rimandata la 10: restano 8).
+- Fattibili subito, senza aspettare nessuno: 26 attività, circa 26 giorni di lavoro (al 26/11 sera ne sono chiuse 12, il 27/11 la 166, la 24, la 22, la 32 e la 167, rimandata la 10, il 30/11 la 33: restano 7).
 - Ferme in attesa di server, credenziali esterne o decisioni: 10.
 - Escluse: le 2 di Auguri.
 
@@ -101,6 +101,8 @@ Stato: `[ ]` da fare, `[x]` fatto, `[-]` escluso o rimandato.
 | 27/11/2026 | Verifica Requisiti, confidenza per pagina da Tesseract (22) | Una lettura, due uscite (txt e tsv); confidenza = media delle parole pesata sulla lunghezza. Provata su pagine vere: contratto pulito 0,85, pagina di traverso 0,24 (sotto la soglia 0,6 → «dubbio»). 66 test passati |
 | 27/11/2026 | InCampo, PDF del modulo e CSV dei task (32) | Già fatti prima dell'arrivo nella suite («Scarica PDF» con la firma, «Esporta CSV» nella pagina Task): il foglio era indietro. Controllandoli: nei CSV un testo che inizia con «=» Excel lo eseguiva, ora esce con l'apostrofo davanti (anche il CSV del registro operazioni); testata del PDF «INCAMPO» al posto di «FIELD VIEW»; test della firma nel PDF ed e2e dell'esportazione. 389 test, e2e 15/15 |
 | 27/11/2026 | OCR Documenti, modelli PP-OCRv5 server (167) | Per la pagina intera no: il riconoscitore grande legge peggio l'italiano, il rilevamento grande costa 31 s a pagina. Entrato il riconoscitore grande per le sole celle dei numeri che non tornano, più la somma P.U. lavori + P.U. oneri: voci esatte 809 → 823/948, Q+P 828 → 842, senza tempo in più. Misurato e non collegato: rilevamento grande sulle 11 pagine retinate di Progetto, banco 844/948 ma ~6 minuti in più su quel contratto (da decidere). 300 test |
+| 30/11/2026 | OCR Documenti, seconda passata col rilevamento grande (seguito della 167) | Scelta 1a dell'utente: le pagine con voci i cui conti non tornano si rileggono intere con PP-OCRv5_server_det (`PADDLE_DET_SECONDA=0` la spegne). I 31 s a pagina del 27/11 erano la scheda video piena (Ollama appesi, chiusi col permesso dell'utente): ~1 s a pagina. Banco 823 → 846/948 voci esatte, Q+P 842 → 867, nessun contratto peggiora. Commit 23437b8, 318ca7b |
+| 30/11/2026 | InCampo, notifiche in-app e riepilogo via email (33) | Scelte 1a 2a 3a 4a: campanella nel sito (non lette, ultime 30, clic che apre, «Segna tutte come lette»); email a scelta di ognuno nelle «Preferenze email»: subito, riepilogo alle 7 lun-ven solo se c'è qualcosa (default: non lette + task aperti e scaduti), niente; SMTP cifrato sulla 465 per Aruba; stati del task in italiano nelle email («Task risolto»). 399 test, e2e 16/16. I test non accendono più il worker vero sul database del .env |
 
 Gli aggiornamenti delle librerie sono stati applicati sul ramo di lavoro `feat/estrazione-dms`, non unendo le
 PR di Dependabot su `main`: le PR si chiuderanno da sole quando il ramo arriverà su `main`. Restano fuori le
