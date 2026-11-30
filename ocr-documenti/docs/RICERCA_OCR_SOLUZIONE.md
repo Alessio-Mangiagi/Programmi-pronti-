@@ -924,10 +924,45 @@ Costruzioni, il contratto con le cifre retinate, con le celle già rilette dal r
   zero sui contratti puliti.
 - Delle 11 pagine: 29 voci migliorano e 8 peggiorano (valori presi dalla riga accanto, «165,42 ×
   16,50» diventa «40,6 × 16,50»), saldo +21.
-- **Non entrato nel programma**: 31 s a pagina sulle pagine retinate vuol dire 6 minuti in più su
+- **Non entrato nel programma** (entrato il 30/11, e i 31 s erano la scheda video piena: §29): 31 s a pagina sulle pagine retinate vuol dire 6 minuti in più su
   un contratto come Progetto. Da decidere se vale (seconda passata col rilevamento grande sulle
   sole pagine con voci che non tornano, spegnibile). Le pagine rese sono 2333×3300: un limite al
   lato lungo per il solo rilevamento grande ridurrebbe il tempo, da misurare.
+
+## 29. Seconda passata col rilevamento grande, nel programma (30/11/2026)
+
+Decisione dell'utente sul punto aperto del §28: il rilevamento grande entra come **seconda
+passata**, solo sulle pagine con celle da rileggere (voci i cui conti non tornano nella prima
+lettura), spegnibile con `PADDLE_DET_SECONDA=0`.
+
+- **Come gira** (`secondaPassata` in `server/ocr.ts`, `ocr_rilevamento` in `ocr_worker.py`): dopo
+  le riletture delle celle, se la pagina ne ha avute, il worker rilegge la pagina intera con
+  `PP-OCRv5_server_det` (riconoscimento sempre `latin_PP-OCRv5_mobile_rec`), già raddrizzata della
+  rotazione trovata nella prima lettura: una lettura sola, niente prove d'orientamento. I blocchi
+  nuovi prendono il posto dei primi e le celle si rileggono sui blocchi nuovi. In cache resta
+  `rilevamento`: la pagina non si rifà. La pipeline si carica al primo uso.
+- **Il tempo del §28 era falso.** I 31 s a pagina venivano dalla scheda video piena: cinque
+  processi `llama-server` di Ollama rimasti appesi dal 18/09 tenevano 11 GB dei 16 della RTX 5060
+  Ti. Chiusi quelli (12,2 GB → 1 GB occupati), il rilevamento grande legge una pagina retinata in
+  **~1 s** (8 s la prima, col caricamento del modello).
+- **Banco dei 31 contratti** (cache buona, default nuovi): 17 pagine con celle da rileggere,
+  rilette col rilevamento grande.
+
+| | Testata | Voci esatte | Q+P | Moduli a mano | Tempo banco |
+|---|---|---|---|---|---|
+| prima (§28, celle col riconoscitore grande) | 417/426 | 823/948 | 842 | 116/134 | 255 s |
+| **con la seconda passata** | 417/426 | **846/948** | **867** | 116/134 | 246 s |
+
+- Per contratto: Progetto Costruzioni 74 → 95 voci esatte (Q+P 54 → 65), i due Consorzio Jonico
+  32 → 33 (Q+P 32 → 34). Nessun contratto peggiora; Gecob e il subappalto 2026-195 hanno la
+  seconda passata ma restano uguali.
+- Il tempo del banco non cambia: 17 secondi in più sulle 17 pagine, nel rumore della misura.
+- Restano le voci di Progetto che il rilevamento grande peggiora (valori presi dalla riga
+  accanto, §28): il saldo resta largamente positivo.
+- **Attenzione per le misure future**: la cache buona del banco ora ha i blocchi del rilevamento
+  grande su quelle 17 pagine (copia di prima solo nello scratchpad della sessione). Con
+  `PADDLE_DET_SECONDA=0` le pagine già rilette restano rilette; per rifare il confronto serve una
+  cache nuova (`HARNESS_BLOCCHI`, `OCR_CACHE=0`).
 
 ## Fonti
 

@@ -438,6 +438,12 @@ quantità o prezzo giusti. Il retino è fatto di puntini isolati, le cifre di tr
    (RICERCA §28). Le letture vanno in cache con la pagina (`celle` e `modelliCelle` nel file
    della cache); se le regole cambiano si chiedono solo le celle nuove, se cambiano i modelli
    si rileggono tutte (`completaRiletture`, `server/ocr.ts`, anche dal banco).
+   **Seconda passata** (dal 30/11/2026, `secondaPassata`): se la pagina ha celle da rileggere,
+   la si rilegge intera col rilevamento grande `PP-OCRv5_server_det` (`PADDLE_DET_SECONDA`,
+   richiesta `{"det": ..., "rotazione": ...}` a `ocr_worker.py`, riconoscimento sempre latin), i
+   suoi blocchi prendono il posto dei primi e le celle si rileggono sui blocchi nuovi. Una volta
+   per pagina: in cache resta `rilevamento`. Le pagine senza celle da rileggere non la fanno
+   (RICERCA §29). Server e banco passano entrambi da `completaPagina`.
 3. **Scelta** (`rilettureDellaVoce`): per colonna i candidati — la lettura ripulita, con
    la virgola rimessa se ha solo cifre («23035» → 230,35, peso 1), senza l'ultima cifra
    per il «€» letto come cifra («357276» → 357,27, peso ½). Si tiene la combinazione con

@@ -58,10 +58,12 @@ con `PP-OCRv5_server_rec` (`PADDLE_REC_CELLE`), prezzo = P.U. lavori + P.U. oner
 sono riletti sicuri: **823/948** voci esatte e 842 Q+P (erano 809 · 828), senza tempo in più.
 Dettaglio in `RICERCA_OCR_SOLUZIONE.md` §28.
 
-### 🟡 Rilevamento grande sulle pagine retinate (da decidere)
-`PP-OCRv5_server_det` sulle sole 11 pagine di Progetto con celle da rileggere: banco **844/948**
-(+21), ma 31 s a pagina invece di 2,4 s su quelle pagine (~6 minuti in più su Progetto). Misura in
-`RICERCA_OCR_SOLUZIONE.md` §28; non collegato finché non si decide.
+### ✅ (30/11/2026) Seconda passata col rilevamento grande sulle pagine retinate
+Le sole pagine con celle da rileggere (voci i cui conti non tornano) si rileggono intere con
+`PP-OCRv5_server_det` (`PADDLE_DET_SECONDA`, `0` la spegne): banco **846/948** voci esatte e 867
+Q+P (erano 823 · 842), testata e moduli a mano uguali. Sulla GPU ~1 s a pagina: i 31 s misurati
+il 27/11 venivano da processi Ollama appesi che tenevano 11 GB della scheda video. Dettaglio in
+`RICERCA_OCR_SOLUZIONE.md` §29.
 
 ### 🔴 OCR bloccato da Windows App Control (WDAC)
 Policy aziendale in vigore dal 31/08/2026: rifiuta le DLL non firmate dei venv Paddle
