@@ -161,6 +161,17 @@ decimale, BOM UTF-8): una riga per dipendente e giorno, generata da
 `server/servizi/report-consulente.ts` sugli stessi dati degli altri report. Formato neutro,
 in attesa di sapere quale programma usa il consulente: per adattarlo si cambia `COLONNE`.
 
+### Excel con le formule (dal 30/11/2026)
+
+Tutti gli Excel (calendario lavorato, ore per progetto, consulente, estratti mensili) escono con le
+formule e il risultato già scritto (`server/servizi/excel-formule.ts`, `fullCalcOnLoad`): date e orari
+veri, ore = Alle − Dalle, totali con SUM/SUMIF/SUMIFS, costi = ore × paga presa dal foglio `Paghe`
+(SUMPRODUCT su matricola e periodo: `pagheDelLibro`). Cambiando una paga nel foglio i costi del file si
+ricalcolano. Le ore di sabato e domenica, che le estrazioni non elencano, entrano nei totali con una riga
+apposta. Verifica del 30/11: i cinque file ricalcolati da LibreOffice senza i risultati scritti danno gli
+stessi numeri di Copilota in tutte le 1.386 formule. Nei test `server/__tests__/excel-prova.ts`
+(`normalizza`, `formulaDi`).
+
 ### Caposquadra (dal 26/11/2026)
 
 HR nomina il caposquadra di un progetto con la spunta sulla assegnazione

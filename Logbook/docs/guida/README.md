@@ -727,9 +727,33 @@ calendario. Poi:
   periodo da lunedì a venerdì (fasce, progetto, ore, assenze, festività), totali, ore contrattuali attese,
   giorni di ferie e malattia, ore di permesso.
 - **Ore per progetto**: per ogni dipendente i progetti lavorati con ore e **costo lordo**,
-  il totale complessivo e un foglio riassuntivo dipendenti × progetti.
+  il totale complessivo e un foglio riassuntivo dipendenti × progetti (con il costo lordo di
+  ognuno). In più il foglio **Ore per mese** (una riga per dipendente, progetto e mese, con la
+  paga di quel mese e il costo) e il foglio **Paghe**.
 
 Le ore nei file Excel sono in formato ore:minuti (es. 7:30) e si possono sommare.
+
+#### Lavorare sugli Excel: le formule
+
+Dal 30/11/2026 tutti gli Excel di Copilota (calendario lavorato, ore per progetto, presenze
+per il consulente, estratti mensili) hanno **le formule dentro**: si possono correggere e i
+totali si aggiornano da soli.
+
+- Le **date** sono date vere e gli orari orari veri: si ordinano e si filtrano.
+- Nel **calendario lavorato** le ore di ogni fascia sono *Alle − Dalle*: correggendo un orario
+  cambiano le ore del giorno, il totale e il «di cui» del progetto (somme della colonna Ore).
+  Anche le ore contrattuali attese sono una formula (giorni lavorativi × ore settimanali / 5).
+- I **costi** sono *ore × paga oraria*, e la paga viene dal foglio **Paghe** in fondo al file:
+  una riga per dipendente e periodo, con Matricola, Dipendente, **Dal** (primo giorno del
+  mese), **Al** (ultimo giorno del mese, vuoto se il periodo è in corso), paga lorda e netta.
+  **Cambiando una paga nel foglio Paghe, o aggiungendo una riga con un periodo nuovo, tutti i
+  costi del file si ricalcolano.** Utile per provare «e se da gennaio la paga fosse…» senza
+  toccare Copilota.
+- Un mese senza paga dà la cella del costo vuota (vale zero nei totali).
+- Le formule sono quelle normali di Excel: un Excel in italiano le mostra come SOMMA,
+  SOMMA.SE, SOMMA.PIÙ.SE e MATR.SOMMA.PRODOTTO. Funzionano anche con LibreOffice.
+- Le modifiche fatte nel file **restano nel file**: Copilota non le legge. Per cambiare una
+  paga davvero si usa la scheda del dipendente.
 
 **Sabato e domenica non compaiono mai** nelle estrazioni (report, estratti mensili, Excel,
 stampa e PDF): nel fine settimana non si registrano ore.
@@ -752,7 +776,11 @@ per il consulente paghe* scarica un file con **una riga per dipendente e per gio
 
 ![Presenze per il consulente](img/60-presenze-consulente.png)
 
-- **Scarica Excel**: un foglio solo, con i filtri sulle colonne.
+- **Scarica Excel**: il foglio **Presenze** con i filtri sulle colonne (la data è una data vera
+  e le ore h:mm sono una formula, = ore / 24) e il foglio **Totali per dipendente**, che somma
+  con le formule ore lavorate, ferie, malattia, permessi e ore contrattuali di ogni matricola:
+  correggendo una riga di Presenze i totali si aggiornano. Il foglio Presenze resta una tabella
+  semplice, senza righe di totale, perché è quello che si importa.
 - **Scarica CSV**: lo stesso contenuto in formato testo (punto e virgola, virgola decimale),
   che i programmi paghe importano di solito.
 
@@ -777,9 +805,12 @@ massime al giorno e le ore del mese.
 **Giorni e costi**: in testa tutti i dati del dipendente, poi una riga per ogni giorno da
 lunedì a venerdì con
 ore, progetti, fasce, assenze (ferie, malattia, permessi), festività, ore retribuite e
-**costo netto e lordo del giorno**. Ferie e malattia nei giorni lavorativi valgono le ore
-del contratto di quel giorno (ore settimanali / 5), i permessi la loro durata; le festività
-sono indicate senza costo.
+**paga e costo netto e lordo del giorno** (paga presa dal foglio **Paghe**, costo = ore
+retribuite × paga, totali come somme: vedi *Lavorare sugli Excel*). Ferie e malattia nei
+giorni lavorativi valgono le ore del contratto di quel giorno (ore settimanali / 5), i
+permessi la loro durata; le festività sono indicate senza costo. Nel **mese a calendario** le
+ore lavorate del riepilogo sono la somma della griglia, e paghe e costi del mese sono formule
+dallo stesso foglio Paghe.
 
 ![Estratto: giorni e costi](img/16-estratto-giorni-costi.png)
 

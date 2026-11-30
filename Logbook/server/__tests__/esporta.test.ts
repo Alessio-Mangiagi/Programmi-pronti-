@@ -9,6 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { CREDENZIALI_DEMO, semina } from '../../prisma/seed';
 import { avviaServer, OGGI_PROVA, type ClientProva } from './client-prova';
 import { creaDbProva, type DbProva } from './db-prova';
+import { formulaDi, normalizza } from './excel-prova';
 
 let db: DbProva;
 let server: Awaited<ReturnType<typeof avviaServer>>;
@@ -24,12 +25,13 @@ const minuti = (v: ExcelJS.CellValue) => {
   return Math.round(seriale * 1440);
 };
 
-async function scarica(percorso: string, filtri: object) {
+/** Scarica e rilegge il file; `grezzo` = con le formule (senza normalizzare, vedi excel-prova.ts). */
+async function scarica(percorso: string, filtri: object, grezzo = false) {
   const r = await admin.chiama('POST', percorso, filtri);
   expect(r.stato).toBe(200);
   const libro = new ExcelJS.Workbook();
   await libro.xlsx.load(r.corpo);
-  return libro;
+  return grezzo ? libro : normalizza(libro);
 }
 
 /** Riga del foglio che inizia con l'etichetta data. */
@@ -133,7 +135,8 @@ describe('report calendario lavorato', () => {
 describe('report progetti', () => {
   it('totali per dipendente, per progetto e complessivo uguali al calendario', async () => {
     const libro = await scarica('/api/esporta/progetti', PERIODO);
-    expect(libro.worksheets.map((f) => f.name)).toEqual(['Progetti per dipendente', 'Riepilogo']);
+    // 30/11/2026: anche «Ore per mese» (base dei costi) e «Paghe» (le paghe per periodo)
+    expect(libro.worksheets.map((f) => f.name)).toEqual(['Progetti per dipendente', 'Riepilogo', 'Ore per mese', 'Paghe']);
     const cal = await totaliCalendario();
 
     const foglio = libro.getWorksheet('Progetti per dipendente')!;
@@ -147,11 +150,11 @@ describe('report progetti', () => {
       const colonna = intestazioni.indexOf(p.codice) + 1;
       expect(minuti(piede.getCell(colonna).value)).toBe(cal.perProgetto[p.id] ?? 0);
     }
-    expect(minuti(piede.getCell(intestazioni.length).value)).toBe(cal.totale);
+    expect(minuti(piede.getCell(intestazioni.indexOf('Totale') + 1).value)).toBe(cal.totale);
 
     const dipendenti = await db.prisma.dipendente.findMany();
     for (const d of dipendenti) {
-      expect(minuti(rigaCon(riepilogo, `${d.cognome} ${d.nome}`).getCell(intestazioni.length).value)).toBe(cal.perDipendente[d.id] ?? 0);
+      expect(minuti(rigaCon(riepilogo, `${d.cognome} ${d.nome}`).getCell(intestazioni.indexOf('Totale') + 1).value)).toBe(cal.perDipendente[d.id] ?? 0);
     }
   });
 
@@ -173,5 +176,59 @@ describe('report progetti', () => {
     expect((await admin.chiama('POST', '/api/esporta/progetti', { da: '2024-01-01', a: '2026-11-30' })).stato).toBe(400);
     const mario = await server.accedi('mario.rossi', CREDENZIALI_DEMO.passwordDipendenti);
     expect((await mario.chiama('POST', '/api/esporta/calendario', PERIODO)).stato).toBe(403);
+  });
+});
+
+describe('Excel con le formule (30/11/2026)', () => {
+  it('calendario lavorato: Ore = Alle − Dalle, totale e «di cui» sono somme', async () => {
+    const libro = await scarica('/api/esporta/calendario', PERIODO, true);
+    const foglio = libro.getWorksheet('Rossi Mario')!;
+    const formule: string[] = [];
+    foglio.eachRow((r) => {
+      const f = formulaDi(r.getCell(7));
+      if (f) formule.push(f);
+    });
+    expect(formule.some((f) => /^D\d+-C\d+$/.test(f))).toBe(true);
+    expect(formule.some((f) => /^SUM\(G\d+:G\d+\)$/.test(f))).toBe(true);
+    expect(formule.some((f) => /^SUMIF\(E\d+:E\d+,"PRG-001",G\d+:G\d+\)$/.test(f))).toBe(true);
+    expect(formule.some((f) => /^G\d+\*40\/5\/24$/.test(f))).toBe(true);
+    // la data è una data vera, non un testo
+    let data: ExcelJS.CellValue = null;
+    foglio.eachRow((r) => {
+      if (data == null && r.getCell(1).value instanceof Date) data = r.getCell(1).value;
+    });
+    expect(data).toBeInstanceOf(Date);
+  });
+
+  it('ore per progetto: costi dal foglio «Paghe» e dal foglio «Ore per mese»', async () => {
+    const libro = await scarica('/api/esporta/progetti', PERIODO, true);
+    const paghe = libro.getWorksheet('Paghe')!;
+    expect(paghe.getRow(1).getCell(1).value).toBe('Matricola');
+    const mario = await db.prisma.dipendente.findFirstOrThrow({ where: { cognome: 'Rossi' } });
+    let rigaMario: ExcelJS.Row | undefined;
+    paghe.eachRow((r) => {
+      if (r.getCell(1).value === mario.matricola) rigaMario = r;
+    });
+    expect(rigaMario!.getCell(5).value).toBe(mario.costoOrarioLordoCent! / 100);
+    expect(rigaMario!.getCell(4).value ?? null).toBeNull(); // periodo in corso
+    const mesi = libro.getWorksheet('Ore per mese')!;
+    expect(formulaDi(mesi.getRow(2).getCell(7))).toMatch(/^SUMPRODUCT\(\(Paghe!\$A\$2:\$A\$\d+=A2\)/);
+    expect(formulaDi(mesi.getRow(2).getCell(8))).toBe('F2*24*G2');
+    const foglio = libro.getWorksheet('Progetti per dipendente')!;
+    let costo = '';
+    foglio.eachRow((r) => {
+      if (!costo && r.getCell(1).value === 'PRG-001') costo = formulaDi(r.getCell(5));
+    });
+    expect(costo).toMatch(/^SUMIFS\('Ore per mese'!\$H\$2:\$H\$\d+,'Ore per mese'!\$A\$2:\$A\$\d+,"[A-Z]+-\d+",'Ore per mese'!\$C\$2:\$C\$\d+,"PRG-001"\)$/);
+  });
+
+  it('presenze per il consulente: ore h:mm = ore / 24, totali per dipendente con SOMMA.PIÙ.SE', async () => {
+    const libro = await scarica('/api/esporta/consulente', PERIODO, true);
+    expect(libro.worksheets.map((f) => f.name)).toEqual(['Presenze', 'Totali per dipendente']);
+    const presenze = libro.getWorksheet('Presenze')!;
+    expect(formulaDi(presenze.getRow(2).getCell(9))).toBe('H2/24');
+    expect(presenze.getRow(2).getCell(5).value).toBeInstanceOf(Date);
+    const totali = libro.getWorksheet('Totali per dipendente')!;
+    expect(formulaDi(totali.getRow(2).getCell(4))).toMatch(/^SUMIFS\(Presenze!\$H\$2:\$H\$\d+,Presenze!\$A\$2:\$A\$\d+,"[A-Z]+-\d+"\)$/);
   });
 });
