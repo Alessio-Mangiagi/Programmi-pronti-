@@ -9,7 +9,9 @@ da Excel ed estrarre i report.
 Si apre dal browser all'indirizzo che vi ha dato l'ufficio (sul PC: **http://127.0.0.1:5210**)
 oppure dalla card **Copilota** del Portale della suite. Funziona anche **senza la suite**: su
 un PC con Node.js si installa con un doppio clic su `InstallaLogbook.exe`, nella cartella di
-Copilota, e si apre dall'icona **Copilota** sul desktop. Funziona anche dal **cellulare** e
+Copilota, e si apre dall'icona **Copilota** sul desktop: un doppio clic e compare in una
+finestra sua, come un programma qualsiasi, senza indirizzi da scrivere (se era spento lo
+avvia da sola: la prima volta può volerci un minuto). Funziona anche dal **cellulare** e
 sfrutta tutta la larghezza degli schermi **ultra wide** (vedi il capitolo 4).
 
 ---
@@ -387,8 +389,28 @@ accanto al nome (es. «Rossi Mario (CF RSSMRA8)»).
 
 ![Matricola proposta e mansione nuova](img/38-matricola-mansione.png)
 
-- **Contratto e costi**: contratto, assunzione, ore settimanali e costo orario **netto** e
-  **lordo** in euro (es. 14,50). I costi li vede solo HR e servono ai report.
+- **Contratto**: contratto, assunzione e ore settimanali.
+- **Paga oraria per periodo** (dal 30/11/2026, la vede solo HR e serve a costi e report): una
+  riga per ogni periodo in cui la paga è stata la stessa. Per ogni riga:
+  - **Dal mese** e **Al mese** (mese e anno, compresi). *Al mese* vuoto vuol dire **in corso**:
+    vale anche per i mesi che verranno. Solo l'ultimo periodo può restare in corso;
+  - **Paga lorda** in euro all'ora (es. 27,80), cioè il costo aziendale: **obbligatoria**;
+  - **Paga netta** in euro all'ora: facoltativa, e non più alta della lorda.
+
+  Esempio: da gennaio a settembre 2026 una paga, da ottobre 2026 a febbraio 2027 un'altra, da
+  marzo 2027 una terza in corso. **+ Aggiungi periodo** mette una riga nuova che comincia questo
+  mese (o il mese dopo la fine dell'ultimo periodo) e chiude al mese prima il periodo che era in
+  corso; mesi e importi si correggono a mano. **Togli** cancella una riga. I periodi non si
+  possono sovrapporre: se succede, la riga sbagliata si colora di rosso e dice con quale periodo
+  si sovrappone. Si salvano con **Salva** insieme al resto della scheda.
+
+  Il costo di ogni giornata usa la paga **del suo mese**: un aumento da ottobre non cambia il
+  costo di settembre. Le ore di un mese senza paga contano nelle ore ma non negli euro. In
+  elenco Dipendenti, la colonna **Paga lorda in corso** mostra quella del mese di oggi. Chi
+  aveva la paga unica di prima la ritrova come primo periodo, dal mese di assunzione e in corso.
+
+![Paga oraria per periodo nella scheda dipendente](img/63-paga-per-periodo.png)
+
 - **Account**: crea il nome utente e la password del dipendente, o ne reimposta la
   password (comunicateli al dipendente). La password è **provvisoria**: al primo accesso il
   dipendente ne sceglie una sua, e finché non lo fa la scheda lo indica. **Disattiva dipendente** quando il rapporto finisce:
@@ -483,8 +505,8 @@ correggerle. Togliendo la spunta, torna un dipendente come gli altri.
 Dal 26/11/2026 la scheda di ogni progetto ha il riquadro **Costo della manodopera**, visibile
 solo agli amministratori:
 
-- **costo lordo e netto** delle ore registrate sul progetto (ore di ogni dipendente per il suo
-  costo orario, scritto nella scheda del dipendente);
+- **costo lordo e netto** delle ore registrate sul progetto (ore di ogni dipendente per la sua
+  paga oraria di quel mese, scritta nella scheda del dipendente);
 - **preventivo**: si scrivono qui gli euro lordi e le ore preventivate, poi **Salva preventivo**.
   Due barre mostrano quanto è stato consumato: verdi fino all'80%, gialle fino al 100%, rosse
   quando si sfora;
@@ -493,9 +515,11 @@ solo agli amministratori:
 ![Costo della manodopera](img/54-costo-manodopera.png)
 
 Da sapere:
-- chi ha ore sul progetto ma **nessun costo orario** in anagrafica conta nelle ore e non negli
+- chi ha ore sul progetto in mesi **senza paga** in anagrafica conta nelle ore e non negli
   euro: il riquadro avvisa che il totale è parziale;
-- il costo usa il costo orario che il dipendente ha **oggi**, anche per le ore dei mesi passati;
+- dal 30/11/2026 ogni ora costa la paga del **suo mese** (paga per periodo): prima si usava la
+  paga di oggi anche per i mesi passati. Nel dettaglio per dipendente, la colonna del costo
+  orario dice **varia nel periodo** quando le sue ore cadono in periodi con paghe diverse;
 - i dipendenti non vedono né questo riquadro né il preventivo.
 
 ### Assenze
@@ -592,7 +616,10 @@ collegamento il pulsante non c'è. Il token, una volta salvato, non si rilegge p
 #### Dati del programma (solo il proprietario)
 
 Il proprietario di Copilota vede in Impostazioni anche il riquadro **Dati del programma**.
-Gli altri amministratori non lo vedono.
+Gli altri amministratori non lo vedono. I proprietari possono essere più d'uno (dal 30/11/2026,
+per esempio Alessio Mangiagi e Gaetano Petracca): hanno gli stessi poteri e ognuno riceve i
+codici alla sua email. Chi è proprietario lo decide il file di configurazione del server, non
+l'interfaccia.
 
 - **Carica dati di esempio** riempie Copilota con 5 dipendenti, 3 progetti, le ore dal
   primo giorno del mese scorso a ieri e qualche assenza, per vedere come si visualizzano
@@ -700,9 +727,33 @@ calendario. Poi:
   periodo da lunedì a venerdì (fasce, progetto, ore, assenze, festività), totali, ore contrattuali attese,
   giorni di ferie e malattia, ore di permesso.
 - **Ore per progetto**: per ogni dipendente i progetti lavorati con ore e **costo lordo**,
-  il totale complessivo e un foglio riassuntivo dipendenti × progetti.
+  il totale complessivo e un foglio riassuntivo dipendenti × progetti (con il costo lordo di
+  ognuno). In più il foglio **Ore per mese** (una riga per dipendente, progetto e mese, con la
+  paga di quel mese e il costo) e il foglio **Paghe**.
 
 Le ore nei file Excel sono in formato ore:minuti (es. 7:30) e si possono sommare.
+
+#### Lavorare sugli Excel: le formule
+
+Dal 30/11/2026 tutti gli Excel di Copilota (calendario lavorato, ore per progetto, presenze
+per il consulente, estratti mensili) hanno **le formule dentro**: si possono correggere e i
+totali si aggiornano da soli.
+
+- Le **date** sono date vere e gli orari orari veri: si ordinano e si filtrano.
+- Nel **calendario lavorato** le ore di ogni fascia sono *Alle − Dalle*: correggendo un orario
+  cambiano le ore del giorno, il totale e il «di cui» del progetto (somme della colonna Ore).
+  Anche le ore contrattuali attese sono una formula (giorni lavorativi × ore settimanali / 5).
+- I **costi** sono *ore × paga oraria*, e la paga viene dal foglio **Paghe** in fondo al file:
+  una riga per dipendente e periodo, con Matricola, Dipendente, **Dal** (primo giorno del
+  mese), **Al** (ultimo giorno del mese, vuoto se il periodo è in corso), paga lorda e netta.
+  **Cambiando una paga nel foglio Paghe, o aggiungendo una riga con un periodo nuovo, tutti i
+  costi del file si ricalcolano.** Utile per provare «e se da gennaio la paga fosse…» senza
+  toccare Copilota.
+- Un mese senza paga dà la cella del costo vuota (vale zero nei totali).
+- Le formule sono quelle normali di Excel: un Excel in italiano le mostra come SOMMA,
+  SOMMA.SE, SOMMA.PIÙ.SE e MATR.SOMMA.PRODOTTO. Funzionano anche con LibreOffice.
+- Le modifiche fatte nel file **restano nel file**: Copilota non le legge. Per cambiare una
+  paga davvero si usa la scheda del dipendente.
 
 **Sabato e domenica non compaiono mai** nelle estrazioni (report, estratti mensili, Excel,
 stampa e PDF): nel fine settimana non si registrano ore.
@@ -725,7 +776,11 @@ per il consulente paghe* scarica un file con **una riga per dipendente e per gio
 
 ![Presenze per il consulente](img/60-presenze-consulente.png)
 
-- **Scarica Excel**: un foglio solo, con i filtri sulle colonne.
+- **Scarica Excel**: il foglio **Presenze** con i filtri sulle colonne (la data è una data vera
+  e le ore h:mm sono una formula, = ore / 24) e il foglio **Totali per dipendente**, che somma
+  con le formule ore lavorate, ferie, malattia, permessi e ore contrattuali di ogni matricola:
+  correggendo una riga di Presenze i totali si aggiornano. Il foglio Presenze resta una tabella
+  semplice, senza righe di totale, perché è quello che si importa.
 - **Scarica CSV**: lo stesso contenuto in formato testo (punto e virgola, virgola decimale),
   che i programmi paghe importano di solito.
 
@@ -750,9 +805,12 @@ massime al giorno e le ore del mese.
 **Giorni e costi**: in testa tutti i dati del dipendente, poi una riga per ogni giorno da
 lunedì a venerdì con
 ore, progetti, fasce, assenze (ferie, malattia, permessi), festività, ore retribuite e
-**costo netto e lordo del giorno**. Ferie e malattia nei giorni lavorativi valgono le ore
-del contratto di quel giorno (ore settimanali / 5), i permessi la loro durata; le festività
-sono indicate senza costo.
+**paga e costo netto e lordo del giorno** (paga presa dal foglio **Paghe**, costo = ore
+retribuite × paga, totali come somme: vedi *Lavorare sugli Excel*). Ferie e malattia nei
+giorni lavorativi valgono le ore del contratto di quel giorno (ore settimanali / 5), i
+permessi la loro durata; le festività sono indicate senza costo. Nel **mese a calendario** le
+ore lavorate del riepilogo sono la somma della griglia, e paghe e costi del mese sono formule
+dallo stesso foglio Paghe.
 
 ![Estratto: giorni e costi](img/16-estratto-giorni-costi.png)
 

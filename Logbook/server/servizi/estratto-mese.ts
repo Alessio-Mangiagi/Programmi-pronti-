@@ -23,6 +23,11 @@ import { formattaOre } from '../../comune/orari';
 import { ETICHETTE_CONTRATTO } from '../../comune/schemi';
 import { stileIntestazione } from './excel';
 import { caricaDatiReport } from './report';
+import {
+  conFormula, dataExcel, dataFormula, durataExcel, FORMATO_DATA, FORMATO_EURO_SENZA_ZERO, FORMATO_ORE, nuovoLibro, pagheDelLibro, testoFormula,
+  type DipendenteConPaghe,
+} from './excel-formule';
+import { pagaDelMese, type PagaPeriodo } from '../../comune/paghe';
 
 export const schemaFiltriMese = z.object({
   mese: z.string().regex(RE_MESE, 'Mese non valido (da gennaio 2020, formato AAAA-MM)'),
@@ -32,7 +37,10 @@ export const schemaFiltriMese = z.object({
 type FiltriMese = z.output<typeof schemaFiltriMese>;
 
 /** Estratti di tutti i dipendenti scelti per il mese. */
-export async function caricaEstratti(prisma: PrismaClient, filtri: FiltriMese): Promise<EstrattoDipendente[]> {
+/** Estratto del mese con i periodi di paga del dipendente (foglio «Paghe» degli Excel, 30/11/2026). */
+export type EstrattoConPaghe = EstrattoDipendente & { paghe: PagaPeriodo[] };
+
+export async function caricaEstratti(prisma: PrismaClient, filtri: FiltriMese): Promise<EstrattoConPaghe[]> {
   const { da, a } = limitiMese(filtri.mese);
   const dati = await caricaDatiReport(prisma, { da, a, dipendenteIds: filtri.dipendenteIds, progettoIds: filtri.progettoIds });
   const festivita = new Map([...dati.festivita.values()].map((f) => [f.data, f.descrizione]));
@@ -42,21 +50,24 @@ export async function caricaEstratti(prisma: PrismaClient, filtri: FiltriMese): 
       { id: p.id, codice: p.codice, nome: p.nome, cliente: p.cliente, dataInizio: p.dataInizio, dataFine: p.dataFine, maxMinutiGiorno: p.maxMinutiGiorno, colore: p.colore },
     ]),
   );
-  return dati.dipendenti.map((d) =>
-    costruisciEstratto({
+  return dati.dipendenti.map((d) => ({
+    paghe: d.paghe,
+    ...costruisciEstratto({
       mese: filtri.mese,
       dipendente: {
         id: d.id, matricola: d.matricola, nome: d.nome, cognome: d.cognome, codiceFiscale: d.codiceFiscale, email: d.email,
         telefono: d.telefono, mansione: d.mansione, reparto: d.reparto, tipoContratto: ETICHETTE_CONTRATTO[d.tipoContratto],
         oreSettimanali: d.oreSettimanali, dataAssunzione: d.dataAssunzione, dataCessazione: d.dataCessazione,
-        costoOrarioNettoCent: d.costoOrarioNettoCent, costoOrarioLordoCent: d.costoOrarioLordoCent,
+        // paga del mese dell'estratto (periodi da mese a mese: vale per tutto il mese)
+        costoOrarioNettoCent: pagaDelMese(d.paghe, filtri.mese)?.nettoCent ?? null,
+        costoOrarioLordoCent: pagaDelMese(d.paghe, filtri.mese)?.lordoCent ?? null,
       },
       fasce: dati.fasce.filter((f) => f.dipendenteId === d.id),
       assenze: dati.assenze.filter((x) => x.dipendenteId === d.id),
       festivita,
       progetti,
     }),
-  );
+  }));
 }
 
 export const nomeMese = (mese: string) => {
@@ -64,10 +75,6 @@ export const nomeMese = (mese: string) => {
   return testo.charAt(0).toUpperCase() + testo.slice(1);
 };
 
-const FORMATO_ORE = '[h]:mm';
-const FORMATO_EURO = '#,##0.00 "€"';
-const durataExcel = (minuti: number) => minuti / 1440;
-const euro = (cent: number | null) => (cent == null ? null : cent / 100);
 const BLU = 'FF0C4577';
 const COLORI_GIORNO = { festivo: 'FFF3F4F6', FERIE: 'FFDBEAFE', MALATTIA: 'FFFEE2E2', PERMESSO: 'FFFEF3C7', fuori: 'FFE5E7EB' } as const;
 const bordoSottile = { style: 'thin' as const, color: { argb: 'FFD1D5DB' } };
@@ -118,10 +125,17 @@ function righeAnagrafica(e: EstrattoDipendente): [string, string][] {
   ];
 }
 
+/** Anagrafica per gli Excel: le paghe del mese diventano formule dal foglio «Paghe» (30/11/2026). */
+const anagraficaExcel = (e: EstrattoDipendente) => righeAnagrafica(e).filter(([etichetta]) => !etichetta.startsWith('Costo orario'));
+
+/** Paghe di tutti i dipendenti degli estratti, per il foglio «Paghe». */
+const pagheEstratti = (estratti: EstrattoConPaghe[]) =>
+  pagheDelLibro(estratti.map((e): DipendenteConPaghe => ({ matricola: e.dipendente.matricola, cognome: e.dipendente.cognome, nome: e.dipendente.nome, paghe: e.paghe })));
+
 /** Excel 1: mese a calendario con anagrafica a destra e progetti in basso. */
-export function creaExcelMeseCalendario(estratti: EstrattoDipendente[]): ExcelJS.Workbook {
-  const libro = new ExcelJS.Workbook();
-  libro.creator = 'Copilota';
+export function creaExcelMeseCalendario(estratti: EstrattoConPaghe[]): ExcelJS.Workbook {
+  const libro = nuovoLibro();
+  const paghe = pagheEstratti(estratti);
   for (const e of estratti) {
     const d = e.dipendente;
     const foglio = libro.addWorksheet(nomeFoglio(libro, `${d.cognome} ${d.nome}`), {
@@ -150,7 +164,10 @@ export function creaExcelMeseCalendario(estratti: EstrattoDipendente[]): ExcelJS
     const perData = new Map(e.giorni.map((g) => [g.data, g]));
     const lunedi = settimaneDelMese(e.mese);
     const settimane = lunedi.length;
+    // righe delle ore nella griglia (una per settimana): le somma la formula «Ore lavorate» qui a destra
+    const righeOre: string[] = [];
     for (let w = 0; w < settimane; w++) {
+      righeOre.push(`A${4 + w * 3 + 1}:E${4 + w * 3 + 1}`);
       const base = 4 + w * 3;
       foglio.getRow(base + 2).height = 32;
       for (let c = 0; c < 5; c++) {
@@ -189,21 +206,41 @@ export function creaExcelMeseCalendario(estratti: EstrattoDipendente[]): ExcelJS
       if (formato) v.numFmt = formato;
       r++;
     };
-    for (const [etichetta, valore] of righeAnagrafica(e).slice(1)) scriviDestra(etichetta, valore);
+    for (const [etichetta, valore] of anagraficaExcel(e).slice(1)) scriviDestra(etichetta, valore);
     r++;
     foglio.getCell(r, 7).value = 'Riepilogo del mese';
     foglio.getCell(r, 7).font = { bold: true, color: { argb: BLU } };
     r++;
     const t = e.totali;
-    scriviDestra('Ore lavorate', durataExcel(t.minutiLavorati), FORMATO_ORE);
+    // Ore lavorate = somma della griglia (+ le eventuali ore di sabato e domenica, che la griglia non mostra)
+    const minutiGriglia = e.giorni.reduce((somma, g) => somma + g.minutiLavorati, 0);
+    const minutiWeekend = t.minutiLavorati - minutiGriglia;
+    const rOre = r;
+    scriviDestra('Ore lavorate', null);
+    conFormula(foglio.getCell(rOre, 8), `SUM(${righeOre.join(',')})${minutiWeekend ? `+${durataExcel(minutiWeekend)}` : ''}`, durataExcel(t.minutiLavorati), FORMATO_ORE);
+    if (minutiWeekend) scriviDestra('  di cui sabato e domenica', durataExcel(minutiWeekend), FORMATO_ORE);
     scriviDestra('Ore attese (contratto)', durataExcel(t.minutiAttesi), FORMATO_ORE);
     scriviDestra('Giorni con ore', t.giorniConOre);
     scriviDestra('Giorni lavorativi', t.giorniLavorativi);
     scriviDestra('Ferie (giorni)', t.giorniFerie);
     scriviDestra('Malattia (giorni)', t.giorniMalattia);
     scriviDestra('Permessi (ore)', durataExcel(t.minutiPermessi), FORMATO_ORE);
-    scriviDestra('Costo netto del mese', euro(t.costoNettoCent), FORMATO_EURO);
-    scriviDestra('Costo lordo del mese', euro(t.costoLordoCent), FORMATO_EURO);
+    // Costi: ore retribuite × paga del mese presa dal foglio «Paghe» (cambiandola lì si ricalcolano)
+    const matricola = testoFormula(d.matricola);
+    const primo = `${e.mese}-01`;
+    const rRetribuite = r;
+    scriviDestra('Ore retribuite', durataExcel(t.minutiRetribuiti), FORMATO_ORE);
+    const rNetta = r;
+    scriviDestra('Paga oraria netta del mese', null);
+    conFormula(foglio.getCell(rNetta, 8), paghe.formula('netta', matricola, dataFormula(primo)), paghe.risultato('netta', d.matricola, primo), FORMATO_EURO_SENZA_ZERO);
+    const rLorda = r;
+    scriviDestra('Paga oraria lorda del mese', null);
+    conFormula(foglio.getCell(rLorda, 8), paghe.formula('lorda', matricola, dataFormula(primo)), paghe.risultato('lorda', d.matricola, primo), FORMATO_EURO_SENZA_ZERO);
+    for (const [etichetta, rPaga, tipo] of [['Costo netto del mese', rNetta, 'netta'], ['Costo lordo del mese', rLorda, 'lorda']] as const) {
+      const rCosto = r;
+      scriviDestra(etichetta, null);
+      conFormula(foglio.getCell(rCosto, 8), `H${rRetribuite}*24*H${rPaga}`, (t.minutiRetribuiti / 60) * paghe.risultato(tipo, d.matricola, primo), FORMATO_EURO_SENZA_ZERO);
+    }
 
     // In basso: descrizione dei progetti lavorati nel mese
     let rp = Math.max(4 + settimane * 3 + 1, r + 1);
@@ -222,6 +259,15 @@ export function creaExcelMeseCalendario(estratti: EstrattoDipendente[]): ExcelJS
       if (p.maxMinutiGiorno != null) riga.getCell(4).numFmt = FORMATO_ORE;
       riga.getCell(5).numFmt = FORMATO_ORE;
     }
+    if (e.progetti.length) {
+      // totale delle ore dei progetti: somma della colonna
+      const primaRiga = rp - e.progetti.length + 1;
+      rp++;
+      const totale = foglio.getRow(rp);
+      totale.getCell(1).value = 'TOTALE';
+      totale.font = { bold: true };
+      conFormula(totale.getCell(5), `SUM(E${primaRiga}:E${rp - 1})`, durataExcel(e.progetti.reduce((somma, x) => somma + x.minuti, 0)), FORMATO_ORE);
+    }
     if (!e.progetti.length) foglio.getCell(rp + 1, 1).value = 'Nessuna ora registrata nel mese';
     // Legenda dei colori
     rp += 2;
@@ -234,22 +280,27 @@ export function creaExcelMeseCalendario(estratti: EstrattoDipendente[]): ExcelJS
     });
   }
   if (!estratti.length) libro.addWorksheet('Nessun dato').addRow(['Nessun dipendente nel mese con i filtri scelti']);
+  else paghe.scrivi(libro);
   return libro;
 }
 
 /** Excel 2: giorni in verticale con ore, assenze e costo del giorno. */
-export function creaExcelMeseGiorni(estratti: EstrattoDipendente[]): ExcelJS.Workbook {
-  const libro = new ExcelJS.Workbook();
-  libro.creator = 'Copilota';
+export function creaExcelMeseGiorni(estratti: EstrattoConPaghe[]): ExcelJS.Workbook {
+  const libro = nuovoLibro();
+  const paghe = pagheEstratti(estratti);
   for (const e of estratti) {
     const d = e.dipendente;
+    const matricola = testoFormula(d.matricola);
     const foglio = libro.addWorksheet(nomeFoglio(libro, `${d.cognome} ${d.nome}`), {
       pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, paperSize: 9 },
     });
-    foglio.columns = [{ width: 12 }, { width: 11 }, { width: 10 }, { width: 26 }, { width: 26 }, { width: 16 }, { width: 22 }, { width: 11 }, { width: 13 }, { width: 13 }];
+    foglio.columns = [
+      { width: 12 }, { width: 11 }, { width: 10 }, { width: 26 }, { width: 26 }, { width: 16 }, { width: 22 }, { width: 11 },
+      { width: 12 }, { width: 12 }, { width: 13 }, { width: 13 },
+    ];
     foglio.addRow([`Giorni e costi — ${nomeMese(e.mese)}`]).font = { bold: true, size: 14, color: { argb: BLU } };
     // Anagrafica su due colonne di coppie etichetta/valore (A-B e D-E) per restare compatta.
-    const anagrafica = righeAnagrafica(e);
+    const anagrafica = anagraficaExcel(e);
     const meta = Math.ceil(anagrafica.length / 2);
     for (let i = 0; i < meta; i++) {
       const [e1, v1] = anagrafica[i];
@@ -259,14 +310,28 @@ export function creaExcelMeseGiorni(estratti: EstrattoDipendente[]): ExcelJS.Wor
       riga.getCell(4).font = { bold: true };
     }
     foglio.addRow([]);
-    const intestazione = foglio.addRow(['Data', 'Giorno', 'Ore lavorate', 'Progetti', 'Fasce', 'Assenza', 'Festività', 'Ore retribuite', 'Costo netto', 'Costo lordo']);
+    const intestazione = foglio.addRow([
+      'Data', 'Giorno', 'Ore lavorate', 'Progetti', 'Fasce', 'Assenza', 'Festività', 'Ore retribuite', 'Paga netta €/h', 'Paga lorda €/h', 'Costo netto', 'Costo lordo',
+    ]);
     stileIntestazione(intestazione);
     foglio.views = [{ state: 'frozen', ySplit: intestazione.number }];
 
+    /** Paghe e costi di una riga: paga dal foglio «Paghe» per il giorno, costo = ore retribuite × paga. */
+    const costi = (riga: ExcelJS.Row, giornoFormula: string, giornoIso: string, minutiRetribuiti: number) => {
+      const n = riga.number;
+      for (const [cPaga, cCosto, tipo] of [[9, 11, 'netta'], [10, 12, 'lorda']] as const) {
+        const paga = paghe.risultato(tipo, d.matricola, giornoIso);
+        conFormula(riga.getCell(cPaga), paghe.formula(tipo, matricola, giornoFormula), paga, FORMATO_EURO_SENZA_ZERO);
+        const colPaga = cPaga === 9 ? 'I' : 'J';
+        conFormula(riga.getCell(cCosto), `H${n}*24*${colPaga}${n}`, (minutiRetribuiti / 60) * paga, FORMATO_EURO_SENZA_ZERO);
+      }
+    };
+
+    const primaRiga = intestazione.number + 1;
     for (const g of e.giorni) {
       const assenza = g.assenze.map((x) => (x.tipo === 'PERMESSO' ? `Permesso ${formattaOre(x.minuti)}` : x.tipo === 'FERIE' ? 'Ferie' : 'Malattia')).join(', ');
       const riga = foglio.addRow([
-        formattaData(g.data),
+        dataExcel(g.data),
         ETICHETTE_GIORNI[g.giornoSettimana],
         g.minutiLavorati ? durataExcel(g.minutiLavorati) : null,
         g.progetti.map((p) => `${p.codice} ${formattaOre(p.minuti)}`).join(', '),
@@ -274,21 +339,34 @@ export function creaExcelMeseGiorni(estratti: EstrattoDipendente[]): ExcelJS.Wor
         g.fuoriRapporto ? 'Fuori rapporto' : assenza,
         g.festivita ?? '',
         g.minutiRetribuiti ? durataExcel(g.minutiRetribuiti) : null,
-        g.minutiRetribuiti ? euro(g.costoNettoCent) : null,
-        g.minutiRetribuiti ? euro(g.costoLordoCent) : null,
       ]);
+      riga.getCell(1).numFmt = FORMATO_DATA;
       for (const c of [3, 8]) riga.getCell(c).numFmt = FORMATO_ORE;
-      for (const c of [9, 10]) riga.getCell(c).numFmt = FORMATO_EURO;
+      costi(riga, `A${riga.number}`, g.data, g.minutiRetribuiti);
       const colore = coloreGiorno(g);
       if (colore) riga.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: colore } };
     }
 
+    // Sabato e domenica non sono in elenco (Giorno 25), ma le loro ore entrano nei totali: una riga sola.
     const t = e.totali;
-    const totale = foglio.addRow(['TOTALE', '', durataExcel(t.minutiLavorati), '', '', '', '', durataExcel(t.minutiRetribuiti), euro(t.costoNettoCent), euro(t.costoLordoCent)]);
+    const weekendLavorati = t.minutiLavorati - e.giorni.reduce((somma, g) => somma + g.minutiLavorati, 0);
+    const weekendRetribuiti = t.minutiRetribuiti - e.giorni.reduce((somma, g) => somma + g.minutiRetribuiti, 0);
+    if (weekendLavorati || weekendRetribuiti) {
+      const riga = foglio.addRow(['', 'Sab. e dom.', weekendLavorati ? durataExcel(weekendLavorati) : null, 'Ore di sabato e domenica (non in elenco)', '', '', '', weekendRetribuiti ? durataExcel(weekendRetribuiti) : null]);
+      for (const c of [3, 8]) riga.getCell(c).numFmt = FORMATO_ORE;
+      costi(riga, dataFormula(`${e.mese}-01`), `${e.mese}-01`, weekendRetribuiti);
+    }
+    const ultimaRiga = foglio.rowCount;
+
+    const totale = foglio.addRow(['TOTALE']);
     totale.font = { bold: true };
-    for (const c of [3, 8]) totale.getCell(c).numFmt = FORMATO_ORE;
-    for (const c of [9, 10]) totale.getCell(c).numFmt = FORMATO_EURO;
-    for (let c = 1; c <= 10; c++) totale.getCell(c).border = { top: { style: 'thin' }, bottom: { style: 'double' } };
+    const somma = (col: string, risultato: number, formato: string) => conFormula(totale.getCell(col), `SUM(${col}${primaRiga}:${col}${ultimaRiga})`, risultato, formato);
+    somma('C', durataExcel(t.minutiLavorati), FORMATO_ORE);
+    somma('H', durataExcel(t.minutiRetribuiti), FORMATO_ORE);
+    const primoGiorno = `${e.mese}-01`;
+    somma('K', (t.minutiRetribuiti / 60) * paghe.risultato('netta', d.matricola, primoGiorno), FORMATO_EURO_SENZA_ZERO);
+    somma('L', (t.minutiRetribuiti / 60) * paghe.risultato('lorda', d.matricola, primoGiorno), FORMATO_EURO_SENZA_ZERO);
+    for (let c = 1; c <= 12; c++) totale.getCell(c).border = { top: { style: 'thin' }, bottom: { style: 'double' } };
     foglio.addRow([]);
     const riepilogo: [string, number, boolean][] = [
       ['Ore attese (contratto)', durataExcel(t.minutiAttesi), true],
@@ -304,12 +382,11 @@ export function creaExcelMeseGiorni(estratti: EstrattoDipendente[]): ExcelJS.Wor
       if (ore) riga.getCell(3).numFmt = FORMATO_ORE;
     }
     foglio.addRow([]);
-    foglio.addRow(['Costo del giorno = (ore lavorate + ferie/malattia nei giorni lavorativi a ore del contratto + permessi) × costo orario. Festività indicate senza costo.']).font = {
-      italic: true,
-      size: 8,
-      color: { argb: 'FF6B7280' },
-    };
+    foglio.addRow([
+      'Ore retribuite = ore lavorate + ferie/malattia nei giorni lavorativi a ore del contratto + permessi. Costo = ore retribuite × paga oraria del foglio «Paghe»: cambiando lì la paga, il file si ricalcola. Festività senza costo.',
+    ]).font = { italic: true, size: 8, color: { argb: 'FF6B7280' } };
   }
   if (!estratti.length) libro.addWorksheet('Nessun dato').addRow(['Nessun dipendente nel mese con i filtri scelti']);
+  else paghe.scrivi(libro);
   return libro;
 }

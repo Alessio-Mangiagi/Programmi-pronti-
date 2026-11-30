@@ -83,6 +83,13 @@ try {
     console.log('[logbook] database pronto.');
   }
 
+  // 30/11/2026: la paga oraria unica di prima diventa il primo periodo (dal mese di assunzione, senza
+  // fine) per chi non ha ancora periodi. Qui e non nella migrazione SQL: su PostgreSQL (Vercel) le
+  // migrazioni non girano. La seconda volta non trova niente da fare (server/servizi/paghe.ts).
+  const { assicuraPagheDaCostoUnico } = await import('../server/servizi/paghe');
+  const pagheCreate = await assicuraPagheDaCostoUnico(prisma);
+  if (pagheCreate) console.log(`[logbook] paga oraria per periodo: ${pagheCreate} dipendenti passati dalla paga unica al primo periodo.`);
+
   // Senza nessun amministratore nessuno potrebbe creare account: se manca se ne crea uno con
   // la password di LOGBOOK_ADMIN_PASSWORD o quella di prova. Dal Giorno 24 (risposta 1a)
   // Copilota obbliga a cambiarla al primo accesso (server/auth/password-provvisorie.ts).

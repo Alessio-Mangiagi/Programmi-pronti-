@@ -13,6 +13,7 @@
  *    (richiediAdmin) o per dipendente (dipendenteAmmesso).
  */
 import express from 'express';
+import { normalizzaPercorso } from '../comune/percorso';
 import type { PrismaClient } from '../generated/prisma/client';
 import { oggiItalia } from '../comune/date';
 import { gestoreErrori } from './errori';
@@ -32,7 +33,7 @@ import { rotteFile } from './rotte/file';
 import { rotteImpostazioni } from './rotte/impostazioni';
 import { rotteDocumentiProgetto, rotteNoteProgetto } from './rotte/documentazione-progetto';
 import { rotteSegnalazioni } from './rotte/segnalazioni';
-import { proprietarioDaAmbiente, rotteProprietario, type ConfigProprietario } from './rotte/proprietario';
+import { proprietariDi, proprietarioDaAmbiente, rotteProprietario, type ConfigProprietario } from './rotte/proprietario';
 import { cartellaDocumentiPredefinita } from './servizi/archivio-file';
 import { creaAvvisi, indirizzoDaAmbiente } from './servizi/avvisi';
 import { invioDaAmbiente, type InviaEmail } from './servizi/email';
@@ -71,6 +72,8 @@ export type OpzioniApp = {
   limitatoreSuDatabase?: boolean;
   /** Cartella delle copie di sicurezza (i test ne passano una temporanea). */
   cartellaBackup?: string;
+  /** Percorso sotto cui vive Copilota, es. "/copilota" (default: LOGBOOK_PERCORSO; vuoto = radice). */
+  percorso?: string;
 };
 
 export function creaApp(prisma: PrismaClient, opzioni: OpzioniApp = {}) {
@@ -79,6 +82,30 @@ export function creaApp(prisma: PrismaClient, opzioni: OpzioniApp = {}) {
   const cartellaDocumenti = opzioni.cartellaDocumenti ?? cartellaDocumentiPredefinita();
   const app = express();
   app.disable('x-powered-by');
+  // Copilota aperto per nome (27/11/2026): con LOGBOOK_PERCORSO=/copilota l'indirizzo è
+  // http://<nome del PC>/copilota. Qui, prima di tutto il resto, il prefisso viene TOLTO
+  // dall'indirizzo della richiesta: rotte, file statici e API restano scritti come alla
+  // radice e non sanno nulla del percorso. La pagina compilata punta già agli indirizzi col
+  // prefisso (base di vite.config.ts) e il browser li aggiunge alle API (src/percorso.ts).
+  // Chi arriva senza prefisso su una pagina (vecchio segnalibro, icona del desktop, card del
+  // Portale su http://127.0.0.1:5210) viene mandato a quella col prefisso: senza, il router
+  // del browser non riconoscerebbe l'indirizzo. Le API e i file (indirizzi con estensione)
+  // rispondono anche senza prefisso: servono ai controlli di avvio (/api/salute).
+  const percorso = normalizzaPercorso(opzioni.percorso ?? process.env.LOGBOOK_PERCORSO);
+  if (percorso) {
+    app.use((req, res, next) => {
+      if (req.url === percorso || req.url.startsWith(`${percorso}/`) || req.url.startsWith(`${percorso}?`)) {
+        const resto = req.url.slice(percorso.length);
+        req.url = resto.startsWith('/') ? resto : `/${resto}`;
+        return next();
+      }
+      const soloPercorso = req.path;
+      const pagina = (req.method === 'GET' || req.method === 'HEAD') && soloPercorso !== '/api' && !soloPercorso.startsWith('/api/') && !/\.[A-Za-z0-9]+$/.test(soloPercorso);
+      // Solo indirizzi che cominciano con una barra sola: "//altro.sito" in Location sarebbe un salto a un altro sito.
+      if (pagina && !req.url.startsWith('//')) return res.redirect(302, `${percorso}${req.url}`);
+      next();
+    });
+  }
   // Intestazioni di sicurezza su ogni risposta (verifica del Giorno 23): niente indirizzo
   // della pagina mandato ad altri siti, niente "indovinare" il tipo dei file.
   app.use((_req, res, next) => {
@@ -155,7 +182,8 @@ export function creaApp(prisma: PrismaClient, opzioni: OpzioniApp = {}) {
   // Da qui in poi serve il login, e una password non provvisoria (Giorno 24, risposta 1a).
   api.use(richiediLogin);
   api.use(richiediPasswordCambiata);
-  api.use('/dipendenti', rotteDipendenti(prisma, proprietario.username));
+  // tutti i proprietari (LOGBOOK_PROPRIETARIO può essere un elenco dal 30/11/2026)
+  api.use('/dipendenti', rotteDipendenti(prisma, proprietariDi(proprietario).map((p) => p.username), oggi));
   api.use('/progetti', rotteProgetti(prisma, avvisi));
   api.use('/registrazioni', rotteRegistrazioni(prisma, oggi));
   api.use('/calendario', rotteCalendario(prisma));

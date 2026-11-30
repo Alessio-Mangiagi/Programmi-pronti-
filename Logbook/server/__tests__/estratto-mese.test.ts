@@ -10,6 +10,7 @@ import type { EstrattoDipendente } from '../../comune/estratto-mese';
 import { CREDENZIALI_DEMO, semina } from '../../prisma/seed';
 import { avviaServer, OGGI_PROVA, type ClientProva } from './client-prova';
 import { creaDbProva, type DbProva } from './db-prova';
+import { formulaDi, normalizza } from './excel-prova';
 
 let db: DbProva;
 let server: Awaited<ReturnType<typeof avviaServer>>;
@@ -82,17 +83,17 @@ describe('dati dell\'estratto', () => {
 });
 
 describe('Excel', () => {
-  const scarica = async (percorso: string) => {
+  const scarica = async (percorso: string, grezzo = false) => {
     const r = await admin.chiama('POST', percorso, { mese: '2026-10' });
     expect(r.stato).toBe(200);
     const libro = new ExcelJS.Workbook();
     await libro.xlsx.load(r.corpo);
-    return libro;
+    return grezzo ? libro : normalizza(libro);
   };
 
   it('mese a calendario: griglia a sinistra, anagrafica a destra, progetti in basso', async () => {
     const libro = await scarica('/api/esporta/mese/calendario');
-    expect(libro.worksheets).toHaveLength(5);
+    expect(libro.worksheets).toHaveLength(6); // 5 dipendenti + «Paghe» (30/11/2026)
     const foglio = libro.getWorksheet('Rossi Mario')!;
     expect(foglio.getCell('A1').value).toBe('Ore di Ottobre 2026');
     // Griglia da lunedì a venerdì (Giorno 25): A3-E3, niente sabato e domenica
@@ -100,7 +101,7 @@ describe('Excel', () => {
     // Anagrafica a destra (colonne G-H)
     const etichette: string[] = [];
     foglio.getColumn(7).eachCell((c) => etichette.push(String(c.value)));
-    expect(etichette).toEqual(expect.arrayContaining(['Matricola', 'Codice fiscale', 'Costo orario lordo', 'Ore lavorate']));
+    expect(etichette).toEqual(expect.arrayContaining(['Matricola', 'Codice fiscale', 'Paga oraria lorda del mese', 'Ore lavorate', 'Costo lordo del mese']));
     // Ore della griglia = totale del mese
     let somma = 0;
     for (let r = 5; r < 4 + 6 * 3; r += 3) for (let c = 1; c <= 5; c++) if (foglio.getCell(r, c).value != null) somma += minuti(foglio.getCell(r, c).value);
@@ -123,7 +124,28 @@ describe('Excel', () => {
     });
     expect(righeGiorno).toBe(22); // solo lunedì-venerdì (Giorno 25)
     expect(minuti(totale!.getCell(3).value)).toBe(rossi.totali.minutiLavorati);
-    expect(totale!.getCell(10).value).toBeCloseTo(rossi.totali.costoLordoCent! / 100, 2);
-    expect(totale!.getCell(9).value).toBeCloseTo(rossi.totali.costoNettoCent! / 100, 2);
+    // 30/11/2026: colonne Paga netta e Paga lorda prima dei costi (costi in K e L)
+    expect(totale!.getCell(12).value).toBeCloseTo(rossi.totali.costoLordoCent! / 100, 2);
+    expect(totale!.getCell(11).value).toBeCloseTo(rossi.totali.costoNettoCent! / 100, 2);
+  });
+
+  it('formule: paga del giorno dal foglio «Paghe», costo = ore retribuite × paga, totali somme', async () => {
+    const libro = await scarica('/api/esporta/mese/giorni', true);
+    const foglio = libro.getWorksheet('Rossi Mario')!;
+    let giorno: ExcelJS.Row | undefined;
+    let totale: ExcelJS.Row | undefined;
+    foglio.eachRow((r) => {
+      if (!giorno && r.getCell(1).value instanceof Date) giorno = r;
+      if (r.getCell(1).value === 'TOTALE') totale = r;
+    });
+    const n = giorno!.number;
+    expect(formulaDi(giorno!.getCell(10))).toMatch(new RegExp(`^SUMPRODUCT\\(\\(Paghe!\\$A\\$2:\\$A\\$\\d+="IND-0001"\\)\\*\\(Paghe!\\$C\\$2:\\$C\\$\\d+<=A${n}\\)`));
+    expect(formulaDi(giorno!.getCell(12))).toBe(`H${n}*24*J${n}`);
+    expect(formulaDi(totale!.getCell(12))).toMatch(/^SUM\(L\d+:L\d+\)$/);
+    const calendario = await scarica('/api/esporta/mese/calendario', true);
+    const etichette = new Map<string, string>();
+    calendario.getWorksheet('Rossi Mario')!.getColumn(7).eachCell((c) => etichette.set(String(c.value), formulaDi(c.worksheet.getCell(c.row, 8))));
+    expect(etichette.get('Ore lavorate')).toMatch(/^SUM\(A5:E5,A8:E8/);
+    expect(etichette.get('Costo lordo del mese')).toMatch(/^H\d+\*24\*H\d+$/);
   });
 });

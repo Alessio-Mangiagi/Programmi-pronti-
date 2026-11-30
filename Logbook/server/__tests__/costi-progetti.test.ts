@@ -40,9 +40,14 @@ describe('API /api/costi-progetti', () => {
     const rossi = await db.prisma.dipendente.findFirstOrThrow({ where: { cognome: 'Rossi' } });
     const esposito = await db.prisma.dipendente.findFirstOrThrow({ where: { cognome: 'Esposito' } });
     const russo = await db.prisma.dipendente.findFirstOrThrow({ where: { cognome: 'Russo' } });
-    await db.prisma.dipendente.update({ where: { id: rossi.id }, data: { costoOrarioLordoCent: 3000, costoOrarioNettoCent: 2000 } });
-    await db.prisma.dipendente.update({ where: { id: esposito.id }, data: { costoOrarioLordoCent: 2400, costoOrarioNettoCent: 1500 } });
-    await db.prisma.dipendente.update({ where: { id: russo.id }, data: { costoOrarioLordoCent: null, costoOrarioNettoCent: null } });
+    // paghe per periodo (30/11/2026): un periodo aperto ciascuno, Russo senza paga
+    const paga = async (dipendenteId: number, lordoCent: number | null, nettoCent: number | null) => {
+      await db.prisma.pagaOraria.deleteMany({ where: { dipendenteId } });
+      if (lordoCent != null) await db.prisma.pagaOraria.create({ data: { dipendenteId, dalMese: '2020-01', alMese: null, lordoCent, nettoCent } });
+    };
+    await paga(rossi.id, 3000, 2000);
+    await paga(esposito.id, 2400, 1500);
+    await paga(russo.id, null, null);
     const p = await db.prisma.progetto.create({ data: { codice: 'PRG-COSTI', nome: 'Prova dei costi', dataInizio: '2026-09-01' } });
     await db.prisma.assegnazioneProgetto.create({ data: { progettoId: p.id, dipendenteId: rossi.id } });
     const fascia = (dipendenteId: number, data: string, oraInizio: string, oraFine: string) => ({ progettoId: p.id, dipendenteId, data, oraInizio, oraFine });
@@ -67,9 +72,9 @@ describe('API /api/costi-progetti', () => {
     const d = (await admin.chiama('GET', `/api/costi-progetti/${p.id}`)).corpo;
     expect(d).toMatchObject({ codice: 'PRG-COSTI', minuti: 810, costoLordoCent: 29100, costoNettoCent: 19000, senzaCosto: 1, percentualeCosto: 29.1, percentualeOre: 67.5 });
     expect(d.perDipendente).toEqual([
-      { dipendenteId: esposito.id, nome: 'Esposito Luca', minuti: 240, costoOrarioLordoCent: 2400, costoLordoCent: 9600 },
-      { dipendenteId: rossi.id, nome: 'Rossi Mario', minuti: 390, costoOrarioLordoCent: 3000, costoLordoCent: 19500 },
-      { dipendenteId: russo.id, nome: 'Russo Giuseppe', minuti: 180, costoOrarioLordoCent: null, costoLordoCent: null },
+      { dipendenteId: esposito.id, nome: 'Esposito Luca', minuti: 240, costoOrarioLordoCent: 2400, costoOrarioVaria: false, costoLordoCent: 9600 },
+      { dipendenteId: rossi.id, nome: 'Rossi Mario', minuti: 390, costoOrarioLordoCent: 3000, costoOrarioVaria: false, costoLordoCent: 19500 },
+      { dipendenteId: russo.id, nome: 'Russo Giuseppe', minuti: 180, costoOrarioLordoCent: null, costoOrarioVaria: false, costoLordoCent: null },
     ]);
     expect(d.perMese).toEqual([
       { mese: '2026-09', minuti: 240, costoLordoCent: 12000 },

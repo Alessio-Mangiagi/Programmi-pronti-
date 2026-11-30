@@ -12,6 +12,7 @@ import { z } from 'zod';
 import { validaCodiceFiscale } from './codiceFiscale';
 import { DATA_MINIMA, isDataValida, MESSAGGIO_DATA_MINIMA } from './date';
 import { normalizzaMatricola } from './matricola';
+import { schemaPaghe } from './paghe';
 
 /** Testo facoltativo: spazi tolti, "" o assente → null. */
 export const testoFacoltativo = (max: number) =>
@@ -48,12 +49,6 @@ const dataFacoltativa = (etichetta: string) =>
       .refine((d) => d >= DATA_MINIMA, `${etichetta}: ${MESSAGGIO_DATA_MINIMA.toLowerCase()}`)
       .nullable(),
   );
-
-/** Importo in centesimi facoltativo, non negativo. */
-const centesimiFacoltativi = z.preprocess(
-  (v) => (v === '' || v === undefined ? null : v),
-  z.number().int('Importo non valido').min(0, "L'importo non può essere negativo").max(100_000, 'Importo troppo alto').nullable(),
-);
 
 export const TIPI_CONTRATTO = ['INDETERMINATO', 'DETERMINATO', 'APPRENDISTATO', 'SOMMINISTRAZIONE', 'COLLABORAZIONE', 'TIROCINIO'] as const;
 export const ETICHETTE_CONTRATTO: Record<(typeof TIPI_CONTRATTO)[number], string> = {
@@ -92,8 +87,10 @@ export const schemaDipendente = z
       .number({ error: 'Ore settimanali: numero non valido' })
       .min(1, 'Ore settimanali: almeno 1')
       .max(60, 'Ore settimanali: massimo 60'),
-    costoOrarioNettoCent: centesimiFacoltativi,
-    costoOrarioLordoCent: centesimiFacoltativi,
+    // Paghe orarie per periodo (30/11/2026, comune/paghe.ts): sostituiscono il costo orario unico.
+    // Assente = non toccare i periodi salvati (es. chi aggiorna solo l'anagrafica); [] = nessuna paga.
+    // I campi costoOrario*Cent del database diventano la copia della paga in corso (li scrive il server).
+    paghe: schemaPaghe.optional(),
     stato: z.enum(['ATTIVO', 'CESSATO']).default('ATTIVO'),
   })
   .superRefine((d, ctx) => {
@@ -102,9 +99,6 @@ export const schemaDipendente = z
     }
     if (d.stato === 'CESSATO' && !d.dataCessazione) {
       ctx.addIssue({ code: 'custom', path: ['dataCessazione'], message: 'Indica la data di cessazione' });
-    }
-    if (d.costoOrarioNettoCent != null && d.costoOrarioLordoCent != null && d.costoOrarioLordoCent < d.costoOrarioNettoCent) {
-      ctx.addIssue({ code: 'custom', path: ['costoOrarioLordoCent'], message: 'Il costo lordo non può essere inferiore al netto' });
     }
     const matricola = normalizzaMatricola(d.matricola, d.tipoContratto);
     if ('errore' in matricola) ctx.addIssue({ code: 'custom', path: ['matricola'], message: matricola.errore });

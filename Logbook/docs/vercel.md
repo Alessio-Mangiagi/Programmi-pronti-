@@ -33,8 +33,8 @@ che dura né un server sempre acceso.
    |---|---|
    | `LOGBOOK_ADMIN_USERNAME` | nome utente del primo amministratore, es. `alessio` |
    | `LOGBOOK_ADMIN_PASSWORD` | la sua password: almeno 12 caratteri, lettere e numeri |
-   | `LOGBOOK_PROPRIETARIO` | lo stesso nome utente: è il proprietario |
-   | `LOGBOOK_PROPRIETARIO_EMAIL` | indirizzo che riceve i codici |
+   | `LOGBOOK_PROPRIETARIO` | lo stesso nome utente: è il proprietario (più proprietari: nomi separati da virgole) |
+   | `LOGBOOK_PROPRIETARIO_EMAIL` | indirizzo che riceve i codici (uno per proprietario, stesso ordine) |
    | `LOGBOOK_SMTP_HOST` | `smtps.aruba.it` |
    | `LOGBOOK_SMTP_PORT` | `465` |
    | `LOGBOOK_SMTP_SICUREZZA` | `ssl` |

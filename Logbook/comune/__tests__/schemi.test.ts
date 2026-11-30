@@ -16,8 +16,7 @@ const dipendenteValido = {
   dataAssunzione: '2026-01-07',
   tipoContratto: 'INDETERMINATO',
   oreSettimanali: '40',
-  costoOrarioNettoCent: 1200,
-  costoOrarioLordoCent: 2300,
+  paghe: [{ dalMese: '2026-01', alMese: null, lordoCent: 2300, nettoCent: 1200 }],
 };
 
 describe('schemaDipendente', () => {
@@ -52,10 +51,10 @@ describe('schemaDipendente', () => {
     expect(primaAssunzione.success).toBe(false);
   });
 
-  it('il costo lordo non può essere inferiore al netto', () => {
-    const r = schemaDipendente.safeParse({ ...dipendenteValido, costoOrarioNettoCent: 2000, costoOrarioLordoCent: 1500 });
+  it('la paga lorda di un periodo non può essere inferiore alla netta (30/11/2026: paghe per periodo)', () => {
+    const r = schemaDipendente.safeParse({ ...dipendenteValido, paghe: [{ dalMese: '2026-01', alMese: null, lordoCent: 1500, nettoCent: 2000 }] });
     expect(r.success).toBe(false);
-    if (!r.success) expect(erroriPerCampo(r.error).costoOrarioLordoCent).toBeDefined();
+    if (!r.success) expect(erroriPerCampo(r.error)['paghe.0.lordoCent']).toBeDefined();
   });
 
   it('rifiuta email non valide', () => {

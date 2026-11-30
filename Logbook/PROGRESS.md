@@ -1192,3 +1192,83 @@ Revisione in sola lettura di tutto il server fatta da un revisore indipendente; 
 - **Dati di esempio su Vercel** (`rotte/proprietario.ts`): gli account di esempio nascono spenti, perché la loro password è pubblica.
 - Verifiche: `sicurezza-2611.test.ts` (7 test che riproducono gli attacchi), 306 test passati, `npm audit` senza segnalazioni.
 - Non chiuso, per scelta: il limite di 30 tentativi per indirizzo resta nella memoria del processo, quindi su Vercel vale per singola istanza (restano i blocchi per account, che stanno nel database); un amministratore può far chiamare al server l'indirizzo di SkyTower che scrive nelle impostazioni (conta solo in rete locale, ed è una funzione riservata agli amministratori).
+
+### Email di chiusura progetto provata sul sito pubblico (27/11/2026)
+
+Chiude il "non provato sul sito pubblico" del Giorno 47. La chiusura l'ha fatta l'utente da amministratore (l'accesso chiede il codice via email, che arriva solo a lui); prima e dopo, controllo in sola lettura sul database del sito.
+
+- Prima: `PROVA-01` attivo, nessuna riga `avvisi.*` nelle impostazioni (quindi tutti gli avvisi accesi e HR = indirizzo del proprietario), una timbratura ancora da confermare sul progetto.
+- Trovato un errore nei dati di prova: l'email di Paolino Paperino finiva con `.conm`, quindi l'avviso al dipendente non sarebbe mai arrivato. Corretta dall'utente dalla scheda dipendente prima della chiusura.
+- L'utente ha anche inserito un preventivo della manodopera e una documentazione su `PROVA-01`, poi ha messo lo stato "Chiuso" (registro attività: "Progetto modificato", 27/11 ore 9:19).
+- Dopo: `PROVA-01` in stato `CHIUSO`; nei log della funzione su Vercel nessuna riga `[logbook] avviso … non inviato` (è quella che scrive `spedisci` in `server/servizi/avvisi.ts` quando la posta rifiuta).
+- Confermato dall'utente il 27/11: arrivate in casella tutte e due le email "Copilota: progetto PROVA-01 chiuso" (riepilogo a HR, avviso a Paolino Paperino). Gastone Paperone non ha email in anagrafica e non riceve nulla, come previsto.
+- Notato nei log, non urgente: su `POST /api/documenti-progetto` il driver `pg` avvisa "Calling client.query() when the client is already executing a query is deprecated" (sarà un errore in pg 9). Oggi funziona; da guardare prima di aggiornare `@prisma/adapter-pg` a una versione che porta pg 9.
+- Il piano gratuito di Vercel tiene i log della funzione per circa 30 minuti: le prove sul sito pubblico vanno controllate subito.
+- Ancora da togliere a prove finite, quando l'utente lo dice: `PROVA-01`, Gastone Paperone, nota spese di prova.
+
+### Copilota di questo PC aperto alla rete dell'ufficio e tunnel di prova (27/11/2026)
+
+Risposte dell'utente `1a+b 2b`: aprirlo ai PC e ai telefoni dell'ufficio, più un tunnel temporaneo per provarlo da fuori; niente avvio automatico all'accensione.
+
+- **Rete dell'ufficio (fatto, attivo).** Nel `.env` locale `LOGBOOK_API_HOST=0.0.0.0` (non `HOST`: il Portale lo passa alle app che avvia e avrebbe la precedenza). Regola del firewall di Windows "Copilota 5210 (rete locale)": TCP 5210 in entrata, solo dalla stessa sottorete (`LocalSubnet`), tutti i profili perché la rete dell'ufficio su questo PC risulta "Pubblica". Copilota riavviato con `avvia.vbs`; risponde su `http://192.168.101.176:5210` (indirizzo di oggi, dato dal router: può cambiare).
+- **Limiti senza HTTPS**: la password viaggia in chiaro sulla rete interna e il telefono non propone l'installazione sulla schermata.
+- **Tunnel di prova (pronto, da lanciare a mano).** `cloudflared` installato con winget; `tunnel-prova.bat` apre un tunnel veloce verso `127.0.0.1:5210` e mostra l'indirizzo `https://….trycloudflare.com`, che cambia a ogni avvio e vive finché la finestra resta aperta. Nessuna modifica al codice: cookie `Secure` e indirizzo del client arrivano già giusti dietro un proxy locale. Non ancora provato dal telefono.
+- **Attenzione ai dati.** Il database di questo PC è quello dimostrativo: 5 dipendenti di esempio con account attivi e la password provvisoria scritta nel README. Finché Copilota è raggiungibile da altri, chi la conosce entra come uno di loro (dati finti). Da spegnere o cambiare prima di metterci dati veri.
+- Per tornare al solo PC: togliere `LOGBOOK_API_HOST` dal `.env`, riavviare, cancellare la regola del firewall.
+
+### Installatore con rete dell'ufficio, firewall e tunnel di prova (27/11/2026)
+
+Richiesta dell'utente: "metti tutte le nuove istruzioni nell'installer". Quello fatto a mano la mattina su questo PC ora lo fa `InstallaLogbook.exe`.
+
+- `installa-logbook.py`: la domanda sulla rete scrive `LOGBOOK_API_HOST=0.0.0.0` (prima `HOST`, che il Portale sovrascrive). Passo 6 nuovo, solo se il `.env` apre alla rete: `apri_firewall` crea la regola "Copilota 5210 (rete locale)" (TCP, porta da `LOGBOOK_PORT`, `LocalSubnet`, tutti i profili) in un PowerShell elevato e non la ricrea se c'è; `installa_cloudflared` (a richiesta) lo installa con winget; il riepilogo finale mostra l'indirizzo di rete del PC (`indirizzo_di_rete`), i limiti senza HTTPS, come tornare indietro e come usare `tunnel-prova.bat`.
+- Opzioni nuove: `--rete` (senza domande; su un `.env` già presente aggiunge solo quella riga) e `--tunnel`.
+- `.env.example`: spiegato `LOGBOOK_API_HOST` rispetto a `HOST`. README: passo 3 dell'installazione fuori dalla suite.
+- Verifiche: prova a vuoto dal sorgente e dall'exe ricompilato (`--dry-run --si --rete --tunnel`); su una copia in scratchpad `.env` nuovo con la riga giusta, `.env` già presente a cui viene aggiunta solo quella, porta letta dal `.env`; su questo PC `apri_firewall` riconosce la regola già presente e `installa_cloudflared` lo trova installato.
+- NON provato: la creazione vera della regola dall'installatore (qui c'era già, creata a mano con lo stesso comando) e l'installazione di cloudflared da zero; servirebbe un PC pulito.
+- Non toccato: `installa-suite.py`. Nella suite l'indirizzo di ascolto lo decide il Portale e le porte le apre `firewall-suite.ps1`.
+- `InstallaLogbook.exe` ricompilato il 27/11 (PyInstaller 6.22, fuori dal repository come sempre).
+
+### Test di carico della versione su PC (27/11/2026)
+
+Richiesta dell'utente: "verificare quanti utenti in simultanea può supportare e fare un test di carico". Fatto su una copia del database (porta 5299, posta spenta), 300 dipendenti e sei mesi di ore. Numeri, metodo e come rifarla in `docs/test-di-carico.md`; programmi in `scripts/carico/` (`semina.cjs`, `carico.mjs`).
+
+- **Regge fino a 600 utenti insieme** in uso normale (pagine entro 375 ms, zero errori); a 1000 le pagine passano i 4 secondi e il 7% delle richieste è rifiutato. Il server non cade.
+- Tetto: circa 295 richieste al secondo (un core solo), 65 login al secondo, 70 scritture al secondo. 300 timbrature nello stesso istante: 4,3 secondi, nessuna persa.
+- Trovato: più di 30 login nello stesso istante dallo stesso indirizzo vengono respinti con 429 anche a password giusta (`registraIndirizzo` in `server/rotte/auth.ts` conta prima e scala dopo). In rete locale non capita; da internet, dietro un solo router, sì.
+- Trovato: un Excel di HR ferma tutti per la sua durata (0,5 s un mese, 1,5 s tre mesi con 300 dipendenti).
+- Non toccato il codice: i quattro limiti non pesano alle dimensioni attese. Migliorie possibili scritte in fondo al documento (WAL, contare solo i login falliti, Excel fuori dal filo principale).
+
+### Icona sul desktop che apre Copilota come un programma, e account del proprietario in locale (27/11/2026)
+
+Richieste dell'utente: "vorrei che il programma potesse essere chiamato via nome e non via porta… o tramite tasto a schermo come programma tradizionale" e "le mie credenziali devono essere alessio_mangiagi".
+
+- **`apri-copilota.vbs`** (nuovo): controlla `/api/salute`; se Copilota è spento lancia `avvia.bat` nascosto e aspetta fino a tre minuti; poi apre Copilota in una finestra propria (Edge o Chrome con `--app=`, altrimenti il browser predefinito). La porta la legge dal `.env`.
+- **`public/favicon.ico`** (nuovo, 16–256 px dal logo `icona-512.png`): l'installatore lo cercava già per l'icona del collegamento ma il file non esisteva.
+- **`installa-logbook.py`**: `crea_collegamento` punta a `wscript.exe apri-copilota.vbs` (ripiega su `avvia.bat` se il file manca). `InstallaLogbook.exe` ricompilato.
+- Provato su questo PC: icona "Copilota" creata sul desktop; con Copilota acceso il launcher apre la finestra "Copilota - ore e presenze" in Edge. NON provato il ramo "Copilota spento" (avvio nascosto e attesa).
+- **Per nome invece che per porta, dagli altri PC**: oggi funziona già `http://ws-sviluppoia:5210` (nome di questo PC) dai PC Windows della rete. Per togliere anche la porta e avere un nome come `copilota` servono scelte dell'utente (porta 80, nome nella rete): chieste, in attesa.
+- **Account in locale**: l'utente `admin` del database di questo PC è stato rinominato `alessio_mangiagi` (stessa riga, stesso storico) e `LOGBOOK_PROPRIETARIO` nel `.env` aggiornato; Copilota riavviato. La password chiesta dall'utente ha 11 caratteri e la regola degli amministratori ne vuole 12 (`PASSWORD_MIN_ADMIN` in `server/auth/password.ts`): non impostata, chiesto all'utente come procedere.
+
+### Copilota aperto per nome: `http://ws-sviluppoia/copilota` (27/11/2026)
+
+Risposte dell'utente `1c 2 http://ws-sviluppoia/copilota 3b`.
+
+- **Percorso.** Variabile nuova `LOGBOOK_PERCORSO` (regola in `comune/percorso.ts`, `normalizzaPercorso`). `server/app.ts` toglie il prefisso dall'indirizzo prima di tutto il resto, quindi rotte, file e API restano scritti come alla radice; le pagine chieste senza prefisso vengono mandate (302) a quelle col prefisso, API e file no. `vite.config.ts` usa lo stesso valore come `base` (letto anche dal `.env`); nel browser `src/percorso.ts` (`PERCORSO`, `conPercorso`) lo antepone alle chiamate di `src/api.ts`, al link dei file e ai loghi, e `App.tsx` lo passa al router come `basename`. Manifest con indirizzi relativi, validi in tutti e due i casi.
+- **Porta.** Variabile nuova `LOGBOOK_PORTA_WEB`: `server/index.ts` apre un secondo ascolto sulla stessa app; se la porta è occupata avvisa e continua. La 5210 resta per Portale, icona e controlli di avvio.
+- **Senza le due variabili non cambia nulla** (anche su Vercel): `percorso.test.ts` lo controlla.
+- **Installatore**: domanda "per nome" e opzione `--nome`, regola del firewall "Copilota 80 (rete locale)", indirizzo col nome nel riepilogo. `InstallaLogbook.exe` ricompilato.
+- **Su questo PC**: `.env` con `/copilota` e porta 80, regola del firewall creata, Copilota riavviato.
+- Verifiche: 312 test passati (6 nuovi in `percorso.test.ts`), typecheck pulito; da browser vero (Edge, `scratchpad/prova-nome.mjs`) 11 controlli su 11: pagina di accesso su `http://ws-sviluppoia/copilota/`, tutte le richieste sotto il prefisso, login rifiutato col messaggio del server, `/calendario` portato sotto il prefisso, porta 5210 ancora valida.
+- NON provato: l'uso da collegato sotto il prefisso nel browser (l'accesso dell'amministratore chiede il codice via email; le API da collegato sono coperte dai test) e l'apertura da un altro PC o da un telefono. I telefoni di solito non risolvono il nome di un PC Windows.
+- Nota per i test: `vitest` va lanciato da un percorso con la lettera del disco maiuscola (`C:/…`); da `c:\…` fallisce con "Vitest failed to find the runner".
+- **Password del proprietario in locale** impostata come chiesto (risposta 1c), definitiva. **Limite dei 30 accessi per indirizzo** lasciato com'è (risposta 3b).
+
+### Progetto finito: istruzioni, pacchetto di distribuzione e avanzamenti (27/11/2026)
+
+Richiesta dell'utente: "metti in un file .md le info che servono per avviare questo programma e crea una cartella con installer e questo file per distribuirlo. poi aggiorna gli avanzamenti delle app e questo progetto è finito".
+
+- **`AVVIO.md`** (nuovo): foglio per chi installa, senza termini da sviluppatore. Cosa serve, domande dell'installatore, avvio dal PC e dagli altri dispositivi, primo accesso, posta, dati e copie di sicurezza, spegnere e aggiornare, problemi comuni, limiti.
+- **`scripts/crea-distribuzione.py`** (nuovo): crea fuori dal repository `Documenti\Copilota - distribuzione` con `AVVIO.md`, la cartella `Copilota` (file dell'ultimo commit da `git archive`, senza test, diario e file di Vercel, più `InstallaLogbook.exe` e `VERSIONE.txt`) e `Copilota.zip` (13 MB). Si ferma se l'exe manca o è più vecchio del sorgente.
+- **Provato da zero**: zip estratto in una cartella di prova, `InstallaLogbook.exe --si --senza-collegamento` (dipendenze, database vuoto con le festività, amministratore con password provvisoria, interfaccia compilata), server avviato su una porta a parte, pagina servita e accesso dell'amministratore riuscito. Non provate su un PC pulito le domande a mano, l'icona e la parte di rete.
+- **Avanzamenti**: `Stato avanzamento programmi.xlsx` al 27/11. Copilota al 100%, stato "Finito il 27/11/2026". Restano tre voci segnate "dopo la consegna": dati veri e un mese con HR, e gli straordinari (decisione e sviluppo) solo se il committente li chiede. Suite al 92,7%, 75 attività aperte, fine stimata 09/04/2027.
+- Da qui in poi su Copilota: solo richieste nuove dell'utente o del committente. Il sito su Vercel resta fermo alla versione del 26/11 finché l'utente non riapre le pubblicazioni su `main`.

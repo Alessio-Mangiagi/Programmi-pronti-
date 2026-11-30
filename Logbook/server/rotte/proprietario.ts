@@ -12,6 +12,12 @@
  * nessun altro amministratore può diventarlo. L'email che riceve i codici è
  * LOGBOOK_PROPRIETARIO_EMAIL, anche lei solo nel .env.
  *
+ * Più proprietari (30/11/2026, richiesta dell'utente: «inserisci come proprietario anche
+ * Gaetano.Petracca con i miei stessi privilegi»): le due variabili accettano un elenco separato
+ * da virgole, abbinato per posizione (primo username ↔ prima email). Ognuno ha gli stessi poteri;
+ * i codici vanno all'email di chi li chiede, l'avviso di cancellazione a tutti. Il primo resta il
+ * destinatario predefinito degli avvisi a HR (avvisi.ts) finché HR non ne sceglie un altro.
+ *
  * Rotte:
  * - GET  /stato: dice all'interfaccia se mostrare la sezione "Dati del programma" e cosa
  *   manca nella configurazione. A chi non è il proprietario risponde solo { proprietario: false };
@@ -39,12 +45,29 @@ import { statoTemporaneo } from '../servizi/stato-temporaneo';
 import { mascheraEmail, type InviaEmail } from '../servizi/email';
 import { registra } from '../servizi/registro';
 
-/** Proprietario dal .env: username dell'account e indirizzo che riceve i codici. */
-export type ConfigProprietario = { username?: string; email?: string };
+/** Un proprietario: username dell'account e indirizzo che riceve i suoi codici. */
+export type Proprietario = { username: string; email?: string };
+/** Proprietari dal .env. `username`/`email` = il primo (destinatario predefinito degli avvisi);
+ * `tutti` = l'elenco completo. I test possono passare solo `username`/`email`: vale come elenco di uno. */
+export type ConfigProprietario = { username?: string; email?: string; tutti?: Proprietario[] };
 
 export function proprietarioDaAmbiente(env: NodeJS.ProcessEnv = process.env): ConfigProprietario {
-  // Minuscolo come gli username degli account (schemaAccount, login).
-  return { username: env.LOGBOOK_PROPRIETARIO?.trim().toLowerCase() || undefined, email: env.LOGBOOK_PROPRIETARIO_EMAIL?.trim() || undefined };
+  // Minuscolo come gli username degli account (schemaAccount, login). Elenchi separati da virgole.
+  const nomi = (env.LOGBOOK_PROPRIETARIO ?? '').split(',').map((v) => v.trim().toLowerCase());
+  const email = (env.LOGBOOK_PROPRIETARIO_EMAIL ?? '').split(',').map((v) => v.trim());
+  const tutti = nomi.flatMap((username, i) => (username ? [{ username, email: email[i] || undefined }] : []));
+  return { username: tutti[0]?.username, email: tutti[0]?.email, tutti };
+}
+
+/** Tutti i proprietari della configurazione. */
+export function proprietariDi(c: ConfigProprietario | undefined): Proprietario[] {
+  if (!c) return [];
+  return c.tutti ?? (c.username ? [{ username: c.username, email: c.email }] : []);
+}
+
+/** Il proprietario con questo username, se lo è. */
+export function proprietarioCon(c: ConfigProprietario | undefined, username: string | undefined | null): Proprietario | undefined {
+  return username ? proprietariDi(c).find((p) => p.username === username) : undefined;
 }
 
 /** Parola da scrivere per confermare: un clic sbagliato non basta a cancellare tutto. */
@@ -71,8 +94,9 @@ export function rotteProprietario(
   const codici = registroCodici(statoTemporaneo(prisma, adesso), 'cancellazione', adesso);
   const cartellaBackup = opzioni.cartellaBackup ?? cartellaBackupPredefinita();
 
-  const eProprietario = (req: Request) =>
-    !!proprietario.username && req.utente?.ruolo === 'ADMIN' && req.utente.username === proprietario.username;
+  const eProprietario = (req: Request) => req.utente?.ruolo === 'ADMIN' && !!proprietarioCon(proprietario, req.utente.username);
+  /** L'email di chi chiede (un proprietario): lì vanno i suoi codici. */
+  const emailDi = (req: Request) => proprietarioCon(proprietario, req.utente?.username)?.email;
 
   function soloProprietario(req: Request, _res: Response, next: NextFunction) {
     if (!eProprietario(req)) throw vietato('Funzione riservata al proprietario di Copilota');
@@ -86,8 +110,8 @@ export function rotteProprietario(
   };
 
   /** Il codice si può chiedere solo con email del proprietario e server di posta impostati. */
-  function invioPronto(): InviaEmail {
-    if (!proprietario.email) throw new ErroreHttp(409, 'Manca l\'email del proprietario: impostare LOGBOOK_PROPRIETARIO_EMAIL nel file .env del server');
+  function invioPronto(req: Request): InviaEmail {
+    if (!emailDi(req)) throw new ErroreHttp(409, 'Manca l\'email del proprietario: impostare LOGBOOK_PROPRIETARIO_EMAIL nel file .env del server');
     if (!inviaEmail) throw new ErroreHttp(409, 'L\'invio delle email non è configurato: impostare LOGBOOK_SMTP_HOST e gli altri campi nel file .env del server');
     return inviaEmail;
   }
@@ -100,8 +124,8 @@ export function rotteProprietario(
     const c = await conteggi();
     res.json({
       proprietario: true,
-      emailMascherata: proprietario.email ? mascheraEmail(proprietario.email) : null,
-      emailConfigurata: !!proprietario.email,
+      emailMascherata: emailDi(req) ? mascheraEmail(emailDi(req)!) : null,
+      emailConfigurata: !!emailDi(req),
       invioConfigurato: !!inviaEmail,
       vuoto: c.dipendenti === 0 && c.progetti === 0 && c.registrazioni === 0,
       // false su PostgreSQL (Vercel): le copie le fa il servizio del database.
@@ -129,12 +153,12 @@ export function rotteProprietario(
   });
 
   router.post('/cancellazione/codice', soloProprietario, async (req, res) => {
-    const invia = invioPronto();
+    const invia = invioPronto(req);
     const nuovo = await codici.nuovo(req.utente!.id);
     if (!nuovo) throw new ErroreHttp(429, 'Hai chiesto troppi codici nell\'ultima ora: riprova più tardi');
     try {
       await invia({
-        a: proprietario.email!,
+        a: emailDi(req)!,
         oggetto: `Copilota: codice ${nuovo.codice} per cancellare tutti i dati`,
         testo:
           `Codice di conferma: ${nuovo.codice}\n\n` +
@@ -149,11 +173,11 @@ export function rotteProprietario(
       throw new ErroreHttp(502, 'Invio dell\'email non riuscito: controllare server, porta, utente e password di posta nel file .env');
     }
     console.log(`[logbook] codice per cancellare tutti i dati inviato al proprietario (${req.utente!.username})`);
-    res.json({ inviatoA: mascheraEmail(proprietario.email!), scadeAlle: new Date(nuovo.scade).toISOString() });
+    res.json({ inviatoA: mascheraEmail(emailDi(req)!), scadeAlle: new Date(nuovo.scade).toISOString() });
   });
 
   router.post('/cancellazione', soloProprietario, async (req, res) => {
-    const invia = invioPronto();
+    const invia = invioPronto(req);
     const dati = z
       .object({
         codice: z.string().trim().regex(/^\d{6}$/, 'Il codice è di 6 cifre'),
@@ -190,10 +214,11 @@ export function rotteProprietario(
       `[logbook] TUTTI I DATI CANCELLATI dal proprietario (${req.utente!.username}): ${r.dipendenti} dipendenti, ${r.progetti} progetti, ` +
         `${r.registrazioni} fasce orarie, ${r.assenze} assenze, ${r.account} account, ${r.file} file`,
     );
-    // Avviso a cose fatte: se non è stato il proprietario, lo scopre subito. Un errore di
-    // invio qui non annulla nulla (i dati sono già stati cancellati).
-    tieniVivo(invia({
-      a: proprietario.email!,
+    // Avviso a cose fatte, a TUTTI i proprietari con un'email: se non è stato uno di loro, lo
+    // scoprono subito. Un errore di invio qui non annulla nulla (i dati sono già cancellati).
+    const destinatari = [...new Set(proprietariDi(proprietario).flatMap((p) => (p.email ? [p.email] : [])))];
+    for (const a of destinatari) tieniVivo(invia({
+      a,
       oggetto: 'Copilota: tutti i dati sono stati cancellati',
       testo:
         `Alle ${formatoOra(adesso())} l'account "${req.utente!.username}" ha cancellato tutti i dati di Copilota con il codice di conferma.\n` +
@@ -213,13 +238,15 @@ export function rotteProprietario(
    * Account di Copilota e loro ruolo (Giorno 34: "solo lui possa dare quel ruolo"). Il primo
    * amministratore nasce all'installazione ed è il proprietario; solo lui promuove un account
    * ad amministratore o lo riporta a dipendente. Non può togliere il ruolo a sé stesso.
+   * Con più proprietari (LOGBOOK_PROPRIETARIO a elenco) lo fa ognuno di loro, e nessuno toglie
+   * il ruolo a un altro proprietario.
    */
   router.get('/account', soloProprietario, async (_req, res) => {
     const utenti = await prisma.utente.findMany({
       select: { id: true, username: true, ruolo: true, attivo: true, dipendente: { select: { nome: true, cognome: true } } },
       orderBy: [{ ruolo: 'asc' }, { username: 'asc' }],
     });
-    res.json(utenti.map((u) => ({ id: u.id, username: u.username, ruolo: u.ruolo, attivo: u.attivo, nome: u.dipendente ? `${u.dipendente.cognome} ${u.dipendente.nome}` : null, proprietario: u.username === proprietario.username })));
+    res.json(utenti.map((u) => ({ id: u.id, username: u.username, ruolo: u.ruolo, attivo: u.attivo, nome: u.dipendente ? `${u.dipendente.cognome} ${u.dipendente.nome}` : null, proprietario: !!proprietarioCon(proprietario, u.username) })));
   });
 
   router.put('/account/:id/ruolo', soloProprietario, async (req, res) => {
@@ -227,7 +254,7 @@ export function rotteProprietario(
     const { ruolo } = z.object({ ruolo: z.enum(['ADMIN', 'DIPENDENTE']) }).parse(req.body);
     const utente = Number.isInteger(id) ? await prisma.utente.findUnique({ where: { id } }) : null;
     if (!utente) throw new ErroreHttp(404, 'Account non trovato');
-    if (utente.username === proprietario.username) throw new ErroreHttp(409, 'Il proprietario resta sempre amministratore');
+    if (proprietarioCon(proprietario, utente.username)) throw new ErroreHttp(409, 'Il proprietario resta sempre amministratore');
     if (ruolo === 'ADMIN' && !utente.attivo) throw new ErroreHttp(409, 'Account disattivato: riattivarlo prima di renderlo amministratore');
     await prisma.utente.update({ where: { id }, data: { ruolo } });
     // Cambio di poteri: l'utente rientra, così la sessione riparte col ruolo nuovo.

@@ -25,6 +25,9 @@
  *   subito la sigla e il numero resta;
  * - mansione scelta dall'elenco con ricerca a caratteri (datalist); se se ne scrive una
  *   nuova compare l'avviso e al salvataggio entra nell'elenco per tutti.
+ *
+ * 30/11/2026: al posto del costo orario unico, la paga oraria per periodo (componenti/PagheDipendente.tsx,
+ * regole in comune/paghe.ts), salvata insieme alla scheda.
  */
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
@@ -35,6 +38,7 @@ import { erroriPerCampo, ETICHETTE_CONTRATTO, schemaDipendente, TIPI_CONTRATTO }
 import { api, ErroreApi } from '../api';
 import { coloreProgetto } from '../colori';
 import { AttestatiDipendente, DocumentiDipendente } from '../componenti/DocumentiDipendente';
+import { nuovaRiga, PagheDipendente, type RigaPaga } from '../componenti/PagheDipendente';
 import { SceltaConRicerca } from '../componenti/SceltaConRicerca';
 import { Avviso, Caricamento, Campo, classiInput, Etichetta, IntestazionePagina, Pulsante } from '../componenti/ui';
 import type { Dipendente, Progetto } from '../tipi';
@@ -44,22 +48,26 @@ import { ETICHETTE_STATO_PROGETTO } from './SchedaProgetto';
 /** Valori del modulo: tutto testo, come nei campi. */
 type Modulo = Record<
   | 'matricola' | 'nome' | 'cognome' | 'codiceFiscale' | 'email' | 'telefono' | 'mansione' | 'reparto'
-  | 'dataAssunzione' | 'dataCessazione' | 'tipoContratto' | 'oreSettimanali' | 'costoNetto' | 'costoLordo' | 'stato',
+  | 'dataAssunzione' | 'dataCessazione' | 'tipoContratto' | 'oreSettimanali' | 'stato',
   string
 >;
 
 const VUOTO: Modulo = {
   matricola: '', nome: '', cognome: '', codiceFiscale: '', email: '', telefono: '', mansione: '', reparto: '',
   dataAssunzione: oggiIso(), dataCessazione: '', tipoContratto: 'INDETERMINATO', oreSettimanali: '40',
-  costoNetto: '', costoLordo: '', stato: 'ATTIVO',
+  stato: 'ATTIVO',
 };
 
 const daDipendente = (d: Dipendente): Modulo => ({
   matricola: d.matricola, nome: d.nome, cognome: d.cognome, codiceFiscale: d.codiceFiscale, email: d.email ?? '',
   telefono: d.telefono ?? '', mansione: d.mansione ?? '', reparto: d.reparto ?? '', dataAssunzione: d.dataAssunzione,
   dataCessazione: d.dataCessazione ?? '', tipoContratto: d.tipoContratto, oreSettimanali: String(d.oreSettimanali),
-  costoNetto: euroDaCentesimi(d.costoOrarioNettoCent), costoLordo: euroDaCentesimi(d.costoOrarioLordoCent), stato: d.stato,
+  stato: d.stato,
 });
+
+/** Periodi di paga salvati → righe del modulo (importi come testo "27,80"). */
+const righeDa = (d: Dipendente | null): RigaPaga[] =>
+  (d?.paghe ?? []).map((p) => nuovaRiga(p.dalMese, p.alMese ?? '', euroDaCentesimi(p.lordoCent), euroDaCentesimi(p.nettoCent)));
 
 /** Sezioni della pagina: id dell'ancora ed etichetta del collegamento in cima. */
 const SEZIONI = [
@@ -88,6 +96,7 @@ export function SchedaDipendente() {
   const naviga = useNavigate();
   const [dipendente, setDipendente] = useState<Dipendente | null>(null);
   const [modulo, setModulo] = useState<Modulo>(VUOTO);
+  const [paghe, setPaghe] = useState<RigaPaga[]>([]);
   const [errori, setErrori] = useState<Record<string, string>>({});
   const [messaggio, setMessaggio] = useState<{ tipo: 'errore' | 'successo'; testo: string } | null>(null);
   const [caricamento, setCaricamento] = useState(!nuovo);
@@ -104,6 +113,7 @@ export function SchedaDipendente() {
     if (nuovo) {
       setDipendente(null);
       setModulo(VUOTO);
+      setPaghe([]);
       setCaricamento(false);
       // Risposta 2a: la prossima matricola libera per il contratto proposto (HR la può cambiare).
       api
@@ -120,6 +130,7 @@ export function SchedaDipendente() {
       .then((d) => {
         setDipendente(d);
         setModulo(daDipendente(d));
+        setPaghe(righeDa(d));
       })
       .catch((e: Error) => setMessaggio({ tipo: 'errore', testo: e.message }))
       .finally(() => setCaricamento(false));
@@ -159,11 +170,15 @@ export function SchedaDipendente() {
         return null;
       }
     };
-    const { costoNetto, costoLordo, ...resto } = modulo;
+    // paghe per periodo: mese vuoto "al" = in corso; importi in centesimi, errori sul campo della riga
     const corpo = {
-      ...resto,
-      costoOrarioNettoCent: centesimi(costoNetto, 'costoOrarioNettoCent'),
-      costoOrarioLordoCent: centesimi(costoLordo, 'costoOrarioLordoCent'),
+      ...modulo,
+      paghe: paghe.map((r, i) => ({
+        dalMese: r.dalMese,
+        alMese: r.alMese || null,
+        lordoCent: centesimi(r.lordo, `paghe.${i}.lordoCent`),
+        nettoCent: centesimi(r.netto, `paghe.${i}.nettoCent`),
+      })),
     };
     const controllo = schemaDipendente.safeParse(corpo);
     const erroriLocali = { ...(controllo.success ? {} : erroriPerCampo(controllo.error)), ...erroriImporti };
@@ -183,6 +198,7 @@ export function SchedaDipendente() {
         const aggiornato = await api.put<Dipendente>(`/api/dipendenti/${id}`, corpo);
         setDipendente((d) => ({ ...aggiornato, utente: d?.utente }));
         setModulo(daDipendente(aggiornato));
+        setPaghe(righeDa(aggiornato));
         setMessaggio({ tipo: 'successo', testo: 'Scheda salvata' });
       }
       ricaricaMansioni();
@@ -333,16 +349,9 @@ export function SchedaDipendente() {
             </div>
           </section>
 
-          <section className="min-w-0 flex-[1_1_24rem]">
-            <h2 className="mb-3 text-sm font-semibold uppercase text-gray-500">Costi (riservati a HR)</h2>
-            <div className="flex flex-wrap gap-3 [&>*]:min-w-0 [&>*]:flex-[1_1_12rem]">
-              <Campo etichetta="Costo orario netto (€)" errore={err('costoOrarioNettoCent')} aiuto="Es. 14,50">
-                <input inputMode="decimal" className={`${classiInput(err('costoOrarioNettoCent'))} text-right`} {...campo('costoNetto')} />
-              </Campo>
-              <Campo etichetta="Costo orario lordo (€)" errore={err('costoOrarioLordoCent')} aiuto="Costo aziendale, es. 27,80">
-                <input inputMode="decimal" className={`${classiInput(err('costoOrarioLordoCent'))} text-right`} {...campo('costoLordo')} />
-              </Campo>
-            </div>
+          <section className="min-w-0 flex-[1_1_100%]">
+            <h2 className="mb-3 text-sm font-semibold uppercase text-gray-500">Paga oraria per periodo (riservata a HR)</h2>
+            <PagheDipendente righe={paghe} onChange={setPaghe} errori={errori} oggi={oggiIso()} />
           </section>
         </div>
 

@@ -19,12 +19,19 @@
  *
  * Due formati: Excel (.xlsx) e CSV con punto e virgola, virgola decimale e BOM UTF-8, cioè
  * come lo apre un Excel italiano e come lo importano di solito i programmi paghe.
+ *
+ * Excel con le formule (30/11/2026, richiesta dell'utente «possiamo lavorare e avere le formule incluse»):
+ * nel foglio «Presenze» la data è una data vera e le ore h:mm sono = ore decimali / 24; il foglio «Totali per
+ * dipendente» somma con SOMMA.PIÙ.SE ore, ferie, malattia, permessi e ore contrattuali di ogni matricola, così
+ * correggendo una riga di «Presenze» i totali si aggiornano. «Presenze» resta una tabella piatta, senza righe
+ * di totale, perché è quella che si importa. Il CSV resta com'era (un CSV non ha formule).
  */
 import ExcelJS from 'exceljs';
 import type { Response } from 'express';
 import { formattaData, giornoSettimana, intervalloDate } from '../../comune/date';
 import { formattaOre } from '../../comune/orari';
 import { stileIntestazione } from './excel';
+import { conFormula, dataExcel, FORMATO_DATA, FORMATO_ORE, nuovoLibro, testoFormula } from './excel-formule';
 import type { caricaDatiReport } from './report';
 
 type DatiReport = Awaited<ReturnType<typeof caricaDatiReport>>;
@@ -108,15 +115,62 @@ const COLONNE: { titolo: string; larghezza: number; valore: (r: RigaConsulente) 
   { titolo: 'Note', larghezza: 40, valore: (r) => r.note },
 ];
 
-/** Excel con un solo foglio "Presenze": intestazione bloccata e filtro sulle colonne. */
+/** Colonne di «Presenze» usate dalle formule (lettere fisse: l'ordine è quello di COLONNE). */
+const COL = { matricola: 'A', data: 'E', ore: 'H', oreHmm: 'I', ferie: 'J', malattia: 'K', permesso: 'L', contrattuali: 'N' } as const;
+
+/**
+ * Excel: foglio «Presenze» (intestazione bloccata, filtro sulle colonne, data vera, ore h:mm = ore / 24) e
+ * foglio «Totali per dipendente» con SOMMA.PIÙ.SE su «Presenze».
+ */
 export function creaExcelConsulente(dati: DatiReport): ExcelJS.Workbook {
-  const libro = new ExcelJS.Workbook();
-  libro.creator = 'Copilota';
+  const libro = nuovoLibro();
   const foglio = libro.addWorksheet('Presenze', { views: [{ state: 'frozen', ySplit: 1 }] });
   foglio.columns = COLONNE.map((c) => ({ header: c.titolo, width: c.larghezza }));
   stileIntestazione(foglio.getRow(1));
-  for (const r of righeConsulente(dati)) foglio.addRow(COLONNE.map((c) => c.valore(r)));
+  const righe = righeConsulente(dati);
+  for (const r of righe) {
+    const riga = foglio.addRow(COLONNE.map((c) => c.valore(r)));
+    riga.getCell(COL.data).value = dataExcel(r.data);
+    riga.getCell(COL.data).numFmt = FORMATO_DATA;
+    conFormula(riga.getCell(COL.oreHmm), `${COL.ore}${riga.number}/24`, r.minutiLavorati / 1440, FORMATO_ORE);
+  }
   foglio.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: COLONNE.length } };
+
+  // Totali per dipendente: SOMMA.PIÙ.SE sulle righe di «Presenze» della sua matricola.
+  const totali = libro.addWorksheet('Totali per dipendente', { views: [{ state: 'frozen', ySplit: 1 }] });
+  totali.columns = [{ width: 12 }, { width: 18 }, { width: 16 }, { width: 13 }, { width: 18 }, { width: 13 }, { width: 15 }, { width: 14 }, { width: 15 }];
+  stileIntestazione(totali.addRow(['Matricola', 'Cognome', 'Nome', 'Ore lavorate', 'Ore lavorate (h:mm)', 'Ferie (giorni)', 'Malattia (giorni)', 'Permesso (ore)', 'Ore contrattuali']));
+  const ultima = Math.max(2, righe.length + 1);
+  const zona = (col: string) => `Presenze!$${col}$2:$${col}$${ultima}`;
+  const dipendenti = [...new Map(righe.map((r) => [r.matricola, r] as const)).values()];
+  for (const d of dipendenti) {
+    const sue = righe.filter((r) => r.matricola === d.matricola);
+    const somma = (f: (r: RigaConsulente) => number) => sue.reduce((s, r) => s + f(r), 0);
+    const riga = totali.addRow([d.matricola, d.cognome, d.nome]);
+    const n = riga.number;
+    const se = (col: string) => `SUMIFS(${zona(col)},${zona(COL.matricola)},${testoFormula(d.matricola)})`;
+    conFormula(riga.getCell(4), se(COL.ore), somma((r) => oreDecimali(r.minutiLavorati)));
+    conFormula(riga.getCell(5), `D${n}/24`, somma((r) => oreDecimali(r.minutiLavorati)) / 24, FORMATO_ORE);
+    conFormula(riga.getCell(6), se(COL.ferie), somma((r) => r.ferie));
+    conFormula(riga.getCell(7), se(COL.malattia), somma((r) => r.malattia));
+    conFormula(riga.getCell(8), se(COL.permesso), somma((r) => oreDecimali(r.minutiPermesso)));
+    conFormula(riga.getCell(9), se(COL.contrattuali), somma((r) => oreDecimali(r.minutiContrattuali)));
+  }
+  const fine = totali.rowCount;
+  const piede = totali.addRow(['TOTALE']);
+  piede.font = { bold: true };
+  for (const [c, lettera] of [[4, 'D'], [5, 'E'], [6, 'F'], [7, 'G'], [8, 'H'], [9, 'I']] as const) {
+    const risultato = (() => {
+      const tutte = (f: (r: RigaConsulente) => number) => righe.reduce((s, r) => s + f(r), 0);
+      if (c === 4) return tutte((r) => oreDecimali(r.minutiLavorati));
+      if (c === 5) return tutte((r) => oreDecimali(r.minutiLavorati)) / 24;
+      if (c === 6) return tutte((r) => r.ferie);
+      if (c === 7) return tutte((r) => r.malattia);
+      if (c === 8) return tutte((r) => oreDecimali(r.minutiPermesso));
+      return tutte((r) => oreDecimali(r.minutiContrattuali));
+    })();
+    conFormula(piede.getCell(c), dipendenti.length ? `SUM(${lettera}2:${lettera}${fine})` : '0', risultato, c === 5 ? FORMATO_ORE : undefined);
+  }
   return libro;
 }
 

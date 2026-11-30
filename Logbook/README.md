@@ -38,7 +38,33 @@ cartella parte nei due modi, con lo stesso database e lo stesso `.env`.
   2. fare doppio clic su **`InstallaLogbook.exe`**. Controlla Node.js, installa le
      dipendenze e crea il `.env` (proprietario `admin`; chiede l'email del proprietario e
      se Copilota va raggiunto dagli altri PC). Poi prepara database e interfaccia e mette
-     l'icona **Copilota** sul desktop, che avvia `avvia.bat`.
+     l'icona **Copilota** sul desktop. L'icona lancia `apri-copilota.vbs` (dal 27/11/2026):
+     se Copilota è spento lo avvia senza finestra del terminale, poi lo apre in una
+     finestra propria, senza barra degli indirizzi (Edge o Chrome in modalità "app";
+     senza nessuno dei due, nel browser predefinito). Chi lo usa non scrive indirizzi né
+     porte. `avvia.bat` resta per vedere gli errori di avvio.
+  3. **Rete dell'ufficio (dal 27/11/2026)**, solo se alla domanda si risponde sì (o con
+     `--rete`): scrive `LOGBOOK_API_HOST=0.0.0.0` nel `.env`, crea la regola del firewall
+     di Windows **"Copilota 5210 (rete locale)"** (porta di Copilota in entrata, solo dalla
+     stessa sottorete; Windows chiede il consenso da amministratore) e alla fine mostra
+     l'indirizzo da dare ai colleghi, `http://<indirizzo del PC>:5210`. A richiesta (o con
+     `--tunnel`) installa anche `cloudflared`, che serve a **`tunnel-prova.bat`**: doppio
+     clic con Copilota avviato e si ottiene un indirizzo `https://….trycloudflare.com`
+     temporaneo per provarlo dal telefono fuori ufficio; cambia a ogni avvio e si spegne
+     chiudendo la finestra. Rilanciato su un'installazione già fatta, l'installatore non
+     tocca il `.env` (con `--rete` aggiunge solo quella riga) e non ricrea la regola.
+  4. **Per nome, senza numero di porta (dal 27/11/2026)**: alla domanda "Vuoi che si apra per
+     nome?" (o con `--rete --nome`) scrive `LOGBOOK_PERCORSO=/copilota` e
+     `LOGBOOK_PORTA_WEB=80` e apre nel firewall anche la porta 80 (regola **"Copilota 80
+     (rete locale)"**). L'indirizzo per i colleghi diventa **`http://<nome del PC>/copilota`**.
+     Il nome del PC lo riconoscono i PC Windows della stessa rete; sui telefoni può non
+     funzionare, e lì resta valido l'indirizzo con i numeri (`http://<indirizzo>:5210`).
+
+  Da sapere sulla rete: senza HTTPS la password viaggia in chiaro sulla rete interna e il
+  telefono non propone l'installazione sulla schermata; l'indirizzo del PC lo dà il router
+  e può cambiare; Copilota non parte da solo all'accensione. Per tornare al solo PC:
+  togliere `LOGBOOK_API_HOST` dal `.env`, riavviare, cancellare la regola dal firewall.
+  Per un indirizzo https fisso vedi `accesso-da-internet.md` nella radice del repository.
 
   Node.js non lo installa: se manca dice dove scaricarlo. `InstallaLogbook.exe` si
   ricompila da `installa-logbook.py` (comando in testa al file) e non sta nel repository,
@@ -104,6 +130,10 @@ Il proprietario è l'account scritto in `LOGBOOK_PROPRIETARIO` nel `.env` del se
 essere un amministratore). Non si cambia dall'interfaccia, quindi nessun altro
 amministratore può diventarlo, e il codice arriva solo a `LOGBOOK_PROPRIETARIO_EMAIL`.
 Copilota non lo chiede al Portale, così funziona allo stesso modo dentro e fuori dalla suite.
+I proprietari possono essere più d'uno (dal 30/11/2026): nomi separati da virgole in
+`LOGBOOK_PROPRIETARIO` e, nello stesso ordine, le loro email in `LOGBOOK_PROPRIETARIO_EMAIL`
+(es. `alessio_mangiagi,gaetano.petracca`). Hanno gli stessi poteri; ognuno riceve i suoi codici,
+l'avviso di cancellazione arriva a tutti, e nessuno toglie il ruolo di amministratore a un altro.
 Senza server di posta (`LOGBOOK_SMTP_*`) la cancellazione resta spenta: il codice non
 finisce mai nel log.
 
@@ -131,6 +161,17 @@ decimale, BOM UTF-8): una riga per dipendente e giorno, generata da
 `server/servizi/report-consulente.ts` sugli stessi dati degli altri report. Formato neutro,
 in attesa di sapere quale programma usa il consulente: per adattarlo si cambia `COLONNE`.
 
+### Excel con le formule (dal 30/11/2026)
+
+Tutti gli Excel (calendario lavorato, ore per progetto, consulente, estratti mensili) escono con le
+formule e il risultato già scritto (`server/servizi/excel-formule.ts`, `fullCalcOnLoad`): date e orari
+veri, ore = Alle − Dalle, totali con SUM/SUMIF/SUMIFS, costi = ore × paga presa dal foglio `Paghe`
+(SUMPRODUCT su matricola e periodo: `pagheDelLibro`). Cambiando una paga nel foglio i costi del file si
+ricalcolano. Le ore di sabato e domenica, che le estrazioni non elencano, entrano nei totali con una riga
+apposta. Verifica del 30/11: i cinque file ricalcolati da LibreOffice senza i risultati scritti danno gli
+stessi numeri di Copilota in tutte le 1.386 formule. Nei test `server/__tests__/excel-prova.ts`
+(`normalizza`, `formulaDi`).
+
 ### Caposquadra (dal 26/11/2026)
 
 HR nomina il caposquadra di un progetto con la spunta sulla assegnazione
@@ -153,10 +194,14 @@ pagamenti entrano solo ore viste da HR. L'ora è quella del server nel fuso ital
 ### Costo della manodopera per commessa (dal 26/11/2026)
 
 `/api/costi-progetti` (solo amministratori, `server/rotte/costi-progetti.ts`): per ogni
-progetto ore, costo lordo e netto (minuti × costo orario del dipendente) e confronto con il
+progetto ore, costo lordo e netto (minuti × paga oraria del dipendente nel mese di ogni giornata) e confronto con il
 preventivo (`Progetto.preventivoManodoperaCent`, `preventivoOre`); dettaglio per dipendente e
-per mese. Riquadro nella scheda del progetto (`src/componenti/CostoManodopera.tsx`). Il costo
-orario usato è quello attuale: non c'è storico. I preventivi non escono mai verso i dipendenti.
+per mese. Riquadro nella scheda del progetto (`src/componenti/CostoManodopera.tsx`). Dal 30/11/2026
+la paga è per periodo (tabella `PagaOraria`, regole in `comune/paghe.ts`): da un mese a un mese compresi,
+l'ultimo può restare aperto, lorda obbligatoria e netta facoltativa; ogni giornata costa la paga del suo
+mese (prima valeva quella di oggi anche per i mesi passati). `Dipendente.costoOrario*Cent` restano come
+copia della paga del mese in corso; all'avvio `scripts/prepara-db.ts` trasforma la paga unica di prima nel
+primo periodo (`assicuraPagheDaCostoUnico`). I preventivi non escono mai verso i dipendenti.
 
 ### Password dimenticata (dal 26/11/2026)
 
@@ -256,7 +301,7 @@ come testo sia come valori data/ora di Excel.
 | Dashboard | HR: richieste da approvare, giorni senza ore, ore del mese per dipendente e progetto. Dipendente: ore del mese e giorni da registrare |
 | Calendario | Mese/settimana, filtri dipendente/progetto/tipo assenza, colori per progetto e assenze, totali, dettaglio del giorno modificabile |
 | Ore | Più fasce al giorno, ore calcolate, sovrapposizioni bloccate con messaggio chiaro |
-| Anagrafiche | Dipendenti (codice fiscale validato, matricola unica, costo orario netto e lordo, account) e progetti |
+| Anagrafiche | Dipendenti (codice fiscale validato, matricola unica, paga oraria lorda e netta per periodo, account) e progetti |
 | Assenze | Ferie, permessi (ore), malattia (solo protocollo); richiesta → approvazione/modifica/rifiuto di HR |
 | Festività | Nazionali calcolate per anno, locali (patrono) e aziendali inserite da HR |
 | Import | Modello Excel, anteprima con errori riga per riga, import "tutto o niente" |
@@ -302,7 +347,9 @@ Tutto ha un default; per cambiarlo copiare `.env.example` in `.env`.
 | `DATABASE_URL` | `data/logbook.db` | Percorso del database (`file:C:/percorso/logbook.db`) |
 | `LOGBOOK_PORT` | `5210` | Porta in produzione (`npm start`) |
 | `LOGBOOK_API_PORT` | `3012` | Porta delle API in sviluppo (`npm run dev`) |
-| `HOST` / `LOGBOOK_API_HOST` | `127.0.0.1` | Indirizzo di ascolto; `0.0.0.0` per la rete locale |
+| `HOST` / `LOGBOOK_API_HOST` | `127.0.0.1` | Indirizzo di ascolto; `0.0.0.0` per la rete locale. Avviato dal Portale usare `LOGBOOK_API_HOST`: il Portale passa `HOST` e vince sul `.env`. Serve anche la porta 5210 aperta nel firewall di Windows. Per provarlo da fuori ufficio: `tunnel-prova.bat` (indirizzo temporaneo) |
+| `LOGBOOK_PERCORSO` | — | Copilota sotto un nome: con `/copilota` l'indirizzo è `http://<nome del PC>/copilota`. Il server toglie il prefisso (`server/app.ts`), l'interfaccia viene compilata con quella base (`vite.config.ts`). Le pagine aperte senza prefisso vengono mandate a quelle col prefisso. Non su Vercel |
+| `LOGBOOK_PORTA_WEB` | — | Seconda porta su cui risponde lo stesso Copilota, di solito `80`, per non scrivere il numero nell'indirizzo. Se è occupata Copilota avvisa e resta sulla principale. Va aperta nel firewall |
 | `LOGBOOK_ADMIN_REIMPOSTA` | — | `1` = alla preparazione del database reimposta la password dell'amministratore indicato (provvisoria). Per il recupero, da togliere subito dopo: docs/vercel.md |
 | `LOGBOOK_ADMIN_USERNAME` / `LOGBOOK_ADMIN_PASSWORD` | `admin` / casuale | Primo amministratore, creato solo se non ne esiste nessuno. Li chiede l'installatore; senza password ne nasce una casuale mostrata una volta all'avvio |
 | `DATABASE_URL` (PostgreSQL) | — | Con un indirizzo `postgres://…` Copilota usa PostgreSQL: è la configurazione di Vercel (docs/vercel.md) |
@@ -314,8 +361,8 @@ Tutto ha un default; per cambiarlo copiare `.env.example` in `.env`.
 | `LOGBOOK_DATI_DEMO` | sì in sviluppo, no in produzione | `1` / `0`: dati di esempio su un database vuoto (mai su uno già in uso) |
 | `LOGBOOK_DOCUMENTI_DIR` | `data/documenti` | Cartella dei file caricati (attestati, documenti, documentazione dei progetti): va nel backup insieme al database |
 | `LOGBOOK_COOKIE_SECURE` | — | `1` forza il cookie solo cifrato; dal 25/11/2026 lo diventa da solo quando la richiesta arriva in HTTPS |
-| `LOGBOOK_PROPRIETARIO` | — | Username del proprietario (un amministratore): dati di esempio e "Cancella tutti i dati" |
-| `LOGBOOK_PROPRIETARIO_EMAIL` | — | Indirizzo che riceve il codice di conferma |
+| `LOGBOOK_PROPRIETARIO` | — | Username del proprietario (un amministratore): dati di esempio e "Cancella tutti i dati". Più proprietari: nomi separati da virgole |
+| `LOGBOOK_PROPRIETARIO_EMAIL` | — | Indirizzo che riceve il codice di conferma (con più proprietari: un indirizzo per nome, nello stesso ordine) |
 | `LOGBOOK_SMTP_HOST` / `_PORT` / `_SICUREZZA` | — / `587` / `starttls` | Server di posta che spedisce il codice (`ssl` sulla 465) |
 | `LOGBOOK_SMTP_UTENTE` / `_PASSWORD` | — | Credenziali della casella che spedisce |
 | `LOGBOOK_EMAIL_MITTENTE` | utente SMTP | Indirizzo "Da:" delle email |
@@ -350,7 +397,7 @@ generated/   client Prisma generato (fuori da git, lo ricrea npm install)
 - Orari `HH:MM` a 24 ore. Una fascia non attraversa la mezzanotte.
 - Le ore lavorate non si salvano: si calcolano sempre da inizio e fine della fascia; tutti
   i totali (calendario, dashboard, report) passano da `comune/riepiloghi.ts`.
-- Importi (costo orario netto e lordo) in centesimi di euro.
+- Importi (paghe orarie netta e lorda) in centesimi di euro.
 
 ## Stack
 
