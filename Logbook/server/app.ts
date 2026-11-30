@@ -33,7 +33,7 @@ import { rotteFile } from './rotte/file';
 import { rotteImpostazioni } from './rotte/impostazioni';
 import { rotteDocumentiProgetto, rotteNoteProgetto } from './rotte/documentazione-progetto';
 import { rotteSegnalazioni } from './rotte/segnalazioni';
-import { proprietarioDaAmbiente, rotteProprietario, type ConfigProprietario } from './rotte/proprietario';
+import { proprietariDi, proprietarioDaAmbiente, rotteProprietario, type ConfigProprietario } from './rotte/proprietario';
 import { cartellaDocumentiPredefinita } from './servizi/archivio-file';
 import { creaAvvisi, indirizzoDaAmbiente } from './servizi/avvisi';
 import { invioDaAmbiente, type InviaEmail } from './servizi/email';
@@ -182,7 +182,8 @@ export function creaApp(prisma: PrismaClient, opzioni: OpzioniApp = {}) {
   // Da qui in poi serve il login, e una password non provvisoria (Giorno 24, risposta 1a).
   api.use(richiediLogin);
   api.use(richiediPasswordCambiata);
-  api.use('/dipendenti', rotteDipendenti(prisma, proprietario.username));
+  // tutti i proprietari (LOGBOOK_PROPRIETARIO può essere un elenco dal 30/11/2026)
+  api.use('/dipendenti', rotteDipendenti(prisma, proprietariDi(proprietario).map((p) => p.username)));
   api.use('/progetti', rotteProgetti(prisma, avvisi));
   api.use('/registrazioni', rotteRegistrazioni(prisma, oggi));
   api.use('/calendario', rotteCalendario(prisma));

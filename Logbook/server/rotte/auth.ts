@@ -38,6 +38,7 @@ import { controllaPasswordNuova, creaImpronta, verificaPassword } from '../auth/
 import { apriSessione, chiudiSessione, fidatiDelPc, improntaToken, leggiCookie, nuovoToken, pcFidato, scriviCookie } from '../auth/sessioni';
 import { ErroreHttp, richiestaNonValida } from '../errori';
 import { richiediLogin } from '../middleware';
+import { proprietarioCon, type ConfigProprietario } from './proprietario';
 import { DURATA_CODICE_MS, registroCodici } from '../servizi/codice-conferma';
 import { attesaLeggibile, limitatoreInMemoria, type Limitatore } from '../servizi/limitatore';
 import { statoTemporaneo } from '../servizi/stato-temporaneo';
@@ -70,7 +71,7 @@ const schemaCambioPassword = z.object({
 
 type OpzioniAuth = {
   /** Proprietario dal .env: il suo indirizzo riceve il codice di accesso. */
-  proprietario?: { username?: string; email?: string };
+  proprietario?: ConfigProprietario;
   inviaEmail?: InviaEmail | null;
   /** false = niente codice via email all'accesso degli amministratori. */
   codiceAccesso?: boolean;
@@ -118,7 +119,9 @@ export function rotteAuth(prisma: PrismaClient, opzioni: OpzioniAuth = {}) {
 
   /** Indirizzo a cui mandare il codice di accesso di un amministratore, se lo si conosce. */
   function emailDelCodice(utente: { username: string; dipendente: { email: string | null } | null }): string | undefined {
-    if (opzioni.proprietario?.username && utente.username === opzioni.proprietario.username) return opzioni.proprietario.email || undefined;
+    // un proprietario (anche uno dei tanti di LOGBOOK_PROPRIETARIO) riceve il codice alla sua email del .env
+    const p = proprietarioCon(opzioni.proprietario, utente.username);
+    if (p) return p.email || undefined;
     return utente.dipendente?.email || undefined;
   }
 

@@ -130,6 +130,10 @@ Il proprietario è l'account scritto in `LOGBOOK_PROPRIETARIO` nel `.env` del se
 essere un amministratore). Non si cambia dall'interfaccia, quindi nessun altro
 amministratore può diventarlo, e il codice arriva solo a `LOGBOOK_PROPRIETARIO_EMAIL`.
 Copilota non lo chiede al Portale, così funziona allo stesso modo dentro e fuori dalla suite.
+I proprietari possono essere più d'uno (dal 30/11/2026): nomi separati da virgole in
+`LOGBOOK_PROPRIETARIO` e, nello stesso ordine, le loro email in `LOGBOOK_PROPRIETARIO_EMAIL`
+(es. `alessio_mangiagi,gaetano.petracca`). Hanno gli stessi poteri; ognuno riceve i suoi codici,
+l'avviso di cancellazione arriva a tutti, e nessuno toglie il ruolo di amministratore a un altro.
 Senza server di posta (`LOGBOOK_SMTP_*`) la cancellazione resta spenta: il codice non
 finisce mai nel log.
 
@@ -342,8 +346,8 @@ Tutto ha un default; per cambiarlo copiare `.env.example` in `.env`.
 | `LOGBOOK_DATI_DEMO` | sì in sviluppo, no in produzione | `1` / `0`: dati di esempio su un database vuoto (mai su uno già in uso) |
 | `LOGBOOK_DOCUMENTI_DIR` | `data/documenti` | Cartella dei file caricati (attestati, documenti, documentazione dei progetti): va nel backup insieme al database |
 | `LOGBOOK_COOKIE_SECURE` | — | `1` forza il cookie solo cifrato; dal 25/11/2026 lo diventa da solo quando la richiesta arriva in HTTPS |
-| `LOGBOOK_PROPRIETARIO` | — | Username del proprietario (un amministratore): dati di esempio e "Cancella tutti i dati" |
-| `LOGBOOK_PROPRIETARIO_EMAIL` | — | Indirizzo che riceve il codice di conferma |
+| `LOGBOOK_PROPRIETARIO` | — | Username del proprietario (un amministratore): dati di esempio e "Cancella tutti i dati". Più proprietari: nomi separati da virgole |
+| `LOGBOOK_PROPRIETARIO_EMAIL` | — | Indirizzo che riceve il codice di conferma (con più proprietari: un indirizzo per nome, nello stesso ordine) |
 | `LOGBOOK_SMTP_HOST` / `_PORT` / `_SICUREZZA` | — / `587` / `starttls` | Server di posta che spedisce il codice (`ssl` sulla 465) |
 | `LOGBOOK_SMTP_UTENTE` / `_PASSWORD` | — | Credenziali della casella che spedisce |
 | `LOGBOOK_EMAIL_MITTENTE` | utente SMTP | Indirizzo "Da:" delle email |

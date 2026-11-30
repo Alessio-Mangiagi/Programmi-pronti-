@@ -43,18 +43,21 @@ function vistaDipendente(d: DipendenteConAccount, admin: boolean) {
 // passwordDaCambiare: HR vede se il dipendente ha ancora la password provvisoria (Giorno 24).
 const selezioneAccount = { select: { id: true, username: true, attivo: true, ruolo: true, passwordDaCambiare: true } } as const;
 
-export function rotteDipendenti(prisma: PrismaClient, proprietario?: string) {
+export function rotteDipendenti(prisma: PrismaClient, proprietario?: string | string[]) {
   const router = Router();
+  // dal 30/11/2026 i proprietari possono essere più d'uno (LOGBOOK_PROPRIETARIO a elenco)
+  const proprietari = new Set((Array.isArray(proprietario) ? proprietario : [proprietario]).filter((p): p is string => !!p));
 
   /**
    * L'account del proprietario di Copilota (LOGBOOK_PROPRIETARIO, vedi rotte/proprietario.ts)
    * lo tocca solo lui (verifica di sicurezza del Giorno 33). Se fosse collegato a una scheda
    * dipendente, un altro amministratore potrebbe reimpostargli la password o disattivarlo
    * da qui, e nessun altro nome utente può diventare quello del proprietario.
+   * Con più proprietari: gli account dei proprietari li tocca solo un proprietario.
    */
   function proteggiProprietario(req: Request, username: string | undefined | null, nuovoUsername?: string) {
-    if (!proprietario || req.utente?.username === proprietario) return;
-    if (username === proprietario || nuovoUsername === proprietario) {
+    if (!proprietari.size || proprietari.has(req.utente?.username ?? '')) return;
+    if (proprietari.has(username ?? '') || proprietari.has(nuovoUsername ?? '')) {
       throw new ErroreHttp(403, "L'account del proprietario di Copilota lo può modificare solo il proprietario");
     }
   }
