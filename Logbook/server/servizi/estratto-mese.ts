@@ -23,6 +23,7 @@ import { formattaOre } from '../../comune/orari';
 import { ETICHETTE_CONTRATTO } from '../../comune/schemi';
 import { stileIntestazione } from './excel';
 import { caricaDatiReport } from './report';
+import { pagaDelMese } from '../../comune/paghe';
 
 export const schemaFiltriMese = z.object({
   mese: z.string().regex(RE_MESE, 'Mese non valido (da gennaio 2020, formato AAAA-MM)'),
@@ -49,7 +50,9 @@ export async function caricaEstratti(prisma: PrismaClient, filtri: FiltriMese): 
         id: d.id, matricola: d.matricola, nome: d.nome, cognome: d.cognome, codiceFiscale: d.codiceFiscale, email: d.email,
         telefono: d.telefono, mansione: d.mansione, reparto: d.reparto, tipoContratto: ETICHETTE_CONTRATTO[d.tipoContratto],
         oreSettimanali: d.oreSettimanali, dataAssunzione: d.dataAssunzione, dataCessazione: d.dataCessazione,
-        costoOrarioNettoCent: d.costoOrarioNettoCent, costoOrarioLordoCent: d.costoOrarioLordoCent,
+        // paga del mese dell'estratto (periodi da mese a mese: vale per tutto il mese)
+        costoOrarioNettoCent: pagaDelMese(d.paghe, filtri.mese)?.nettoCent ?? null,
+        costoOrarioLordoCent: pagaDelMese(d.paghe, filtri.mese)?.lordoCent ?? null,
       },
       fasce: dati.fasce.filter((f) => f.dipendenteId === d.id),
       assenze: dati.assenze.filter((x) => x.dipendenteId === d.id),

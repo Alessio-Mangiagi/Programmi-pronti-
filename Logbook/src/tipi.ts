@@ -35,9 +35,11 @@ export type Dipendente = {
   dataCessazione: string | null;
   tipoContratto: TipoContratto;
   oreSettimanali: number;
-  /** Presenti solo per l'admin. */
+  /** Presenti solo per l'admin. Dal 30/11/2026 sono la paga del mese in corso (copia dei periodi). */
   costoOrarioNettoCent?: number | null;
   costoOrarioLordoCent?: number | null;
+  /** Paghe orarie per periodo (solo admin), in ordine di inizio (comune/paghe.ts). */
+  paghe?: { dalMese: string; alMese: string | null; lordoCent: number; nettoCent: number | null }[];
   stato: 'ATTIVO' | 'CESSATO';
   /** Account di accesso collegato (solo admin, elenco e scheda). */
   utente?: { id: number; username: string; attivo: boolean; ruolo: Ruolo; passwordDaCambiare: boolean } | null;

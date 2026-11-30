@@ -165,9 +165,14 @@ model Dipendente {
   /// Ore contrattuali settimanali (es. 40, 30 per un part-time).
   oreSettimanali       Float
   /// Costo orario netto in centesimi di euro (richiesta del 23/11/2026). Visibile solo a HR.
+  /// Dal 30/11/2026 è la COPIA della paga del mese in corso (tabella PagaOraria, che è quella
+  /// che conta per i costi): la scrive il server a ogni salvataggio della scheda.
   costoOrarioNettoCent Int?
   /// Costo orario lordo (costo aziendale) in centesimi di euro. Visibile solo a HR.
+  /// Come sopra: copia della paga lorda del mese in corso.
   costoOrarioLordoCent Int?
+  /// Paghe orarie per periodo (30/11/2026): il costo di ogni giornata usa quella del suo mese.
+  paghe                PagaOraria[]
   stato                StatoDipendente        @default(ATTIVO)
   utente               Utente?
   registrazioni        RegistrazioneOraria[]
@@ -186,6 +191,24 @@ model Dipendente {
   aggiornatoIl         DateTime               @updatedAt
 
   @@index([cognome, nome])
+}
+
+/// Paga oraria di un dipendente in un periodo (30/11/2026, risposte 2a e 3 dell'utente): da un mese a
+/// un mese compresi ("AAAA-MM"), l'ultimo può restare aperto (alMese null). Lorda obbligatoria (costo
+/// aziendale), netta facoltativa, in centesimi all'ora. I periodi di un dipendente non si sovrappongono
+/// (comune/paghe.ts, schemaPaghe). Riservata a HR come il resto dei costi.
+model PagaOraria {
+  id           Int        @id @default(autoincrement())
+  dipendente   Dipendente @relation(fields: [dipendenteId], references: [id], onDelete: Cascade)
+  dipendenteId Int
+  dalMese      String
+  alMese       String?
+  lordoCent    Int
+  nettoCent    Int?
+  creatoIl     DateTime   @default(now())
+  aggiornatoIl DateTime   @updatedAt
+
+  @@index([dipendenteId, dalMese])
 }
 
 enum StatoProgetto {

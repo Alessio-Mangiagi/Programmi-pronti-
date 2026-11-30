@@ -21,7 +21,7 @@ const COLONNE: Colonna<Dipendente>[] = [
   { chiave: 'reparto', titolo: 'Reparto', valore: (d) => d.reparto },
   { chiave: 'contratto', titolo: 'Contratto', valore: (d) => ETICHETTE_CONTRATTO[d.tipoContratto] },
   { chiave: 'ore', titolo: 'Ore sett.', valore: (d) => d.oreSettimanali, allinea: 'destra' },
-  { chiave: 'lordo', titolo: 'Costo orario lordo', valore: (d) => d.costoOrarioLordoCent ?? null, render: (d) => formattaEuro(d.costoOrarioLordoCent), allinea: 'destra' },
+  { chiave: 'lordo', titolo: 'Paga lorda in corso', valore: (d) => d.costoOrarioLordoCent ?? null, render: (d) => formattaEuro(d.costoOrarioLordoCent), allinea: 'destra' },
   {
     chiave: 'account',
     titolo: 'Account',

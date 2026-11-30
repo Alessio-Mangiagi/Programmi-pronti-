@@ -183,10 +183,14 @@ pagamenti entrano solo ore viste da HR. L'ora è quella del server nel fuso ital
 ### Costo della manodopera per commessa (dal 26/11/2026)
 
 `/api/costi-progetti` (solo amministratori, `server/rotte/costi-progetti.ts`): per ogni
-progetto ore, costo lordo e netto (minuti × costo orario del dipendente) e confronto con il
+progetto ore, costo lordo e netto (minuti × paga oraria del dipendente nel mese di ogni giornata) e confronto con il
 preventivo (`Progetto.preventivoManodoperaCent`, `preventivoOre`); dettaglio per dipendente e
-per mese. Riquadro nella scheda del progetto (`src/componenti/CostoManodopera.tsx`). Il costo
-orario usato è quello attuale: non c'è storico. I preventivi non escono mai verso i dipendenti.
+per mese. Riquadro nella scheda del progetto (`src/componenti/CostoManodopera.tsx`). Dal 30/11/2026
+la paga è per periodo (tabella `PagaOraria`, regole in `comune/paghe.ts`): da un mese a un mese compresi,
+l'ultimo può restare aperto, lorda obbligatoria e netta facoltativa; ogni giornata costa la paga del suo
+mese (prima valeva quella di oggi anche per i mesi passati). `Dipendente.costoOrario*Cent` restano come
+copia della paga del mese in corso; all'avvio `scripts/prepara-db.ts` trasforma la paga unica di prima nel
+primo periodo (`assicuraPagheDaCostoUnico`). I preventivi non escono mai verso i dipendenti.
 
 ### Password dimenticata (dal 26/11/2026)
 
@@ -286,7 +290,7 @@ come testo sia come valori data/ora di Excel.
 | Dashboard | HR: richieste da approvare, giorni senza ore, ore del mese per dipendente e progetto. Dipendente: ore del mese e giorni da registrare |
 | Calendario | Mese/settimana, filtri dipendente/progetto/tipo assenza, colori per progetto e assenze, totali, dettaglio del giorno modificabile |
 | Ore | Più fasce al giorno, ore calcolate, sovrapposizioni bloccate con messaggio chiaro |
-| Anagrafiche | Dipendenti (codice fiscale validato, matricola unica, costo orario netto e lordo, account) e progetti |
+| Anagrafiche | Dipendenti (codice fiscale validato, matricola unica, paga oraria lorda e netta per periodo, account) e progetti |
 | Assenze | Ferie, permessi (ore), malattia (solo protocollo); richiesta → approvazione/modifica/rifiuto di HR |
 | Festività | Nazionali calcolate per anno, locali (patrono) e aziendali inserite da HR |
 | Import | Modello Excel, anteprima con errori riga per riga, import "tutto o niente" |
@@ -382,7 +386,7 @@ generated/   client Prisma generato (fuori da git, lo ricrea npm install)
 - Orari `HH:MM` a 24 ore. Una fascia non attraversa la mezzanotte.
 - Le ore lavorate non si salvano: si calcolano sempre da inizio e fine della fascia; tutti
   i totali (calendario, dashboard, report) passano da `comune/riepiloghi.ts`.
-- Importi (costo orario netto e lordo) in centesimi di euro.
+- Importi (paghe orarie netta e lorda) in centesimi di euro.
 
 ## Stack
 

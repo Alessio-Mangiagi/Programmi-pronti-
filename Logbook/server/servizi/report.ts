@@ -21,6 +21,7 @@ import { formattaEuro } from '../../comune/importi';
 import { durataMinuti, formattaOre } from '../../comune/orari';
 import { calcolaTotali, giorniLavorativi, type Totali } from '../../comune/riepiloghi';
 import { ETICHETTE_CONTRATTO } from '../../comune/schemi';
+import { pagaDelGiorno, periodoLeggibile, type PagaPeriodo } from '../../comune/paghe';
 import { stileIntestazione } from './excel';
 
 const MAX_GIORNI_REPORT = 400;
@@ -45,7 +46,8 @@ type FiltriReport = z.output<typeof schemaFiltriReport>;
 
 type DatiReport = {
   filtri: FiltriReport;
-  dipendenti: Dipendente[];
+  // con le paghe per periodo (30/11/2026): i costi usano la paga del mese di ogni giornata
+  dipendenti: (Dipendente & { paghe: PagaPeriodo[] })[];
   progetti: Map<number, Progetto>;
   fasce: (RegistrazioneOraria & { minuti: number })[];
   assenze: Assenza[];
@@ -79,6 +81,8 @@ export async function caricaDatiReport(prisma: PrismaClient, filtri: FiltriRepor
           ],
         },
     orderBy: [{ cognome: 'asc' }, { nome: 'asc' }],
+    // paghe per periodo (30/11/2026): costi dei report ed estratti col mese di ogni giornata
+    include: { paghe: { orderBy: { dalMese: 'asc' }, select: { dalMese: true, alMese: true, lordoCent: true, nettoCent: true } } },
   });
   const [progetti, assenze, festivita] = await Promise.all([
     prisma.progetto.findMany(),
@@ -236,22 +240,32 @@ export function creaReportProgetti(dati: DatiReport): ExcelJS.Workbook {
     titolo.font = { bold: true, size: 12 };
     titolo.getCell(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE8F1F8' } };
     stileIntestazione(foglio.addRow(['Codice', 'Progetto', 'Cliente', 'Ore', 'Costo lordo']));
-    const costoOra = d.costoOrarioLordoCent;
+    // costo di ogni fascia con la paga lorda del suo mese (paghe per periodo, 30/11/2026); i mesi senza
+    // paga non costano niente e la nota sotto lo dice
+    const haPaghe = d.paghe.length > 0;
+    const costo = (progettoId?: number) =>
+      Math.round(
+        dati.fasce
+          .filter((f) => f.dipendenteId === d.id && (progettoId == null || f.progettoId === progettoId))
+          .reduce((somma, f) => somma + (f.minuti * (pagaDelGiorno(d.paghe, f.data)?.lordoCent ?? 0)) / 60, 0),
+      ) / 100;
     for (const c of suoi) {
       const p = dati.progetti.get(c.progettoId)!;
-      const riga = foglio.addRow([p.codice, p.nome, p.cliente ?? '', durataExcel(c.minuti), costoOra != null ? Math.round((c.minuti * costoOra) / 60) / 100 : null]);
+      const riga = foglio.addRow([p.codice, p.nome, p.cliente ?? '', durataExcel(c.minuti), haPaghe ? costo(c.progettoId) : null]);
       riga.getCell(4).numFmt = FORMATO_ORE;
       riga.getCell(5).numFmt = '#,##0.00 "€"';
     }
     if (!suoi.length) foglio.addRow(['', 'Nessuna ora registrata nel periodo']).font = { italic: true, color: { argb: 'FF6B7280' } };
     const minuti = totali.perDipendente[d.id] ?? 0;
-    const tot = foglio.addRow(['TOTALE', '', '', durataExcel(minuti), costoOra != null ? Math.round((minuti * costoOra) / 60) / 100 : null]);
+    const tot = foglio.addRow(['TOTALE', '', '', durataExcel(minuti), haPaghe ? costo() : null]);
     tot.font = { bold: true };
     tot.getCell(4).numFmt = FORMATO_ORE;
     tot.getCell(5).numFmt = '#,##0.00 "€"';
     tot.getCell(4).border = { top: { style: 'thin' }, bottom: { style: 'double' } };
-    if (costoOra == null) foglio.addRow(['', 'Costo orario lordo non indicato in scheda']).font = { italic: true, color: { argb: 'FF6B7280' } };
-    else foglio.addRow(['', `Costo orario lordo: ${formattaEuro(costoOra)}`]).font = { italic: true, color: { argb: 'FF6B7280' } };
+    const nota = haPaghe
+      ? `Paga oraria lorda: ${d.paghe.map((pg) => `${formattaEuro(pg.lordoCent)} ${periodoLeggibile(pg)}`).join('; ')}`
+      : 'Paga oraria lorda non indicata in scheda';
+    foglio.addRow(['', nota]).font = { italic: true, color: { argb: 'FF6B7280' } };
     foglio.addRow([]);
   }
   const generale = foglio.addRow(['TOTALE COMPLESSIVO', '', '', durataExcel(totali.totale)]);

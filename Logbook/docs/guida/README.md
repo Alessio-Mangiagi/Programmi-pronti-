@@ -389,8 +389,28 @@ accanto al nome (es. «Rossi Mario (CF RSSMRA8)»).
 
 ![Matricola proposta e mansione nuova](img/38-matricola-mansione.png)
 
-- **Contratto e costi**: contratto, assunzione, ore settimanali e costo orario **netto** e
-  **lordo** in euro (es. 14,50). I costi li vede solo HR e servono ai report.
+- **Contratto**: contratto, assunzione e ore settimanali.
+- **Paga oraria per periodo** (dal 30/11/2026, la vede solo HR e serve a costi e report): una
+  riga per ogni periodo in cui la paga è stata la stessa. Per ogni riga:
+  - **Dal mese** e **Al mese** (mese e anno, compresi). *Al mese* vuoto vuol dire **in corso**:
+    vale anche per i mesi che verranno. Solo l'ultimo periodo può restare in corso;
+  - **Paga lorda** in euro all'ora (es. 27,80), cioè il costo aziendale: **obbligatoria**;
+  - **Paga netta** in euro all'ora: facoltativa, e non più alta della lorda.
+
+  Esempio: da gennaio a settembre 2026 una paga, da ottobre 2026 a febbraio 2027 un'altra, da
+  marzo 2027 una terza in corso. **+ Aggiungi periodo** mette una riga nuova che comincia questo
+  mese (o il mese dopo la fine dell'ultimo periodo) e chiude al mese prima il periodo che era in
+  corso; mesi e importi si correggono a mano. **Togli** cancella una riga. I periodi non si
+  possono sovrapporre: se succede, la riga sbagliata si colora di rosso e dice con quale periodo
+  si sovrappone. Si salvano con **Salva** insieme al resto della scheda.
+
+  Il costo di ogni giornata usa la paga **del suo mese**: un aumento da ottobre non cambia il
+  costo di settembre. Le ore di un mese senza paga contano nelle ore ma non negli euro. In
+  elenco Dipendenti, la colonna **Paga lorda in corso** mostra quella del mese di oggi. Chi
+  aveva la paga unica di prima la ritrova come primo periodo, dal mese di assunzione e in corso.
+
+![Paga oraria per periodo nella scheda dipendente](img/63-paga-per-periodo.png)
+
 - **Account**: crea il nome utente e la password del dipendente, o ne reimposta la
   password (comunicateli al dipendente). La password è **provvisoria**: al primo accesso il
   dipendente ne sceglie una sua, e finché non lo fa la scheda lo indica. **Disattiva dipendente** quando il rapporto finisce:
@@ -485,8 +505,8 @@ correggerle. Togliendo la spunta, torna un dipendente come gli altri.
 Dal 26/11/2026 la scheda di ogni progetto ha il riquadro **Costo della manodopera**, visibile
 solo agli amministratori:
 
-- **costo lordo e netto** delle ore registrate sul progetto (ore di ogni dipendente per il suo
-  costo orario, scritto nella scheda del dipendente);
+- **costo lordo e netto** delle ore registrate sul progetto (ore di ogni dipendente per la sua
+  paga oraria di quel mese, scritta nella scheda del dipendente);
 - **preventivo**: si scrivono qui gli euro lordi e le ore preventivate, poi **Salva preventivo**.
   Due barre mostrano quanto è stato consumato: verdi fino all'80%, gialle fino al 100%, rosse
   quando si sfora;
@@ -495,9 +515,11 @@ solo agli amministratori:
 ![Costo della manodopera](img/54-costo-manodopera.png)
 
 Da sapere:
-- chi ha ore sul progetto ma **nessun costo orario** in anagrafica conta nelle ore e non negli
+- chi ha ore sul progetto in mesi **senza paga** in anagrafica conta nelle ore e non negli
   euro: il riquadro avvisa che il totale è parziale;
-- il costo usa il costo orario che il dipendente ha **oggi**, anche per le ore dei mesi passati;
+- dal 30/11/2026 ogni ora costa la paga del **suo mese** (paga per periodo): prima si usava la
+  paga di oggi anche per i mesi passati. Nel dettaglio per dipendente, la colonna del costo
+  orario dice **varia nel periodo** quando le sue ore cadono in periodi con paghe diverse;
 - i dipendenti non vedono né questo riquadro né il preventivo.
 
 ### Assenze
@@ -594,7 +616,10 @@ collegamento il pulsante non c'è. Il token, una volta salvato, non si rilegge p
 #### Dati del programma (solo il proprietario)
 
 Il proprietario di Copilota vede in Impostazioni anche il riquadro **Dati del programma**.
-Gli altri amministratori non lo vedono.
+Gli altri amministratori non lo vedono. I proprietari possono essere più d'uno (dal 30/11/2026,
+per esempio Alessio Mangiagi e Gaetano Petracca): hanno gli stessi poteri e ognuno riceve i
+codici alla sua email. Chi è proprietario lo decide il file di configurazione del server, non
+l'interfaccia.
 
 - **Carica dati di esempio** riempie Copilota con 5 dipendenti, 3 progetti, le ore dal
   primo giorno del mese scorso a ieri e qualche assenza, per vedere come si visualizzano

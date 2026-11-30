@@ -18,6 +18,11 @@
  * - GET /mansioni è l'elenco delle mansioni proposte; una mansione nuova scritta in una
  *   scheda viene aggiunta all'elenco al salvataggio, e una già presente con altre maiuscole
  *   prende la grafia dell'elenco (niente doppioni "Operaio" / "operaio").
+ *
+ * Paghe orarie per periodo (30/11/2026, comune/paghe.ts): la scheda le manda in `paghe` e il server
+ * le sostituisce tutte insieme alla scheda, nella stessa transazione. I campi costoOrario*Cent
+ * diventano la copia della paga del mese in corso (servizi/paghe.ts, copiaPagaInCorso). Come i costi,
+ * le paghe le vede solo HR.
  */
 import { Router, type Request } from 'express';
 import { z } from 'zod';
@@ -28,22 +33,26 @@ import { schemaAccount, schemaDipendente, TIPI_CONTRATTO, type DatiDipendente } 
 import { controllaPasswordNuova, creaImpronta } from '../auth/password';
 import { ErroreHttp, nonTrovato, richiestaNonValida } from '../errori';
 import { dipendenteAmmesso, idDaParametro, isAdmin, richiediAdmin } from '../middleware';
+import { copiaPagaInCorso } from '../servizi/paghe';
 
 type DipendenteConAccount = Dipendente & {
   utente?: { id: number; username: string; attivo: boolean; ruolo: 'ADMIN' | 'DIPENDENTE' } | null;
+  paghe?: unknown[];
 };
 
 /** Toglie i campi riservati a HR quando chi legge non è admin. */
 function vistaDipendente(d: DipendenteConAccount, admin: boolean) {
   if (admin) return d;
-  const { costoOrarioNettoCent: _n, costoOrarioLordoCent: _l, utente: _u, ...resto } = d;
+  const { costoOrarioNettoCent: _n, costoOrarioLordoCent: _l, utente: _u, paghe: _p, ...resto } = d;
   return resto;
 }
 
 // passwordDaCambiare: HR vede se il dipendente ha ancora la password provvisoria (Giorno 24).
 const selezioneAccount = { select: { id: true, username: true, attivo: true, ruolo: true, passwordDaCambiare: true } } as const;
+// Periodi di paga in ordine di inizio, senza i campi tecnici (30/11/2026).
+const selezionePaghe = { orderBy: { dalMese: 'asc' }, select: { dalMese: true, alMese: true, lordoCent: true, nettoCent: true } } as const;
 
-export function rotteDipendenti(prisma: PrismaClient, proprietario?: string | string[]) {
+export function rotteDipendenti(prisma: PrismaClient, proprietario?: string | string[], oggi: () => string = oggiIso) {
   const router = Router();
   // dal 30/11/2026 i proprietari possono essere più d'uno (LOGBOOK_PROPRIETARIO a elenco)
   const proprietari = new Set((Array.isArray(proprietario) ? proprietario : [proprietario]).filter((p): p is string => !!p));
@@ -112,7 +121,7 @@ export function rotteDipendenti(prisma: PrismaClient, proprietario?: string | st
     const soloId = dipendenteAmmesso(req);
     const elenco = await prisma.dipendente.findMany({
       where: soloId ? { id: soloId } : {},
-      include: { utente: selezioneAccount },
+      include: { utente: selezioneAccount, paghe: selezionePaghe },
       orderBy: [{ cognome: 'asc' }, { nome: 'asc' }],
     });
     res.json(elenco.map((d) => vistaDipendente(d, isAdmin(req))));
@@ -120,15 +129,28 @@ export function rotteDipendenti(prisma: PrismaClient, proprietario?: string | st
 
   router.get('/:id', async (req, res) => {
     const id = dipendenteAmmesso(req, idDaParametro(req.params.id))!;
-    const d = await prisma.dipendente.findUnique({ where: { id }, include: { utente: selezioneAccount } });
+    const d = await prisma.dipendente.findUnique({ where: { id }, include: { utente: selezioneAccount, paghe: selezionePaghe } });
     if (!d) throw nonTrovato('Dipendente');
     res.json(vistaDipendente(d, isAdmin(req)));
   });
 
+  /**
+   * Dati da scrivere nella tabella Dipendente: senza `paghe` (vanno nella loro tabella) e, se le paghe
+   * arrivano, con la copia della paga in corso nei campi costoOrario*Cent.
+   */
+  function datiScheda(dati: DatiDipendente) {
+    const { paghe, ...scheda } = dati;
+    return paghe === undefined ? scheda : { ...scheda, ...copiaPagaInCorso(paghe, oggi()) };
+  }
+
   router.post('/', richiediAdmin, async (req, res) => {
     const dati = schemaDipendente.parse(req.body);
     await controllaUnicita(dati);
-    const creato = await prisma.dipendente.create({ data: await conMansioneDellElenco(dati) });
+    const conMansione = await conMansioneDellElenco(dati);
+    const creato = await prisma.dipendente.create({
+      data: { ...datiScheda(conMansione), ...(dati.paghe?.length ? { paghe: { create: dati.paghe } } : {}) },
+      include: { paghe: selezionePaghe },
+    });
     res.status(201).json(creato);
   });
 
@@ -144,7 +166,12 @@ export function rotteDipendenti(prisma: PrismaClient, proprietario?: string | st
     // Mansione aggiunta all'elenco solo dopo i controlli: una scheda rifiutata non lascia tracce.
     const dati = await conMansioneDellElenco(letti);
     const aggiornato = await prisma.$transaction(async (tx) => {
-      const d = await tx.dipendente.update({ where: { id }, data: dati });
+      // paghe arrivate: sostituiscono tutte quelle salvate (la scheda le manda sempre tutte)
+      if (dati.paghe !== undefined) {
+        await tx.pagaOraria.deleteMany({ where: { dipendenteId: id } });
+        if (dati.paghe.length) await tx.pagaOraria.createMany({ data: dati.paghe.map((p) => ({ ...p, dipendenteId: id })) });
+      }
+      const d = await tx.dipendente.update({ where: { id }, data: datiScheda(dati), include: { paghe: selezionePaghe } });
       // Un dipendente cessato non deve più poter entrare: si disattiva l'account e si
       // chiudono le sessioni aperte. Riattivarlo non riapre l'account da solo (scelta HR).
       if (dati.stato === 'CESSATO') await disattivaAccount(tx, id);

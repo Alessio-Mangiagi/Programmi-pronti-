@@ -28,7 +28,8 @@ type Dettaglio = {
   preventivoOre: number | null;
   percentualeCosto: number | null;
   percentualeOre: number | null;
-  perDipendente: { dipendenteId: number; nome: string; minuti: number; costoOrarioLordoCent: number | null; costoLordoCent: number | null }[];
+  // costoOrarioVaria: paghe diverse nel periodo delle sue ore (paghe per periodo, 30/11/2026)
+  perDipendente: { dipendenteId: number; nome: string; minuti: number; costoOrarioLordoCent: number | null; costoOrarioVaria?: boolean; costoLordoCent: number | null }[];
   perMese: { mese: string; minuti: number; costoLordoCent: number }[];
 };
 
@@ -165,7 +166,7 @@ export function CostoManodopera({ progettoId }: { progettoId: number }) {
                       <tr key={d.dipendenteId} className="border-t border-gray-100">
                         <td className="py-1.5">{d.nome}</td>
                         <td className="py-1.5 pl-3 text-right">{formattaOre(d.minuti)}</td>
-                        <td className="py-1.5 pl-3 text-right text-gray-600">{d.costoOrarioLordoCent == null ? '—' : formattaEuro(d.costoOrarioLordoCent)}</td>
+                        <td className="py-1.5 pl-3 text-right text-gray-600">{d.costoOrarioVaria ? 'varia nel periodo' : d.costoOrarioLordoCent == null ? '—' : formattaEuro(d.costoOrarioLordoCent)}</td>
                         <td className="py-1.5 pl-3 text-right font-medium">{d.costoLordoCent == null ? <span className="font-normal text-gray-500">costo orario mancante</span> : formattaEuro(d.costoLordoCent)}</td>
                       </tr>
                     ))}

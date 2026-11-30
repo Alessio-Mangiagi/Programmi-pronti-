@@ -183,7 +183,7 @@ export function creaApp(prisma: PrismaClient, opzioni: OpzioniApp = {}) {
   api.use(richiediLogin);
   api.use(richiediPasswordCambiata);
   // tutti i proprietari (LOGBOOK_PROPRIETARIO può essere un elenco dal 30/11/2026)
-  api.use('/dipendenti', rotteDipendenti(prisma, proprietariDi(proprietario).map((p) => p.username)));
+  api.use('/dipendenti', rotteDipendenti(prisma, proprietariDi(proprietario).map((p) => p.username), oggi));
   api.use('/progetti', rotteProgetti(prisma, avvisi));
   api.use('/registrazioni', rotteRegistrazioni(prisma, oggi));
   api.use('/calendario', rotteCalendario(prisma));

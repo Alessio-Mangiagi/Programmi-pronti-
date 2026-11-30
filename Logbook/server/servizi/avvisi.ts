@@ -37,6 +37,8 @@ import { durataMinuti, formattaOre } from '../../comune/orari';
 import { GIORNI_PREAVVISO_ATTESTATI } from '../../comune/documenti';
 import { giorniLavorativi } from '../../comune/riepiloghi';
 import type { InviaEmail } from './email';
+import { pagaDelGiorno } from '../../comune/paghe';
+import { pagheDiTutti } from './paghe';
 
 export const CHIAVI_AVVISI = {
   emailHr: 'avvisi.emailHr',
@@ -196,21 +198,20 @@ export function creaAvvisi(prisma: PrismaClient, opzioni: OpzioniAvvisi = {}) {
         include: { assegnazioni: { include: { dipendente: { select: { nome: true, cognome: true, email: true, stato: true } } } } },
       });
       if (!p) return esito;
-      const [fasce, costi, timbrature, noteSpese] = await Promise.all([
+      const [fasce, paghe, timbrature, noteSpese] = await Promise.all([
         prisma.registrazioneOraria.findMany({ where: { progettoId }, select: { dipendenteId: true, data: true, oraInizio: true, oraFine: true } }),
-        prisma.dipendente.findMany({ select: { id: true, costoOrarioLordoCent: true } }),
+        pagheDiTutti(prisma),
         prisma.timbratura.count({ where: { progettoId, stato: { in: ['APERTA', 'DA_CONFERMARE'] } } }),
         prisma.notaSpesa.count({ where: { progettoId, stato: 'RICHIESTA' } }),
       ]);
-      // Stesso calcolo di server/rotte/costi-progetti.ts: minuti × costo orario lordo di oggi.
-      const costoOra = new Map(costi.map((d) => [d.id, d.costoOrarioLordoCent] as const));
+      // Stesso calcolo di server/rotte/costi-progetti.ts: minuti × paga lorda del mese di ogni giornata.
       let minuti = 0;
       let lordo = 0;
       const senzaCosto = new Set<number>();
       for (const f of fasce) {
         const m = durataMinuti(f.oraInizio, f.oraFine);
         minuti += m;
-        const c = costoOra.get(f.dipendenteId);
+        const c = pagaDelGiorno(paghe.get(f.dipendenteId), f.data)?.lordoCent;
         if (c != null) lordo += (m * c) / 60;
         else senzaCosto.add(f.dipendenteId);
       }

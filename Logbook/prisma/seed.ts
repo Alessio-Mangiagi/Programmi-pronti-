@@ -181,7 +181,12 @@ export async function semina(prisma: PrismaClient, oggi: string = oggiIso()): Pr
 
   // --- Dipendenti ----------------------------------------------------------------------
   const dipendenti: Dipendente[] = [];
-  for (const d of DIPENDENTI) dipendenti.push(await prisma.dipendente.create({ data: { ...d.dati } }));
+  // Paga oraria per periodo (30/11/2026): un periodo aperto dal mese di assunzione con la paga della
+  // scheda, così i costi di esempio restano quelli di prima; i costoOrario*Cent ne sono la copia.
+  for (const d of DIPENDENTI) {
+    const paga = { dalMese: d.dati.dataAssunzione.slice(0, 7), alMese: null, lordoCent: d.dati.costoOrarioLordoCent, nettoCent: d.dati.costoOrarioNettoCent };
+    dipendenti.push(await prisma.dipendente.create({ data: { ...d.dati, paghe: { create: [paga] } } }));
+  }
   // Elenco delle mansioni proposte nella scheda (Giorno 26): quelle dei dipendenti di esempio.
   const mansioniPresenti = new Set((await prisma.mansione.findMany({ select: { nome: true } })).map((m) => m.nome));
   await prisma.mansione.createMany({

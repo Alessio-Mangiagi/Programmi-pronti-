@@ -26,8 +26,8 @@ const nuovo = {
   dataAssunzione: '2026-11-02',
   tipoContratto: 'DETERMINATO',
   oreSettimanali: 40,
-  costoOrarioNettoCent: 1250,
-  costoOrarioLordoCent: 2400,
+  // dal 30/11/2026 periodi di paga; costoOrario*Cent ne diventa la copia (quella del mese in corso)
+  paghe: [{ dalMese: '2026-01', alMese: null, lordoCent: 2400, nettoCent: 1250 }],
 };
 
 beforeAll(async () => {
