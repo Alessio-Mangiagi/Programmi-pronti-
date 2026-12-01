@@ -21,6 +21,7 @@ import { descriviErrori, eModulo } from './src/lib/modulo-contratto.ts'
 import { risultatoDaModulo } from './server/modulo.ts'
 import { chiDa } from './server/accessoLavori.ts'
 import { montaRottaFirma } from './server/firma.ts'
+import { montaRottaSuiteOcr, PERCORSO_SUITE_OCR } from './server/suite-ocr.ts'
 import { avviaOrologioCartella, montaRotteCartella } from './server/cartella.ts'
 import cosedilSSO from '../shared/sso/cosedil-sso.mjs'
 import { intercettaConsole } from '../shared/avvisi/avvisi.mjs'
@@ -77,7 +78,12 @@ const BIND_HOST = process.env.OCR_BIND_HOST || '127.0.0.1'
 // in produzione (serve lui il frontend da dist/) o se esposto su un'interfaccia
 // non locale. In sviluppo il gate sta sul dev server e qui sarebbe un doppione.
 const ESPOSTO = process.env.NODE_ENV === 'production' || !/^(127\.0\.0\.1|localhost|::1)$/.test(BIND_HOST)
-if (ESPOSTO) app.use(cosedilSSO({ app: 'ocr' }))
+// Unica eccezione: la rotta di suite /api/suite/ocr (server/suite-ocr.ts), che le altre app chiamano col token
+// di servizio e non con il cookie del portale; il token lo controlla la rotta stessa.
+if (ESPOSTO) {
+  const gate = cosedilSSO({ app: 'ocr' })
+  app.use((req, res, next) => (req.path === PERCORSO_SUITE_OCR ? next() : gate(req, res, next)))
+}
 
 // Limite del corpo per rotta: le pagine passano solo da /api/ocr (una pagina, o le sue
 // tessere, per richiesta); il resto (lavori: nome, testo della bozza) sta in pochi MB.
@@ -326,6 +332,10 @@ montaRotteLavori(app, express.raw({ type: () => true, limit: MAX_MB }))
 // PDF firmati digitalmente (.p7m): il browser manda la busta, riceve il PDF estratto e il
 // rapporto della verifica dal motore comune shared/firma (server/firma.ts, CONTRATTI §10).
 montaRottaFirma(app, express.raw({ type: () => true, limit: MAX_MB }))
+
+// OCR per le altre app della suite (Verifica Requisiti, Ponte Trimble, Scadenzario): PDF o immagine col token
+// di servizio, righe con posizione e confidenza (server/suite-ocr.ts, CONTRATTI §13).
+montaRottaSuiteOcr(app, express.raw({ type: () => true, limit: MAX_MB }))
 
 // Scansione di una cartella SUL SERVER (server/cartella.ts): stessa cosa della scansione
 // nel browser, ma va in ogni browser (anche Firefox) e anche a pagina chiusa. Solo admin.

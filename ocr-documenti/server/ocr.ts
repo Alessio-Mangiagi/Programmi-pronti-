@@ -372,29 +372,65 @@ const blocchiIncerti = (blocchi: BloccoOcr[]): BloccoIncerto[] =>
 export const ocrPaddle = async (image: ImmagineOcr, dumpId?: string): Promise<string> =>
   (await ocrPaddleDettagli(image, dumpId)).testo
 
+// Lettura completa di una pagina PNG già scritta in `tmp`: cache, worker, griglia, riletture delle
+// celle e seconda passata. Blocchi GREZZI (non normalizzati), come stanno in cache. Comune a
+// ocrPaddleDettagli (testo per i parser) e ocrPaddleRighe (blocchi con le coordinate per le altre app).
+const leggiPaginaPng = async (png: Buffer, tmp: string): Promise<LetturaOcr> => {
+  const chiave = createHash('sha1').update(png).digest('hex')
+  const inCache = await leggiCache(chiave)
+  const lettura = inCache ?? await chiediAlWorker({ path: tmp })
+  let daScrivere = !inCache
+  if (inCache) {
+    console.log(`[OCR] pagina dalla cache (${chiave.slice(0, 8)}, ${lettura.blocchi.length} blocchi)`)
+    // cache scritta prima della griglia: si cercano ora le linee, una volta sola
+    if (inCache.griglia === undefined) {
+      lettura.griglia = await grigliaPagina(tmp, inCache.rotazione ?? 0)
+      daScrivere = true
+    }
+  }
+  // celle numeriche da rileggere (voci i cui conti non tornano) e, se ce ne sono, seconda
+  // passata col rilevamento grande: una volta per pagina. Può cambiare i blocchi.
+  if (await completaPagina(lettura, tmp)) daScrivere = true
+  if (daScrivere) await scriviCache(chiave, { ...lettura, blocchi: lettura.blocchi.map(b => ({ ...b })) })    // blocchi grezzi, prima della normalizzazione
+  return lettura
+}
+
+const fileTemporaneo = (): string => path.join(os.tmpdir(), `paddle-${Date.now()}-${Math.random().toString(36).slice(2)}.png`)
+
+/** Un blocco letto con la sua posizione, per le altre app della suite (rotta /api/suite/ocr). */
+export interface BloccoPagina { testo: string; conf: number; x: number; y: number; w: number; h: number }
+
+/**
+ * Blocchi di testo di una pagina con posizione (pixel dell'immagine, già raddrizzata della `rotazione`
+ * trovata) e confidenza 0-1; `testo` = le righe ricomposte dall'alto in basso. Stessa lettura, cache e
+ * normalizzazione dei numeri dell'OCR dei contratti, senza la ricostruzione delle tabelle.
+ */
+export const ocrPaddleRighe = async (image: ImmagineOcr): Promise<{ blocchi: BloccoPagina[]; testo: string; rotazione: number }> => {
+  const png = immagineInBuffer(image)
+  const tmp = fileTemporaneo()
+  await fs.writeFile(tmp, png)
+  try {
+    const lettura = await leggiPaginaPng(png, tmp)
+    const blocchi = lettura.blocchi.map(b => ({ ...b, text: normalizzaNumeriOcr(b.text) }))
+    const testo = righeDaBlocchi(blocchi).map(r => r.map(b => b.text).join(' ')).join('\n')
+    return {
+      blocchi: blocchi.map(b => ({ testo: b.text, conf: Math.round(b.conf * 10) / 1000, x: b.x, y: b.y, w: b.w, h: b.h })),
+      testo,
+      rotazione: lettura.rotazione ?? 0,
+    }
+  } finally {
+    fs.unlink(tmp).catch(() => {})
+  }
+}
+
 // Come ocrPaddle, ma con i blocchi letti male accanto al testo.
 export const ocrPaddleDettagli = async (image: ImmagineOcr, dumpId?: string): Promise<EsitoOcr> => {
   const png = immagineInBuffer(image)
-  const chiave = createHash('sha1').update(png).digest('hex')
-  const tmp = path.join(os.tmpdir(), `paddle-${Date.now()}-${Math.random().toString(36).slice(2)}.png`)
+  const tmp = fileTemporaneo()
   await fs.writeFile(tmp, png)
   try {
-    const inCache = await leggiCache(chiave)
-    const lettura = inCache ?? await chiediAlWorker({ path: tmp })
-    let daScrivere = !inCache
-    if (inCache) {
-      console.log(`[OCR] pagina dalla cache (${chiave.slice(0, 8)}, ${lettura.blocchi.length} blocchi)`)
-      // cache scritta prima della griglia: si cercano ora le linee, una volta sola
-      if (inCache.griglia === undefined) {
-        lettura.griglia = await grigliaPagina(tmp, inCache.rotazione ?? 0)
-        daScrivere = true
-      }
-    }
-    // celle numeriche da rileggere (voci i cui conti non tornano) e, se ce ne sono, seconda
-    // passata col rilevamento grande: una volta per pagina. Può cambiare i blocchi.
-    if (await completaPagina(lettura, tmp)) daScrivere = true
+    const lettura = await leggiPaginaPng(png, tmp)
     const blocchi = lettura.blocchi
-    if (daScrivere) await scriviCache(chiave, { ...lettura, blocchi: blocchi.map(b => ({ ...b })) })    // blocchi grezzi, prima della normalizzazione
     for (const b of blocchi) b.text = normalizzaNumeriOcr(b.text)
     const incerte = blocchiIncerti(blocchi)
     // Banco di prova (tools/harness): con OCR_DUMP_DIR i blocchi riconosciuti finiscono

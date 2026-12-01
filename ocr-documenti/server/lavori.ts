@@ -158,9 +158,10 @@ export const fileLavoro = (id: string): string | null => existsSync(fileDi(id)) 
 
 // ── Pipeline ─────────────────────────────────────────────────────────────────
 
-// Layer di testo del PDF, pagina per pagina: `null` dove non c'è (scansione → OCR).
+// Layer di testo del PDF, pagina per pagina: `null` dove non c'è (scansione → OCR). Esportata anche
+// per la rotta di suite /api/suite/ocr (server/suite-ocr.ts).
 // Stessa funzione del frontend e del banco di prova (src/lib/testo-nativo).
-const layerNativo = async (file: string): Promise<(string | null)[]> => {
+export const layerNativo = async (file: string): Promise<(string | null)[]> => {
   try {
     const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs')
     const pdf = await pdfjs.getDocument({ data: new Uint8Array(await fs.readFile(file)), isEvalSupported: false, useSystemFonts: false }).promise
@@ -180,7 +181,7 @@ const layerNativo = async (file: string): Promise<(string | null)[]> => {
 
 // Rendering delle pagine in PNG con tools/render_pdf.py (pypdfium2): STESSI pixel del
 // browser, così l'OCR — e la sua cache — coincidono con la scansione dal browser.
-const rendiPagine = (pdf: string, dir: string): Promise<string[]> => new Promise((resolve, reject) => {
+export const rendiPagine = (pdf: string, dir: string): Promise<string[]> => new Promise((resolve, reject) => {
   const p = spawn(PYTHON_BIN, [path.join(ROOT, 'tools', 'render_pdf.py'), pdf, dir], { cwd: ROOT, env: { ...process.env, PYTHONIOENCODING: 'utf-8' } })
   let out = '', err = ''
   p.stdout.on('data', d => { out += d })
