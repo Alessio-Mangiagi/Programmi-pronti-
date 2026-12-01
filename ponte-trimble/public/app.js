@@ -148,10 +148,22 @@ function accodaFile(elenco) {
   const file = [...(elenco || [])];
   if (!file.length) return;
 
-  // anche i PDF firmati in busta .p7m: il server apre la busta e verifica la firma
-  const pdf = file.filter((f) => f.type === 'application/pdf' || /\.(pdf|p7m)$/i.test(f.name));
-  const scartati = file.length - pdf.length;
-  avvisa(scartati ? scartati + (scartati === 1 ? ' file ignorato: solo PDF' : ' file ignorati: solo PDF') + ' (anche firmati .p7m)' : '', Boolean(scartati));
+  // .p7s = solo le firme, il documento è un file a parte: non si manda, si dice cosa caricare al suo posto
+  // (stesso testo del server, che lo rifiuta comunque).
+  const staccate = file.filter((f) => /\.p7s$/i.test(f.name));
+  // anche i PDF firmati in busta (.p7m, .tsd e .m7m con la marca temporale): il server apre la busta e verifica
+  // la firma. I PDF con la firma dentro sono .pdf: li riconosce il server dal contenuto.
+  const pdf = file.filter((f) => !/\.p7s$/i.test(f.name) && (f.type === 'application/pdf' || /\.(pdf|p7m|tsd|m7m)$/i.test(f.name)));
+  const scartati = file.length - pdf.length - staccate.length;
+  const righe = [];
+  if (staccate.length) {
+    righe.push('Firma staccata .p7s: serve anche il documento firmato. Caricare la busta .p7m oppure il PDF (' +
+      staccate.map((f) => f.name).join(', ') + ')');
+  }
+  if (scartati) {
+    righe.push(scartati + (scartati === 1 ? ' file ignorato: solo PDF' : ' file ignorati: solo PDF') + ' (anche firmati .p7m, .tsd, .m7m)');
+  }
+  avvisa(righe.join(' · '), righe.length > 0);
   if (!pdf.length) return;
 
   $('#coda').hidden = false;
@@ -222,29 +234,48 @@ function aggiornaTitoloCoda(quanti) {
 const CLASSE_STATO = { pronto: 'badge-ok', in_corso: 'badge-corso', in_coda: 'badge-neutro', errore: 'badge-errore' };
 const PASSI = ['estrazione', 'traduzione', 'rendering'];
 
-// PDF firmati .p7m: esito della verifica fatta da shared/firma (catena, revoca, marca temporale).
+// PDF firmati (buste .p7m/.tsd/.m7m e PDF con la firma dentro): esito della verifica fatta da shared/firma
+// (catena, revoca, marca temporale).
 const FIRMA = {
   valida: ['badge-ok', 'firma valida'],
   'non valida': ['badge-errore', 'firma NON valida'],
   'da verificare': ['badge-ambra', 'firma da verificare'],
 };
 
-/** Bollino e riga della firma sotto il nome del file (solo per i lavori nati da una busta .p7m). */
+/** Come chiamare il formato accanto al bollino: per le buste l'estensione, per i PAdES "firma nel PDF". */
+function formatoFirma(l) {
+  if (l.firma?.formato === 'pades' || (!l.busta && l.pdfFirmato)) return 'firma nel PDF';
+  const ext = l.firma?.formato || (/\.(p7m|tsd|m7m)$/i.exec(l.busta?.nome || '')?.[1] || 'p7m').toLowerCase();
+  return '.' + ext;
+}
+
+/** Bollino e riga della firma sotto il nome del file (lavori nati da una busta o da un PDF firmato dentro). */
 function cellaFirma(l) {
-  if (!l.busta) return '';
-  const [classe, testo] = l.firma ? (FIRMA[l.firma.esito] || ['badge-neutro', 'firmato']) : ['badge-neutro', 'firmato .p7m'];
+  if (!l.busta && !l.pdfFirmato) return '';
+  const formato = formatoFirma(l);
+  // PDF firmato dentro con la verifica non riuscita: il lavoro è andato avanti, qui si dice perché manca l'esito
+  if (!l.firma && l.avvisoFirma) {
+    return '<span class="riga-file"><span class="badge badge-ambra" title="' + esc(l.avvisoFirma) + '">firma non verificata</span> ' +
+      esc(l.avvisoFirma) + '</span>';
+  }
+  // in attesa dell'esito: "firmato .tsd" per le buste, "firmato nel PDF" per i PAdES
+  const attesa = formato.startsWith('.') ? 'firmato ' + formato : 'firmato nel PDF';
+  const [classe, testo] = l.firma ? (FIRMA[l.firma.esito] || ['badge-neutro', 'firmato']) : ['badge-neutro', attesa];
   return '<span class="riga-file"><span class="badge ' + classe + '" title="' + esc(l.firma?.riepilogo || 'verifica della firma in corso') +
-    '">' + esc(testo) + '</span>' + (l.firma ? ' ' + esc(l.firma.riepilogo) : '') + '</span>';
+    '">' + esc(testo) + '</span>' + (l.firma ? ' ' + esc(l.firma.riepilogo) + ' <span class="peso">(' + esc(formato) + ')</span>' : '') + '</span>';
 }
 
 function cellaStato(l) {
   const badge = '<span class="badge ' + (CLASSE_STATO[l.stato] || 'badge-neutro') + '">' + esc(l.stato.replace('_', ' ')) + '</span>';
   // A che punto e' la pipeline: i dati stanno gia' nel record, mostrarli evita
   // la domanda "e' bloccato?" su un documento lungo.
-  // un .p7m ha un passo in più in testa: l'apertura della busta con la verifica della firma
-  const segmenti = (l.busta ? ['firma', ...PASSI] : PASSI).map((nome) => {
+  // un PDF firmato ha un passo in più in testa: l'apertura della busta (o la lettura della firma nel PDF) con la
+  // verifica. Per i PDF firmati dentro lo si scopre durante la pipeline: conta anche il passo già registrato.
+  const conFirma = l.busta || l.pdfFirmato || l.passi?.some((x) => x.nome === 'firma');
+  const segmenti = (conFirma ? ['firma', ...PASSI] : PASSI).map((nome) => {
     const p = l.passi?.find((x) => x.nome === nome);
-    const classe = p?.stato === 'ok' ? 'ok' : p?.stato === 'errore' ? 'ko' : p ? 'corso' : '';
+    // "avviso": firma nel PDF non verificata, il lavoro è andato avanti lo stesso
+    const classe = { ok: 'ok', errore: 'ko', avviso: 'avviso' }[p?.stato] || (p ? 'corso' : '');
     return '<i class="' + classe + '" title="' + nome + (p?.ms != null ? ' · ' + p.ms + ' ms' : '') + '"></i>';
   }).join('');
 
@@ -590,7 +621,8 @@ async function cercaDocumentiSky() {
       const li = document.createElement('li');
       li.innerHTML = '<span class="nome">' + esc(d.identifier || '') + ' — ' + esc(d.title || '') +
         ' <span class="peso">' + esc(d.revision_code || '') + (d.size_bytes ? ' · ' + peso(d.size_bytes) : '') +
-        (d.firmato ? ' · firmato .p7m' : '') + '</span></span>' +
+        // l'estensione vera della busta (.p7m, .tsd, .m7m): dice anche se c'è la marca temporale
+        (d.firmato ? ' · firmato ' + esc((/\.(p7m|tsd|m7m)$/i.exec(d.filename || '')?.[0] || '.p7m').toLowerCase()) : '') + '</span></span>' +
         '<button type="button" class="piatto">Elabora</button>';
       li.querySelector('button').addEventListener('click', (ev) => elaboraDaSky(d, ev.currentTarget));
       skyDocumenti.append(li);

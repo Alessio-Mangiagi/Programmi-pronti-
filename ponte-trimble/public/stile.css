@@ -256,6 +256,8 @@ details.avvisi-molti summary { cursor: pointer; color: var(--ambra); font-size: 
 .passi i.ok { background: var(--verde); }
 .passi i.corso { background: var(--blu); animation: pulsa 1.1s ease-in-out infinite; }
 .passi i.ko { background: var(--rosso); }
+/* firma nel PDF non verificata: il passo non ha fermato il lavoro, quindi ambra e non rosso */
+.passi i.avviso { background: var(--ambra); }
 @keyframes pulsa { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .passi i.corso { animation: none; } }
 

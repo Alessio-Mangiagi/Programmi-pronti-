@@ -177,7 +177,7 @@ credenziali Trimble. Senza credenziali l'app converte comunque, e il caricamento
 | `GET` | `/api/salute` | stato del servizio, coda, Trimble configurato |
 | `GET` | `/api/traduttori` | traduttori caricati, colonne, ed `errori` dei file scartati |
 | `GET` | `/api/formati` | formati di uscita disponibili |
-| `POST` | `/api/lavori` | multipart: uno o piu' campi `pdf` (PDF o busta firmata `.p7m`), + `traduttore?`, `formato?`, `opzioni?` (JSON) → `202` con `{lavoro, lavori[]}` — un lavoro per file |
+| `POST` | `/api/lavori` | multipart: uno o piu' campi `pdf` (PDF, anche firmato dentro, o busta firmata `.p7m` / `.tsd` / `.m7m`; `.p7s` da solo → `400`), + `traduttore?`, `formato?`, `opzioni?` (JSON) → `202` con `{lavoro, lavori[]}` — un lavoro per file |
 | `GET` | `/api/lavori` | ultimi lavori + stato della coda |
 | `GET` | `/api/lavori/:id` | record del lavoro (stato, passi, avvisi, esito) |
 | `GET` | `/api/lavori/:id/estratto` | uscita grezza dell'estrazione (diagnostica) |
@@ -188,7 +188,7 @@ credenziali Trimble. Senza credenziali l'app converte comunque, e il caricamento
 | `GET` | `/api/trimble/stato` | credenziali Connect valide o no, senza caricare niente |
 | `GET` | `/api/trimble/progetti` · `/api/trimble/cartelle` | destinazioni per la UI |
 | `GET` | `/api/skytower/commesse` | commesse del registro della suite unite a quelle di SkyTower (`skytower: true/false`, `avviso` se SkyTower non risponde) |
-| `GET` | `/api/skytower/documenti?commessa=&q=&area=` | documenti pubblicati della commessa in SkyTower, con `pdf: true/false` e `firmato` (busta `.p7m`, conta come PDF) |
+| `GET` | `/api/skytower/documenti?commessa=&q=&area=` | documenti pubblicati della commessa in SkyTower, con `pdf: true/false` e `firmato` (busta `.p7m` / `.tsd` / `.m7m`, conta come PDF; `.p7s` escluso) |
 | `POST` | `/api/lavori/da-skytower` | JSON `{revision_id, traduttore?, formato?, opzioni?, filename?, revision_code?, identifier?}`: scarica il file della revisione da SkyTower e crea il lavoro come con l'upload → `202` |
 
 Esempio:
@@ -216,17 +216,37 @@ dell'upload. Le chiamate usano il token di servizio di `shared/suite`
 il lavoro ricorda `skytower.revision_id`. SkyTower spenta = elenco dal solo
 registro e un avviso, mai un errore 500 (`src/rotte/skytower.js`).
 
-## PDF firmati digitalmente (.p7m)
+## PDF firmati digitalmente (.p7m, .tsd, .m7m, PDF firmati dentro)
 
 Dal 06/11/2026 l'upload e "Da SkyTower" accettano le buste CAdES `.p7m` (per estensione o
-per contenuto). Il lavoro nasce con `busta: {nome, byte}` e il file `origine.p7m`; la
-pipeline ha un passo `firma` prima dell'estrazione (`src/firma.js` → motore comune
-`shared/firma`, CONTRATTI §10): apre la busta, verifica la firma (catena fino agli enti
-qualificati eIDAS, revoca, marca temporale), scrive `origine.pdf` e salva la sintesi in
-`firma` (`esito` valida / non valida / da verificare, `riepilogo`, `firme[]`). Il resto
-della pipeline non cambia; l'artefatto prende il nome del PDF contenuto. Firma non valida
-= segnalazione nella riga, non errore. Motore assente o busta rotta = lavoro in errore
-con un messaggio leggibile. «Rielabora» riparte dalla busta e rifà la verifica.
+per contenuto); dal 01/12/2026 (voce 122) anche le buste con la marca temporale `.tsd`
+(RFC 5544) e `.m7m` (Dike/ArubaSign) e i PDF con la firma dentro (PAdES).
+
+**Buste (`.p7m`, `.tsd`, `.m7m`).** Il lavoro nasce con `busta: {nome, byte, file}`: la busta
+si salva così com'è in `origine.<estensione vera>` (`origine.p7m`, `origine.tsd`,
+`origine.m7m`; una busta riconosciuta solo dal contenuto resta `origine.p7m`), il nome
+interno sta in `busta.file` (i lavori di prima, senza, hanno `origine.p7m`). La pipeline ha
+un passo `firma` prima dell'estrazione (`src/firma.js` → motore comune `shared/firma`,
+CONTRATTI §10): passa al motore il nome vero del file, apre la busta, verifica la firma
+(catena fino agli enti qualificati eIDAS, revoca, marca temporale, anche quella esterna
+della `.tsd`/`.m7m`), scrive `origine.pdf` e salva la sintesi in `firma` (`esito` valida /
+non valida / da verificare, `riepilogo`, `formato`, `firme[]` con `note` e `marcaEsterna`,
+`marche[]`). Il resto della pipeline non cambia; l'artefatto prende il nome del PDF
+contenuto. Firma non valida = segnalazione nella riga, non errore. Motore assente o busta
+rotta = lavoro in errore con un messaggio leggibile. «Rielabora» riparte dalla busta e rifà
+la verifica.
+
+**PDF firmati dentro (PAdES).** Sono `.pdf` qualunque all'ingresso: la pipeline li riconosce
+dal contenuto (`/ByteRange`, `ePdfFirmato`) e fa il passo `firma` sul PDF stesso, senza
+cambiarlo: `pdfFirmato: true` e la stessa sintesi in `firma` (`formato: 'pades'`). Qui un
+errore del motore **non ferma** il lavoro: il passo resta `avviso`, il motivo va in
+`avvisoFirma` e in testa a `risultato.avvisi`, e la traduzione va avanti. Un PDF senza
+firma non chiama il motore.
+
+**Firme staccate (`.p7s`).** Da sole non si traducono (il documento è un file a parte):
+upload e "Da SkyTower" le rifiutano con *«Firma staccata .p7s: serve anche il documento
+firmato. Caricare la busta .p7m oppure il PDF»*; l'elenco di SkyTower le esclude.
+
 `avvia.bat` installa `shared\firma` in sottofondo se manca `shared\firma\.venv`.
 
 ## Dove si mette mano
@@ -255,8 +275,8 @@ src/pipeline/traduttori/ PUNTO DI INNESTO: un file = un traduttore (_modello.js 
 src/pipeline/formati/    uscite dedicate (fieldview = spec template Field View)
 tools/verifica-traduttore.mjs  collaudo di un traduttore consegnato
 src/pipeline/rendi.js  record -> file (xlsx, csv, json)
-src/pipeline/index.js  i tre passi (quattro con "firma" per i .p7m), con lo stato aggiornato dopo ciascuno
-src/firma.js           PDF firmati .p7m: ponte verso shared/firma (apre la busta, verifica la firma)
+src/pipeline/index.js  i tre passi (quattro con "firma" per i PDF firmati), con lo stato aggiornato dopo ciascuno
+src/firma.js           PDF firmati (.p7m, .tsd, .m7m, PAdES): ponte verso shared/firma (apre la busta, verifica la firma)
 src/destinazione.js    dove va il file: fieldview | connect | nessuna
 src/trimble/fieldview.js  client SOAP di Field View (operazioni dichiarate)
 src/trimble/client.js  Trimble Connect: OAuth2 + chiamate + upload
@@ -274,7 +294,7 @@ rinomina fallisce se qualcuno tiene il file aperto anche solo in lettura (EPERM)
 ## Test
 
 ```
-npm test                             # node --test: 73 test (6 sui PDF firmati, test/firma.test.js)
+npm test                             # node --test: 79 test (12 sui PDF firmati, test/firma.test.js)
 npm run verifica-traduttore -- <file.js> [pdf]   # collaudo di un traduttore consegnato
 ```
 

@@ -9,7 +9,7 @@ import { elencaTraduttori, prendiTraduttore, caricaTraduttori } from '../pipelin
 import { FORMATI, formatiDisponibili } from '../pipeline/rendi.js';
 import { consegna, statoDestinazione } from '../destinazione.js';
 import { log } from '../log.js';
-import { eBustaFirmata } from '../firma.js';
+import { eBustaFirmata, eFirmaStaccata, MESSAGGIO_P7S } from '../firma.js';
 import { ErroreRichiesta } from './errori.js';
 
 export { ErroreRichiesta };
@@ -22,9 +22,13 @@ const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: CONFIG.maxPdfByte, files: CONFIG.maxFile },
   fileFilter: (req, file, cb) => {
-    // anche i PDF firmati in busta .p7m: i programmi di firma li mandano con mime diversi, conta l'estensione
-    const ok = file.mimetype === 'application/pdf' || /\.(pdf|p7m)$/i.test(file.originalname);
-    cb(ok ? null : new ErroreRichiesta('sono accettati solo file PDF (anche firmati .p7m)'), ok);
+    // .p7s = solo le firme: senza il documento firmato non c'è niente da tradurre. Si dice subito cosa caricare
+    // invece del generico "solo PDF"; il controllo viene prima di quello sul mime, così vale qualunque mime abbia.
+    if (eFirmaStaccata(file.originalname)) return cb(new ErroreRichiesta(MESSAGGIO_P7S), false);
+    // anche i PDF firmati in busta (.p7m, .tsd e .m7m con la marca temporale): i programmi di firma li mandano
+    // con mime diversi, conta l'estensione. I PDF con la firma dentro sono .pdf e passano come tali.
+    const ok = file.mimetype === 'application/pdf' || /\.(pdf|p7m|tsd|m7m)$/i.test(file.originalname);
+    cb(ok ? null : new ErroreRichiesta('sono accettati solo file PDF (anche firmati .p7m, .tsd, .m7m)'), ok);
   },
 });
 
@@ -71,7 +75,8 @@ rotteLavori.post('/lavori', upload.array('pdf', CONFIG.maxFile), async (req, res
         formato,
         opzioni,
         utente: req.cosedil?.username ?? null,
-        // .p7m per estensione o per contenuto: la pipeline la apre e verifica la firma (passo "firma")
+        // busta .p7m/.tsd/.m7m per estensione o per contenuto: la pipeline la apre e verifica la firma (passo
+        // "firma"). Un PDF con la firma dentro non è una busta: lo riconosce la pipeline dal contenuto.
         busta: eBustaFirmata(f.buffer, f.originalname),
       });
       accoda(lavoro.id);
@@ -142,8 +147,9 @@ rotteLavori.post('/lavori/:id/rielabora', async (req, res, next) => {
     if (!await prendiTraduttore(traduttore)) throw new ErroreRichiesta('traduttore sconosciuto: ' + traduttore);
     if (!FORMATI[formato]) throw new ErroreRichiesta('formato sconosciuto: ' + formato);
 
-    // un PDF firmato riparte dalla busta: la firma si riverifica (revoca, elenchi aggiornati)
-    const contenuto = await fsp.readFile(archivio.fileDi(vecchio.id, vecchio.busta ? 'origine.p7m' : 'origine.pdf'));
+    // un PDF firmato riparte dalla busta (col suo nome interno, .p7m/.tsd/.m7m): la firma si riverifica (revoca,
+    // elenchi aggiornati). Un PDF firmato dentro riparte da origine.pdf e la pipeline lo riverifica da sola.
+    const contenuto = await fsp.readFile(archivio.fileDi(vecchio.id, archivio.fileOrigine(vecchio)));
     const lavoro = await archivio.creaLavoro({
       nomeFile: vecchio.nomeFile,
       contenuto,
