@@ -20,7 +20,8 @@ export type ActivityEvent = {
     | 'apikey_deleted'
     // "✓ Dati convalidati" dopo il download di un Excel (claude.routes.ts, /log-excel-validation)
     | 'ddt_validated'
-    // DDT firmato digitalmente (.p7m) caricato: dettaglio = file ed esito della verifica (06/11/2026)
+    // DDT firmato digitalmente caricato: dettaglio = file ed esito della verifica (06/11/2026 .p7m; dal
+    // 01/12/2026 anche buste .tsd/.m7m e PDF firmati dentro, per questi ultimi l'avviso se non verificati)
     | 'ddt_firmato'
     // Commessa scelta all'ingresso in "DDT e Magazzino" (services/commessaSessione, 09/11/2026)
     | 'commessa_scelta'

@@ -18,7 +18,7 @@ import { findUserByUsername } from '../models/users';
 import { commessaDataDir, writeFileAtomicSerial } from '../routes/helpers';
 import { estraiConsegne } from './consegne';
 import { extractDdtNumbers } from './ddtArchive';
-import { eBustaFirmata } from './firmaDigitale';
+import { eBustaFirmata, nomeSenzaP7m } from './firmaDigitale';
 import { codiceDaCartella } from './commessaSessione';
 
 interface SuiteLink {
@@ -38,12 +38,15 @@ export interface InvioDdt {
   utente: string;
   /** Email dell'utente nel portale (req.cosedil.email): SkyTower riconosce l'utente da questa. */
   email?: string;
-  /** PDF originale; se manca o non esiste non si manda niente. Può essere una busta firmata .p7m. */
+  /**
+   * PDF originale; se manca o non esiste non si manda niente. Può essere una busta firmata (.p7m, .tsd,
+   * .m7m) o un PDF firmato dentro (va com'è, come un PDF qualunque: la firma la legge SkyTower).
+   */
   pdfPath?: string;
   /**
-   * Solo per i DDT firmati (.p7m): il PDF estratto dalla busta. Si manda la busta originale (è lei
+   * Solo per i DDT in busta firmata: il PDF estratto dalla busta. Si manda la busta originale (è lei
    * ad avere valore legale); se SkyTower la rifiuta (4xx: formato non ammesso dal naming del
-   * progetto o versione senza supporto .p7m) si ripiega su questo PDF.
+   * progetto o versione senza supporto delle buste) si ripiega su questo PDF.
    */
   pdfEstrattoPath?: string;
   /** JSON estratto (summary, sheets). */
@@ -132,18 +135,19 @@ export async function inviaDdtASkyTower(o: InvioDdt): Promise<boolean> {
     });
   try {
     const r = await invia(pdf, firmato ? 'application/pkcs7-mime' : 'application/pdf', nomeInviato(o.pdfPath, firmato));
-    logger.info(`SkyTower: ${o.exportName} archiviato nella commessa ${codice} come ${(r && r.identifier) || 'documento'}${firmato ? ' (busta firmata .p7m)' : ''}`);
+    logger.info(`SkyTower: ${o.exportName} archiviato nella commessa ${codice} come ${(r && r.identifier) || 'documento'}${firmato ? ' (busta firmata)' : ''}`);
     return true;
   } catch (e) {
     const err = e as { stato?: number; messaggio?: string; message?: string };
-    // busta .p7m rifiutata (es. SkyTower senza supporto .p7m o naming che non ammette l'estensione):
+    // busta rifiutata (es. SkyTower senza supporto delle buste o naming che non ammette l'estensione):
     // meglio il PDF estratto che niente; errori di rete o 5xx non si ritentano
     const rifiuto = typeof err.stato === 'number' && err.stato >= 400 && err.stato < 500;
     if (firmato && rifiuto && o.pdfEstrattoPath && fs.existsSync(o.pdfEstrattoPath)) {
       try {
-        const nome = nomeInviato(o.pdfPath, true).replace(/\.p7m$/i, '');
+        // "DDT.pdf.p7m.tsd" → "DDT.pdf": il nome del documento contenuto, qualunque sia la busta
+        const nome = nomeSenzaP7m(nomeInviato(o.pdfPath, true));
         const r = await invia(fs.readFileSync(o.pdfEstrattoPath), 'application/pdf', nome.toLowerCase().endsWith('.pdf') ? nome : `${nome}.pdf`);
-        logger.info(`SkyTower: ${o.exportName} archiviato nella commessa ${codice} come ${(r && r.identifier) || 'documento'} (PDF estratto: busta .p7m rifiutata, ${err.stato})`);
+        logger.info(`SkyTower: ${o.exportName} archiviato nella commessa ${codice} come ${(r && r.identifier) || 'documento'} (PDF estratto: busta firmata rifiutata, ${err.stato})`);
         return true;
       } catch (e2) {
         const err2 = e2 as { stato?: number; messaggio?: string; message?: string };
@@ -270,10 +274,15 @@ export async function inviaExcelASkyTower(o: InvioExcel): Promise<boolean> {
   }
 }
 
-/** Nome del file mandato a SkyTower: una busta firmata finisce sempre in ".pdf.p7m". */
+/**
+ * Nome del file mandato a SkyTower, che riconosce le buste dal nome (fine del nome: .p7m, .tsd, .m7m).
+ * Una busta con la marca temporale accanto va col suo nome vero ("DDT.pdf.p7m.tsd", "DDT.pdf.m7m"):
+ * forzarla in ".pdf.p7m" la farebbe aprire come una CAdES, e il contenuto non lo è. Le altre buste
+ * (anche riconosciute dal contenuto, senza estensione) finiscono in ".pdf.p7m".
+ */
 function nomeInviato(pdfPath: string, firmato: boolean): string {
   const base = path.basename(pdfPath);
-  if (!firmato) return base;
+  if (!firmato || /\.(tsd|m7m)$/i.test(base)) return base;
   const senza = base.replace(/(\.p7m)+$/i, '');
   return `${senza.toLowerCase().endsWith('.pdf') ? senza : `${senza}.pdf`}.p7m`;
 }

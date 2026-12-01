@@ -67,13 +67,16 @@ inseriscila dal pannello Admin (capitolo 5, *Chiave API*). Nel frattempo si lavo
 > riquadro (l'elenco del registro della suite). Una cartella con una commessa che non è nel registro è segnata
 > con *"non è nel registro della suite: i DDT non vanno in SkyTower"*.
 
-**DDT firmati digitalmente (.p7m)**: nella cartella possono esserci anche file `.pdf.p7m`. Prima della
-conversione il Lettore DDT apre ogni busta e verifica la firma; nell'elenco dei file del lavoro compare il
-bollino dell'esito (verde valida, rosso non valida, giallo da verificare, dettaglio passando il mouse) e il
-diario riporta una riga per ogni documento firmato. Una busta che non si apre (file rotto) fallisce da sola,
-gli altri file vanno avanti. Con **sposta i PDF convertiti in `_elaborati`** si sposta il file firmato
-originale. `DDT 12.pdf.p7m` e `DDT 12.pdf` nella stessa cartella darebbero lo stesso Excel: il lavoro si ferma
-con *Conflitto di nomi* e chiede di rinominarne uno.
+**DDT firmati digitalmente (.p7m, .tsd, .m7m, PDF firmati)**: nella cartella possono esserci anche file
+`.pdf.p7m` e buste con la marca temporale accanto (`.pdf.p7m.tsd`, `.pdf.m7m`). Prima della conversione il
+Lettore DDT apre ogni busta e verifica la firma; i PDF firmati dentro li legge come sono e ne verifica la
+firma. Nell'elenco dei file del lavoro compare il bollino dell'esito (verde valida, rosso non valida, giallo da
+verificare, dettaglio passando il mouse) e il diario riporta una riga per ogni documento firmato. Una busta che
+non si apre (file rotto) fallisce da sola, gli altri file vanno avanti; un PDF firmato dentro la cui firma non
+si può verificare si converte lo stesso, con l'avviso nel diario. Le firme staccate `.p7s` non si convertono
+(sono solo firme, senza il documento): il diario le elenca. Con **sposta i PDF convertiti in `_elaborati`** si
+sposta il file firmato originale. `DDT 12.pdf.p7m` e `DDT 12.pdf` (o `DDT 12.pdf.m7m`) nella stessa cartella
+darebbero lo stesso Excel: il lavoro si ferma con *Conflitto di nomi* e chiede di rinominarne uno.
 
 ## Archivio DDT
 

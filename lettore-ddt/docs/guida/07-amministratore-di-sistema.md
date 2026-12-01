@@ -56,8 +56,9 @@ Tutto nella cartella `lettore-ddt`:
   **SkyTower**, nella commessa indicata dal codice commessa aziendale dell'account. Con lo spostamento in
   `_elaborati` attivo parte il file già spostato (anche con un suffisso, se nel mese c'era un omonimo).
   `DDT_SKYTOWER=0` spegne l'invio; gli invii falliti (SkyTower spenta, commessa sconosciuta) sono nel log
-  del programma. Per un DDT firmato (`.p7m`) va la busta originale;
-  se SkyTower non la accetta (risposta 4xx) va il PDF estratto.
+  del programma. Per un DDT in busta firmata va la busta originale col suo nome (`.pdf.p7m`, `.tsd`,
+  `.m7m`: SkyTower le riconosce dal nome); se SkyTower non la accetta (risposta 4xx) va il PDF estratto. Un PDF
+  firmato dentro va com'è, come un PDF.
 - **Commessa all'ingresso** (9 novembre 2026): la cartella dati di una sessione è la commessa scelta dal
   registro della suite (`shared/suite/commesse.json`), con lo stesso nome del codice (`data/101-003`; un codice
   con caratteri non ammessi, es. `C/2024/15`, diventa `C_2024_15`). Le cartelle di prima (`data/demo-augusta`)
@@ -76,11 +77,13 @@ Tutto nella cartella `lettore-ddt`:
   `codiceCommessa`, il codice commessa aziendale dell'account che ha convertito (o la commessa, se è già un
   codice del registro della suite): il Magazzino lo usa per il cantiere. Le righe salvate prima non ce l'hanno:
   il Magazzino prende il codice delle righe più recenti della stessa commessa.
-- **DDT firmati digitalmente (.p7m)**: li apre e li verifica il motore comune della suite in
+- **DDT firmati digitalmente (.p7m, .tsd, .m7m, PDF firmati dentro)**: li apre e li verifica il motore comune della suite in
   `shared\firma` (Python con le sue librerie in `shared\firma\.venv`, elenchi ufficiali degli enti
   certificatori in `shared\firma\cache`). `avvia.bat` lo installa da solo al primo avvio se manca, in
-  disparte (serve la rete); a mano: `shared\firma\installa.bat`. Finché non è pronto, chi carica un `.p7m`
-  legge *"il componente per aprirlo non è installato"*; i PDF normali funzionano come sempre.
+  disparte (serve la rete); a mano: `shared\firma\installa.bat`. Finché non è pronto, chi carica una busta
+  (`.p7m`, `.tsd`, `.m7m`) legge *"il componente per verificarlo non è pronto sul server"*; un PDF firmato
+  dentro si converte lo stesso, con l'avviso *"Firma dentro il PDF non verificata"*; i PDF normali funzionano
+  come sempre. Le firme staccate `.p7s` si rifiutano sempre (serve il documento: vanno caricate in SkyTower).
   `DDT_FIRMA_RETE=0` spegne i controlli in rete (elenchi e revoca): le firme risultano *da verificare*.
 - Dopo un aggiornamento il programma va riavviato (dal Portale) perché prenda le modifiche.
 - La conversione automatica spende sull'API di Anthropic: tenere la chiave solo nel pannello o in variabile

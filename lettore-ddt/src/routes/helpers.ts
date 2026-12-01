@@ -10,6 +10,7 @@ import { Request } from 'express';
 import { config } from '../config';
 import { ipReale } from '../utils/richiesta';
 import { neutralizzaFormula } from '../utils/csv';
+import { eFirmaStaccata, MESSAGGIO_P7S } from '../services/firmaDigitale';
 
 export const appConfig = config;
 
@@ -196,8 +197,17 @@ export const P7M_MIME_TYPES = new Set([
   'application/octet-stream',
   '',
 ]);
+// Buste con la marca temporale accanto (01/12/2026): .tsd (RFC 5544, tipo registrato
+// application/timestamped-data) e .m7m (messaggio MIME di Dike/ArubaSign, che alcuni sistemi dichiarano
+// multipart/mixed). Quasi sempre il sistema non le conosce e arrivano come octet-stream o senza tipo; i
+// tipi .p7m restano ammessi perché qualche programma di firma registra le estensioni tutte allo stesso modo.
+export const TSD_M7M_MIME_TYPES = new Set([
+  ...P7M_MIME_TYPES,
+  'application/timestamped-data',
+  'multipart/mixed',
+]);
 
-/** Filtro dei caricamenti (multer): PDF con tipo PDF, oppure busta firmata .p7m. */
+/** Filtro dei caricamenti (multer): PDF con tipo PDF, oppure busta firmata .p7m, .tsd, .m7m. */
 export function fileAmmesso(file: { originalname?: string; mimetype?: string }): boolean {
   const ext = path
     .extname(file.originalname || '')
@@ -205,7 +215,19 @@ export function fileAmmesso(file: { originalname?: string; mimetype?: string }):
     .slice(1);
   const mime = String(file.mimetype || '').toLowerCase();
   if (ext === 'p7m') return P7M_MIME_TYPES.has(mime);
+  if (ext === 'tsd' || ext === 'm7m') return TSD_M7M_MIME_TYPES.has(mime);
   return ALLOWED_EXTENSIONS.has(ext) && ALLOWED_MIME_TYPES.has(mime);
+}
+
+/**
+ * Perché un caricamento va rifiutato, o null se va bene. Il .p7s ha un messaggio suo: è un file di firma
+ * legittimo, e chi lo carica deve sapere che manca il documento e dove caricare la coppia, non leggere
+ * "solo PDF".
+ */
+export function motivoRifiuto(file: { originalname?: string; mimetype?: string }): string | null {
+  if (eFirmaStaccata(file.originalname)) return MESSAGGIO_P7S;
+  if (fileAmmesso(file)) return null;
+  return 'Solo file PDF (anche firmati digitalmente .p7m, .tsd, .m7m) sono consentiti';
 }
 // Max file size PDF: 50MB per prevenire DoS (disk exhaustion)
 export const MAX_PDF_SIZE = 50 * 1024 * 1024;

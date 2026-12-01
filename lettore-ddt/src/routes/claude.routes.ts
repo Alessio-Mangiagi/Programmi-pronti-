@@ -17,7 +17,7 @@ import {
   appConfig,
   UPLOAD_FOLDER,
   uniqueOutputPath,
-  fileAmmesso,
+  motivoRifiuto,
   MAX_PDF_SIZE,
   commessaJsonFolder,
   pruneFolder,
@@ -32,7 +32,14 @@ import { registraEsportazione } from '../services/consegne';
 import { codiceCommessaPer, inviaDdtASkyTower, inviaExcelASkyTower } from '../services/skytower';
 import { caricaInMagazzino, EsitoMagazzino } from '../services/magazzino';
 import { tuttiIPrompt } from '../batch/prompts';
-import { apriDdtFirmato, eBustaFirmata, FirmaDdt, nomeSenzaP7m } from '../services/firmaDigitale';
+import {
+  apriDdtFirmato,
+  eBustaFirmata,
+  ePdfFirmato,
+  FirmaDdt,
+  nomeSenzaP7m,
+  verificaPdfFirmato,
+} from '../services/firmaDigitale';
 
 const router = express.Router();
 
@@ -66,26 +73,21 @@ const upload = multer({
   storage: multer.memoryStorage(), // Non scrive su disco (usiamo PdfService.validatePdfFile)
   limits: { fileSize: MAX_PDF_SIZE }, // Max 50MB per file
   fileFilter: (req, file, cb) => {
-    // Valida estensione e MIME type (blocca file non-PDF camuflati); ammessi anche i PDF firmati .p7m,
-    // il cui contenuto lo controlla poi il motore della firma (services/firmaDigitale.ts)
-    if (!fileAmmesso(file)) {
-      return cb(
-        Object.assign(
-          new Error('Solo file PDF (anche firmati digitalmente .p7m) sono consentiti'),
-          {
-            statusCode: 400,
-          }
-        )
-      );
-    }
+    // Valida estensione e MIME type (blocca file non-PDF camuflati); ammessi anche i PDF firmati in busta
+    // .p7m, .tsd, .m7m, il cui contenuto lo controlla poi il motore della firma (services/firmaDigitale.ts).
+    // Un .p7s (solo firme) ha un messaggio suo: manca il documento firmato.
+    const motivo = motivoRifiuto(file);
+    if (motivo) return cb(Object.assign(new Error(motivo), { statusCode: 400 }));
     cb(null, true);
   },
 });
 
 /**
- * Un file caricato pronto per il flusso manuale: PDF validato su disco e, se era una busta .p7m, il
- * PDF estratto accanto e l'esito della firma. La busta originale resta (è quella con valore legale
- * che va in SkyTower); il PDF estratto è quello che l'utente allega a Claude.ai.
+ * Un file caricato pronto per il flusso manuale: PDF validato su disco e, se era una busta (.p7m, .tsd,
+ * .m7m), il PDF estratto accanto e l'esito della firma. La busta originale resta (è quella con valore
+ * legale che va in SkyTower); il PDF estratto è quello che l'utente allega a Claude.ai. Un PDF firmato
+ * dentro (PAdES) è già il file da allegare: si aggiunge solo l'esito, oppure `avviso_firma` se la verifica
+ * non è riuscita (il DDT si converte lo stesso).
  */
 async function preparaFile(
   file: Express.Multer.File,
@@ -96,6 +98,7 @@ async function preparaFile(
   error?: string;
   firma?: FirmaDdt;
   pdf_estratto?: string;
+  avviso_firma?: string;
 }> {
   const originalName = file.originalname || 'documento.pdf';
   // Genera nome UUID sicuro (previene path traversal) e nome leggibile
@@ -158,6 +161,35 @@ async function preparaFile(
     } catch (_) {}
     return { file_name: originalName, error: validation.message };
   }
+  // PDF firmato dentro (PAdES, 01/12/2026): il motore dà l'esito, il PDF resta quello caricato. Un errore
+  // del motore qui non ferma niente (verificaPdfFirmato non solleva): il DDT si converte, con l'avviso.
+  if (ePdfFirmato(file.buffer)) {
+    const { firma, avviso } = await verificaPdfFirmato(file.buffer, originalName);
+    // senza pdf_estratto: /prepare-claude/:id/pdf e SkyTower usano il PDF caricato, come per uno normale
+    insertPendingPdf(
+      tempId,
+      filePath,
+      originalName,
+      Date.now() / 1000,
+      req.commessaId!,
+      firma ? { firma } : undefined
+    );
+    logActivity(
+      'ddt_firmato',
+      req.session.username || 'unknown',
+      req.commessaId || null,
+      clientIp(req),
+      firma
+        ? { dettaglio: `${originalName} — ${firma.riepilogo}`, esito: firma.esito }
+        : { dettaglio: `${originalName} — ${avviso}` }
+    );
+    return {
+      temp_id: tempId,
+      file_name: originalName,
+      ...(firma ? { firma } : {}),
+      ...(avviso ? { avviso_firma: avviso } : {}),
+    };
+  }
   // Registra il PDF pendente nel DB per tracciamento e cleanup automatico
   insertPendingPdf(tempId, filePath, originalName, Date.now() / 1000, req.commessaId!);
   return { temp_id: tempId, file_name: originalName };
@@ -174,7 +206,7 @@ router.post(
     const files = (req.files as Express.Multer.File[]) || [];
     if (files.length === 0) return res.status(400).json({ error: 'Nessun file caricato' });
 
-    // Processa ogni file: salva, valida (anche le buste .p7m), registra in DB
+    // Processa ogni file: salva, valida (anche le buste .p7m/.tsd/.m7m e i PDF firmati dentro), registra in DB
     const results = [];
     for (const file of files) results.push(await preparaFile(file, req));
 
@@ -184,8 +216,15 @@ router.post(
     // Backward-compatibility: single file upload restituisce oggetto piatto
     if (results.length === 1) {
       if (results[0].error) return res.status(400).json({ error: results[0].error });
-      const { temp_id, file_name, firma, pdf_estratto } = results[0];
-      return res.json({ temp_id, file_name, ...(firma ? { firma, pdf_estratto } : {}) });
+      const { temp_id, file_name, firma, pdf_estratto, avviso_firma } = results[0];
+      // pdf_estratto solo per le buste: un PDF firmato dentro ha l'esito ma nessun PDF a parte
+      return res.json({
+        temp_id,
+        file_name,
+        ...(firma ? { firma } : {}),
+        ...(pdf_estratto ? { pdf_estratto } : {}),
+        ...(avviso_firma ? { avviso_firma } : {}),
+      });
     }
 
     // Multiple files: restituisce array di risultati
@@ -193,9 +232,9 @@ router.post(
   })
 );
 
-// GET /prepare-claude/:id/pdf: il PDF da allegare a Claude.ai. Per un DDT firmato (.p7m) è il PDF
-// estratto dalla busta (Claude.ai non apre i .p7m); per un PDF normale è il file caricato. Solo la
-// commessa che l'ha caricato lo vede (getPendingPdf filtra per commessa).
+// GET /prepare-claude/:id/pdf: il PDF da allegare a Claude.ai. Per un DDT in busta firmata (.p7m, .tsd,
+// .m7m) è il PDF estratto (Claude.ai non apre le buste); per un PDF normale o firmato dentro è il file
+// caricato. Solo la commessa che l'ha caricato lo vede (getPendingPdf filtra per commessa).
 router.get(
   '/prepare-claude/:id/pdf',
   requireAuth,
@@ -320,8 +359,8 @@ router.post(
         .then(async () => {
           logger.info(`JSON salvato: ${path.basename(jsonPath)}`);
           // Archivio unico della suite: il PDF caricato con /prepare-claude
-          // (temp_id) diventa un documento della commessa in SkyTower. Per un .p7m va la busta
-          // originale (valore legale); se SkyTower non la accetta, il PDF estratto.
+          // (temp_id) diventa un documento della commessa in SkyTower. Per una busta (.p7m, .tsd, .m7m)
+          // va l'originale (valore legale); se SkyTower non la accetta, il PDF estratto.
           inviaDdtASkyTower({
             commessaId: req.commessaId!,
             ...chi,

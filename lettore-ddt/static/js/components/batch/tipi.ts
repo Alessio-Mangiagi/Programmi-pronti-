@@ -58,7 +58,7 @@ export interface JobFile {
   status: 'in-attesa' | 'ok' | 'fallito' | 'saltato';
   reason?: string;
   outputName?: string;
-  /** DDT firmato digitalmente (.p7m): esito della verifica della firma (FirmaBadge). */
+  /** DDT firmato digitalmente (busta .p7m/.tsd/.m7m o PDF firmato dentro): esito della verifica (FirmaBadge). */
   firma?: import('../FirmaBadge').FirmaDdt;
 }
 

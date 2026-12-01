@@ -13,7 +13,15 @@ import { ArchivioTab } from './components/ArchivioTab';
 import { FornitoriTab } from './components/FornitoriTab';
 import { PreviewModal } from './components/PreviewModal';
 import { PromptBuilder } from './components/PromptBuilder';
-import { FirmaBadge, FirmaDdt } from './components/FirmaBadge';
+import {
+  ACCEPT_FILE,
+  FirmaBadge,
+  FirmaDdt,
+  MESSAGGIO_P7S,
+  nomeSenzaBusta,
+  RX_FILE_AMMESSI,
+  RX_FIRMA_STACCATA,
+} from './components/FirmaBadge';
 import { S } from './styles';
 import { computeDdtChecks, ddtNumbersFromParsed } from './ddtChecks';
 
@@ -236,9 +244,10 @@ export default function App({ user, onLogout }: AppProps = {}) {
   // temp_id del PDF caricato con /prepare-claude: con un solo PDF il server
   // lo collega all'export e lo manda in SkyTower come documento della commessa.
   const [pdfTempId, setPdfTempId] = useState<string>('');
-  // DDT firmati digitalmente (.p7m) dell'ultimo caricamento: esito della firma e link al PDF estratto,
-  // quello da allegare a Claude.ai (che i .p7m non li apre).
-  const [firmeCaricate, setFirmeCaricate] = useState<Array<{ file_name: string; firma: FirmaDdt; pdf_estratto: string }>>([]);
+  // DDT firmati digitalmente dell'ultimo caricamento: esito della firma e, per le buste (.p7m, .tsd, .m7m),
+  // link al PDF estratto, quello da allegare a Claude.ai (che le buste non le apre). Un PDF firmato dentro
+  // ha solo l'esito (si allega lui), oppure l'avviso se la firma non si è potuta verificare.
+  const [firmeCaricate, setFirmeCaricate] = useState<Array<{ file_name: string; firma?: FirmaDdt; pdf_estratto?: string; avviso_firma?: string }>>([]);
   const [pdfFileName, setPdfFileName] = useState(() => {
     try { return localStorage.getItem('cosedil-last-pdf-name') || ""; } catch { return ""; }
   });
@@ -883,12 +892,12 @@ export default function App({ user, onLogout }: AppProps = {}) {
       }
       // Salva il nome del PDF per usarlo come nome export.
       // Più file: nomi combinati con " + " (troncati per restare sotto il limite filename Windows).
-      // "DDT.pdf.p7m" (firmato) vale come "DDT.pdf": l'Excel si chiama DDT.xlsx in tutti e due i casi.
-      const senzaP7m = (n: string) => n.replace(/(\.p7m)+$/i, '');
+      // "DDT.pdf.p7m" (firmato) vale come "DDT.pdf", e così "DDT.pdf.p7m.tsd" e "DDT.pdf.m7m": l'Excel si
+      // chiama DDT.xlsx in tutti i casi.
       if (files.length > 0) {
         const exportName = files.length === 1
-          ? senzaP7m(files[0].name)
-          : files.map(f => senzaP7m(f.name).replace(/\.pdf$/i, '')).join(' + ').slice(0, 150) + '.pdf';
+          ? nomeSenzaBusta(files[0].name)
+          : files.map(f => nomeSenzaBusta(f.name).replace(/\.pdf$/i, '')).join(' + ').slice(0, 150) + '.pdf';
         setPdfFileName(exportName);
         try { localStorage.setItem('cosedil-last-pdf-name', exportName); } catch {}
       }
@@ -899,10 +908,13 @@ export default function App({ user, onLogout }: AppProps = {}) {
         const invalid = data.results.filter((r: any) => r.error);
         if (invalid.length) notify(`⚠️ ${invalid.length} file non validi: ${invalid.map((r: any) => `${r.file_name} (${r.error})`).join('; ')}`, 'error');
       }
-      // DDT firmati: badge con l'esito e PDF estratto scaricato subito, pronto da allegare a Claude.ai
-      const firmati = (data.results || [data]).filter((r: any) => r && r.firma && r.pdf_estratto);
+      // DDT firmati: badge con l'esito (o l'avviso se la firma dentro un PDF non si è potuta verificare) e,
+      // per le buste, il PDF estratto scaricato subito, pronto da allegare a Claude.ai. Prima il riquadro
+      // compariva solo con una busta: i PDF firmati dentro non hanno un PDF estratto ma l'esito sì.
+      const firmati = (data.results || [data]).filter((r: any) => r && !r.error && (r.firma || r.avviso_firma));
       setFirmeCaricate(firmati);
-      for (const r of firmati) {
+      const estratti = firmati.filter((r: any) => r.pdf_estratto);
+      for (const r of estratti) {
         const a = document.createElement('a');
         a.href = r.pdf_estratto;
         a.download = '';
@@ -912,7 +924,7 @@ export default function App({ user, onLogout }: AppProps = {}) {
       }
       try {
         if (promptText) await navigator.clipboard.writeText(promptText);
-        notify(`📋 ${files.length > 1 ? files.length + ' PDF caricati' : 'PDF caricato'}! Prompt copiato — allega ${firmati.length ? 'il PDF estratto dalla busta firmata (appena scaricato)' : 'il PDF'} a Claude.ai.`, "success");
+        notify(`📋 ${files.length > 1 ? files.length + ' PDF caricati' : 'PDF caricato'}! Prompt copiato — allega ${estratti.length ? 'il PDF estratto dalla busta firmata (appena scaricato)' : 'il PDF'} a Claude.ai.`, "success");
       } catch {
         notify("⚠️ Copia il prompt manualmente.", "info");
       }
@@ -938,8 +950,15 @@ export default function App({ user, onLogout }: AppProps = {}) {
     const handlePdfDrop = async (e: React.DragEvent) => {
       e.preventDefault();
       setDragOverPdf(false);
-      const files = Array.from(e.dataTransfer.files).filter(f => /\.(pdf|p7m)$/i.test(f.name));
-      if (!files.length) { notify('Solo file PDF (anche firmati digitalmente .p7m) consentiti', 'error'); return; }
+      const tutti = Array.from(e.dataTransfer.files);
+      const files = tutti.filter(f => RX_FILE_AMMESSI.test(f.name));
+      // .p7s trascinato (spesso insieme al suo PDF): non si carica, ma si dice perché invece di
+      // ignorarlo in silenzio; gli altri file vanno avanti
+      if (tutti.some(f => RX_FIRMA_STACCATA.test(f.name))) notify(MESSAGGIO_P7S, 'error');
+      if (!files.length) {
+        if (!tutti.some(f => RX_FIRMA_STACCATA.test(f.name))) notify('Solo file PDF (anche firmati digitalmente .p7m, .tsd, .m7m) consentiti', 'error');
+        return;
+      }
       if (!prompts.length) { notify('Prompt non ancora caricati dal server: riprova tra un attimo', 'error'); return; }
       pendingPromptRef.current = prompts[0].text;
       await handlePdfFileSelected({ target: { files, value: '' } } as any);
@@ -951,7 +970,7 @@ export default function App({ user, onLogout }: AppProps = {}) {
       <input
         ref={pdfFileInputRef}
         type="file"
-        accept=".pdf,.p7m"
+        accept={ACCEPT_FILE}
         multiple
         style={{ display: "none" }}
         onChange={handlePdfFileSelected}
@@ -1021,19 +1040,26 @@ export default function App({ user, onLogout }: AppProps = {}) {
           onDrop={handlePdfDrop}
         >
           <span style={{ fontSize: 13, color: dragOverPdf ? '#0c4577' : '#8a8d92' }}>
-            {dragOverPdf ? '⬇️ Rilascia i PDF qui' : '📎 Trascina uno o più PDF (anche firmati digitalmente .p7m) qui per caricarli (usa DDT come prompt predefinito)'}
+            {dragOverPdf ? '⬇️ Rilascia i PDF qui' : '📎 Trascina uno o più PDF (anche firmati digitalmente: .p7m, .tsd, .m7m o firma dentro il PDF) qui per caricarli (usa DDT come prompt predefinito)'}
           </span>
         </div>
 
         {/* DDT firmati digitalmente dell'ultimo caricamento: esito della firma e PDF da allegare a Claude */}
         {firmeCaricate.length > 0 && (
           <div style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: "12px 16px", marginBottom: 20, background: "#fff" }}>
-            <div style={{ fontSize: 13, fontWeight: 600, color: "#0c4577", marginBottom: 8 }}>🔏 Documenti firmati digitalmente (.p7m)</div>
+            <div style={{ fontSize: 13, fontWeight: 600, color: "#0c4577", marginBottom: 8 }}>🔏 Documenti firmati digitalmente</div>
             {firmeCaricate.map((r) => (
-              <div key={r.pdf_estratto} style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", padding: "6px 0", borderTop: "1px solid #f2f3f5" }}>
+              <div key={r.pdf_estratto || r.file_name} style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", padding: "6px 0", borderTop: "1px solid #f2f3f5" }}>
                 <span style={{ fontSize: 13, color: "#434549", minWidth: 0, overflowWrap: "anywhere" }}>{r.file_name}</span>
-                <FirmaBadge firma={r.firma} />
-                <a href={r.pdf_estratto} download style={{ fontSize: 12, color: "#0c4577" }}>⬇ PDF da allegare a Claude</a>
+                {r.firma && <FirmaBadge firma={r.firma} />}
+                {/* firma dentro il PDF non verificata (motore non pronto): il DDT si converte lo stesso */}
+                {!r.firma && r.avviso_firma && (
+                  <span style={{ fontSize: 12, color: "#8a5a00", overflowWrap: "anywhere" }}>⚠ {r.avviso_firma}</span>
+                )}
+                {/* solo le buste hanno un PDF estratto; un PDF firmato dentro si allega così com'è */}
+                {r.pdf_estratto && (
+                  <a href={r.pdf_estratto} download style={{ fontSize: 12, color: "#0c4577" }}>⬇ PDF da allegare a Claude</a>
+                )}
               </div>
             ))}
             <div style={{ fontSize: 12, color: "#8a8d92", marginTop: 6 }}>

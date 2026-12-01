@@ -24,10 +24,12 @@
 | La finestra di Claude non si apre | Il browser blocca i popup | Consenti i popup per il Lettore DDT o apri claude.ai a mano |
 | Controllo rosso **DDT già estratti in …** | Quel DDT è già stato convertito | Verifica: se è un doppione, non scaricare di nuovo |
 | Controllo rosso **Conteggio DDT incoerente** o **Totale m³ incoerente** | Claude ha saltato o letto male una riga | Confronta con il PDF; chiedi a Claude di ricontrollare o rifai la chat |
-| **Solo file PDF consentiti** / **Solo file PDF (anche firmati digitalmente .p7m) sono consentiti** | Hai trascinato un file che non è né PDF né `.p7m` | Trascina solo PDF o DDT firmati `.p7m` |
-| **File firmato illeggibile: …** | Il file `.p7m` è rotto, troncato o contiene solo la firma senza il documento | Chiedi al fornitore di rimandarlo |
-| **Il file firmato non contiene un PDF** | Dentro la busta `.p7m` c'è un altro tipo di file (per esempio una fattura XML) | Non è un DDT da convertire qui |
-| **Documento firmato digitalmente (.p7m): il componente per aprirlo non è installato…** | Sul server manca il motore della firma digitale | Avvisa l'amministratore di sistema (capitolo 7) |
+| **Solo file PDF consentiti** / **Solo file PDF (anche firmati digitalmente .p7m, .tsd, .m7m) sono consentiti** | Hai trascinato un file che non è né PDF né una busta firmata | Trascina solo PDF o DDT firmati `.p7m`, `.tsd`, `.m7m` |
+| **Firma staccata .p7s: serve anche il documento firmato…** | Il `.p7s` contiene solo le firme, il documento è un altro file | Trascina il PDF (o la busta `.p7m`); per conservare PDF e firma insieme caricali in SkyTower |
+| **File firmato illeggibile: …** | La busta (`.p7m`, `.tsd`, `.m7m`) è rotta, troncata o contiene solo la firma senza il documento | Chiedi al fornitore di rimandarla |
+| **Il file firmato non contiene un PDF** | Dentro la busta c'è un altro tipo di file (per esempio una fattura XML) | Non è un DDT da convertire qui |
+| **Documento firmato digitalmente: il componente per verificarlo non è pronto sul server…** | Sul server manca (o si sta installando) il motore della firma digitale | Riprova fra qualche minuto; se continua avvisa l'amministratore di sistema (capitolo 7) |
+| Avviso **Firma dentro il PDF non verificata…** al posto del bollino | Il PDF ha la firma dentro ma il motore della firma non ha potuto verificarla | Il DDT si converte lo stesso; per l'esito della firma vedi la riga qui sopra |
 | Bollino rosso **Firma NON valida** | Il documento è stato modificato dopo la firma, o il certificato è revocato o scaduto | La conversione va avanti; segnala la cosa a chi ha mandato il DDT |
 | Bollino giallo **Firma da verificare** | Ente non negli elenchi ufficiali, certificato non qualificato o stato del certificato non controllabile (rete) | Passa il mouse sul bollino per il motivo; se è la rete, riprova più tardi |
 | **Foglio 'Output C.D.' non trovato!** | L'Excel non è nel formato di progetto | Usa il file con il foglio *Output C.D.* |

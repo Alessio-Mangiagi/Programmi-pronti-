@@ -18,9 +18,10 @@ export function safeOutputBase(pdfName: string): string {
     .basename(pdfName)
     // eslint-disable-next-line no-control-regex
     .replace(/[<>:"/\\|?*\x00-\x1f]/g, '_')
-    // "DDT 12.pdf.p7m" (firmato digitalmente) dà lo stesso Excel di "DDT 12.pdf": se nella cartella ci
-    // sono tutti e due, planFiles lo segnala come conflitto di nomi invece di sovrascrivere
-    .replace(/(\.p7m)+$/i, '')
+    // "DDT 12.pdf.p7m" (firmato digitalmente) dà lo stesso Excel di "DDT 12.pdf", e così le buste con la
+    // marca accanto ("DDT 12.pdf.p7m.tsd", "DDT 12.pdf.m7m"): se nella cartella ce n'è più d'uno,
+    // planFiles lo segnala come conflitto di nomi invece di sovrascrivere
+    .replace(/(\.(p7m|tsd|m7m))+$/i, '')
     .replace(/\.pdf$/i, '')
     .trim();
   if (base) return base;
@@ -28,12 +29,16 @@ export function safeOutputBase(pdfName: string): string {
   return `documento_${hash}`;
 }
 
-// PDF e DDT firmati digitalmente in busta .p7m (06/11/2026): le buste le apre jobs.preparaFirmati
-// prima del motore, che lavora sempre su PDF.
+// File che il batch converte: PDF (anche firmati dentro, PAdES) e DDT firmati digitalmente in busta
+// .p7m (06/11/2026) o con la marca temporale accanto, .tsd e .m7m (01/12/2026). Le buste le apre
+// jobs.preparaFirmati prima del motore, che lavora sempre su PDF. Il .p7s no: sono solo firme, senza
+// il documento non c'è niente da convertire (jobs.avvisaFirmeStaccate lo dice nel diario).
+export const RX_FILE_DA_CONVERTIRE = /\.(pdf|p7m|tsd|m7m)$/i;
+
 export function listPdfFiles(dir: string): string[] {
   return fs
     .readdirSync(dir)
-    .filter((f) => /\.(pdf|p7m)$/i.test(f))
+    .filter((f) => RX_FILE_DA_CONVERTIRE.test(f))
     .sort();
 }
 
@@ -122,8 +127,8 @@ export function spostaPdfElaborati(
     // con un suffisso invece di sovrascrivere l'originale di prima.
     let a = path.join(dest, name);
     if (fs.existsSync(a)) {
-      // l'estensione resta quella vera: ".pdf" oppure ".pdf.p7m" per le buste firmate
-      const est = (name.match(/(\.pdf)?(\.p7m)*$/i) || [''])[0] || '.pdf';
+      // l'estensione resta quella vera: ".pdf" oppure ".pdf.p7m", ".pdf.p7m.tsd", ".pdf.m7m" per le buste
+      const est = (name.match(/(\.pdf)?(\.(p7m|tsd|m7m))*$/i) || [''])[0] || '.pdf';
       const base = name.slice(0, name.length - est.length);
       a = path.join(dest, `${base}_${Date.now().toString(36)}${est}`);
     }

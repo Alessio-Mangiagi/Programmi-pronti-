@@ -140,3 +140,41 @@ test('invio di un DDT firmato: busta .p7m, poi PDF estratto se SkyTower la rifiu
   expect(await inviaDdtASkyTower({ commessaId: 'demo-augusta', utente: u, pdfPath: busta, pdfEstrattoPath: estratto, parsed, exportName: 'b.json' })).toBe(false);
   expect(chiama).toHaveBeenCalledTimes(1);
 });
+
+// Buste con la marca temporale accanto (01/12/2026): SkyTower le riconosce dal nome, quindi vanno col nome
+// vero (.tsd, .m7m) e non forzate in ".pdf.p7m", che le farebbe aprire come una CAdES. Il ripiego sul PDF
+// estratto toglie tutte le estensioni della busta. Un PDF firmato dentro va com'è, come un PDF.
+test('invio di buste .tsd e .m7m col loro nome; PDF firmato dentro come PDF', async () => {
+  const u = utente('101-003');
+  const estratto = path.join(tmp, 'estratto.pdf');
+  fs.writeFileSync(estratto, '%PDF-1.4 estratto');
+  for (const nome of ['ddt firmato.pdf.p7m.tsd', 'ddt firmato.pdf.m7m', '0123456789abcdef0123456789abcdef.tsd']) {
+    const busta = path.join(tmp, nome);
+    fs.writeFileSync(busta, 'busta finta');
+    chiama.mockReset();
+    chiama.mockResolvedValueOnce({ identifier: 'PRJ-0010' });
+    expect(await inviaDdtASkyTower({ commessaId: 'demo-augusta', utente: u, pdfPath: busta, pdfEstrattoPath: estratto, parsed, exportName: 'c.json' })).toBe(true);
+    const opz = chiama.mock.calls[0][3] as any;
+    expect(opz.corpoFile.nome).toBe(nome);
+    expect(opz.corpoFile.tipo).toBe('application/pkcs7-mime');
+  }
+
+  // busta rifiutata: il PDF estratto col nome del documento, senza .p7m.tsd
+  chiama.mockReset();
+  chiama
+    .mockRejectedValueOnce(Object.assign(new Error('no'), { stato: 422, messaggio: 'estensione non ammessa' }))
+    .mockResolvedValueOnce({ identifier: 'PRJ-0011' });
+  const tsd = path.join(tmp, 'ddt firmato.pdf.p7m.tsd');
+  expect(await inviaDdtASkyTower({ commessaId: 'demo-augusta', utente: u, pdfPath: tsd, pdfEstrattoPath: estratto, parsed, exportName: 'c.json' })).toBe(true);
+  expect((chiama.mock.calls[1][3] as any).corpoFile.nome).toBe('ddt firmato.pdf');
+
+  // PDF firmato dentro (PAdES): non è una busta, va come application/pdf col suo nome
+  const pades = path.join(tmp, 'ddt pades.pdf');
+  fs.writeFileSync(pades, '%PDF-1.7\n1 0 obj << /Type /Sig /ByteRange [0 10 20 30] >> endobj\n%%EOF\n');
+  chiama.mockReset();
+  chiama.mockResolvedValueOnce({ identifier: 'PRJ-0012' });
+  expect(await inviaDdtASkyTower({ commessaId: 'demo-augusta', utente: u, pdfPath: pades, parsed, exportName: 'd.json' })).toBe(true);
+  const opz = chiama.mock.calls[0][3] as any;
+  expect(opz.corpoFile.nome).toBe('ddt pades.pdf');
+  expect(opz.corpoFile.tipo).toBe('application/pdf');
+});

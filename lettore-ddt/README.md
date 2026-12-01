@@ -40,7 +40,7 @@ Dalla versione **2.4.0** l'app è **multi-utente**: ogni utente accede con accou
 
 | Area | Misura |
 |---|---|
-| DDT firmati (.p7m) | Busta CAdES aperta e firma verificata (catena fino a un ente qualificato degli elenchi eIDAS, revoca, scadenza, marca temporale) dal motore comune `shared/firma` (`src/services/firmaDigitale.ts`); conversione singola e automatica, esito con bollino, nel registro attività e nell'export archiviato; a SkyTower va la busta originale (PDF estratto se la rifiuta). Firma non valida = segnalazione, non blocco |
+| DDT firmati (.p7m, .tsd, .m7m, PDF firmati) | Busta CAdES `.p7m` e buste con la marca temporale accanto `.tsd`/`.m7m` (01/12/2026) aperte e firma verificata (catena fino a un ente qualificato degli elenchi eIDAS, revoca, scadenza, marca temporale) dal motore comune `shared/firma` (`src/services/firmaDigitale.ts`); PDF firmati dentro (PAdES) letti come sono, con l'esito della firma in più (un errore del motore lì non blocca: resta l'avviso); firma staccata `.p7s` rifiutata con il messaggio di caricarla in SkyTower col documento. Conversione singola e automatica, esito con bollino, nel registro attività e nell'export archiviato; a SkyTower va la busta originale col suo nome (`.pdf.p7m`, `.tsd`, `.m7m`; PDF estratto se la rifiuta). Firma non valida = segnalazione, non blocco |
 | Account | Un solo login dal Portale Suite (09/11/2026): `ingressoDalPortale` (`src/middleware/auth.ts`) apre la sessione dell'account DDT con lo stesso username e, se manca, lo **crea** (`creaAccountDalPortale`: non admin, senza password propria, nessuna commessa) a chi il portale dice abilitato proprio al DDT (`req.cosedil.diretto`); chi ha solo il Magazzino va al Magazzino. Admin = admin del portale (`eAdmin`). Il login username/password resta solo col gate spento (installazione senza portale). Profilo del portale valido ovunque (11/11/2026): spunta DDT tolta → la sessione DDT già aperta si chiude alla richiesta dopo (`chiudiParteDdt`), nome degli account `creatoDalPortale` allineato al portale (`aggiornaNomeDalPortale`), account admin creati/eliminati/disattivati/cambiata password solo dal **proprietario della suite** (`req.cosedil.proprietario`, `puoGestireAdmin`, 403 `SOLO_PROPRIETARIO`) |
 | Password | Hash bcrypt, mai in chiaro; lunghezza minima 8 caratteri |
 | Archivio utenti | File `users.enc` cifrato AES-256-GCM (chiave da env o keyfile locale) |
@@ -348,11 +348,12 @@ Il server tenta le porte **5050–5059** in sequenza e apre automaticamente il b
 In `serverMode` non apre il browser e non si spegne per inattività.
 
 **Pacchetto con `server.exe`** (`installer-pkg\build-installer-pkg.bat`, pkg + Inno Setup): Node è dentro
-l'eseguibile, ma il motore della firma digitale per i DDT firmati `.p7m` no. Lo script lo copia in
+l'eseguibile, ma il motore della firma digitale per i DDT firmati (`.p7m`, `.tsd`, `.m7m`, PDF firmati dentro) no. Lo script lo copia in
 `installer-pkg\build\shared\firma` (`shared\firma\copia-motore.bat`), l'installer lo mette in
 `{app}\shared\firma` e lancia `installa.bat` a fine installazione; il watchdog (`_avvia_server.bat`) ci riprova a
-ogni avvio e il server alla prima busta. Sul PC serve Python 3.12 solo per i `.p7m`: senza, il resto funziona e
-il DDT firmato dà un messaggio con cosa fare (vedi `shared/firma/README.md`).
+ogni avvio e il server alla prima busta. Sul PC serve Python 3.12 solo per i DDT firmati: senza, il resto funziona,
+il DDT in busta dà un messaggio con cosa fare e il PDF firmato dentro si converte senza esito della firma, con
+l'avviso (vedi `shared/firma/README.md`).
 
 ---
 

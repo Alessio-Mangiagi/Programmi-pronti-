@@ -21,6 +21,7 @@ import { S } from '../styles';
 import { ServerBrowser } from './batch/ServerBrowser';
 import { SorveglianzaCard } from './batch/SorveglianzaCard';
 import { JobDetail } from './batch/JobDetail';
+import { ACCEPT_FILE, MESSAGGIO_P7S, RX_FILE_AMMESSI, RX_FIRMA_STACCATA } from './FirmaBadge';
 import { PromptBuilder, PromptSalvato } from './PromptBuilder';
 import {
   api,
@@ -156,16 +157,26 @@ export const BatchTab = React.memo(function BatchTab({
   }, [jobs, openJob, refreshJobs]);
 
   // ── Scelta cartelle lato browser ──
+  // Le firme staccate .p7s della cartella non partono (il server le rifiuterebbe): lo si dice, una volta,
+  // invece di lasciarle sparire dal conteggio senza spiegazione.
+  const avvisaStaccate = (n: number) => {
+    if (n > 0) notify(`${n} file .p7s non caricat${n === 1 ? 'o' : 'i'}. ${MESSAGGIO_P7S}`, 'info');
+  };
+
   const pickInputWithPicker = async () => {
     try {
       const dir = await (window as PickerWindow).showDirectoryPicker!({ mode: 'read' });
       const files: File[] = [];
+      let staccate = 0;
       for await (const entry of dir.values()) {
-        // PDF e DDT firmati digitalmente (.p7m): le buste le apre il server prima della conversione
-        if (entry.kind === 'file' && /\.(pdf|p7m)$/i.test(entry.name)) {
+        // PDF e DDT firmati digitalmente (.p7m, .tsd, .m7m): le buste le apre il server prima della conversione
+        if (entry.kind === 'file' && RX_FILE_AMMESSI.test(entry.name)) {
           files.push(await (entry as FsFileHandle).getFile());
+        } else if (entry.kind === 'file' && RX_FIRMA_STACCATA.test(entry.name)) {
+          staccate++;
         }
       }
+      avvisaStaccate(staccate);
       if (files.length === 0) return notify('Nessun PDF in quella cartella', 'error');
       setPdfFiles(files);
       setInDirName(dir.name);
@@ -185,7 +196,8 @@ export const BatchTab = React.memo(function BatchTab({
 
   const onFolderInput = (e: React.ChangeEvent<HTMLInputElement>) => {
     const all = Array.from(e.target.files || []);
-    const pdfs = all.filter((f) => /\.(pdf|p7m)$/i.test(f.name));
+    avvisaStaccate(all.filter((f) => RX_FIRMA_STACCATA.test(f.name)).length);
+    const pdfs = all.filter((f) => RX_FILE_AMMESSI.test(f.name));
     if (pdfs.length === 0) return notify('Nessun PDF in quella cartella', 'error');
     setPdfFiles(pdfs);
     // webkitRelativePath = "cartella/file.pdf": il primo pezzo è il nome scelto.
@@ -396,7 +408,7 @@ export const BatchTab = React.memo(function BatchTab({
               <input
                 ref={folderInputRef}
                 type="file"
-                accept=".pdf,.p7m"
+                accept={ACCEPT_FILE}
                 multiple
                 style={{ display: 'none' }}
                 onChange={onFolderInput}

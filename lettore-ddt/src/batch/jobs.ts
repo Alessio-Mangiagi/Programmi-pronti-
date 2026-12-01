@@ -7,7 +7,7 @@
 //   .batch-in-corso.json     id dei batch già pagati (scritto dal motore)
 //   input/, output/          solo in modalità 'upload': PDF caricati dal browser
 //                            e Excel prodotti, in attesa di essere scaricati
-//   sbustati/                solo se nel lotto ci sono DDT firmati (.p7m): i PDF
+//   sbustati/                solo se nel lotto ci sono DDT in busta firmata (.p7m, .tsd, .m7m): i PDF
 //                            estratti dalle buste e copie dei PDF normali, letti
 //                            dal motore al posto di inputDir (preparaFirmati)
 //
@@ -43,7 +43,16 @@ import {
 } from '../services/magazzino';
 import { addToPaniere } from '../services/paniere';
 import { registraLavoro } from '../services/registroLavori';
-import { apriDdtFirmato, eBustaFirmata, eNomeFirmato, FirmaDdt } from '../services/firmaDigitale';
+import {
+  apriDdtFirmato,
+  eBustaFirmata,
+  eFirmaStaccata,
+  eNomeFirmato,
+  ePdfFirmato,
+  FirmaDdt,
+  MESSAGGIO_P7S,
+  verificaPdfFirmato,
+} from '../services/firmaDigitale';
 import { BatchConfig, loadBatchConfig, resolveApiKey } from './config';
 import { OllamaOptions, paramsDiDefault, runOllama } from './ollama';
 import {
@@ -78,7 +87,11 @@ export interface JobFile {
   status: 'in-attesa' | 'ok' | 'fallito' | 'saltato';
   reason?: string;
   outputName?: string;
-  /** DDT firmato digitalmente (.p7m): esito della verifica della firma, mostrato come badge. */
+  /**
+   * DDT firmato digitalmente (busta .p7m/.tsd/.m7m o PDF firmato dentro): esito della verifica della
+   * firma, mostrato come badge. Per un PDF firmato dentro il cui esito non si è potuto avere manca (c'è
+   * l'avviso nel diario del lavoro).
+   */
   firma?: FirmaDdt;
   /**
    * Dove è finito l'originale con "sposta in _elaborati", relativo a inputDir (es.
@@ -307,7 +320,7 @@ function stamp(): string {
 
 // ── Creazione ed esecuzione ──────────────────────────────────────────────────
 
-// `sorgente`: cartella da cui il motore legge i PDF (sbustati/ se nel lotto ci sono .p7m, vedi
+// `sorgente`: cartella da cui il motore legge i PDF (sbustati/ se nel lotto ci sono buste firmate, vedi
 // preparaFirmati); gli originali restano in job.inputDir, ed è lì che spostaElaborati li sposta.
 function engineOptionsFor(job: BatchJob, apiKey: string, sorgente?: string): EngineOptions {
   return {
@@ -361,7 +374,7 @@ function ollamaOptionsFor(job: BatchJob, sorgente?: string): OllamaOptions {
   };
 }
 
-/** Vero se il file (anche senza estensione .p7m) è una busta firmata: bastano i primi 64 KB. */
+/** Vero se il file (anche senza estensione .p7m/.tsd/.m7m) è una busta firmata: bastano i primi 64 KB. */
 function contenutoFirmato(file: string): boolean {
   let fd: number | undefined;
   try {
@@ -377,7 +390,61 @@ function contenutoFirmato(file: string): boolean {
 }
 
 /**
- * DDT firmati digitalmente (.p7m, 06/11/2026). I motori (API Claude, Ollama, OCR locale, pulizia
+ * Firme staccate .p7s nella cartella di input (modalità server: dal browser il caricamento le rifiuta già).
+ * listPdfFiles non le prende, perché senza il documento firmato non c'è niente da convertire; lo si dice
+ * nel diario del lavoro, che è quello che l'utente legge, invece di ignorarle in silenzio.
+ */
+function avvisaFirmeStaccate(job: BatchJob, push: (line: string) => void): void {
+  let staccate: string[] = [];
+  try {
+    staccate = fs.readdirSync(job.inputDir).filter((n) => eFirmaStaccata(n));
+  } catch {
+    return; // cartella illeggibile: lo dirà il motore
+  }
+  if (!staccate.length) return;
+  const elenco = staccate.slice(0, 5).join(', ') + (staccate.length > 5 ? ', …' : '');
+  push(`${staccate.length} file .p7s non convertiti (${elenco}). ${MESSAGGIO_P7S}.`);
+}
+
+/**
+ * PDF firmati dentro (PAdES, 01/12/2026): il motore legge il PDF com'è, qui si aggiunge solo l'esito della
+ * firma (job.files[].firma, bollino nella pagina e firmaDigitale nell'export). La firma si riconosce dal
+ * file intero (/ByteRange può stare in fondo), quindi si legge tutto, ma solo per i PDF. Un errore del
+ * motore della firma non ferma il file: resta l'avviso nel diario e il DDT si converte lo stesso.
+ * Ripresa dopo un riavvio: i file che hanno già l'esito non si riverificano.
+ */
+async function verificaPdfFirmatiDentro(
+  job: BatchJob,
+  daFare: JobFile[],
+  push: (line: string) => void
+): Promise<void> {
+  let ultimoAvviso = '';
+  for (const f of daFare) {
+    if (f.firma || !/\.pdf$/i.test(f.pdfName)) continue;
+    let dati: Buffer;
+    try {
+      dati = fs.readFileSync(path.join(job.inputDir, f.pdfName));
+    } catch {
+      continue; // illeggibile: lo segnalerà il motore della conversione
+    }
+    if (!ePdfFirmato(dati)) continue;
+    const { firma, avviso } = await verificaPdfFirmato(dati, f.pdfName);
+    if (firma) {
+      f.firma = firma;
+      push(`  ${f.pdfName} (firmato dentro il PDF) — ${firma.riepilogo}`);
+    } else if (avviso) {
+      // motore assente: lo stesso messaggio lungo per ogni PDF firmato non aiuta, basta la prima volta
+      push(
+        `  ${f.pdfName} — ${avviso === ultimoAvviso ? 'firma dentro il PDF non verificata (come sopra)' : avviso}`
+      );
+      ultimoAvviso = avviso;
+    }
+  }
+}
+
+/**
+ * DDT firmati digitalmente in busta (.p7m dal 06/11/2026, .tsd e .m7m con la marca temporale accanto dal
+ * 01/12/2026). I motori (API Claude, Ollama, OCR locale, pulizia
  * pagine) leggono solo PDF: se nel lotto c'è almeno una busta, si prepara jobDir/sbustati con TUTTI
  * i file da elaborare — le buste aperte (il PDF estratto, con lo stesso nome della busta) e i PDF
  * normali copiati — e il motore legge da lì. Gli originali restano in job.inputDir: da lì li
@@ -385,6 +452,7 @@ function contenutoFirmato(file: string): boolean {
  * punto in cui si trova a fine lavoro (JobFile.elaborato se è già passata in _elaborati).
  * Ogni busta lascia nel job l'esito della firma (job.files[].firma). Una firma non valida non
  * ferma niente; una busta che non si apre (rotta, motore non installato) fa fallire solo quel file.
+ * Prima delle buste: avviso per i .p7s e verifica dei PDF firmati dentro (che non vanno sbustati).
  * Ripresa dopo un riavvio: i file già in sbustati/ non si riaprono.
  * Ritorna la cartella sbustati, o undefined se nel lotto non ci sono buste (motore come prima).
  */
@@ -393,6 +461,7 @@ async function preparaFirmati(
   push: (line: string) => void
 ): Promise<string | undefined> {
   const daFare = job.files.filter((f) => f.status === 'in-attesa');
+  avvisaFirmeStaccate(job, push);
   const firmati = new Set(
     daFare
       .filter(
@@ -400,10 +469,17 @@ async function preparaFirmati(
       )
       .map((f) => f.pdfName)
   );
+  await verificaPdfFirmatiDentro(
+    job,
+    daFare.filter((f) => !firmati.has(f.pdfName)),
+    push
+  );
   if (firmati.size === 0) return undefined;
   const dir = path.join(jobDir(job.commessaId, job.id), 'sbustati');
   fs.mkdirSync(dir, { recursive: true });
-  push(`${firmati.size} DDT firmati digitalmente (.p7m): apertura e verifica della firma.`);
+  push(
+    `${firmati.size} DDT firmati digitalmente in busta (.p7m, .tsd, .m7m): apertura e verifica della firma.`
+  );
   for (const f of daFare) {
     const da = path.join(job.inputDir, f.pdfName);
     const a = path.join(dir, f.pdfName);
@@ -614,7 +690,8 @@ async function startJob(job: BatchJob): Promise<void> {
   save(true);
 
   try {
-    // DDT firmati (.p7m): aperti e verificati prima del motore, che legge solo PDF
+    // DDT firmati: buste aperte e verificate prima del motore, che legge solo PDF; PDF firmati dentro
+    // solo verificati (il motore li legge com'erano)
     const sorgente = await preparaFirmati(job, push);
     save(true);
     const result = await eseguiMotore(job, apiKey, events, signal, sorgente);
@@ -624,7 +701,7 @@ async function startJob(job: BatchJob): Promise<void> {
     job.batchDiscount = result.batchDiscount;
     job.mergedFile = result.mergedFile;
     job.spostati = result.spostati;
-    // buste .p7m che non si sono aperte: falliscono prima del motore, che quindi non le conta
+    // buste firmate che non si sono aperte: falliscono prima del motore, che quindi non le conta
     const bustePerse = job.files.filter(
       (f) => f.status === 'fallito' && !result.outcomes.some((o) => o.pdfName === f.pdfName)
     ).length;
@@ -765,15 +842,17 @@ async function archiviaEsiti(job: BatchJob, push: (line: string) => void): Promi
     // Archivio unico della suite: il PDF originale va in SkyTower. Con "sposta in _elaborati" il
     // motore l'ha già spostato quando arriviamo qui (lo sposta a fine lavoro, prima di restituire
     // il risultato): il percorso vero è f.elaborato, scritto da onSpostato — col suffisso se c'era
-    // un omonimo, quindi non si può ricostruire dal nome. Per le buste .p7m è la busta originale.
+    // un omonimo, quindi non si può ricostruire dal nome. Per le buste firmate è la busta originale.
     const pdfPath = path.join(job.inputDir, f.elaborato ?? f.pdfName);
     if (fs.existsSync(pdfPath)) {
       inviaDdtASkyTower({
         commessaId: job.commessaId,
         utente: job.createdBy,
         pdfPath,
-        // busta .p7m: SkyTower riceve l'originale, e il PDF estratto se la busta non la accetta
-        ...(f.firma
+        // busta firmata: SkyTower riceve l'originale, e il PDF estratto se la busta non la accetta. Un PDF
+        // firmato dentro ha l'esito ma nessun PDF estratto: va com'è (gli esiti di prima del 01/12/2026
+        // non hanno il formato, ed erano tutti di buste .p7m)
+        ...(f.firma && f.firma.formato !== 'pades'
           ? { pdfEstrattoPath: path.join(jobDir(job.commessaId, job.id), 'sbustati', f.pdfName) }
           : {}),
         parsed,

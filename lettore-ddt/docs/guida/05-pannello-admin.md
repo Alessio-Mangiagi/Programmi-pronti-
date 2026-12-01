@@ -98,8 +98,9 @@ scoprire gli account mai usati.
 Gli ultimi eventi: **Login OK**, **Login fallito**, login bloccati, **Logout**, account creati, revocati,
 disabilitati, password cambiate, chiave API aggiornata, **Commessa scelta** (anche quella scelta da sola,
 quando l'utente ne ha una sola), **Commesse abilitate** (chi le ha cambiate e come), **DDT convalidato** (un utente ha cliccato *✓ Dati
-convalidati*), **DDT firmato (.p7m)** (un utente ha caricato un DDT firmato digitalmente: sotto il bollino il
-nome del file e l'esito della firma; bollino verde, rosso o giallo come l'esito). Per ognuno data e ora,
+convalidati*), **DDT firmato digitalmente** (un utente ha caricato un DDT firmato digitalmente, in busta
+`.p7m`, `.tsd`, `.m7m` o con la firma dentro il PDF: sotto il bollino il nome del file e l'esito della firma, o
+l'avviso se non si è potuta verificare; bollino verde, rosso o giallo come l'esito). Per ognuno data e ora,
 utente, commessa e indirizzo IP.
 **Aggiorna** ricarica, la casella cerca per username, **Salva lista (CSV)** scarica.
 

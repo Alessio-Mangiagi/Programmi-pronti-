@@ -38,6 +38,7 @@ import { statoEstrazioneLocale } from '../batch/estraiLocale';
 import { statoOllama } from '../batch/ollama';
 import { statoPulizia } from '../batch/pulisci';
 import { MAX_PDF_BYTES, SELECTABLE_MODELS, safeOutputBase } from '../batch/engine';
+import { RX_FILE_DA_CONVERTIRE } from '../batch/scritture';
 import { addToPaniere, listPaniere } from '../services/paniere';
 import { tuttiIPrompt } from '../batch/prompts';
 import {
@@ -52,7 +53,7 @@ import {
   spoolDirs,
 } from '../batch/jobs';
 import { createZip } from '../batch/zip';
-import { fileAmmesso, param } from './helpers';
+import { motivoRifiuto, param } from './helpers';
 
 const router = express.Router();
 
@@ -64,17 +65,10 @@ const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: MAX_PDF_BYTES, files: MAX_UPLOAD_FILES },
   fileFilter: (req, file, cb) => {
-    // PDF, oppure DDT firmati digitalmente (.p7m): le buste le apre il job prima del motore
-    if (!fileAmmesso(file)) {
-      return cb(
-        Object.assign(
-          new Error('Solo file PDF (anche firmati digitalmente .p7m) sono consentiti'),
-          {
-            statusCode: 400,
-          }
-        )
-      );
-    }
+    // PDF, oppure DDT firmati digitalmente in busta (.p7m, .tsd, .m7m): le buste le apre il job prima del
+    // motore. Un .p7s (solo firme) si rifiuta col suo messaggio: senza il documento non c'è niente da leggere.
+    const motivo = motivoRifiuto(file);
+    if (motivo) return cb(Object.assign(new Error(motivo), { statusCode: 400 }));
     cb(null, true);
   },
 });
@@ -180,8 +174,8 @@ router.get(
       // Symlink: non li seguiamo, sarebbero un modo per uscire da allowedRoots.
       if (e.isDirectory() && !e.isSymbolicLink()) {
         dirs.push({ name: e.name, path: path.join(target, e.name) });
-      } else if (e.isFile() && /\.(pdf|p7m)$/i.test(e.name)) {
-        // anche i DDT firmati digitalmente (.p7m), come listPdfFiles
+      } else if (e.isFile() && RX_FILE_DA_CONVERTIRE.test(e.name)) {
+        // anche i DDT firmati digitalmente in busta (.p7m, .tsd, .m7m), come listPdfFiles
         pdfCount++;
       }
     }

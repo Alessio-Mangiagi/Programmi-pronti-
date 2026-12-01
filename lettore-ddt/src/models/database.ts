@@ -13,8 +13,9 @@ type PendingPdfRow = {
   original_name: string; // Nome originale dall'upload
   created_at: number; // Timestamp creazione (unix seconds)
   commessaId: string; // Owner della commessa
-  // DDT firmato digitalmente (.p7m, 06/11/2026): `path` resta la busta originale (va a SkyTower con
-  // il suo valore legale), qui il PDF estratto (da allegare a Claude) e l'esito della verifica.
+  // DDT firmato digitalmente (.p7m, 06/11/2026; .tsd/.m7m dal 01/12/2026): `path` resta la busta
+  // originale (va a SkyTower con il suo valore legale), qui il PDF estratto (da allegare a Claude) e
+  // l'esito della verifica. PDF firmato dentro (PAdES): solo `firma`, il PDF da allegare è `path`.
   pdf_estratto?: string;
   firma?: unknown;
 };
@@ -126,7 +127,7 @@ function insertPendingPdf(
   original_name: string,
   created_at: number,
   commessaId: string,
-  firmato?: { pdf_estratto: string; firma: unknown }
+  firmato?: { pdf_estratto?: string; firma: unknown }
 ): void {
   const db = getDb();
   const index = db.pending_pdfs.findIndex((item) => item.id === id);
