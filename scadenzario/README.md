@@ -266,7 +266,10 @@ in `shared/suite/CONTRATTI.md`.
 
 - ~~**Email ai singoli referenti**~~ — fatto il 06/11/2026 (email del referente su scadenza e tipo, `EMAIL_A` in copia o come ripiego)
 - **Notifiche WhatsApp reali** — integrazione con provider di messaggistica (oggi stub disattivato)
-- **OCR attestati** — lettura automatica di attestati/certificati scansionati per precompilare tipo, date e soggetto della scadenza (riuso della pipeline Tesseract già in uso negli altri tool Cosedil)
+- ~~**OCR attestati**~~ — fatto il 01/12/2026: «Precompila da un attestato» nella Nuova scadenza
+  (`POST /api/scadenze/leggi-attestato`, `attestati.py`): testo del PDF con `pdftotext`, scansioni e foto con OCR
+  Documenti (`/api/suite/ocr`, acceso da `suite_link.accendi`), ripiego Tesseract sul PC (`TESSERACT_EXE`,
+  `PDFTOPPM_EXE`, `PDFTOTEXT_EXE`); proposta di tipo, dipendente, date e numero, niente AI, niente salvato da solo
 
 ---
 

@@ -1065,3 +1065,8 @@ input[type="checkbox"] {
 #sc-allegati-elenco { margin: 8px 0 0; }
 #sc-allegati-elenco:empty { display: none; }
 #sc-allegati-elenco li > span:first-of-type { flex: 1; word-break: break-all; }
+
+/* Voce 19: riquadro «Precompila da un attestato» in cima alla Nuova scadenza */
+.riquadro-attestato { border: 1px dashed var(--bordo, #c9d3de); border-radius: 8px; padding: 10px 12px; margin-bottom: 14px; }
+.riga-attestato { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.riga-attestato input[type="file"] { flex: 1; min-width: 200px; }

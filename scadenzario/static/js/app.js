@@ -821,7 +821,15 @@ async function modaleScadenza(scadenza, ricarica) {
         esc(t.nome) + ' — ' + esc(SOGGETTI[t.soggetto] || t.soggetto) + '</option>').join('') +
     '</optgroup>').join('');
 
-  const corpo =
+  // Voce 19 (01/12/2026): solo nella nuova scadenza, l'attestato (PDF o foto) precompila tipo, persona, date e
+  // numero (POST /api/scadenze/leggi-attestato, scadenzario/attestati.py) e finisce fra gli allegati. Niente AI.
+  const bloccoAttestato = scadenza ? '' :
+    '<div class="campo riquadro-attestato"><label class="etichetta" for="sc-attestato">Precompila da un attestato</label>' +
+      '<div class="riga-attestato"><input type="file" id="sc-attestato" accept=".pdf,.png,.jpg,.jpeg,.tif,.tiff">' +
+      '<button type="button" class="btn btn-secondario" id="sc-leggi">Leggi l’attestato</button></div>' +
+      '<span class="suggerimento-campo" id="sc-attestato-esito">PDF o foto: tipo, persona e date si compilano da soli, ' +
+        'poi controlli e crei. Il file resta fra gli allegati della scadenza.</span></div>';
+  const corpo = bloccoAttestato +
     '<div class="campo"><label class="etichetta" for="sc-tipo">Tipo scadenza *</label>' +
       '<select id="sc-tipo">' + opzioniTipo + '</select>' +
       '<span class="suggerimento-campo" id="sc-tipo-info"></span></div>' +
@@ -926,6 +934,45 @@ async function modaleScadenza(scadenza, ricarica) {
           esc(fmtBytes(f.size)) + (f.size > MAX_BYTE_ALLEGATO ? ' · troppo grande' : '') +
           (estensioneAmmessa(f.name) ? '' : ' · formato non ammesso') + '</span></li>').join('');
       });
+
+      // «Leggi l'attestato»: i campi trovati si compilano, quelli già scritti a mano per il documento restano
+      const btnLeggi = overlay.querySelector('#sc-leggi');
+      if (btnLeggi) {
+        btnLeggi.addEventListener('click', async () => {
+          const file = overlay.querySelector('#sc-attestato').files[0];
+          const esito = overlay.querySelector('#sc-attestato-esito');
+          if (!file) { esito.textContent = 'Scegli prima il file dell’attestato.'; return; }
+          btnLeggi.disabled = true;
+          esito.textContent = 'Lettura in corso… una scansione può chiedere fino a un minuto.';
+          try {
+            const fd = new FormData();
+            fd.append('file', file);
+            const r = await api('/scadenze/leggi-attestato', { method: 'POST', body: fd });
+            const p = r.proposta;
+            if (p.tipo_id) { selTipo.value = String(p.tipo_id); await aggiornaSoggetti(p.soggetto_id); }
+            if (p.data_rilascio) inRilascio.value = p.data_rilascio;
+            if (p.data_scadenza) inScadenza.value = p.data_scadenza;
+            const inDoc = overlay.querySelector('#sc-doc');
+            if (p.documento_rif && !inDoc.value) inDoc.value = p.documento_rif;
+            // l'attestato si allega da solo alla scadenza creata (stesso caricamento degli altri allegati)
+            const dt = new DataTransfer();
+            Array.from(inAllegati.files).forEach((f) => dt.items.add(f));
+            if (!Array.from(inAllegati.files).some((f) => f.name === file.name && f.size === file.size)) dt.items.add(file);
+            inAllegati.files = dt.files;
+            inAllegati.dispatchEvent(new Event('change'));
+            const trovati = [p.tipo_nome && ('tipo «' + p.tipo_nome + '»'), p.persona, p.data_rilascio && 'rilascio',
+              p.data_scadenza && (p.scadenza_calcolata ? 'scadenza (calcolata dalla validità del tipo)' : 'scadenza'),
+              p.documento_rif && 'numero ' + p.documento_rif].filter(Boolean);
+            esito.textContent = 'Letto con ' + r.motore + (trovati.length ? ': ' + trovati.join(', ') + '.' : ': nessun campo riconosciuto.') +
+              (p.codice_fiscale && !p.soggetto_id ? ' Codice fiscale ' + p.codice_fiscale + ' non trovato fra i dipendenti.' : '') +
+              (p.mancano.length ? ' Da completare a mano: ' + p.mancano.join(', ') + '.' : ' Controlla i campi e crea la scadenza.');
+          } catch (e) {
+            esito.textContent = e.message;
+          } finally {
+            btnLeggi.disabled = false;
+          }
+        });
+      }
 
       aggiornaSoggetti(scadenza ? scadenza.soggetto_id : null);
     },

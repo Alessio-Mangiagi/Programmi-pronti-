@@ -1,4 +1,4 @@
-<!-- "><(((º> sabusabu <º)))>< -->
+<!-- "><(((º> sabusabu <º)))><" -->
 # 2. Le scadenze
 
 [← Indice](README.md)
@@ -68,6 +68,25 @@ Grasso*; la **×** toglie il filtro.
 Se manca qualcosa la finestra resta aperta con il motivo in rosso, per esempio
 "Seleziona il soggetto della scadenza." oppure "Indica la data di scadenza (oppure una
 data di rilascio…)".
+
+### Precompilare dall'attestato
+
+In cima alla finestra **Nuova scadenza** c'è **Precompila da un attestato**: scegli il PDF
+o la foto dell'attestato (corso, patentino, idoneità, DURC…) e premi **Leggi l'attestato**.
+Il programma riconosce il **tipo** di scadenza, la **persona** (dal codice fiscale o da nome
+e cognome, fra i dipendenti in anagrafica), la **data di rilascio**, la **data di scadenza**
+(quella scritta sull'attestato, oppure rilascio + validità del tipo) e il **numero** del
+documento, e compila i campi. L'attestato finisce da solo fra gli **Allegati**.
+
+![Nuova scadenza precompilata da un attestato](img/nuova-scadenza-da-attestato.png)
+
+Sotto il pulsante una riga dice con cosa l'ha letto, cosa ha trovato e cosa resta **da
+completare a mano**; se c'è un codice fiscale che non corrisponde a nessun dipendente, lo
+dice. **Controlla sempre i campi** prima di premere **Crea scadenza**: niente si salva da
+solo. La lettura avviene in azienda, senza intelligenza artificiale (sono dati personali):
+un PDF col testo dentro si legge subito; una scansione o una foto la legge **OCR Documenti**,
+che si accende da solo se è spento (la prima volta può volerci un minuto), oppure, se non
+risponde, Tesseract sul PC.
 
 ## Modificare o chiudere una scadenza
 

@@ -10,6 +10,7 @@ import json
 import os
 import re
 import sqlite3
+import subprocess
 import sys
 import tempfile
 import threading
@@ -25,6 +26,7 @@ from flask import Flask, g, jsonify, render_template, request, send_file
 from werkzeug.exceptions import HTTPException, RequestEntityTooLarge
 from werkzeug.utils import secure_filename
 
+import attestati
 import backup
 import config
 import database
@@ -1025,6 +1027,40 @@ def scadenze_lista():
     scadenze = carica_scadenze_arricchite(where, parametri)
     scadenze = filtra_scadenze(scadenze, stato=stato, q=q)
     return jsonify(scadenze)
+
+
+def _ocr_documenti(dati: bytes, nome: str) -> str | None:
+    """Testo di un attestato scansionato letto da OCR Documenti (rotta di suite /api/suite/ocr, CONTRATTI §13),
+    che si accende da solo se è spento. None se non si accende: allora legge Tesseract sul PC (attestati.py)."""
+    if not suite_link.accendi("ocr", attesa=60):
+        return None
+    tipo = ("application/pdf" if dati[:5] == b"%PDF-" else "image/png" if dati[:4] == b"\x89PNG" else "image/jpeg")
+    risposta = suite_link.chiama("ocr", "POST", "/api/suite/ocr", parametri={"pagine": attestati.MAX_PAGINE_OCR},
+                                 corpo_file=(dati, tipo, nome), timeout=300)
+    return "\n".join(pagina.get("testo") or "" for pagina in (risposta or {}).get("pagine", []))
+
+
+@app.post("/api/scadenze/leggi-attestato")
+def scadenze_leggi_attestato():
+    """Voce 19 (01/12/2026): legge un attestato (PDF o foto) e propone i campi della «Nuova scadenza»: tipo,
+    dipendente, date, numero del documento. Non salva niente: la scheda si apre precompilata e la conferma chi la
+    compila (l'attestato diventa poi un allegato come gli altri). Niente AI: dati personali, anche sanitari."""
+    if "file" not in request.files or not request.files["file"].filename:
+        raise ErroreApi("Nessun file caricato")
+    caricato = request.files["file"]
+    dati = caricato.read(config.ALLEGATI_MAX_BYTE + 1)
+    if len(dati) > config.ALLEGATI_MAX_BYTE:
+        raise ErroreApi(f"File troppo grande (max {config.ALLEGATI_MAX_BYTE // (1024 * 1024)} MB)")
+    try:
+        testo, motore = attestati.leggi_testo(dati, caricato.filename, ocr_documenti=_ocr_documenti)
+    except attestati.AttestatoErrore as e:
+        raise ErroreApi(str(e)) from None
+    except (OSError, subprocess.SubprocessError) as e:
+        raise ErroreApi(f"Lettura dell'attestato non riuscita: {e}") from None
+    tipi = [dict(r) for r in db().execute("SELECT id, nome, soggetto, validita_mesi FROM tipi_scadenza")]
+    dipendenti = [dict(r) for r in db().execute("SELECT id, nome, cognome, codice_fiscale FROM dipendenti")]
+    proposta = attestati.proponi(testo, tipi, dipendenti)
+    return jsonify({"proposta": proposta, "motore": motore, "estratto": testo.strip()[:1500]})
 
 
 @app.post("/api/scadenze")
