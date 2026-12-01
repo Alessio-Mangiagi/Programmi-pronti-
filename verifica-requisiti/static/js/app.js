@@ -1,3 +1,4 @@
+// "><(((º> sabusabu <º)))><"
 /* app.js — interfaccia: sidebar, schede, archivio, ricerca, checklist, verifiche.
    Stesse classi e stessi colori di "lettore-ddt" (vedi css/shell.css), ma senza
    React: lo scheletro deve poter girare senza build del frontend. Se cresce, si
@@ -116,28 +117,51 @@ $('#btn-ricostruisci').addEventListener('click', async () => {
 });
 
 // ── Documenti ───────────────────────────────────────────────────────────────
-// PDF firmati digitalmente (.p7m): esito della verifica fatta da shared/firma (catena, revoca, marca temporale).
+// PDF firmati digitalmente (.p7m, .tsd, .m7m, firma dentro il PDF): esito della verifica fatta da shared/firma
+// (catena, revoca, marca temporale).
 const ESITI_FIRMA = {
   valida: { testo: 'Firma valida', classe: 'badge-verde' },
   'non valida': { testo: 'Firma NON valida', classe: 'badge-rosso' },
   'da verificare': { testo: 'Firma da verificare', classe: 'badge-giallo' },
 };
+// Da dove viene la firma, accanto al riepilogo: chi vede «firma dentro il PDF» sa perché non c'è un originale
+// firmato da scaricare a parte (l'originale è il PDF stesso). I documenti verificati prima del 01/12/2026 non
+// hanno il formato: niente scritta.
+const FORMATI_FIRMA = {
+  p7m: 'busta .p7m',
+  tsd: 'busta .tsd con marca temporale',
+  m7m: 'busta .m7m con marca temporale',
+  pades: 'firma dentro il PDF',
+};
 
-/** Cella del nome: per una busta .p7m anche il bollino della firma, chi ha firmato e l'originale da scaricare. */
+/**
+ * Cella del nome: per un documento firmato (busta .p7m/.tsd/.m7m o PDF con la firma dentro) anche il bollino della
+ * firma e chi ha firmato; per le buste anche l'originale da scaricare.
+ */
 function cellaNome(d) {
   const td = document.createElement('td');
   td.appendChild(el('div', d.nomeFile));
-  if (!d.busta) return td;
+  // La busta si riconosce già all'upload; un PDF firmato dentro solo a verifica fatta (prima d.firma non c'è).
+  if (!d.busta && !d.firma) return td;
   const info = d.firma ? ESITI_FIRMA[d.firma.esito] : null;
-  const b = el('span', ` ${info ? info.testo : 'Firmato .p7m'}`, `badge ${info ? info.classe : 'badge-blu'}`);
+  // Senza esito: busta non ancora aperta (blu, in attesa) oppure PDF firmato dentro che il motore non ha potuto
+  // verificare (giallo: il testo si legge, la firma va controllata; il perché è nel riepilogo).
+  const testo = info ? info.testo : d.busta ? 'Firmato digitalmente' : 'Firma non verificata';
+  const classe = info ? info.classe : d.busta ? 'badge-blu' : 'badge-giallo';
+  const b = el('span', ` ${testo}`, `badge ${classe}`);
   b.prepend(icona('file-signature'));
   b.title = d.firma ? d.firma.riepilogo : 'Verifica della firma a estrazione finita';
   td.appendChild(b);
-  if (d.firma) td.appendChild(el('div', d.firma.riepilogo, 'nota'));
-  const a = el('a', ' originale firmato', 'nota');
-  a.href = `/api/documenti/${encodeURIComponent(d.id)}/originale`;
-  a.prepend(icona('download'));
-  td.appendChild(a);
+  if (d.firma) {
+    const formato = FORMATI_FIRMA[d.firma.formato];
+    td.appendChild(el('div', formato ? `${d.firma.riepilogo} · ${formato}` : d.firma.riepilogo, 'nota'));
+  }
+  if (d.busta) {
+    const a = el('a', ' originale firmato', 'nota');
+    a.href = `/api/documenti/${encodeURIComponent(d.id)}/originale`;
+    a.prepend(icona('download'));
+    td.appendChild(a);
+  }
   return td;
 }
 
@@ -543,7 +567,6 @@ function riempiChecklistClaude() {
   select.textContent = '';
   for (const s of stato.checklist) {
     const opt = el('option', s.nome);
-    // "><(((º> sabusabu <º)))><"
     opt.value = s.id;
     select.appendChild(opt);
   }

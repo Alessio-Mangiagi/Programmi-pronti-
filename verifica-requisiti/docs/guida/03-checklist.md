@@ -37,10 +37,12 @@ I sette tipi di regola:
 | `scadenza` | una data trovata sia nel futuro; con *preavviso* (es. 30 giorni) una data vicina dà **Da controllare** | "Scadenza validità 30/01/2027" |
 | `numero` | un numero trovato stia fra un minimo e un massimo | un importo, una percentuale |
 | `manuale` | nessun controllo automatico: l'esito è sempre **Da controllare**, decide una persona | firma autografa leggibile, timbro |
-| `firma` | il documento sia **firmato digitalmente** (caricato come `.p7m`) con firma valida; nelle parole, facoltative, i nomi o i codici fiscali dei firmatari attesi (ne basta uno) | `{"tipo": "firma", "termini": ["RSSMRA80A01H501U"]}` |
+| `firma` | il documento sia **firmato digitalmente** (busta `.p7m`, `.tsd`, `.m7m` o PDF con la firma dentro) con firma valida; nelle parole, facoltative, i nomi o i codici fiscali dei firmatari attesi (ne basta uno) | `{"tipo": "firma", "termini": ["RSSMRA80A01H501U"]}` |
 
 La regola `firma` non guarda il testo ma l'esito della verifica della firma
-([paragrafo 1.4](01-documenti.md)): firma valida = **OK**; da verificare =
+([paragrafo 1.4](01-documenti.md)), e vale allo stesso modo per le buste e per i
+PDF con la firma dentro: firma valida = **OK**; da verificare, o PDF firmato
+che il programma non ha potuto verificare (bollino **Firma non verificata**) =
 **Da controllare**; non valida, documento non firmato o firmato da un altro =
 **Non conforme** (o **Da controllare** se il requisito non è obbligatorio).
 

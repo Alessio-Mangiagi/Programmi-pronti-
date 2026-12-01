@@ -11,8 +11,9 @@ Apri la scheda **📥 Documenti**.
 
 1. Premi il pulsante di scelta file e seleziona uno o più documenti (fino a 20
    per volta): **PDF** o immagini **PNG, JPG, TIFF**, al massimo **50 MB** per file.
-   Vanno bene anche i **PDF firmati digitalmente** (file `.p7m`, per esempio
-   `contratto.pdf.p7m`): vedi il paragrafo 1.4.
+   Vanno bene anche i **PDF firmati digitalmente**: buste `.p7m` (per esempio
+   `contratto.pdf.p7m`), `.tsd` e `.m7m`, oppure PDF con la firma dentro. Vedi il
+   paragrafo 1.4.
 2. Nel campo **Etichette** scrivi, separate da virgola, le parole che ti
    serviranno per ritrovarli: codice commessa, fornitore, tipo di documento.
    Esempio: `C-2024-015, fornitori`.
@@ -54,17 +55,32 @@ scansione e passa dall'OCR.
 - **Elimina**: chiede conferma (*«Eliminare "…" e le sue verifiche?»*) e
   cancella il documento **insieme alle sue verifiche**.
 
-## 1.4 PDF firmati digitalmente (.p7m)
+## 1.4 PDF firmati digitalmente (.p7m, .tsd, .m7m, firma dentro il PDF)
 
-Un documento firmato con la firma digitale arriva spesso come file `.p7m`: una
-"busta" che contiene il PDF e la firma. Caricalo come un PDF qualunque. Durante
-la lettura il programma:
+Un documento firmato con la firma digitale può arrivare in diversi modi. Tutti
+si caricano come un PDF qualunque:
 
-1. apre la busta e legge il PDF che c'è dentro (testo nativo o OCR, come sempre);
+| File | Cos'è |
+|---|---|
+| `.p7m` (es. `contratto.pdf.p7m`) | una "busta" che contiene il PDF e la firma |
+| `.tsd` o `.m7m` (es. `contratto.pdf.p7m.tsd`) | la stessa busta con accanto la **marca temporale**, che prova la data della firma (li producono Dike e ArubaSign) |
+| PDF con la firma dentro (es. `contratto.pdf`) | il PDF stesso contiene la firma: si apre con qualunque lettore PDF e Acrobat mostra il pannello delle firme |
+
+Durante la lettura il programma:
+
+1. legge il PDF (testo nativo o OCR, come sempre): per le buste apre la busta e
+   legge il PDF che c'è dentro, il PDF con la firma dentro lo legge così com'è;
 2. **verifica la firma**: che il documento non sia stato modificato dopo la
    firma, che il certificato sia di un ente certificatore riconosciuto (elenchi
    ufficiali europei e di AgID), che non sia revocato o scaduto, e l'eventuale
-   marca temporale.
+   marca temporale (quella della busta `.tsd`/`.m7m` vale come data della
+   firma: una firma con il certificato oggi scaduto resta valida se la marca è
+   del periodo in cui il certificato valeva).
+
+Un file `.p7s` da solo **non si carica**: contiene solo la firma, senza il
+documento firmato. Il programma risponde *«Firma staccata .p7s: serve anche il
+documento firmato. Caricare la busta .p7m oppure il PDF»*: carica il PDF (o
+chiedi a chi lo ha mandato la busta `.p7m`).
 
 Accanto al nome compare un bollino:
 
@@ -76,17 +92,23 @@ Accanto al nome compare un bollino:
 | **Firma valida** (verde) | tutto in regola |
 | **Firma NON valida** (rosso) | documento modificato dopo la firma, certificato revocato, scaduto senza marca temporale… il motivo è scritto sotto |
 | **Firma da verificare** (giallo) | il programma non ha potuto completare il controllo (per esempio manca la rete per sapere se il certificato è revocato, o l'ente non è negli elenchi): **Rielabora** ripete la verifica |
+| **Firma non verificata** (giallo) | solo per i PDF con la firma dentro: il componente della firma non c'è o non è riuscito a leggerla. Il testo è stato letto lo stesso; il motivo è scritto sotto |
 
-Sotto il bollino una riga dice chi ha firmato, con quale ente e quando (per
-esempio *«Firma valida: Mario Rossi (InfoCert S.p.A.), 12/03/2024»*). Una firma
-non valida **non blocca** la lettura: il documento si cerca e si verifica lo
-stesso. Il link **originale firmato** scarica il `.p7m` così come è arrivato.
+Sotto il bollino una riga dice chi ha firmato, con quale ente e quando, e da
+dove viene la firma (per esempio *«Firma valida: Mario Rossi (InfoCert S.p.A.),
+12/03/2024 · busta .tsd con marca temporale»* oppure *«… · firma dentro il
+PDF»*). Una firma non valida **non blocca** la lettura: il documento si cerca e
+si verifica lo stesso. Per le buste il link **originale firmato** scarica il
+`.p7m` (o `.tsd`, `.m7m`) così come è arrivato; un PDF con la firma dentro non
+ha questo link, perché l'originale è il PDF stesso che hai caricato.
 
-Se compare l'errore *«Componente firma digitale non installato»*, chiedi
-all'amministratore di lanciare `shared\firma\installa.bat` (lo fa da solo
-`avvia.bat` al primo avvio), poi premi **Rielabora**.
+Se compare l'errore *«Componente firma digitale non installato»* (su una busta),
+o la stessa frase sotto il bollino **Firma non verificata** (su un PDF con la
+firma dentro), chiedi all'amministratore di lanciare `shared\firma\installa.bat`
+(lo fa da solo `avvia.bat` al primo avvio), poi premi **Rielabora**.
 
 Per controllare la firma dentro una checklist c'è la regola `firma`
-([capitolo 3](03-checklist.md)).
+([capitolo 3](03-checklist.md)): vale per tutti i formati, anche per i PDF con
+la firma dentro.
 
 [Avanti: Cercare nei documenti →](02-ricerca.md)

@@ -168,6 +168,33 @@ describe('rotte HTTP di Verifica Requisiti', () => {
     expect((await fetch(`${base}/api/documenti/${id}/file`)).status).toBe(404);
   });
 
+  // Voce 122 (01/12/2026): buste con la marca temporale accanto (.tsd, .m7m) accettate come i .p7m, la firma
+  // staccata .p7s rifiutata subito con un messaggio che dice cosa caricare (da sola non c'è niente da leggere).
+  it('documenti firmati: .tsd e .m7m archiviati come buste, .p7s rifiutato con il suo messaggio', async () => {
+    accoda.mockClear();
+    const tsd = await carica('offerta.pdf.p7m.tsd', 'busta tsd di prova', 'application/timestamped-data');
+    expect(tsd.status).toBe(201);
+    const m7m = await carica('offerta.pdf.m7m', 'busta m7m di prova', 'multipart/mixed');
+    expect(m7m.status).toBe(201);
+    for (const [r, nome] of [[tsd, 'offerta.pdf.p7m.tsd'], [m7m, 'offerta.pdf.m7m']] as const) {
+      const id = r.body.documenti[0].id as string;
+      expect(accoda).toHaveBeenCalledWith(id);
+      // la busta resta com'è arrivata, scaricabile come originale; l'estrazione (qui finta) la aprirà
+      const scheda = await chiama('GET', `/api/documenti/${id}`);
+      expect(scheda.body.documento.busta).toEqual({ nome, byte: 18 });
+      const originale = await fetch(`${base}/api/documenti/${id}/originale`);
+      expect(originale.status).toBe(200);
+      expect(originale.headers.get('content-disposition')).toContain(nome);
+      await chiama('DELETE', `/api/documenti/${id}`);
+    }
+
+    const p7s = await carica('offerta.pdf.p7s', 'solo le firme', 'application/pkcs7-signature');
+    expect(p7s.status).toBe(400);
+    expect(p7s.body.error).toBe(
+      'Firma staccata .p7s: serve anche il documento firmato. Caricare la busta .p7m oppure il PDF'
+    );
+  });
+
   it('verifica: esito per requisito sul testo estratto, documento non pronto, report Excel, ricerca', async () => {
     const setId = (await chiama('POST', '/api/requisiti', CHECKLIST)).body.set.id as string;
     const pronto = (await carica('subappalto-impianti.pdf', '%PDF-1.4 contratto di prova B')).body.documenti[0].id as string;

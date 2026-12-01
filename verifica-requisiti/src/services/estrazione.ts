@@ -1,3 +1,4 @@
+// "><(((º> sabusabu <º)))><"
 /**
  * estrazione.ts — dal file al testo.
  *
@@ -25,7 +26,7 @@ import {
 } from '../models/archivio';
 import { leggiConOcr } from './ocr';
 import { indicizza } from './indice';
-import { apriBusta } from './firma';
+import { apriBusta, ePdfFirmato, verificaPdfFirmato } from './firma';
 
 const coda: string[] = [];
 let inCorso = false;
@@ -105,7 +106,6 @@ async function testoNativoPdf(percorso: string): Promise<PaginaTesto[]> {
   const pagine: PaginaTesto[] = [];
   try {
     for (let numero = 1; numero <= documento.numPages; numero++) {
-      // "><(((º> sabusabu <º)))><"
       const pagina = await documento.getPage(numero);
       const contenuto = await pagina.getTextContent();
       const testo = contenuto.items
@@ -120,6 +120,22 @@ async function testoNativoPdf(percorso: string): Promise<PaginaTesto[]> {
   }
 
   return pagine;
+}
+
+/**
+ * PDF con la firma dentro (PAdES, 01/12/2026): stessa verifica delle buste, ma il PDF si legge com'è (il motore
+ * lo restituisce invariato e qui non si riscrive). verificaPdfFirmato non lancia: se il motore manca o non riesce,
+ * la firma resta «non verificata» con la nota del perché e il testo si estrae lo stesso, il documento non va in
+ * errore. Un PDF senza firma non chiama nemmeno il motore (ePdfFirmato legge solo i byte: nessun processo).
+ */
+async function verificaFirmaDentroPdf(doc: Documento): Promise<Documento> {
+  const buffer = fs.readFileSync(doc.percorso);
+  // PDF senza firma: si toglie un'eventuale `firma` rimasta da prima (a una rielaborazione non deve restare
+  // l'esito di una verifica vecchia); il motore non si chiama
+  if (!ePdfFirmato(buffer)) return doc.firma ? aggiornaDocumento(doc.id, { firma: undefined }) ?? doc : doc;
+  const firma = await verificaPdfFirmato(buffer, doc.nomeFile);
+  logger.info(`PDF firmato "${doc.nomeFile}": ${firma ? firma.riepilogo : 'nessuna firma riconosciuta dal motore'}`);
+  return aggiornaDocumento(doc.id, { firma: firma ?? undefined }) ?? doc;
 }
 
 function caratteri(pagine: PaginaTesto[]): number {
@@ -141,14 +157,17 @@ export async function elaboraDocumento(id: string): Promise<Documento | undefine
 
   aggiornaDocumento(id, { stato: 'in-lavorazione', errore: undefined });
 
-  // Busta firmata .p7m: si apre e si verifica la firma (shared/firma) a ogni elaborazione, poi si legge il PDF
-  // estratto come un PDF qualunque. Una firma non valida non ferma la lettura: resta scritta in doc.firma.
+  // Busta firmata .p7m, .tsd o .m7m: si apre e si verifica la firma (shared/firma) a ogni elaborazione, poi si
+  // legge il PDF estratto come un PDF qualunque. Una firma non valida non ferma la lettura: resta scritta in
+  // doc.firma. Una busta che non si apre sì (ErroreFirma → documento in errore): senza busta aperta non c'è testo.
   if (doc.busta) {
     const aperta = await apriBusta(fs.readFileSync(doc.busta.percorso), doc.busta.nome);
     const percorso = percorsoContenuto(doc.id, aperta.estensione);
     fs.writeFileSync(percorso, aperta.contenuto);
     doc = aggiornaDocumento(id, { percorso, mime: aperta.mime, firma: aperta.firma }) ?? doc;
     logger.info(`Busta firmata "${doc.nomeFile}": ${aperta.firma.riepilogo}`);
+  } else if (doc.mime === 'application/pdf') {
+    doc = await verificaFirmaDentroPdf(doc);
   }
   const fine = estrazioneDuration.startTimer();
 

@@ -1,3 +1,4 @@
+// "><(((º> sabusabu <º)))><"
 /**
  * tipi.ts — modello dati dell'app.
  *
@@ -39,17 +40,20 @@ export interface Documento {
   etichette: string[];
   errore?: string;
   /**
-   * Caricato come busta firmata .p7m (CAdES): l'originale con valore legale resta qui, mentre `percorso` e `mime`
-   * diventano quelli del PDF estratto quando l'estrazione apre la busta (services/firma.ts).
+   * Caricato come busta firmata .p7m (CAdES), .tsd o .m7m (busta con la marca temporale): l'originale con valore
+   * legale resta qui, mentre `percorso` e `mime` diventano quelli del PDF estratto quando l'estrazione apre la
+   * busta (services/firma.ts). Un PDF con la firma dentro (PAdES) non ha busta: l'originale è il PDF stesso.
    */
   busta?: { percorso: string; nome: string; byte: number };
-  /** Esito della verifica della firma digitale (shared/firma), solo per i documenti caricati come .p7m. */
+  /**
+   * Esito della verifica della firma digitale (shared/firma): per le buste e, dal 01/12/2026, per i PDF con la
+   * firma dentro (`formato` 'pades'; esito null = firma non verificata, il perché in `note`).
+   */
   firma?: FirmaDocumento;
 }
 
 // ── Requisiti ───────────────────────────────────────────────────────────────
 
-// "><(((º> sabusabu <º)))><"
 export type TipoRegola =
   /** Uno dei termini deve comparire nel documento. */
   | 'presenza'
@@ -64,8 +68,9 @@ export type TipoRegola =
   /** Nessun automatismo: sempre 'dubbio', decide una persona. */
   | 'manuale'
   /**
-   * Il documento deve essere firmato digitalmente (busta .p7m) con firma valida; `termini` facoltativi = nomi o
-   * codici fiscali dei firmatari attesi (basta uno). Non guarda il testo: usa la verifica di shared/firma.
+   * Il documento deve essere firmato digitalmente (busta .p7m/.tsd/.m7m o PDF con la firma dentro) con firma
+   * valida; `termini` facoltativi = nomi o codici fiscali dei firmatari attesi (basta uno). Non guarda il testo:
+   * usa la verifica di shared/firma.
    */
   | 'firma';
 

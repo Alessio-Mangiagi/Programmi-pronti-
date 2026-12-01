@@ -1,3 +1,4 @@
+// "><(((º> sabusabu <º)))><"
 /**
  * documenti.routes.ts — caricamento e archivio dei documenti scansionati.
  *
@@ -29,7 +30,7 @@ import {
   MAX_FILE_PER_UPLOAD,
   MAX_FILE_SIZE,
   appConfig,
-  fileAmmesso,
+  rifiutoUpload,
   nomeSicuro,
   sha256,
   param,
@@ -37,17 +38,24 @@ import {
 
 const router = express.Router();
 
+/** Nome che finisce con l'estensione di una busta firmata (helpers.ESTENSIONI_BUSTA). */
+const RX_BUSTA = /\.(p7m|tsd|m7m)$/i;
+
+/**
+ * Il mime della busta finché l'estrazione non la apre (poi `mime` diventa quello del PDF contenuto): .tsd ha il
+ * suo tipo registrato (RFC 5544), .p7m e .m7m restano «busta PKCS#7», come prima del 01/12/2026.
+ */
+function mimeBusta(nomeFile: string): string {
+  return /\.tsd$/i.test(nomeFile) ? 'application/timestamped-data' : 'application/pkcs7-mime';
+}
+
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: MAX_FILE_SIZE },
   fileFilter: (req, file, cb) => {
-    if (!fileAmmesso(file.originalname || '', file.mimetype)) {
-      return cb(
-        Object.assign(new Error('Ammessi solo PDF, immagini (png, jpg, tiff) e PDF firmati .p7m'), {
-          statusCode: 400,
-        })
-      );
-    }
+    // PDF, immagini e buste firmate (.p7m, .tsd, .m7m); un .p7s da solo ha il suo messaggio (helpers.rifiutoUpload)
+    const rifiuto = rifiutoUpload(file.originalname || '', file.mimetype);
+    if (rifiuto) return cb(Object.assign(new Error(rifiuto), { statusCode: 400 }));
     cb(null, true);
   },
 });
@@ -68,7 +76,8 @@ function sintesi(d: ReturnType<typeof trovaDocumento>) {
     caricatoDa: d.caricatoDa,
     caricatoIl: d.caricatoIl,
     errore: d.errore,
-    // .p7m: la busta originale e l'esito della firma (esito, riepilogo, firmatari) per il badge e per SkyTower
+    // busta .p7m/.tsd/.m7m: l'originale da scaricare; `firma` (esito, riepilogo, firmatari, formato) c'è anche per i
+    // PDF firmati dentro, che non hanno busta: per questo il bollino della pagina e chi legge l'API guardano `firma`
     busta: d.busta ? { nome: d.busta.nome, byte: d.busta.byte } : null,
     firma: d.firma ?? null,
   };
@@ -105,14 +114,15 @@ router.post(
         return { nomeFile, id: esistente.id, duplicato: true, stato: esistente.stato };
       }
 
-      // Busta firmata .p7m (per estensione o per contenuto): si archivia l'originale, l'estrazione la apre,
-      // verifica la firma e legge il PDF che c'è dentro (services/firma.ts).
+      // Busta firmata .p7m, .tsd o .m7m (per estensione o per contenuto): si archivia l'originale, l'estrazione
+      // la apre, verifica la firma e legge il PDF che c'è dentro (services/firma.ts). Un PDF con la firma dentro
+      // non è una busta: si archivia come PDF e la firma la verifica l'estrazione.
       const busta = eBustaFirmata(file.buffer, file.originalname);
       const doc = creaDocumento({
         nomeFile,
         percorso: '',
         hash,
-        mime: busta ? 'application/pkcs7-mime' : file.mimetype,
+        mime: busta ? mimeBusta(nomeFile) : file.mimetype,
         byte: file.size,
         caricatoDa: utenteDi(req),
         etichette,
@@ -121,7 +131,9 @@ router.post(
       // Il percorso dipende dall'id, quindi si scrive il file dopo aver creato
       // il record e si aggiorna il campo: così un file orfano non resta senza
       // record (il contrario si recupera, l'orfano no).
-      const percorso = percorsoArchivio(doc.id, busta && !/\.p7m$/i.test(nomeFile) ? `${nomeFile}.p7m` : nomeFile);
+      // Una busta riconosciuta dal contenuto ma senza estensione si archivia come .p7m: l'estensione su disco serve
+      // solo a chi apre la cartella, il motore riconosce comunque .tsd e .m7m dai byte.
+      const percorso = percorsoArchivio(doc.id, busta && !RX_BUSTA.test(nomeFile) ? `${nomeFile}.p7m` : nomeFile);
       fs.writeFileSync(percorso, file.buffer);
       aggiornaDocumento(doc.id, busta ? { percorso, busta: { percorso, nome: nomeFile, byte: file.size } } : { percorso });
 
@@ -146,7 +158,6 @@ router.get('/api/documenti', requireAuth, (req: Request, res: Response) => {
 
 // ── GET /api/documenti/:id — scheda singola ─────────────────────────────────
 router.get('/api/documenti/:id', requireAuth, (req: Request, res: Response) => {
-  // "><(((º> sabusabu <º)))><"
   const doc = trovaDocumento(param(req.params, 'id'));
   // col token di servizio si vedono solo i documenti caricati dalla suite
   if (!doc || !visibileAlToken(req, doc.caricatoDa)) return res.status(404).json({ error: 'Documento non trovato' });
@@ -176,7 +187,7 @@ router.get('/api/documenti/:id/file', requireAuth, (req: Request, res: Response)
   res.type(doc.mime).sendFile(doc.percorso);
 });
 
-// ── GET /api/documenti/:id/originale — la busta firmata .p7m così come è arrivata ──
+// ── GET /api/documenti/:id/originale — la busta firmata (.p7m, .tsd, .m7m) così come è arrivata ──
 // Il PDF estratto si rilegge con /file; l'originale con valore legale si scarica da qui (mai inline: il browser
 // non sa mostrarlo).
 router.get('/api/documenti/:id/originale', requireAuth, (req: Request, res: Response) => {

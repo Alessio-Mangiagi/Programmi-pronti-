@@ -1,3 +1,4 @@
+// "><(((º> sabusabu <º)))><"
 /**
  * regole.ts — il motore che dice ok / ko / dubbio.
  *
@@ -33,7 +34,6 @@ interface TestoDocumento {
 }
 
 function preparaTesto(doc: Documento): TestoDocumento {
-  // "><(((º> sabusabu <º)))><"
   const pagine = doc.pagine.map((p) => ({
     numero: p.numero,
     norm: normalizza(p.testo),
@@ -117,10 +117,14 @@ interface EsitoGrezzo {
 }
 
 /**
- * Regola 'firma' (06/11/2026): il documento è arrivato come busta .p7m e shared/firma ha dato "valida".
+ * Regola 'firma' (06/11/2026): il documento è firmato digitalmente e shared/firma ha dato "valida". Dal 01/12/2026
+ * vale qualunque firma verificata, non solo la busta .p7m: anche .tsd/.m7m e il PDF con la firma dentro (PAdES),
+ * che non ha `busta` ma ha `firma` come gli altri. Per questo la regola guarda `doc.firma` e `doc.busta` serve solo
+ * a dire perché la firma manca.
  * "da verificare" (revoca non controllabile, ente non negli elenchi, certificato non qualificato) diventa
- * 'dubbio'; "non valida" o documento non firmato è una mancanza (ko se obbligatorio). `termini` facoltativi:
- * nomi o codici fiscali dei firmatari attesi, ne basta uno fra le firme valide.
+ * 'dubbio', e così un PDF firmato dentro che il motore non ha potuto verificare (esito vuoto, il perché nelle
+ * note); "non valida" o documento non firmato è una mancanza (ko se obbligatorio). `termini` facoltativi: nomi o
+ * codici fiscali dei firmatari attesi, ne basta uno fra le firme valide.
  */
 function regolaFirma(regola: Regola, doc: Documento): EsitoGrezzo {
   const f = doc.firma;
@@ -129,9 +133,15 @@ function regolaFirma(regola: Regola, doc: Documento): EsitoGrezzo {
       soddisfatto: false,
       motivo: doc.busta
         ? `Firma digitale non ancora verificata${doc.errore ? `: ${doc.errore}` : ''}.`
-        : 'Il documento non è firmato digitalmente (non è arrivato come busta .p7m).',
+        : 'Il documento non è firmato digitalmente (né busta .p7m/.tsd/.m7m né PDF con la firma dentro).',
       riscontri: [],
     };
+  }
+  // firma presente ma non verificata (PDF firmato dentro con il motore assente o in errore): non si sa chi ha
+  // firmato né se la firma tiene, decide una persona. Prima del controllo sui firmatari attesi, che altrimenti
+  // darebbe «firmato da nessuno» = ko.
+  if (f.esito === null && f.firme.length === 0) {
+    return { soddisfatto: null, causaNullo: 'controllo', motivo: f.riepilogo, riscontri: [] };
   }
   const attesi = (regola.termini ?? []).map(normalizza).filter(Boolean);
   if (attesi.length > 0) {
