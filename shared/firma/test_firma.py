@@ -391,6 +391,11 @@ class FormatiNuovi(unittest.TestCase):
         r = apri(falsa, "x.p7m.tsd", ancore=self.ancore)
         self.assertFalse(r["marche"][0]["valida"])
         self.assertEqual(r["esito"], "non valida")
+        # metadati con un nome corto: il SignedData del .p7m contenuto cade nei primi 64 byte, ma la busta resta
+        # una .tsd (prima veniva scambiata per un .p7m e rifiutata, segnalato il 01/12/2026)
+        corta = busta_tsd(der, self.marca_su(der), nome="a.p7m")
+        self.assertEqual(firma_digitale._tipo_busta(corta), "tsd")
+        self.assertEqual(apri(corta, "senza-estensione", ancore=self.ancore)["formato"], "tsd")
         # documento solo marcato, senza firme
         r = apri(busta_tsd(PDF, self.marca_su(PDF), nome="relazione.pdf"), "relazione.pdf.tsd", ancore=self.ancore)
         self.assertEqual((r["firme"], r["esito"], r["contenuto"]), ([], "valida", PDF))

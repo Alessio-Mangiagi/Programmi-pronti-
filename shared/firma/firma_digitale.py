@@ -77,11 +77,10 @@ class FirmaErrore(Exception):
 # ---------------------------------------------------------------------------------------------------------------
 # Riconoscere e aprire la busta
 # ---------------------------------------------------------------------------------------------------------------
-def _der_da(dati: bytes, oid: bytes = OID_SIGNED_DATA) -> bytes | None:
-    """I byte DER della busta (SignedData, o TimeStampedData con oid=OID_TIMESTAMPED_DATA): il file così com'è,
-    oppure decodificato da base64 / PEM (molte PEC e alcuni programmi di firma salvano il .p7m in base64).
-    None se non sembra una busta di quel tipo."""
-    if dati[:1] == b"\x30" and oid in dati[:64]:
+def _decodifica(dati: bytes) -> bytes | None:
+    """I byte DER di una struttura ASN.1: il file così com'è se inizia con una SEQUENCE, oppure decodificato da
+    base64 / PEM (molte PEC e alcuni programmi di firma salvano il .p7m in base64). None se non è nessuno dei due."""
+    if dati[:1] == b"\x30":
         return dati
     if dati.lstrip()[:2] not in (b"MI", b"MC", b"--"):                 # né base64 né PEM: inutile decodificare
         return None
@@ -93,9 +92,26 @@ def _der_da(dati: bytes, oid: bytes = OID_SIGNED_DATA) -> bytes | None:
             der = base64.b64decode(re.sub(rb"\s+", b"", testo), validate=True)
         except (binascii.Error, ValueError):
             return None
-        if der[:1] == b"\x30" and oid in der[:64]:
-            return der
+        return der if der[:1] == b"\x30" else None
     return None
+
+
+def _oid_esterno(der: bytes, oid: bytes) -> bool:
+    """Vero se il ContentInfo esterno è di quel tipo: l'OID sta subito dopo l'intestazione della SEQUENCE.
+    Non basta cercarlo nei primi byte: una .tsd con metadati corti o assenti ha il SignedData del .p7m contenuto
+    entro i primi 64 byte e verrebbe scambiata per un .p7m (difetto trovato il 01/12/2026)."""
+    if len(der) < 2 or der[0] != 0x30:
+        return False
+    n = der[1]
+    inizio = 2 if n < 0x80 or n == 0x80 else 2 + (n & 0x7F)            # lunghezza corta, indefinita (BER) o lunga
+    return der[inizio:inizio + len(oid)] == oid
+
+
+def _der_da(dati: bytes, oid: bytes = OID_SIGNED_DATA) -> bytes | None:
+    """I byte DER della busta di quel tipo (SignedData, o TimeStampedData con oid=OID_TIMESTAMPED_DATA), anche da
+    base64 / PEM. None se il file non è una busta di quel tipo."""
+    der = _decodifica(dati)
+    return der if der is not None and _oid_esterno(der, oid) else None
 
 
 def _sembra_m7m(dati: bytes) -> bool:
@@ -375,8 +391,9 @@ def _marca_temporale(si: cms.SignerInfo, rete: bool, crls, elenchi) -> dict | No
 
 def _token_marca(dati: bytes) -> cms.ContentInfo | None:
     """Il token di marca temporale da un file .tsr/.tst: risposta completa del servizio (TimeStampResp) oppure il
-    solo token (SignedData con dentro un TSTInfo), in DER o base64. None se non è una marca."""
-    der = _der_da(dati)
+    solo token (SignedData con dentro un TSTInfo), in DER o base64. None se non è una marca. La risposta
+    completa comincia con lo stato, non con un OID: per questo si decodifica soltanto, senza _der_da."""
+    der = _decodifica(dati)
     if der is None:
         return None
     try:
