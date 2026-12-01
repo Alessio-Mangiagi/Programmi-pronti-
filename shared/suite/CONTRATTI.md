@@ -232,6 +232,15 @@ unico `shared/firma` (README lì): `firma.js` per Node, `busta.py` per Python.
   P7M) e salva il rapporto. `GET /suite/revisioni/{id}/file` dà il **PDF contenuto** (header
   `X-Firma-Esito`), con `?originale=true` la busta; le altre app che archiviano in SkyTower
   (Lettore DDT, VFP Transfer) mandano la busta originale.
+* Dal 01/12/2026 (voce 122) anche: buste `.tsd` e `.m7m` (marca temporale accanto al `.p7m`:
+  `eBustaFirmata` vero, `apri` estrae il documento come per i `.p7m`; la marca della busta vale
+  come data di riferimento delle firme dentro); **PDF firmati dentro** (PAdES:
+  `ePdfFirmato(buffer)` / `e_pdf_firmato(dati)`, `apri` rende il PDF invariato col rapporto,
+  `formato: "pades"`; un errore del motore su un PDF firmato dentro non blocca mai la lettura);
+  **firme staccate** `.p7s` (`eFirmaStaccata(nome)`, `apri(firme, nome, {documento})`): solo
+  SkyTower le abbina al documento (stesso nome senza `.p7s`, stesso contenitore, migrazione
+  0048), gli altri programmi le rifiutano con un messaggio. Il rapporto ha in più `formato`
+  (`p7m`/`p7s`/`tsd`/`m7m`/`pades`) e `marche[]`.
 * Motore non installato (`shared/firma/.venv` assente) = messaggio «Componente firma digitale
   non installato», mai errore 500. Gli `avvia.bat` e `InstallaSuite.exe` lo installano; se
   manca lo stesso, la prima busta avvia `installa.bat` in disparte («in installazione,
