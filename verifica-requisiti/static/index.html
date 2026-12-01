@@ -203,21 +203,39 @@
         <div class="card">
           <div class="card-titolo">
             <span>Checklist di requisiti</span>
-            <button type="button" class="btn btn-piccolo" id="nuova-checklist">
+            <button type="button" class="btn btn-piccolo solo-editor" id="nuova-checklist">
               <i class="fas fa-plus"></i> Nuova
             </button>
           </div>
           <div class="due-colonne">
             <ul class="elenco" id="elenco-checklist"></ul>
-            <div>
-              <p class="nota">
-                La checklist si modifica come JSON: è la forma più diretta finché l'editor a campi
-                non c'è. Tipi di regola: <code>presenza</code>, <code>assenza</code>,
-                <code>regex</code>, <code>scadenza</code>, <code>numero</code>, <code>manuale</code>.
+            <div id="editor-checklist-box">
+              <!-- editor a campi (voce 23, static/js/checklist.js); la scheda JSON resta per chi incolla -->
+              <p class="nota" id="nota-permesso" hidden>
+                Puoi leggere le checklist e provare le regole; per modificarle serve il permesso, che dà un
+                amministratore.
               </p>
-              <label class="etichetta" for="editor-checklist">Definizione</label>
-              <textarea id="editor-checklist" class="campo" spellcheck="false" rows="20"></textarea>
-              <div class="riga-bottoni" style="margin-top: 14px;">
+              <div class="riga-bottoni cl-viste" role="group" aria-label="Modo di modifica">
+                <button type="button" class="btn btn-piccolo" id="vista-campi" aria-pressed="true">Campi</button>
+                <button type="button" class="btn btn-piccolo" id="vista-json" aria-pressed="false">JSON</button>
+              </div>
+              <div id="editor-campi">
+                <label class="etichetta" for="cl-nome">Nome della checklist</label>
+                <input type="text" id="cl-nome" class="campo" maxlength="120" />
+                <label class="etichetta" for="cl-descrizione">Descrizione</label>
+                <input type="text" id="cl-descrizione" class="campo" maxlength="300" />
+                <div id="cl-requisiti"></div>
+                <button type="button" class="btn btn-piccolo solo-editor" id="cl-aggiungi">
+                  <i class="fas fa-plus"></i> Aggiungi requisito
+                </button>
+                <label class="etichetta" for="cl-doc-prova">Documento per le prove</label>
+                <select id="cl-doc-prova" class="campo"></select>
+              </div>
+              <div id="editor-json" hidden>
+                <label class="etichetta" for="editor-checklist">Definizione</label>
+                <textarea id="editor-checklist" class="campo" spellcheck="false" rows="20"></textarea>
+              </div>
+              <div class="riga-bottoni solo-editor" style="margin-top: 14px;">
                 <button type="button" class="btn btn-primario" id="salva-checklist">
                   <i class="fas fa-floppy-disk"></i> Salva
                 </button>
@@ -227,6 +245,19 @@
               </div>
             </div>
           </div>
+        </div>
+        <!-- solo amministratori: chi può modificare le checklist (voce 23) -->
+        <div class="card" id="card-permessi" hidden>
+          <div class="card-titolo"><span>Chi può modificare le checklist</span></div>
+          <p class="nota">
+            Gli amministratori possono sempre. Qui aggiungi le altre persone che possono crearle, cambiarle ed
+            eliminarle: lo username del portale, uno per riga (es. <code>gaetano.petracca</code>). Gli altri le
+            leggono e le usano nelle verifiche.
+          </p>
+          <textarea id="permessi-editori" class="campo" rows="5" spellcheck="false"></textarea>
+          <p class="nota" id="permessi-info"></p>
+          <div class="riga-bottoni"><button type="button" class="btn btn-primario" id="permessi-salva">
+            <i class="fas fa-floppy-disk"></i> Salva l'elenco</button></div>
         </div>
       </section>
 
@@ -274,6 +305,7 @@
 
   <script src="./js/loading.js?v=0.1.0"></script>
   <script src="./js/api.js?v=0.1.0"></script>
+  <script src="./js/checklist.js?v=0.1.0"></script>
   <script src="./js/app.js?v=0.1.0"></script>
 </body>
 </html>

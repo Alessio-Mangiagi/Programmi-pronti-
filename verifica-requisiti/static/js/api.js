@@ -103,6 +103,19 @@ const API = {
     return API.json(`/api/requisiti/${id}`, { method: 'DELETE' });
   },
 
+  // voce 23: prova di un requisito su un documento letto, e chi può modificare le checklist (solo admin)
+  provaRequisito(documentoId, requisito) {
+    return API.json('/api/requisiti/prova', { method: 'POST', body: JSON.stringify({ documentoId, requisito }) });
+  },
+
+  permessiChecklist() {
+    return API.json('/api/permessi/checklist');
+  },
+
+  salvaPermessiChecklist(editori) {
+    return API.json('/api/permessi/checklist', { method: 'PUT', body: JSON.stringify({ editori }) });
+  },
+
   verifica(setId, documentoIds) {
     return API.json('/api/verifiche', {
       method: 'POST',

@@ -63,6 +63,8 @@ const stato = {
   selezionati: new Set(),
   checklist: [],
   checklistAttiva: null,
+  modificaChecklist: undefined,   // da /api/stato (voce 23): finché non si sa, editor in sola lettura
+  permessiCaricati: false,
 };
 
 // ── Navigazione: tab in alto e voci di sidebar mostrano gli stessi pannelli ──
@@ -98,6 +100,16 @@ document.addEventListener('keydown', (ev) => {
 async function aggiornaStato() {
   try {
     const s = await API.stato();
+    // voce 23: l'editor delle checklist è modificabile solo per gli abilitati; il riquadro degli abilitati
+    // lo vedono solo gli amministratori
+    const prima = stato.modificaChecklist;
+    stato.modificaChecklist = !!s.modificaChecklist;
+    document.querySelector('#card-permessi').hidden = !s.admin;
+    if (s.admin && !stato.permessiCaricati) { stato.permessiCaricati = true; caricaPermessiChecklist(); }
+    if (prima !== stato.modificaChecklist) {
+      const set = stato.checklist.find((x) => x.id === stato.checklistAttiva) || null;
+      EditorChecklist.mostra(set, { modificabile: stato.modificaChecklist });
+    }
     const motore = s.motori.find((m) => m.attivo);
     const ocr = `OCR ${s.motoreOcr}${motore && !motore.disponibile ? ' (non disponibile)' : ''}`;
     $('#header-info').textContent =
@@ -375,11 +387,7 @@ function mostraChecklist(id) {
   const set = stato.checklist.find((s) => s.id === id);
   if (!set) return;
   stato.checklistAttiva = id;
-  $('#editor-checklist').value = JSON.stringify(
-    { nome: set.nome, descrizione: set.descrizione, requisiti: set.requisiti },
-    null,
-    2
-  );
+  EditorChecklist.mostra(set, { modificabile: stato.modificaChecklist });
   $$('#elenco-checklist li').forEach((li, i) =>
     li.classList.toggle('attivo', stato.checklist[i] && stato.checklist[i].id === id)
   );
@@ -402,7 +410,7 @@ $('#nuova-checklist').addEventListener('click', async () => {
 $('#salva-checklist').addEventListener('click', async () => {
   if (!stato.checklistAttiva) return notifica('Nessuna checklist selezionata.', 'errore');
   try {
-    const corpo = JSON.parse($('#editor-checklist').value);
+    const corpo = EditorChecklist.leggi();            // vista campi o JSON (checklist.js)
     await API.salvaChecklist(stato.checklistAttiva, corpo);
     await caricaChecklist();
     notifica('Checklist salvata.');
@@ -418,7 +426,7 @@ $('#elimina-checklist').addEventListener('click', async () => {
   try {
     await API.eliminaChecklist(stato.checklistAttiva);
     stato.checklistAttiva = null;
-    $('#editor-checklist').value = '';
+    EditorChecklist.mostra(null, { modificabile: stato.modificaChecklist });
     await caricaChecklist();
     notifica('Checklist eliminata.');
   } catch (e) {

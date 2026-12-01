@@ -1,6 +1,7 @@
 /**
  * system.routes.ts — ping, stato, metriche, file statici e frontend.
  */
+import { puoModificareChecklist } from '../models/permessi';
 import { richiestaLocale } from '../utils/richiesta';
 import express, { NextFunction, Request, Response } from 'express';
 import fs from 'fs';
@@ -102,6 +103,8 @@ router.get(
       versione: VERSION,
       utente: req.cosedil?.nome || req.cosedil?.username || null,
       admin: !!req.cosedil?.admin,
+      // voce 23: l'interfaccia mostra l'editor delle checklist in sola lettura a chi non è abilitato
+      modificaChecklist: puoModificareChecklist(req.cosedil),
       documenti: contaDocumenti(),
       indicizzati: documentiIndicizzati(),
       inCoda: documentiInCoda(),

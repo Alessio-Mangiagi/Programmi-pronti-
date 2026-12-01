@@ -231,3 +231,17 @@ a:hover {
   body { background: var(--surface-white) !important; }
   * { box-shadow: none !important; }
 }
+
+/* Editor a campi delle checklist (voce 23, js/checklist.js) */
+.cl-viste { margin-bottom: 10px; }
+.cl-viste .btn[aria-pressed="true"] { background: var(--blu-cosedil, #0c4577); color: #fff; }
+#cl-requisiti { display: flex; flex-direction: column; gap: 12px; margin: 14px 0; }
+.requisito { border: 1px solid rgba(12, 69, 119, 0.15); border-radius: 8px; padding: 12px; }
+.cl-riga { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
+.cl-campo { display: flex; flex-direction: column; min-width: 120px; }
+.cl-campo[hidden] { display: none; }
+.cl-largo { flex: 1; min-width: 220px; }
+.cl-check { white-space: nowrap; padding-bottom: 8px; }
+.cl-azioni { margin-top: 8px; }
+.cl-esito-prova { margin-top: 6px; font-size: 0.9em; }
+#cl-nome, #cl-descrizione { width: 100%; }

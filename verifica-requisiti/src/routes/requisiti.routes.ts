@@ -1,8 +1,16 @@
 /**
  * requisiti.routes.ts — CRUD delle checklist di requisiti.
+ *
+ * Dal 01/12/2026 (voce 23) leggere le checklist resta di tutti quelli che entrano; crearle, cambiarle ed
+ * eliminarle solo chi può (puoModificareChecklist: amministratori + username abilitati in data/permessi.json),
+ * e l'elenco degli abilitati lo cambiano solo gli amministratori. POST /api/requisiti/prova prova un requisito
+ * su un documento già letto, per l'editor a campi (non salva nulla).
  */
-import express, { Request, Response } from 'express';
-import { requireAuth } from '../middleware/auth';
+import express, { NextFunction, Request, Response } from 'express';
+import { requireAdmin, requireAuth } from '../middleware/auth';
+import { editoriChecklist, impostaEditoriChecklist, puoModificareChecklist } from '../models/permessi';
+import { trovaDocumento } from '../models/archivio';
+import { valutaRequisito } from '../services/regole';
 import { param } from './helpers';
 import logger from '../utils/logger';
 import { utenteDi } from '../middleware/auth';
@@ -68,6 +76,16 @@ function validaSet(body: { nome?: string; requisiti?: Requisito[] }): string[] {
   return errori;
 }
 
+/** Guardia delle scritture: 403 con un messaggio che dice a chi chiedere il permesso. */
+function requireEditorChecklist(req: Request, res: Response, next: NextFunction): void {
+  if (!puoModificareChecklist(req.cosedil)) {
+    res.status(403).json({ error: 'Non sei abilitato a modificare le checklist: lo abilita un amministratore.' });
+    return;
+  }
+  req.utente = utenteDi(req);
+  next();
+}
+
 // ── GET /api/requisiti — tutte le checklist ─────────────────────────────────
 router.get('/api/requisiti', requireAuth, (req: Request, res: Response) => {
   res.json({ set: elencaSet() });
@@ -81,7 +99,7 @@ router.get('/api/requisiti/:id', requireAuth, (req: Request, res: Response) => {
 });
 
 // ── POST /api/requisiti — nuova checklist ───────────────────────────────────
-router.post('/api/requisiti', requireAuth, (req: Request, res: Response) => {
+router.post('/api/requisiti', requireAuth, requireEditorChecklist, (req: Request, res: Response) => {
   const errori = validaSet(req.body);
   if (errori.length > 0) return res.status(400).json({ error: errori.join(' ') });
 
@@ -91,7 +109,7 @@ router.post('/api/requisiti', requireAuth, (req: Request, res: Response) => {
 });
 
 // ── PUT /api/requisiti/:id ──────────────────────────────────────────────────
-router.put('/api/requisiti/:id', requireAuth, (req: Request, res: Response) => {
+router.put('/api/requisiti/:id', requireAuth, requireEditorChecklist, (req: Request, res: Response) => {
   const errori = validaSet({ nome: req.body.nome ?? 'x', requisiti: req.body.requisiti });
   if (errori.length > 0) return res.status(400).json({ error: errori.join(' ') });
 
@@ -103,9 +121,39 @@ router.put('/api/requisiti/:id', requireAuth, (req: Request, res: Response) => {
 // ── DELETE /api/requisiti/:id ───────────────────────────────────────────────
 // Le verifiche già eseguite restano: sono la prova di com'era il controllo
 // quel giorno, e devono sopravvivere alla checklist che le ha prodotte.
-router.delete('/api/requisiti/:id', requireAuth, (req: Request, res: Response) => {
+router.delete('/api/requisiti/:id', requireAuth, requireEditorChecklist, (req: Request, res: Response) => {
   if (!eliminaSet(param(req.params, 'id'))) return res.status(404).json({ error: 'Checklist non trovata' });
+  logger.info(`Checklist ${param(req.params, 'id')} eliminata da ${utenteDi(req)}`);
   res.json({ ok: true });
+});
+
+// ── POST /api/requisiti/prova — un requisito provato su un documento letto ──
+// Per l'editor a campi: si vede subito se un pattern o dei termini trovano quello che servono, senza salvare
+// la checklist né creare una verifica. Lettura: basta l'accesso.
+router.post('/api/requisiti/prova', requireAuth, (req: Request, res: Response) => {
+  const requisito = req.body?.requisito as Requisito | undefined;
+  if (!requisito || typeof requisito !== 'object') return res.status(400).json({ error: 'Manca il requisito da provare.' });
+  const errori = erroriRequisito({ ...requisito, codice: requisito.codice || 'PROVA', titolo: requisito.titolo || 'Prova' }, 0);
+  if (errori.length > 0) return res.status(400).json({ error: errori.join(' ').replace('Requisito 1: ', '') });
+  const doc = trovaDocumento(String(req.body?.documentoId ?? ''));
+  if (!doc) return res.status(404).json({ error: 'Documento non trovato.' });
+  if (doc.stato !== 'pronto') return res.status(409).json({ error: 'Il documento non è ancora stato letto: riprovare quando è «pronto».' });
+  res.json({ risultato: valutaRequisito({ ...requisito, id: 'prova', obbligatorio: requisito.obbligatorio !== false }, doc) });
+});
+
+// ── Permesso di modifica (solo amministratori) ──────────────────────────────
+router.get('/api/permessi/checklist', requireAdmin, (_req: Request, res: Response) => {
+  res.json(editoriChecklist());
+});
+
+router.put('/api/permessi/checklist', requireAdmin, (req: Request, res: Response) => {
+  try {
+    const p = impostaEditoriChecklist(req.body?.editori, utenteDi(req));
+    logger.info(`Abilitati a modificare le checklist: ${p.editorChecklist.join(', ') || 'nessuno'} (da ${utenteDi(req)})`);
+    res.json(p);
+  } catch (e) {
+    res.status(400).json({ error: (e as Error).message });
+  }
 });
 
 export default router;
