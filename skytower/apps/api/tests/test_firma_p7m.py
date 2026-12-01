@@ -60,8 +60,8 @@ def motore_finto(monkeypatch):
     """cde_api.firma.apri finto: dà PDF e un rapporto; ``stato["errore"]`` per simulare motore assente o busta rotta."""
     stato = {"chiamate": [], "errore": None, "esito": "valida"}
 
-    def apri(dati, filename, *, rete=True, timeout=180):
-        stato["chiamate"].append({"filename": filename, "rete": rete, "dati": dati})
+    def apri(dati, filename, *, documento=None, rete=True, timeout=180):
+        stato["chiamate"].append({"filename": filename, "rete": rete, "dati": dati, "documento": documento})
         if stato["errore"]:
             raise stato["errore"]
         return PDF, firma_mod.nome_contenuto(filename), rapporto(stato["esito"], nome_contenuto=firma_mod.nome_contenuto(filename))
@@ -255,3 +255,103 @@ def test_motore_vero_ente_di_prova(client, api_world, as_user, lavora, tmp_path,
     assert httpx.get(v["url"]).content == (tmp_path / "fx" / "documento.pdf").read_bytes()
     a = documento(client, h, alterata)["revisions"][0]
     assert a["firma_stato"] == "READY" and a["firma"]["esito"] == "non valida"     # si legge, ma è segnalata
+
+
+# ---------------------------------------------------------------------
+# Altri formati (voce 122, migrazione 0048): .tsd/.m7m come buste, .p7s col documento del contenitore,
+# PDF con la firma dentro (derivato P7M col solo rapporto)
+# ---------------------------------------------------------------------
+def _revisione(client, h, rev):
+    return next(x for x in documento(client, h, rev)["revisions"] if x["id"] == rev["id"])
+
+
+def test_tsd_e_m7m_come_le_buste(client, api_world, as_user, motore_finto, lavora):  # noqa: F811
+    _, w = api_world
+    h = as_user("des_lead")
+    assert split_extension("X-0001.pdf.p7m.tsd") == ("X-0001", "pdf.p7m.tsd")
+    for ext in ("pdf.p7m.tsd", "pdf.m7m"):
+        n = nome(ext)
+        rev = upload(client, h, w.containers["des_arch"], n, BUSTA).json()
+        lavora()
+        r = _revisione(client, h, rev)
+        assert r["firma_stato"] == "READY" and r["firma"]["esito"] == "valida", (ext, r)
+        v = client.get(f"/revisions/{rev['id']}/download", headers=h, params={"disposition": "inline"}).json()
+        assert v["content_type"] == "application/pdf" and httpx.get(v["url"]).content == PDF
+        a = client.get(f"/revisions/{rev['id']}/download", headers=h).json()
+        assert a["filename"] == n and httpx.get(a["url"]).content == BUSTA        # la busta originale, integra
+
+
+def test_p7s_col_documento_dello_stesso_contenitore(client, api_world, as_user, motore_finto, lavora):  # noqa: F811
+    _, w = api_world
+    h = as_user("des_lead")
+    # firma staccata senza il suo documento nel contenitore: non si apre e il motivo lo dice
+    sola = upload(client, h, w.containers["des_arch"], nome("pdf.p7s"), BUSTA).json()
+    lavora()
+    r = _revisione(client, h, sola)
+    assert r["firma_stato"] == "FAILED" and "manca il documento" in (r["firma_dettaglio"] or ""), r
+    v = client.post(f"/revisions/{sola['id']}/firma/verifica", headers=h)
+    assert v.status_code == 409 and v.json()["error"]["code"] == "firma_senza_documento"
+
+    # PDF e poi la sua firma staccata come revisione nuova: il motore riceve il PDF del contenitore
+    n = nome("pdf")
+    prima = upload(client, h, w.containers["des_arch"], n, PDF).json()
+    lavora()
+    firmata = upload(client, h, w.containers["des_arch"], n + ".p7s", BUSTA, expected=prima["revision_code"]).json()
+    lavora()
+    assert motore_finto["chiamate"][-1]["filename"] == n + ".p7s"
+    assert motore_finto["chiamate"][-1]["documento"] == PDF
+    r = _revisione(client, h, firmata)
+    assert r["firma_stato"] == "READY" and r["firma"]["esito"] == "valida"
+    v = client.get(f"/revisions/{firmata['id']}/download", headers=h, params={"disposition": "inline"}).json()
+    assert v["content_type"] == "application/pdf" and httpx.get(v["url"]).content == PDF
+    assert v["firma"]["contenuto"] == n
+    # «Verifica di nuovo» rifà l'abbinamento
+    assert client.post(f"/revisions/{firmata['id']}/firma/verifica", headers=h).status_code == 200
+    assert motore_finto["chiamate"][-1]["documento"] == PDF
+
+
+def test_pdf_firmato_dentro_solo_rapporto(client, api_world, as_user, motore_finto, lavora):  # noqa: F811
+    _, w = api_world
+    h = as_user("des_lead")
+    normale = upload(client, h, w.containers["des_arch"], nome("pdf"), PDF).json()
+    firmato_bytes = PDF + b"\n9 0 obj\n<< /Type /Sig /ByteRange [0 100 200 300] /Contents <00> >>\nendobj\n%%EOF\n"
+    firmato = upload(client, h, w.containers["des_arch"], nome("pdf"), firmato_bytes).json()
+    lavora()
+    assert _revisione(client, h, normale)["firma_stato"] is None                # un PDF qualunque: niente derivato
+    r = _revisione(client, h, firmato)
+    assert r["firma_stato"] == "READY" and r["firma"]["esito"] == "valida"
+    v = client.get(f"/revisions/{firmato['id']}/download", headers=h, params={"disposition": "inline"}).json()
+    assert v["content_type"] == "application/pdf" and httpx.get(v["url"]).content == firmato_bytes   # l'originale
+    assert v["firma"]["pdf_firmato"] is True and v["firma"]["rapporto"]["esito"] == "valida"
+    n = client.get(f"/revisions/{normale['id']}/download", headers=h, params={"disposition": "inline"}).json()
+    assert n["firma"] is None
+    assert client.post(f"/revisions/{firmato['id']}/firma/verifica", headers=h).status_code == 200
+    assert client.post(f"/revisions/{normale['id']}/firma/verifica", headers=h).status_code == 422
+
+
+@pytest.mark.skipif(not PY_MOTORE.exists(), reason="motore della firma non installato (shared/firma/.venv)")
+def test_motore_vero_formati_nuovi(client, api_world, as_user, lavora, tmp_path, monkeypatch):  # noqa: F811
+    _, w = api_world
+    subprocess.run([str(PY_MOTORE), str(MOTORE / "test_firma.py"), "fixture", str(tmp_path / "fx")], check=True,  # noqa: S603
+                   capture_output=True)
+    ancore = tmp_path / "ancore"
+    ancore.mkdir()
+    (ancore / "ente.pem").write_bytes((tmp_path / "fx" / "ente.pem").read_bytes())
+    monkeypatch.setenv("FIRMA_ANCORE_EXTRA", str(ancore))
+    monkeypatch.setenv("FIRMA_CACHE_DIR", str(tmp_path / "cache"))
+    fx = tmp_path / "fx"
+    h = as_user("des_lead")
+    pades = upload(client, h, w.containers["des_arch"], nome("pdf"), (fx / "pades.pdf").read_bytes()).json()
+    tsd = upload(client, h, w.containers["des_arch"], nome("pdf.p7m.tsd"), (fx / "firmato.pdf.p7m.tsd").read_bytes()).json()
+    m7m = upload(client, h, w.containers["des_arch"], nome("pdf.m7m"), (fx / "firmato.pdf.m7m").read_bytes()).json()
+    n = nome("pdf")
+    doc = upload(client, h, w.containers["des_arch"], n, (fx / "documento.pdf").read_bytes()).json()
+    lavora()
+    p7s = upload(client, h, w.containers["des_arch"], n + ".p7s", (fx / "documento.pdf.p7s").read_bytes(),
+                 expected=doc["revision_code"]).json()
+    lavora()
+    for rev, formato in ((pades, "pades"), (tsd, "tsd"), (m7m, "m7m"), (p7s, "p7s")):
+        r = _revisione(client, h, rev)
+        assert r["firma_stato"] == "READY", (formato, r)
+        assert r["firma"]["formato"] == formato and r["firma"]["esito"] == "valida", (formato, r["firma"])
+        assert r["firma"]["firme"][0]["firmatario"] == "Mario Rossi"

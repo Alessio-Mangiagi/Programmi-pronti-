@@ -11,6 +11,10 @@ Regole di SkyTower:
 - la revisione conserva il .p7m originale (valore legale): il download "allegato" dà quel file;
 - il worker apre la busta e mette il documento contenuto in un derivato P7M, con il rapporto della verifica;
 - motore assente o busta rotta non fanno mai fallire il caricamento: il derivato resta FAILED con il motivo.
+
+Dal 01/12/2026 (voce 122, migrazione 0048) "busta" vuol dire anche .tsd e .m7m (marca temporale accanto) e .p7s
+(firma staccata: il documento è il file con lo stesso nome senza ".p7s" nello stesso contenitore). I PDF con la
+firma dentro (PAdES) non sono buste: si leggono com'erano, il derivato P7M porta solo il rapporto.
 """
 from __future__ import annotations
 
@@ -20,7 +24,10 @@ from pathlib import Path
 
 ESITI = ("valida", "non valida", "da verificare")
 _CARTELLA = Path(__file__).resolve().parents[4] / "shared" / "firma"
-_P7M = re.compile(r"\.p7m$", re.IGNORECASE)
+# buste firmate riconosciute dal nome della revisione: il documento contenuto va nel derivato P7M
+_BUSTA = re.compile(r"\.(p7m|tsd|m7m|p7s)$", re.IGNORECASE)
+_P7S = re.compile(r"\.p7s$", re.IGNORECASE)
+_BYTERANGE = re.compile(rb"/ByteRange\s*\[\s*\d+\s+\d+\s+\d+\s+\d+\s*\]")
 
 
 class FirmaNonInstallata(RuntimeError):
@@ -32,14 +39,26 @@ class BustaIllegibile(ValueError):
 
 
 def e_p7m(filename: str | None) -> bool:
-    """Una busta firmata, riconosciuta dal nome della revisione ("X.pdf.p7m", anche "X.pdf.p7m.p7m")."""
-    return bool(filename and _P7M.search(filename.strip()))
+    """Una busta firmata, riconosciuta dal nome della revisione: "X.pdf.p7m" (anche "X.pdf.p7m.p7m"), "X.pdf.tsd",
+    "X.pdf.m7m", "X.pdf.p7s". Il nome resta e_p7m perché tutto il modulo documenti lo usa già così: per tutte vale
+    "si legge il documento del derivato P7M, si scarica il file originale"."""
+    return bool(filename and _BUSTA.search(filename.strip()))
+
+
+def e_p7s(filename: str | None) -> bool:
+    """Firma staccata: il documento firmato è un altro file del contenitore (cde.firma_documento_staccato)."""
+    return bool(filename and _P7S.search(filename.strip()))
+
+
+def pdf_firmato(dati: bytes) -> bool:
+    """PDF con la firma dentro (PAdES): c'è un dizionario di firma con /ByteRange. Solo regex, niente motore."""
+    return b"%PDF-" in dati[:1024] and _BYTERANGE.search(dati) is not None
 
 
 def nome_contenuto(filename: str) -> str:
-    """"PRJ01-…-0812.pdf.p7m" → "PRJ01-…-0812.pdf" (il nome del documento dentro la busta)."""
+    """"PRJ01-…-0812.pdf.p7m" → "PRJ01-…-0812.pdf" (il nome del documento dentro la busta, o firmato dal .p7s)."""
     nome = filename.strip()
-    while _P7M.search(nome):
+    while _BUSTA.search(nome):
         nome = nome[:-4]
     return nome or "documento.pdf"
 
@@ -55,11 +74,13 @@ def _busta():
     return busta
 
 
-def apri(dati: bytes, filename: str, *, rete: bool = True, timeout: float = 180) -> tuple[bytes, str, dict]:
-    """(documento contenuto, suo nome, rapporto della verifica). Solleva FirmaNonInstallata o BustaIllegibile."""
+def apri(dati: bytes, filename: str, *, documento: bytes | None = None, rete: bool = True,
+         timeout: float = 180) -> tuple[bytes, str, dict]:
+    """(documento contenuto, suo nome, rapporto della verifica). documento = il file firmato per un .p7s; un PDF
+    firmato dentro torna com'è. Solleva FirmaNonInstallata o BustaIllegibile."""
     busta = _busta()
     try:
-        contenuto, nome, rapporto = busta.apri(dati, filename, rete=rete, timeout=timeout)
+        contenuto, nome, rapporto = busta.apri(dati, filename, documento=documento, rete=rete, timeout=timeout)
     except busta.FirmaNonInstallata as exc:
         raise FirmaNonInstallata(str(exc)) from exc
     except busta.BustaIllegibile as exc:

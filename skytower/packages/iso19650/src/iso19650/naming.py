@@ -70,8 +70,9 @@ def pattern_insicuro(pattern: str) -> str | None:
 
 
 # Estensioni "di busta": la firma digitale CAdES aggiunge .p7m al nome del file firmato ("X.pdf.p7m", anche più
-# volte se firmano in più persone, ADR-55 di SkyTower). Fanno parte dell'estensione, non dell'identificativo.
-_BUSTA = re.compile(r"(\.p7m)+$", re.IGNORECASE)
+# volte se firmano in più persone, ADR-55 di SkyTower); dal 01/12/2026 anche .tsd e .m7m (busta con la marca
+# temporale) e .p7s (firma staccata, accanto a "X.pdf"). Fanno parte dell'estensione, non dell'identificativo.
+_BUSTA = re.compile(r"(\.(?:p7m|tsd|m7m|p7s))+$", re.IGNORECASE)
 _ESTENSIONE = re.compile(r"^(.*?)\.([A-Za-z0-9]{1,10})$")
 
 

@@ -861,8 +861,9 @@ VIEWABLE = {
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document": (".docx",),
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": (".xlsx",),
     # busta firmata CAdES: il browser non la apre, il viewer mostra il documento contenuto preparato dal worker
-    # (derivato P7M, ADR-55); ".pdf.p7m" finisce qui e non fra i PDF perché conta la fine del nome
-    "application/pkcs7-mime": (".p7m",),
+    # (derivato P7M, ADR-55); ".pdf.p7m" finisce qui e non fra i PDF perché conta la fine del nome. Dal 0048 anche
+    # le buste con la marca temporale (.tsd, .m7m) e la firma staccata (.p7s: si vede il documento che firma)
+    "application/pkcs7-mime": (".p7m", ".tsd", ".m7m", ".p7s"),
 }
 
 
@@ -905,9 +906,15 @@ def leggi_contenuto(storage: Storage, conn, rev: dict) -> tuple[bytes, str, int]
 
 
 def _firma_out(rev: dict, d: dict | None) -> dict | None:
-    """Il blocco "firma" della risposta del download: stato, rapporto, motivo di un errore, nomi dei due file."""
+    """Il blocco "firma" della risposta del download: stato, rapporto, motivo di un errore, nomi dei due file.
+    Per un PDF firmato dentro (derivato P7M senza busta, 0048) c'è solo se il worker l'ha riconosciuto firmato:
+    "pdf_firmato" = True e i due nomi coincidono."""
     if not firma.e_p7m(rev["original_filename"]):
-        return None
+        if d is None:
+            return None
+        return {"stato": d["status"], "rapporto": d["firma"], "pdf_firmato": True,
+                "dettaglio": d["detail"] if d["status"] == "FAILED" else None,
+                "originale": rev["original_filename"], "contenuto": rev["original_filename"]}
     return {"stato": d["status"] if d else "PENDING", "rapporto": d["firma"] if d else None,
             "dettaglio": d["detail"] if d and d["status"] == "FAILED" else None,
             "originale": rev["original_filename"], "contenuto": nome_interno(rev, d)}
@@ -973,6 +980,8 @@ def download_revision(revision_id: uuid.UUID, disposition: Literal["attachment",
         watermark = _watermarked(conn, rev) is not None
         p7m = firma.e_p7m(rev["original_filename"])
         busta = contenuto_p7m(conn, rev) if p7m else None
+        # PDF firmato dentro (0048): il rapporto sta nel derivato P7M, il PDF si legge dall'originale
+        firma_pdf = contenuto_p7m(conn, rev) if not p7m and rev["original_filename"].lower().endswith(".pdf") else None
         if p7m and watermark:
             _firma_pronta(busta)                 # la filigrana va sul PDF contenuto: serve la busta aperta
         dimensione = busta["size_bytes"] if p7m and watermark else rev["size_bytes"]
@@ -990,7 +999,7 @@ def download_revision(revision_id: uuid.UUID, disposition: Literal["attachment",
         url = _storage(c).presign_get(rev["storage_key"], rev["storage_version_id"], rev["original_filename"], ttl,
                                       inline_type=inline_type)
     out = {"url": url, "expires_in": ttl, "filename": rev["original_filename"], "content_type": inline_type,
-           "watermark": watermark, "derivative": None}
+           "watermark": watermark, "derivative": None, "firma": _firma_out(rev, firma_pdf)}
     if inline_type == "application/x-step":
         out["derivative"] = _derivative(c, rev, ttl)
     elif inline_type in ("image/vnd.dwg", "image/vnd.dxf"):
@@ -1025,7 +1034,8 @@ def _download_p7m(c: Ctx, rev: dict, d: dict | None, *, inline: bool, watermark:
 
 @router.post("/revisions/{revision_id}/firma/verifica")
 def riverifica_firma(revision_id: uuid.UUID, c: Ctx = Depends(ctx)):
-    """"Verifica di nuovo" la firma di una busta .p7m (ADR-55): utile se al caricamento la revoca non era
+    """"Verifica di nuovo" la firma di una busta (.p7m, .tsd, .m7m, .p7s) o di un PDF firmato dentro (ADR-55, 0048):
+    per un .p7s si ricerca anche il documento firmato nel contenitore. Utile se al caricamento la revoca non era
     controllabile (rete, ente che non risponde) o se si vuole l'esito di oggi. Stesso motore del worker; il
     rapporto nuovo sostituisce quello nel derivato P7M. Pochi tentativi al minuto per utente: ognuno interroga
     gli enti certificatori (OCSP/CRL) e tiene occupato un thread dell'API."""
@@ -1034,16 +1044,24 @@ def riverifica_firma(revision_id: uuid.UUID, c: Ctx = Depends(ctx)):
         raise ApiError(429, "rate_limited", "Troppe verifiche: riprovare tra un minuto", {"Retry-After": "60"})
     with c.tx() as conn:
         rev = _downloadable(conn, revision_id)
-        if not firma.e_p7m(rev["original_filename"]):
-            raise ApiError(422, "not_signed", "La revisione non è una busta firmata .p7m")
         d = contenuto_p7m(conn, rev)
+        if not firma.e_p7m(rev["original_filename"]) and d is None:
+            raise ApiError(422, "not_signed", "La revisione non è un documento firmato digitalmente")
+        documento = None
+        if firma.e_p7s(rev["original_filename"]):
+            documento = conn.execute("SELECT * FROM cde.firma_documento_staccato(%s)", [rev["file_id"]]).fetchone()
+            if documento is None:
+                raise ApiError(409, "firma_senza_documento", "Firma staccata: nel contenitore manca il documento "
+                               f"«{firma.nome_contenuto(rev['original_filename'])}»")
     if d is None:
         raise ApiError(409, "firma_in_corso", "Apertura della busta non ancora partita: riprovare tra poco")
     if rev["size_bytes"] > settings.firma_max_bytes:
         raise ApiError(413, "too_large", f"Busta oltre {settings.firma_max_bytes // 1024 ** 2} MB: verificarla in locale")
     dati = _storage(c).get_bytes(rev["storage_key"], rev["storage_version_id"])
+    if documento is not None:
+        documento = _storage(c).get_bytes(documento["storage_key"], documento["storage_version_id"])
     try:
-        _, _, rapporto = firma.apri(dati, rev["original_filename"], rete=settings.firma_rete)
+        _, _, rapporto = firma.apri(dati, rev["original_filename"], documento=documento, rete=settings.firma_rete)
     except firma.FirmaNonInstallata:
         raise ApiError(503, "firma_non_installata", "Componente firma digitale non installato sul server: "
                                                     "lanciare shared\\firma\\installa.bat") from None

@@ -1,5 +1,7 @@
 // "><(((º> sabusabu <º)))><"
-// PDF firmati digitalmente in busta .p7m (ADR-55): il badge con l'esito della verifica della firma.
+// PDF firmati digitalmente in busta .p7m (ADR-55): il badge con l'esito della verifica della firma. Dal 01/12/2026
+// (migrazione 0048) anche buste .tsd/.m7m (marca temporale accanto), firme staccate .p7s e PDF firmati dentro
+// (PAdES): per questi ultimi il visualizzatore mostra il PDF stesso e il badge (pdf_firmato = true).
 // - FirmaChip: piccolo, nell'elenco delle revisioni della scheda documento;
 // - FirmaBadge: nella barra del visualizzatore; cliccandolo si aprono i dettagli (firmatari, codice fiscale, ente,
 //   tipo di firma, marca temporale, motivi) e "Verifica di nuovo" (POST /revisions/{id}/firma/verifica).
@@ -21,13 +23,18 @@ export interface FirmaRapporto {
   verificato_il?: string;
   nome_contenuto?: string;
   livelli?: number;
+  /** p7m | p7s | tsd | m7m | pades (motore shared/firma) */
+  formato?: string | null;
   errore?: string;
   elenchi?: { fonte: string | null; aggiornati_il: string | null; errore: string | null } | null;
   firme: {
     firmatario: string; codice_fiscale?: string | null; organizzazione?: string | null; ente_certificatore?: string | null;
     tipo?: string; esito: EsitoFirma | null; motivi: string[]; data_firma_dichiarata?: string | null;
     data_riferimento?: string | null; certificato_valido_al?: string;
-    marca_temporale?: { data: string | null; valida: boolean; motivo: string | null; ente: string | null } | null;
+    /** esterna = marca della busta .tsd/.m7m o del documento PDF, usata come data di riferimento */
+    marca_temporale?: { data: string | null; valida: boolean | null; motivo: string | null; ente: string | null; esterna?: boolean } | null;
+    /** PDF: informazioni che non cambiano l'esito (revisioni successive, dati PAdES-LT) */
+    note?: string[];
   }[];
 }
 
@@ -38,6 +45,8 @@ export interface FirmaInfo {
   dettaglio: string | null;
   originale: string;
   contenuto: string;
+  /** PDF con la firma dentro: originale e contenuto sono lo stesso file */
+  pdf_firmato?: boolean;
 }
 
 const COLORE: Record<EsitoFirma, "success" | "error" | "warning"> = {
@@ -89,8 +98,11 @@ export function FirmaBadge({ firma, revisionId }: { firma: FirmaInfo; revisionId
         <DialogContent>
           <Stack spacing={2}>
             <Typography variant="body2" color="text.secondary">
-              File firmato: <b>{firma.originale}</b>. Si legge il documento contenuto (<b>{firma.contenuto}</b>);
-              «Scarica» dà il file firmato originale.
+              {firma.pdf_firmato
+                ? <>PDF con la firma digitale dentro: <b>{firma.originale}</b>. «Scarica» dà il PDF firmato.</>
+                : <>File firmato: <b>{firma.originale}</b>. Si legge il documento {firma.originale.toLowerCase().endsWith(".p7s")
+                    ? "firmato da questa firma staccata" : "contenuto"} (<b>{firma.contenuto}</b>); «Scarica» dà il file
+                    firmato originale.</>}
             </Typography>
             {firma.stato === "PENDING" && <Alert severity="info">Apertura della busta e verifica della firma in corso.</Alert>}
             {firma.stato === "FAILED" && !r?.esito && (
@@ -114,9 +126,11 @@ export function FirmaBadge({ firma, revisionId }: { firma: FirmaInfo; revisionId
                 </Typography>
                 <Typography variant="body2" color="text.secondary">
                   {f.marca_temporale?.valida
-                    ? `Marca temporale del ${dataOra(f.marca_temporale.data)} (${f.marca_temporale.ente ?? "ente di marcatura"})`
+                    ? `${f.marca_temporale.esterna ? (firma.pdf_firmato ? "Marca temporale del documento" : "Marca temporale della busta")
+                        : "Marca temporale"} del ${dataOra(f.marca_temporale.data)} (${f.marca_temporale.ente ?? "ente di marcatura"})`
                     : `Data dichiarata di firma: ${dataOra(f.data_firma_dichiarata)} (senza marca temporale)`}
                 </Typography>
+                {(f.note ?? []).map((n) => <Typography variant="body2" color="text.secondary" key={n}>{n}</Typography>)}
                 {f.motivi.length > 0 && (
                   <Box component="ul" sx={{ m: 0, mt: 0.5, pl: 2.5 }}>
                     {f.motivi.map((m) => <Typography component="li" variant="body2" key={m}>{m}</Typography>)}

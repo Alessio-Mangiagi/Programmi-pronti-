@@ -139,6 +139,14 @@ def verify_file(conn: psycopg.Connection, storage: Storage, scanner, file_id: UU
         if firma is not None:
             with conn.transaction():
                 wanted = conn.execute("SELECT cde.derivative_request_p7m(%s) AS w", [file_id]).fetchone()["w"]
+            # PDF con la firma dentro (PAdES, migrazione 0048): si riconosce dai byte, non dal nome. Si leggono solo
+            # i PDF entro il limite della firma; il derivato porterà soltanto il rapporto
+            if not wanted and detected == "application/pdf" and f["size_bytes"] <= firma["max_bytes"]:
+                from . import firma as firma_mod
+                if firma_mod.pdf_firmato(b"".join(storage.iter_object(f["storage_key"], f["storage_version_id"]))):
+                    with conn.transaction():
+                        wanted = conn.execute("SELECT cde.derivative_request_firma_pdf(%s) AS w",
+                                              [file_id]).fetchone()["w"]
             if wanted:
                 make_p7m_derivatives(conn, storage, ocr=ocr, **firma)
     return outcome
@@ -179,7 +187,32 @@ def _convert_p7m(conn: psycopg.Connection, storage: Storage, r: dict, *, rete: b
     if r["size_bytes"] > max_bytes:
         raise _BustaTroppoGrande(f"busta di {r['size_bytes'] // 1024 ** 2} MB oltre il limite di {max_bytes // 1024 ** 2} MB")
     dati = b"".join(storage.iter_object(r["storage_key"], r["storage_version_id"]))
-    contenuto, nome, rapporto = firma_mod.apri(dati, r["filename"] or "documento.pdf.p7m", rete=rete)
+    nome_file = r["filename"] or "documento.pdf.p7m"
+    if not firma_mod.e_p7m(nome_file):
+        # PDF firmato dentro (0048): nessuna copia, il derivato punta all'originale e porta il rapporto. Il testo
+        # per la ricerca l'ha già estratto l'indicizzazione normale (il PDF si legge com'è)
+        _, _, rapporto = firma_mod.apri(dati, nome_file, rete=rete)
+        rapporto.pop("file_estratto", None)
+        rapporto["verificato_il"] = datetime.now(UTC).isoformat(timespec="seconds")
+        with conn.transaction():
+            conn.execute("SELECT cde.derivative_done_p7m(%s, true, %s, %s, %s, %s, %s)",
+                         [r["file_id"], r["storage_key"], r["storage_version_id"], r["size_bytes"],
+                          rapporto.get("riepilogo"), Jsonb(rapporto)])
+        log.info("PDF firmato %s verificato: %s", r["file_id"], rapporto.get("esito"))
+        return
+    documento = None
+    if firma_mod.e_p7s(nome_file):
+        # firma staccata: il documento firmato è il file con lo stesso nome senza ".p7s" nello stesso contenitore
+        doc = conn.execute("SELECT * FROM cde.firma_documento_staccato(%s)", [r["file_id"]]).fetchone()
+        conn.commit()
+        if doc is None:
+            raise firma_mod.BustaIllegibile(
+                f"Firma staccata: nel contenitore manca il documento «{firma_mod.nome_contenuto(nome_file)}». "
+                "Caricarlo e poi usare «Verifica di nuovo»")
+        if doc["size_bytes"] > max_bytes:
+            raise _BustaTroppoGrande(f"documento firmato di {doc['size_bytes'] // 1024 ** 2} MB oltre il limite")
+        documento = b"".join(storage.iter_object(doc["storage_key"], doc["storage_version_id"]))
+    contenuto, nome, rapporto = firma_mod.apri(dati, nome_file, documento=documento, rete=rete)
     rapporto.pop("file_estratto", None)                    # percorso temporaneo del motore: non serve a nessuno
     rapporto["verificato_il"] = datetime.now(UTC).isoformat(timespec="seconds")
     key = f"projects/{r['project_id']}/derivatives/{r['file_id']}.contenuto"
