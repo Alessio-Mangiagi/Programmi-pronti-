@@ -22,6 +22,7 @@ const NOMI = {
   portale: 'Portale', ddt: 'Lettore DDT', scadenzario: 'Scadenzario',
   confronto: 'Confronto Documenti', verifica: 'Verifica Requisiti',
   analista: 'Analista Dati', trimble: 'Ponte Trimble', vfp: 'VFP Transfer',
+  ocr: 'OCR Documenti',
 };
 
 // (sottodominio dietro Caddy, porta pubblica, API interna di default)
@@ -37,6 +38,9 @@ const APP = {
   analista: ['analista-dati', 5173, 'http://127.0.0.1:5173/api'],
   trimble: ['ponte-trimble', 3011, 'http://127.0.0.1:3011/api'],
   vfp: ['vfp-transfer', 8770, 'http://127.0.0.1:8770/api'],
+  // OCR per le altre app: POST /api/suite/ocr (CONTRATTI §13). 5179 = avvio di produzione (avvia.bat);
+  // in sviluppo il backend sta sulla 3007: SUITE_URL_OCR=http://127.0.0.1:3007
+  ocr: ['ocr-documenti', 5179, 'http://127.0.0.1:5179'],
 };
 
 // Percorso di salute di ogni app (senza token né sessione). Basta che risponda:
@@ -45,6 +49,9 @@ const SALUTE = {
   incampo: '/healthz', skytower: '/health', magazzino: '/api/health', portale: '/api/verify',
   ddt: '/status', scadenzario: '/api/health', confronto: '/healthz', verifica: '/status',
   analista: '/api/health', trimble: '/api/salute', vfp: '/api/info',
+  // /api/ping e non /api/health: quello dà 503 se manca il worker Python, e accendi() rilancerebbe un
+  // OCR Documenti già acceso (avvia.bat libera la porta chiudendo l'istanza in corso)
+  ocr: '/api/ping',
 };
 
 const HEADER_TOKEN = 'X-Suite-Token';
@@ -231,6 +238,59 @@ async function raggiungibile(app, timeout = 2000) {
   } catch { return false; }
 }
 
+// ----------------------------------------------------------------------------- accensione su richiesta
+// App che un'altra app può accendere da sola quando le serve (scelta 1a del 01/12/2026: OCR Documenti per
+// Verifica Requisiti, Ponte Trimble e Scadenzario). Tutte le app della suite stanno sullo stesso PC/server:
+// si lancia l'avvia.vbs dell'app come fa il portale, senza aprire il browser. Solo le app di questo elenco.
+const AVVIABILI = { ocr: 'ocr-documenti' };
+const RADICE_SUITE = path.resolve(__dirname, '..', '..');
+// variabili che passano al processo acceso: quelle di sistema e il token della suite. NON quelle dell'app
+// che chiama (PORT, HOST, NODE_ENV, COSEDIL_SSO=off…): accenderebbero l'altra app in modo sbagliato
+const ENV_DI_SISTEMA = ['SystemRoot', 'SYSTEMROOT', 'windir', 'WINDIR', 'PATH', 'Path', 'PATHEXT', 'TEMP', 'TMP',
+  'USERPROFILE', 'USERNAME', 'USERDOMAIN', 'HOMEDRIVE', 'HOMEPATH', 'LOCALAPPDATA', 'APPDATA', 'ProgramData',
+  'ProgramFiles', 'ProgramFiles(x86)', 'ProgramW6432', 'CommonProgramFiles', 'COMPUTERNAME', 'ComSpec',
+  'SystemDrive', 'NUMBER_OF_PROCESSORS', 'PROCESSOR_ARCHITECTURE', 'OS', 'SUITE_TOKEN'];
+const accensioni = new Map();
+
+function envPulito() {
+  const env = { PORTALE_APRE_BROWSER: '1' };
+  for (const k of ENV_DI_SISTEMA) if (process.env[k] !== undefined) env[k] = process.env[k];
+  return env;
+}
+
+/**
+ * Accende l'app se è spenta e aspetta che risponda. true = accesa (o già accesa), false = non si può accendere
+ * da qui (app non nell'elenco, non Windows, avvia.vbs assente) o non ha risposto entro attesaMs. Una sola
+ * accensione per app alla volta: le chiamate contemporanee aspettano la stessa.
+ */
+async function accendi(app, { attesaMs = 120000, ogniMs = 2000, lancia = null } = {}) {
+  if (await raggiungibile(app)) return true;
+  const cartella = AVVIABILI[app];
+  if (!cartella || (process.platform !== 'win32' && !lancia)) return false;
+  if (!accensioni.has(app)) {
+    const prova = (async () => {
+      const vbs = path.join(RADICE_SUITE, cartella, 'avvia.vbs');
+      if (!lancia && !fs.existsSync(vbs)) return false;
+      (lancia || ((file) => {
+        const { spawn } = require('child_process');
+        const figlio = spawn('wscript.exe', [file], {
+          cwd: path.dirname(file), detached: true, stdio: 'ignore', windowsHide: true, env: envPulito(),
+        });
+        figlio.on('error', () => {});
+        figlio.unref();
+      }))(vbs);
+      const fine = Date.now() + attesaMs;
+      while (Date.now() < fine) {
+        await new Promise((ok) => setTimeout(ok, ogniMs));
+        if (await raggiungibile(app)) return true;
+      }
+      return false;
+    })().finally(() => accensioni.delete(app));
+    accensioni.set(app, prova);
+  }
+  return accensioni.get(app);
+}
+
 // ----------------------------------------------------------------------------- registro commesse
 function pulisciCommessa(c) {
   // max 40 caratteri: il registro lo leggono tutte le app a ogni tendina, un codice da megabyte le fermerebbe
@@ -292,5 +352,6 @@ module.exports = {
   NOMI, APP, SALUTE, HEADER_TOKEN, HEADER_UTENTE, HEADER_NOME, HEADER_EMAIL, HEADER_NOME_FILE,
   FILE_TOKEN, FILE_COMMESSE, STATI_COMMESSA,
   urlApi, urlPubblico, conHostRichiesta, hostDaRichiesta, token, verifica, normalizzaCommessa, SuiteError, intestazioni, chiama, raggiungibile,
+  accendi, AVVIABILI,
   commesse, salvaCommesse, trovaCommessa,
 };

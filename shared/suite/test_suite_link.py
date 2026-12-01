@@ -209,3 +209,32 @@ def test_url_api_tutte_le_app():
     for app in suite_link.NOMI:
         assert app in suite_link.URL_API and app in suite_link.SALUTE
         assert suite_link.url_pubblico(app).startswith("http")
+
+
+def test_accendi_lancia_una_volta_e_aspetta(monkeypatch):
+    """App spenta: si lancia il suo avvia.vbs (qui finto) e si aspetta che risponda; fuori elenco: False."""
+    stato = {"acceso": False, "lanci": 0}
+
+    class Finto(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200 if stato["acceso"] and self.path == "/api/ping" else 503)
+            self.end_headers()
+
+        def log_message(self, *a):
+            pass
+
+    srv = HTTPServer(("127.0.0.1", 0), Finto)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    monkeypatch.setitem(suite_link.URL_API, "ocr", f"http://127.0.0.1:{srv.server_address[1]}")
+    try:
+        def lancia(vbs):
+            stato["lanci"] += 1
+            assert vbs.parts[-2:] == ("ocr-documenti", "avvia.vbs")
+            threading.Timer(0.1, lambda: stato.update(acceso=True)).start()
+
+        assert suite_link.accendi("ocr", attesa=3, ogni=0.05, lancia=lancia) is True
+        assert suite_link.accendi("ocr", lancia=lancia) is True            # già accesa: niente secondo lancio
+        assert stato["lanci"] == 1
+        assert suite_link.accendi("analista", attesa=0.1, lancia=lancia) is False
+    finally:
+        srv.shutdown()

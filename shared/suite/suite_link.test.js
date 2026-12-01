@@ -125,3 +125,35 @@ test('chiama: header, query, JSON, file nel corpo, errori', async () => {
   delete process.env.SUITE_URL_MAGAZZINO;
   delete process.env.SUITE_TOKEN;
 });
+
+
+test('accendi: app spenta lanciata una volta sola, poi risponde; app fuori elenco no', async () => {
+  // server finto di OCR Documenti: /api/ping risponde solo dopo il "lancio" (avvia.vbs finto)
+  let acceso = false;
+  let lanci = 0;
+  const srv = http.createServer((req, res) => {
+    if (!acceso) { req.socket.destroy(); return; }
+    res.writeHead(req.url === '/api/ping' ? 200 : 404, { 'Content-Type': 'application/json' });
+    res.end('{"ok":true}');
+  });
+  await new Promise((ok) => srv.listen(0, '127.0.0.1', ok));
+  process.env.SUITE_URL_OCR = `http://127.0.0.1:${srv.address().port}`;
+  try {
+    const lancia = (file) => {
+      lanci++;
+      assert.ok(file.endsWith(path.join('ocr-documenti', 'avvia.vbs')));
+      setTimeout(() => { acceso = true; }, 120);
+    };
+    const [a, b] = await Promise.all([
+      suite.accendi('ocr', { attesaMs: 3000, ogniMs: 40, lancia }),
+      suite.accendi('ocr', { attesaMs: 3000, ogniMs: 40, lancia }),
+    ]);
+    assert.deepStrictEqual([a, b, lanci], [true, true, 1]);
+    assert.strictEqual(await suite.accendi('ocr', { lancia }), true);      // già accesa: nessun lancio in più
+    assert.strictEqual(lanci, 1);
+    assert.strictEqual(await suite.accendi('analista', { attesaMs: 100, lancia }), false);   // fuori elenco
+  } finally {
+    delete process.env.SUITE_URL_OCR;
+    srv.close();
+  }
+});

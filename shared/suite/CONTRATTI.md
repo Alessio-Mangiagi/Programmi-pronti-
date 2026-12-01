@@ -385,6 +385,28 @@ restano nei programmi; il portale decide admin e accesso).
   Amministrazione > Utenti e Abilitazioni, spenta per default; niente tessera, avvio o stato dal
   portale (gira sul PC dell'ufficio). `APP_FUORI_PORTALE` resta vuoto.
 
+## 13. OCR comune: OCR Documenti per le altre app (01/12/2026)
+
+Scelta 1a dell'utente: PaddleOCR gira una volta sola, in OCR Documenti, sulla scheda video; Verifica
+Requisiti, Ponte Trimble e Scadenzario gli mandano i documenti invece di avere ognuno il suo OCR.
+
+* `POST /api/suite/ocr` su OCR Documenti (`ocr-documenti/server/suite-ocr.ts`), corpo = il file così com'è
+  (PDF, PNG o JPEG), header `X-Suite-Token` e `X-Suite-Nome-File`; `?pagine=N` = al massimo le prime N pagine
+  (default 30, massimo 200). Scavalca il gate SSO solo questo percorso: entra solo chi ha il token.
+* Risposta `{motore, nome, pagine: [{numero, nativa, testo, conf, larghezza, altezza, rotazione, blocchi}]}`:
+  pagine col testo dentro il PDF = `nativa: true`, testo dal PDF, nessun blocco; pagine scansionate = blocchi
+  `{testo, conf (0-1), x, y, w, h}` in pixel dell'immagine resa a ~300 dpi (lato lungo max 3300 px), già
+  raddrizzata della `rotazione`; `conf` della pagina = media dei blocchi pesata sulla lunghezza.
+* Errori: 401 token, 400 corpo vuoto, 415 formato, 503 OCR non riuscito (worker assente: il chiamante può
+  ripiegare su un altro OCR, es. Tesseract nello Scadenzario).
+* Chiamata: `suite_link.chiama('ocr', 'POST', '/api/suite/ocr', {corpoFile: {dati, tipo, nome}, timeout})`
+  (Python: `corpo_file=(dati, tipo, nome)`). App `ocr` = `http://127.0.0.1:5179` (avvio di produzione),
+  `SUITE_URL_OCR` per lo sviluppo (backend sulla 3007). Salute: `/api/ping`.
+* **Accensione su richiesta**: `suite_link.accendi('ocr')` (JS e Python) accende OCR Documenti se è spento,
+  lanciando il suo `avvia.vbs` come il portale (senza browser, `PORTALE_APRE_BROWSER=1`, solo variabili di
+  sistema e `SUITE_TOKEN`), e aspetta che risponda (default 120 s). Solo le app in `AVVIABILI`. OCR Documenti
+  si rispegne da solo 2 minuti dopo l'ultima richiesta (watchdog), salvo `OCR_WATCHDOG=0`.
+
 ## Regole per tutti
 
 * Niente dipendenze nuove; `suite_link` e basta.

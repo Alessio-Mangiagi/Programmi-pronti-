@@ -39,6 +39,7 @@ NOMI = {
     "portale": "Portale", "ddt": "Lettore DDT", "scadenzario": "Scadenzario",
     "confronto": "Confronto Documenti", "verifica": "Verifica Requisiti",
     "analista": "Analista Dati", "trimble": "Ponte Trimble", "vfp": "VFP Transfer",
+    "ocr": "OCR Documenti",
 }
 
 # (sottodominio dietro Caddy, porta pubblica, API interna di default)
@@ -55,6 +56,8 @@ _APP = {
     "analista": ("analista-dati", 5173, "http://127.0.0.1:5173/api"),
     "trimble": ("ponte-trimble", 3011, "http://127.0.0.1:3011/api"),
     "vfp": ("vfp-transfer", 8770, "http://127.0.0.1:8770/api"),
+    # OCR per le altre app: POST /api/suite/ocr (CONTRATTI §13); in sviluppo SUITE_URL_OCR=http://127.0.0.1:3007
+    "ocr": ("ocr-documenti", 5179, "http://127.0.0.1:5179"),
 }
 
 # API interne (dove si fanno le chiamate): SUITE_URL_<APP> le cambia.
@@ -364,6 +367,8 @@ SALUTE = {
     "incampo": "/healthz", "skytower": "/health", "magazzino": "/api/health", "portale": "/api/verify",
     "ddt": "/status", "scadenzario": "/api/health", "confronto": "/healthz", "verifica": "/status",
     "analista": "/api/health", "trimble": "/api/salute", "vfp": "/api/info",
+    # /api/ping: /api/health dà 503 senza worker e accendi() rilancerebbe un OCR Documenti già acceso
+    "ocr": "/api/ping",
 }
 
 
@@ -379,3 +384,45 @@ def raggiungibile(app, timeout=2):
         return e.code < 500
     except Exception:
         return False
+
+
+# ----------------------------------------------------------------------------- accensione su richiesta
+# Gemella di accendi() in suite_link.js: le app di questo elenco un'altra app le accende da sola quando le servono
+# (stesso PC/server della suite), lanciando il loro avvia.vbs come il portale, senza aprire il browser.
+AVVIABILI = {"ocr": "ocr-documenti"}
+_RADICE_SUITE = Path(__file__).resolve().parent.parent.parent
+# variabili passate al processo acceso: quelle di sistema e il token, NON quelle dell'app che chiama
+_ENV_DI_SISTEMA = ("SystemRoot", "SYSTEMROOT", "windir", "WINDIR", "PATH", "Path", "PATHEXT", "TEMP", "TMP",
+                   "USERPROFILE", "USERNAME", "USERDOMAIN", "HOMEDRIVE", "HOMEPATH", "LOCALAPPDATA", "APPDATA",
+                   "ProgramData", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "CommonProgramFiles",
+                   "COMPUTERNAME", "ComSpec", "SystemDrive", "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE", "OS",
+                   "SUITE_TOKEN")
+
+
+def accendi(app, attesa=120, ogni=2, lancia=None):
+    """Accende l'app se è spenta e aspetta che risponda: True accesa (o già accesa), False se non si può da qui
+    (app fuori elenco, non Windows, avvia.vbs assente) o se non risponde entro `attesa` secondi."""
+    import time
+    if raggiungibile(app):
+        return True
+    cartella = AVVIABILI.get(app)
+    if not cartella or (os.name != "nt" and lancia is None):
+        return False
+    vbs = _RADICE_SUITE / cartella / "avvia.vbs"
+    if lancia is None:
+        if not vbs.is_file():
+            return False
+        import subprocess
+        env = {k: os.environ[k] for k in _ENV_DI_SISTEMA if k in os.environ}
+        env["PORTALE_APRE_BROWSER"] = "1"
+        subprocess.Popen(["wscript.exe", str(vbs)], cwd=str(vbs.parent), env=env, stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         creationflags=0x00000008 | 0x08000000)          # DETACHED_PROCESS | CREATE_NO_WINDOW
+    else:
+        lancia(vbs)
+    fine = time.monotonic() + attesa
+    while time.monotonic() < fine:
+        time.sleep(ogni)
+        if raggiungibile(app):
+            return True
+    return False
