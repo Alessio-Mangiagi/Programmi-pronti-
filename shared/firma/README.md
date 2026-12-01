@@ -1,5 +1,5 @@
-<!-- "><(((º> sabusabu <º)))>< -->
-# Firma digitale (.p7m) per tutta la suite
+<!-- "><(((º> sabusabu <º)))><" -->
+# Firma digitale (.p7m, .p7s, .tsd, .m7m, PDF firmati) per tutta la suite
 
 Richiesta del 06/11/2026: i programmi che aprono PDF devono leggere anche i **PDF firmati digitalmente in
 busta `.p7m` (CAdES)** e fare la **verifica completa** della firma con i certificati degli enti riconosciuti.
@@ -41,6 +41,36 @@ percorsi assoluti e si crea sul PC di destinazione, niente cache, lock e test). 
 `lettore-ddt\installer-pkg\build-installer-pkg.bat` (server.exe; l'installer copia il motore in
 `{app}\shared\firma`, lo prepara a fine installazione e il watchdog ci riprova a ogni avvio). Sul PC di
 destinazione per i `.p7m` serve Python 3.12; il resto del programma funziona anche senza.
+
+## Formati
+
+| Formato | Cos'è | Come si apre |
+|---|---|---|
+| `.p7m` (CAdES) | busta con dentro il documento e le firme | `apri(busta, nome)` |
+| `.p7s` (CAdES staccata) | solo le firme: il documento è un file a parte | `apri(firme, nome, documento=…)` |
+| `.tsd` (RFC 5544) | documento (di solito un `.p7m`) con la marca temporale accanto | `apri(busta, nome)` |
+| `.m7m` | messaggio MIME con il `.p7m` e la marca (`.tsr`), formato di Dike/ArubaSign | `apri(busta, nome)` |
+| PDF firmato (PAdES) | firma dentro il PDF, anche più firme e la marca del documento | `apri(pdf, nome)`: il PDF torna com'è |
+
+Voce 122 (01/12/2026) per `.p7s`, `.tsd`, `.m7m` e PAdES. La **marca esterna** (della `.tsd`/`.m7m`, o la marca
+del documento in un PDF) copre anche le firme che stanno dentro: una firma senza marca sua prende quella data come
+data di riferimento (nel rapporto `marca_temporale.esterna = true`), così una firma con certificato oggi scaduto
+resta valida se la marca è del periodo di validità, come in Dike. Il rapporto ha in più `formato`
+(`p7m`/`p7s`/`tsd`/`m7m`/`pades`) e `marche` (le marche esterne verificate).
+
+**PDF firmati.** Le firme si trovano cercando `/ByteRange [0 b c d]` nel file così com'è (il valore della firma sta
+fra `b` e `c` e non può stare in uno stream compresso); i byte firmati sono `[0, b)` + `[c, c+d)`. Ogni firma copre
+la revisione del file fino alla sua fine:
+- firme in revisioni successive (più firmatari, più campi): nota «aggiornato e firmato di nuovo», esito invariato;
+- aggiunte dopo l'ultima firma con `/DSS` (informazioni di verifica nel tempo, PAdES-LT): nota, esito invariato;
+- altre aggiunte dopo l'ultima firma (note, campi, pagine): «modificato dopo l'ultima firma», mai `valida`;
+- `/Contents` che non è un CMS (vecchio `adbe.x509.rsa_sha1`): quella firma «da verificare», il PDF resta leggibile.
+
+Non c'è l'analisi fine delle modifiche permesse (DocMDP) che fa Acrobat: la regola qui sopra è più prudente.
+Niente librerie nuove (pyHanko completo avrebbe chiesto di reinstallare `.venv` su ogni PC): bastano quelle di prima.
+Prova del 01/12/2026 su tre contratti veri firmati con certificati InfoCamere, InfoCert e Namirial (5-6 firme
+ciascuno): tutti «valida», 1-2 secondi ciascuno (la catena di uno stesso certificato si verifica una volta per
+apertura).
 
 ## Cosa fa
 
@@ -94,7 +124,8 @@ perché la rete aziendale non ne risolve gli indirizzi. Una firma emessa da un e
 .venv\Scripts\python.exe firma.py controlla FILE                                   # 0 = busta firmata
 ```
 
-Opzioni di `apri`: `--nome` (nome originale se il file è temporaneo), `--senza-rete` (niente download: revoca
+Opzioni di `apri`: `--nome` (nome originale se il file è temporaneo), `--documento FILE` (il file firmato, per un
+`.p7s`), `--senza-rete` (niente download: revoca
 "da verificare"), `--senza-verifica` (solo estrazione), `--ancore CARTELLA` / `FIRMA_ANCORE_EXTRA` (certificati di
 fiducia in più, per test o enti privati). Uscita 0 anche se la firma non è valida (lo dice il rapporto),
 2 = busta illeggibile (`{"errore": …}`), 1 = errore inatteso.
@@ -103,36 +134,51 @@ fiducia in più, per test o enti privati). Uscita 0 anche se la firma non è val
 
 ```js
 const firma = require('../shared/firma/firma.js')
-if (firma.eBustaFirmata(buffer, nomeFile)) {
+if (firma.eBustaFirmata(buffer, nomeFile)) {            // .p7m, .tsd, .m7m (per nome o contenuto)
   const { contenuto, nomeContenuto, rapporto } = await firma.apri(buffer, nomeFile)
-  // contenuto = PDF; rapporto.esito, rapporto.riepilogo, rapporto.firme[]
+  // contenuto = PDF; rapporto.esito, rapporto.riepilogo, rapporto.firme[], rapporto.marche[]
+}
+if (firma.ePdfFirmato(buffer)) {                        // PDF con la firma dentro: contenuto = il PDF stesso
+  const { rapporto } = await firma.apri(buffer, nomeFile)
+}
+if (firma.eFirmaStaccata(nomeFile)) {                   // .p7s: serve anche il documento firmato
+  const { rapporto } = await firma.apri(firme, nomeFile, { documento })
 }
 ```
 
 ```python
-from busta import e_busta_firmata, apri, FirmaNonInstallata, BustaIllegibile
-if e_busta_firmata(dati, nome):
+from busta import e_busta_firmata, e_pdf_firmato, e_firma_staccata, apri, FirmaNonInstallata, BustaIllegibile
+if e_busta_firmata(dati, nome):                          # .p7m, .tsd, .m7m
     pdf, nome_pdf, rapporto = apri(dati, nome)
+if e_pdf_firmato(dati):                                  # PDF firmato dentro: torna com'è, col rapporto
+    _, _, rapporto = apri(dati, nome)
+if e_firma_staccata(nome):                               # .p7s + documento
+    _, _, rapporto = apri(firme, nome, documento=pdf)
 ```
 
 Errori: `FIRMA_NON_INSTALLATA` / `FirmaNonInstallata` (motore non trovato o `.venv` mancante: il messaggio dice
 già se l'installazione è partita da sola o cosa fare), `BUSTA_ILLEGGIBILE` / `BustaIllegibile`
-(file rotto o firma staccata: messaggio leggibile per l'utente). Il documento originale firmato va conservato
+(file rotto, `.p7s` senza il documento: messaggio leggibile per l'utente). Per un PDF firmato dentro, un errore
+del motore non deve impedire di leggere il PDF: i programmi lo trattano come un PDF qualunque e mostrano l'avviso. Il documento originale firmato va conservato
 dove conta il valore legale (SkyTower conserva il `.p7m`); gli altri programmi lavorano sul PDF estratto e
 mostrano il riepilogo.
 
 ## Test
 
 ```
-.venv\Scripts\python.exe test_firma.py      # 11 test, ente certificatore di prova creato al volo, niente rete
-node --test firma.test.js                   # client Node
+.venv\Scripts\python.exe test_firma.py      # 18 test, ente certificatore di prova creato al volo, niente rete
+node --test firma.test.js                   # client Node (4 test)
 ```
 
 Casi: firma valida, documento alterato, buste annidate e base64, ente sconosciuto, certificato non qualificato,
 revocato (CRL), revoca non controllabile, scaduto senza e con marca temporale, marca che non riguarda la firma,
-file non firmato, .p7m rotto, storia degli stati negli elenchi, LOTL, client e riga di comando.
+file non firmato, .p7m rotto, storia degli stati negli elenchi, LOTL, client e riga di comando; `.p7s` col
+documento giusto, sbagliato e mancante; `.tsd` e `.m7m` che salvano una firma scaduta, marca su un altro documento,
+documento solo marcato, `.eml` che non è un `.m7m`; PDF firmato, alterato, con aggiunte non firmate, con `/DSS`,
+con due firme in revisioni diverse, con la marca del documento, con firma non CMS.
 `python test_firma.py fixture CARTELLA` crea file di prova (ente di prova fuori dagli elenchi ufficiali) per i
-test dei programmi.
+test dei programmi: `firmato.pdf.p7m`, `alterato.pdf.p7m`, `documento.pdf`, `documento.pdf.p7s`,
+`firmato.pdf.p7m.tsd`, `firmato.pdf.m7m`, `pades.pdf`, `ente.pem`.
 
-Non ancora gestiti: firme staccate (`.p7s` + documento), buste con marca separata (`.tsd`, `.m7m`), PDF con la
-firma dentro (PAdES: si leggono già come PDF normali, ma la firma non viene verificata).
+Non gestiti: `.tsd` che rimanda a un file esterno (`dataUri`) invece di contenerlo; marche di rinnovo dopo la prima
+(la data è quella della prima); analisi DocMDP delle modifiche ammesse nei PDF (vedi sopra).

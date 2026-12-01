@@ -6,9 +6,11 @@ Documenti…): non importa librerie di verifica, chiama `firma.py` con l'ambient
     if e_busta_firmata(dati, nome):
         contenuto, nome_pdf, rapporto = apri(dati, nome)      # rapporto = JSON di firma.py apri
 
-`e_busta_firmata` è solo stdlib (si può usare anche senza l'ambiente installato). `apri` solleva
+`e_busta_firmata` (.p7m, .tsd, .m7m), `e_pdf_firmato` (PDF con la firma dentro) e `e_firma_staccata` (.p7s, da
+aprire con `documento=`) sono solo stdlib (si possono usare anche senza l'ambiente installato). `apri` solleva
 `FirmaNonInstallata` se manca il motore o il suo `.venv` (su Windows l'installazione parte da sola in disparte alla
-prima busta: il messaggio dice di riprovare fra qualche minuto) e `BustaIllegibile` se il file .p7m è rotto.
+prima busta: il messaggio dice di riprovare fra qualche minuto) e `BustaIllegibile` se il file è rotto o se a un
+.p7s manca il documento.
 Il motore si cerca in FIRMA_DIR, poi in <cartella dell'eseguibile>/shared/firma (programmi impacchettati con
 PyInstaller), poi nella cartella di questo file (vedi `candidati_motore`). Variabile FIRMA_PYTHON: un altro
 interprete con le librerie (es. nell'immagine Docker).
@@ -28,6 +30,9 @@ from pathlib import Path
 
 CARTELLA = Path(__file__).resolve().parent
 OID_SIGNED_DATA = b"\x06\x09\x2a\x86\x48\x86\xf7\x0d\x01\x07\x02"
+OID_TIMESTAMPED_DATA = b"\x06\x0b\x2a\x86\x48\x86\xf7\x0d\x01\x09\x10\x01\x1f"   # busta .tsd (RFC 5544)
+ESTENSIONI_BUSTA = (".p7m", ".tsd", ".m7m")
+RX_BYTERANGE = re.compile(rb"/ByteRange\s*\[\s*\d+\s+\d+\s+\d+\s+\d+\s*\]")
 
 
 class FirmaNonInstallata(RuntimeError):
@@ -35,16 +40,25 @@ class FirmaNonInstallata(RuntimeError):
 
 
 class BustaIllegibile(ValueError):
-    """Il file sembra un .p7m ma la busta non si legge (rotta, troncata, firma staccata)."""
+    """Il file sembra firmato ma non si legge (busta rotta o troncata, .p7s senza il documento)."""
+
+
+def _der_con_oid(dati: bytes) -> bool:
+    return dati[:1] == b"\x30" and (OID_SIGNED_DATA in dati[:64] or OID_TIMESTAMPED_DATA in dati[:64])
 
 
 def e_busta_firmata(dati: bytes, nome: str | None = None) -> bool:
-    """Vero se il file è una busta CAdES: per estensione .p7m o per contenuto (DER, oppure base64/PEM)."""
-    if nome and str(nome).lower().rstrip().endswith(".p7m"):
+    """Vero se il file è una busta che contiene il documento (.p7m, .tsd, .m7m): per estensione o per contenuto
+    (DER, base64/PEM, messaggio MIME con la marca temporale). Gemella di firma_digitale.e_busta_firmata, solo stdlib."""
+    if nome and str(nome).lower().rstrip().endswith(ESTENSIONI_BUSTA):
         return True
-    if dati[:1] == b"\x30" and OID_SIGNED_DATA in dati[:64]:
+    if _der_con_oid(dati):
         return True
     testo = dati[:64 * 1024].strip()
+    testa = testo[:4096].lower()
+    if (testa.startswith((b"mime-version:", b"content-type:")) and b"multipart" in testa
+            and re.search(rb"timestamp|\.tsr\b|\.tst\b", dati, re.I)):
+        return True                                                     # .m7m senza estensione
     if testo.startswith(b"-----BEGIN"):
         testo = b"".join(r for r in testo.splitlines() if r and not r.startswith(b"-----"))
     if testo[:2] in (b"MI", b"MC"):
@@ -52,8 +66,18 @@ def e_busta_firmata(dati: bytes, nome: str | None = None) -> bool:
             der = base64.b64decode(re.sub(rb"\s+", b"", testo)[:4096 // 4 * 4] or b"", validate=True)
         except (binascii.Error, ValueError):
             return False
-        return der[:1] == b"\x30" and OID_SIGNED_DATA in der[:64]
+        return _der_con_oid(der)
     return False
+
+
+def e_firma_staccata(nome: str | None) -> bool:
+    """Vero per un file .p7s (solo firme): si apre con apri(firme, nome, documento=il file firmato)."""
+    return bool(nome) and str(nome).lower().rstrip().endswith(".p7s")
+
+
+def e_pdf_firmato(dati: bytes) -> bool:
+    """Vero se il file è un PDF con una firma dentro (PAdES) o una marca del documento: c'è un /ByteRange."""
+    return b"%PDF-" in dati[:1024] and RX_BYTERANGE.search(dati) is not None
 
 
 def candidati_motore() -> list[Path]:
@@ -130,9 +154,10 @@ def _messaggio_non_installato(cartella: Path | None) -> str:
             "(serve Python 3.12 e la rete)")
 
 
-def apri(dati: bytes, nome: str | None = None, *, rete: bool = True, verifica: bool = True,
-         timeout: float = 180) -> tuple[bytes, str, dict]:
-    """(documento contenuto, suo nome, rapporto della verifica). Un file non firmato torna com'è."""
+def apri(dati: bytes, nome: str | None = None, *, documento: bytes | None = None, rete: bool = True,
+         verifica: bool = True, timeout: float = 180) -> tuple[bytes, str, dict]:
+    """(documento contenuto, suo nome, rapporto della verifica). Un file non firmato torna com'è; un PDF firmato
+    dentro (PAdES) torna com'è col rapporto. documento = il file firmato, per una firma staccata .p7s (dati)."""
     cartella = cartella_motore()
     py = python_firma()
     if cartella is None or not py.exists():
@@ -142,6 +167,9 @@ def apri(dati: bytes, nome: str | None = None, *, rete: bool = True, verifica: b
         entrata.write_bytes(dati)
         comando = [str(py), str(cartella / "firma.py"), "apri", str(entrata), "--nome", nome or "documento.p7m",
                    "--estrai", str(uscita)]
+        if documento is not None:
+            (Path(tmp) / "documento").write_bytes(documento)
+            comando += ["--documento", str(Path(tmp) / "documento")]
         if not rete:
             comando.append("--senza-rete")
         if not verifica:

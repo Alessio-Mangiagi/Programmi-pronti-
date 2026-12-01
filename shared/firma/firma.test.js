@@ -18,9 +18,60 @@ const pronto = fs.existsSync(PY);
 
 test('eBustaFirmata riconosce estensione, DER e base64', () => {
   assert.equal(firma.eBustaFirmata(Buffer.from('x'), 'contratto.PDF.p7m'), true);
+  assert.equal(firma.eBustaFirmata(Buffer.from('x'), 'contratto.pdf.p7m.TSD'), true);
+  assert.equal(firma.eBustaFirmata(Buffer.from('x'), 'contratto.pdf.m7m'), true);
+  assert.equal(firma.eBustaFirmata(Buffer.from('x'), 'contratto.pdf.p7s'), false);   // solo firme: eFirmaStaccata
+  assert.equal(firma.eFirmaStaccata('contratto.pdf.P7S'), true);
   assert.equal(firma.eBustaFirmata(Buffer.from('%PDF-1.4 ...'), 'contratto.pdf'), false);
+  assert.equal(firma.ePdfFirmato(Buffer.from('%PDF-1.7 << /ByteRange [0 10 20 30] >>')), true);
+  assert.equal(firma.ePdfFirmato(Buffer.from('%PDF-1.7 << /Type /Catalog >>')), false);
   assert.equal(firma.nomeSenzaP7m('offerta.pdf.p7m.p7m'), 'offerta.pdf');
+  assert.equal(firma.nomeSenzaP7m('offerta.pdf.p7m.tsd'), 'offerta.pdf');
 });
+
+test('formati della voce 122: .p7s col documento, .tsd, .m7m, PDF firmato dentro',
+  { skip: !pronto && 'motore non installato (shared/firma/installa.bat)' }, async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'firma-node-'));
+    try {
+      execFileSync(PY, [path.join(__dirname, 'test_firma.py'), 'fixture', tmp]);
+      const ancore = path.join(tmp, 'ancore');
+      fs.mkdirSync(ancore);
+      fs.copyFileSync(path.join(tmp, 'ente.pem'), path.join(ancore, 'ente.pem'));
+      process.env.FIRMA_ANCORE_EXTRA = ancore;
+      process.env.FIRMA_CACHE_DIR = path.join(tmp, 'cache');
+      const leggi = (n) => fs.readFileSync(path.join(tmp, n));
+      const pdf = leggi('documento.pdf');
+
+      // riconosciute dal contenuto anche senza estensione
+      assert.equal(firma.eBustaFirmata(leggi('firmato.pdf.p7m.tsd'), 'senza-estensione'), true);
+      assert.equal(firma.eBustaFirmata(leggi('firmato.pdf.m7m'), 'senza-estensione'), true);
+      assert.equal(firma.ePdfFirmato(leggi('pades.pdf')), true);
+
+      const staccata = await firma.apri(leggi('documento.pdf.p7s'), 'offerta.pdf.p7s', { rete: false, documento: pdf });
+      assert.equal(staccata.rapporto.formato, 'p7s');
+      assert.equal(staccata.rapporto.esito, 'valida');
+      assert.equal(staccata.nomeContenuto, 'offerta.pdf');
+      await assert.rejects(firma.apri(leggi('documento.pdf.p7s'), 'offerta.pdf.p7s', { rete: false }),
+        { code: 'BUSTA_ILLEGGIBILE' });
+
+      for (const [nome, formato] of [['firmato.pdf.p7m.tsd', 'tsd'], ['firmato.pdf.m7m', 'm7m']]) {
+        const r = await firma.apri(leggi(nome), nome, { rete: false });
+        assert.equal(r.rapporto.formato, formato);
+        assert.equal(r.rapporto.esito, 'valida', JSON.stringify(r.rapporto.marche));
+        assert.deepEqual(r.contenuto, pdf);
+        assert.equal(r.nomeContenuto, 'firmato.pdf');
+      }
+
+      const pades = await firma.apri(leggi('pades.pdf'), 'tavola.pdf', { rete: false });
+      assert.equal(pades.rapporto.formato, 'pades');
+      assert.equal(pades.rapporto.esito, 'valida');
+      assert.deepEqual(pades.contenuto, leggi('pades.pdf'));      // il PDF firmato dentro resta com'è
+    } finally {
+      delete process.env.FIRMA_ANCORE_EXTRA;
+      delete process.env.FIRMA_CACHE_DIR;
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
 
 test('dove si cerca il motore: FIRMA_DIR, accanto all\'eseguibile, cartella del client', async () => {
   // senza installa.bat nella cartella indicata non parte nessuna installazione vera: solo il messaggio

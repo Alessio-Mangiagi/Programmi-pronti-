@@ -27,25 +27,54 @@ const { execFile, spawn } = require('child_process');
 const CARTELLA = __dirname;
 // 1.2.840.113549.1.7.2 (SignedData) in DER: è nei primi byte di ogni busta CAdES
 const OID_SIGNED_DATA = Buffer.from([0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x07, 0x02]);
+// 1.2.840.113549.1.9.16.1.31 (TimeStampedData, RFC 5544): busta .tsd, documento + marca temporale
+const OID_TIMESTAMPED_DATA = Buffer.from([0x06, 0x0b, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x09, 0x10, 0x01, 0x1f]);
+// buste che contengono il documento; .p7s = solo firme, il documento è un file a parte
+const RX_ESTENSIONI_BUSTA = /\.(p7m|tsd|m7m)\s*$/i;
+const RX_BYTERANGE = /\/ByteRange\s*\[\s*\d+\s+\d+\s+\d+\s+\d+\s*\]/;
 
-/** Vero se il file è una busta .p7m: per estensione o per contenuto (DER, base64 o PEM). */
+function derConOid(der) {
+  const testa = der.subarray(0, 64);
+  return der[0] === 0x30 && (testa.includes(OID_SIGNED_DATA) || testa.includes(OID_TIMESTAMPED_DATA));
+}
+
+/**
+ * Vero se il file è una busta che contiene il documento (.p7m, .tsd, .m7m): per estensione o per contenuto
+ * (DER, base64/PEM, messaggio MIME con la marca temporale). I PDF firmati dentro (PAdES) li riconosce ePdfFirmato,
+ * le firme staccate (.p7s) eFirmaStaccata.
+ */
 function eBustaFirmata(buffer, nome) {
-  if (nome && /\.p7m\s*$/i.test(String(nome))) return true;
+  if (nome && RX_ESTENSIONI_BUSTA.test(String(nome))) return true;
   if (!Buffer.isBuffer(buffer) || buffer.length < 16) return false;
-  if (buffer[0] === 0x30 && buffer.subarray(0, 64).includes(OID_SIGNED_DATA)) return true;
+  if (derConOid(buffer)) return true;
   let testo = buffer.subarray(0, 64 * 1024).toString('latin1').trim();
+  // .m7m senza estensione: MIME multipart con una parte di marca (un .eml con un .p7m allegato non lo è)
+  const testa = testo.slice(0, 4096).toLowerCase();
+  if (/^(mime-version|content-type):/.test(testa) && testa.includes('multipart') &&
+      /timestamp|\.tsr\b|\.tst\b/i.test(buffer.toString('latin1'))) return true;
   if (testo.startsWith('-----BEGIN')) testo = testo.split(/\r?\n/).filter((r) => r && !r.startsWith('-----')).join('');
   if (!/^M[IC]/.test(testo)) return false;
   const pulito = testo.replace(/\s+/g, '').slice(0, 4096);
   if (!/^[A-Za-z0-9+/=]+$/.test(pulito)) return false;
-  const der = Buffer.from(pulito, 'base64');
-  return der[0] === 0x30 && der.subarray(0, 64).includes(OID_SIGNED_DATA);
+  return derConOid(Buffer.from(pulito, 'base64'));
 }
 
-/** "contratto.pdf.p7m" → "contratto.pdf" (il nome vero lo dà poi il motore, che guarda anche il contenuto). */
+/** Vero per un file .p7s (solo firme): si apre con apri(firme, nome, { documento: il file firmato }). */
+function eFirmaStaccata(nome) {
+  return Boolean(nome) && /\.p7s\s*$/i.test(String(nome));
+}
+
+/** Vero se il file è un PDF con una firma dentro (PAdES) o una marca del documento: c'è un /ByteRange. */
+function ePdfFirmato(buffer) {
+  if (!Buffer.isBuffer(buffer) || !buffer.subarray(0, 1024).includes('%PDF-')) return false;
+  return RX_BYTERANGE.test(buffer.toString('latin1'));
+}
+
+/** "contratto.pdf.p7m" → "contratto.pdf", anche .tsd, .m7m, .p7s (il nome vero lo dà poi il motore, che guarda
+ *  anche il contenuto). Il nome resta per compatibilità con i programmi che lo usano già. */
 function nomeSenzaP7m(nome) {
   let n = path.basename(String(nome || 'documento.pdf.p7m'));
-  while (/\.p7m$/i.test(n)) n = n.slice(0, -4);
+  while (/\.(p7m|tsd|m7m|p7s)$/i.test(n)) n = n.slice(0, -4);
   return n || 'documento.pdf';
 }
 
@@ -127,14 +156,16 @@ function errore(codice, messaggio) {
 }
 
 /**
- * Apre la busta e verifica le firme.
- * @param {Buffer} buffer  il file .p7m (o un file qualunque: se non è firmato torna com'è)
+ * Apre il file firmato e verifica le firme.
+ * @param {Buffer} buffer  il file .p7m / .tsd / .m7m / PDF firmato dentro / .p7s (o un file qualunque: se non è
+ *                         firmato torna com'è; un PDF firmato dentro torna com'è, col rapporto)
  * @param {string} nome    nome originale (serve a ricavare quello del documento contenuto)
- * @param {{rete?: boolean, verifica?: boolean, timeoutMs?: number}} [opzioni]
+ * @param {{rete?: boolean, verifica?: boolean, timeoutMs?: number, documento?: Buffer}} [opzioni]
+ *                         documento = il file firmato, per una firma staccata .p7s
  * @returns {Promise<{contenuto: Buffer, nomeContenuto: string, rapporto: object}>}
  */
 async function apri(buffer, nome, opzioni = {}) {
-  const { rete = true, verifica = true, timeoutMs = 180_000 } = opzioni;
+  const { rete = true, verifica = true, timeoutMs = 180_000, documento = null } = opzioni;
   const cartella = cartellaMotore();
   const py = pythonFirma();
   if (!cartella || !fs.existsSync(py)) throw errore('FIRMA_NON_INSTALLATA', messaggioNonInstallato(cartella));
@@ -144,6 +175,11 @@ async function apri(buffer, nome, opzioni = {}) {
     const uscita = path.join(tmp, 'contenuto');
     await fs.promises.writeFile(entrata, buffer);
     const args = [path.join(cartella, 'firma.py'), 'apri', entrata, '--nome', String(nome || 'documento.p7m'), '--estrai', uscita];
+    if (documento) {
+      const doc = path.join(tmp, 'documento');
+      await fs.promises.writeFile(doc, documento);
+      args.push('--documento', doc);
+    }
     if (!rete) args.push('--senza-rete');
     if (!verifica) args.push('--senza-verifica');
     const { codice, stdout, stderr } = await new Promise((resolve) => {
@@ -163,4 +199,6 @@ async function apri(buffer, nome, opzioni = {}) {
   }
 }
 
-module.exports = { eBustaFirmata, apri, nomeSenzaP7m, pythonFirma, cartellaMotore, candidatiMotore };
+module.exports = {
+  eBustaFirmata, ePdfFirmato, eFirmaStaccata, apri, nomeSenzaP7m, pythonFirma, cartellaMotore, candidatiMotore,
+};

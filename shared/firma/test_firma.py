@@ -103,6 +103,13 @@ def con_marca(busta_der, tsa_cert, tsa_key, quando, imprint=None):
     ci = cms.ContentInfo.load(busta_der)
     si = ci["content"]["signer_infos"][0]
     impronta = imprint or hashlib.sha256(si["signature"].native).digest()
+    token = token_marca(impronta, tsa_cert, tsa_key, quando)
+    si["unsigned_attrs"] = cms.CMSAttributes([cms.CMSAttribute({"type": "signature_time_stamp_token", "values": [token]})])
+    return ci.dump(force=True)
+
+
+def token_marca(impronta, tsa_cert, tsa_key, quando):
+    """Token di marca temporale RFC 3161 (SignedData con TSTInfo) sull'impronta SHA-256 data."""
     tst = tsp.TSTInfo({"version": "v1", "policy": "1.2.3.4.5",
                        "message_imprint": {"hash_algorithm": {"algorithm": "sha256"}, "hashed_message": impronta},
                        "serial_number": 7, "gen_time": quando})
@@ -119,9 +126,66 @@ def con_marca(busta_der, tsa_cert, tsa_key, quando, imprint=None):
     tsd = cms.SignedData({"version": "v3", "digest_algorithms": [{"algorithm": "sha256"}],
                           "encap_content_info": {"content_type": "tst_info", "content": tst},
                           "certificates": [tcert], "signer_infos": [tsi]})
-    token = cms.ContentInfo({"content_type": "signed_data", "content": tsd})
-    si["unsigned_attrs"] = cms.CMSAttributes([cms.CMSAttribute({"type": "signature_time_stamp_token", "values": [token]})])
-    return ci.dump(force=True)
+    return cms.ContentInfo({"content_type": "signed_data", "content": tsd})
+
+
+def p7s(dati, cert, key):
+    """Firma staccata (.p7s): solo le firme, il documento resta fuori."""
+    return (pkcs7.PKCS7SignatureBuilder().set_data(dati).add_signer(cert, key, hashes.SHA256())
+            .sign(serialization.Encoding.DER, [pkcs7.PKCS7Options.DetachedSignature, pkcs7.PKCS7Options.Binary]))
+
+
+def busta_tsd(contenuto, token, nome="contratto.pdf.p7m"):
+    """Busta .tsd (RFC 5544): il documento e la sua marca temporale."""
+    tsd = tsp.TimeStampedData({
+        "version": "v1", "meta_data": {"hash_protected": False, "file_name": nome}, "content": contenuto,
+        "temporal_evidence": tsp.Evidence({"tst_evidence": [
+            {"time_stamp": cms.EncapsulatedContentInfo.load(token.dump())}]})})
+    return cms.ContentInfo({"content_type": "timestamped_data", "content": tsd}).dump()
+
+
+def busta_m7m(p7m_der, token, nome="contratto.pdf.p7m"):
+    """Busta .m7m come la scrive Dike: messaggio MIME col .p7m e la risposta del servizio di marcatura (.tsr)."""
+    risposta = tsp.TimeStampResp({"status": {"status": "granted"}, "time_stamp_token": token}).dump()
+    b = "----=_Parte_0_prova"
+    righe = ["MIME-Version: 1.0", f'Content-Type: multipart/mixed; boundary="{b}"', "", f"--{b}",
+             f'Content-Type: application/pkcs7-mime; name="{nome}"', "Content-Transfer-Encoding: base64", "",
+             base64.encodebytes(p7m_der).decode().strip(), f"--{b}",
+             'Content-Type: application/timestamp-reply; name="contratto.tsr"', "Content-Transfer-Encoding: base64", "",
+             base64.encodebytes(risposta).decode().strip(), f"--{b}--", ""]
+    return "\r\n".join(righe).encode()
+
+
+PDF_BASE = (b"%PDF-1.7\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R] /SigFlags 3 >> >>\nendobj\n"
+            b"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n"
+            b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Annots [4 0 R] >>\nendobj\n"
+            b"4 0 obj\n<< /FT /Sig /T (Firma1) /Type /Annot /Subtype /Widget /Rect [0 0 0 0] /P 3 0 R >>\nendobj\n")
+
+
+def aggiungi_firma_pdf(pdf, numero, firmatore, sub_filter=b"/ETSI.CAdES.detached", spazio=12000):
+    """Aggiunge a `pdf` (in fondo, come una revisione) un dizionario di firma con /ByteRange sull'intero file
+    risultante e /Contents = firmatore(byte firmati), come fanno i programmi di firma. firmatore = funzione
+    bytes -> DER (firma CMS staccata o token di marca del documento)."""
+    tipo = b"/DocTimeStamp" if sub_filter == b"/ETSI.RFC3161" else b"/Sig"
+    testa = (b"\n%d 0 obj\n<< /Type %s /Filter /Adobe.PPKLite /SubFilter %s /ByteRange [0 ********** ********** **********] "
+             b"/Contents <" % (numero, tipo, sub_filter))
+    coda = b"> /M (D:20261201100000+01'00') >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n"
+    file = pdf + testa + b"0" * spazio + coda
+    b = len(pdf) + len(testa) - 1                                      # posizione di "<"
+    c = b + 1 + spazio + 1                                             # subito dopo ">"
+    intervallo = b"%-10d %-10d %-10d" % (b, c, len(file) - c)
+    file = file.replace(b"********** ********** **********", intervallo, 1)
+    firma = firmatore(file[:b] + file[c:]).hex().upper().encode()
+    assert len(firma) <= spazio, "spazio per /Contents troppo piccolo"
+    return file[:b + 1] + firma + b"0" * (spazio - len(firma)) + file[c - 1:]
+
+
+def firmatore_cades(cert, key):
+    return lambda dati: p7s(dati, cert, key)
+
+
+def firmatore_marca(tsa, tsa_key, quando):
+    return lambda dati: token_marca(hashlib.sha256(dati).digest(), tsa, tsa_key, quando).dump()
 
 
 def asn1(cert):
@@ -276,6 +340,141 @@ class ElenchiFiduciari(unittest.TestCase):
         self.assertEqual(elenchi_fiduciari.indirizzi_lotl(xml), ["https://esempio.it/TSL-IT.xml"])
 
 
+class FormatiNuovi(unittest.TestCase):
+    """Voce 122: firme staccate .p7s, buste con marca separata .tsd/.m7m, PDF con la firma dentro (PAdES)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.ca, cls.ca_key = ente(dal=datetime(2019, 1, 1, tzinfo=UTC), al=ADESSO + timedelta(days=3650))
+        cls.ancore = [asn1(cls.ca)]
+        cls.cert, cls.key = titolare(cls.ca, cls.ca_key)
+        # certificato scaduto: valido solo con una marca temporale del suo periodo
+        cls.vecchio, cls.vk = titolare(cls.ca, cls.ca_key, dal=datetime(2020, 1, 1, tzinfo=UTC),
+                                       al=datetime(2021, 12, 31, tzinfo=UTC), cn="Luigi Verdi")
+        cls.tsa, cls.tsa_key = titolare(cls.ca, cls.ca_key, tsa=True, cn="Marca di Prova",
+                                        dal=datetime(2020, 1, 1, tzinfo=UTC), al=ADESSO + timedelta(days=3650))
+        cls.quando = datetime(2021, 6, 1, 10, 0, tzinfo=UTC)
+
+    def marca_su(self, dati):
+        return token_marca(hashlib.sha256(dati).digest(), self.tsa, self.tsa_key, self.quando)
+
+    def test_p7s_staccata(self):
+        firme = p7s(PDF, self.cert, self.key)
+        r = apri(firme, "contratto.pdf.p7s", ancore=self.ancore, documento=PDF)
+        self.assertEqual((r["formato"], r["esito"], r["contenuto"], r["nome_contenuto"]),
+                         ("p7s", "valida", PDF, "contratto.pdf"), r["firme"])
+        r = apri(firme, "contratto.pdf.p7s", ancore=self.ancore, documento=PDF.replace(b"Catalog", b"Catalgo"))
+        self.assertEqual(r["esito"], "non valida")
+        self.assertIn("modificato dopo la firma", r["riepilogo"])
+        with self.assertRaises(firma_digitale.FirmaErrore) as e:
+            apri(firme, "contratto.pdf.p7s", ancore=self.ancore)        # senza documento
+        self.assertIn("serve anche il documento", str(e.exception))
+        self.assertTrue(busta.e_firma_staccata("x.PDF.P7S"))
+        self.assertFalse(busta.e_busta_firmata(b"qualsiasi", "x.pdf.p7s"))
+
+    def test_tsd_marca_della_busta_vale_per_la_firma(self):
+        der = p7m(PDF, self.vecchio, self.vk)                         # scaduto, senza marca sua
+        self.assertEqual(apri(der, ancore=self.ancore)["esito"], "non valida")
+        tsd = busta_tsd(der, self.marca_su(der))
+        self.assertTrue(busta.e_busta_firmata(tsd) and firma_digitale.e_busta_firmata(tsd))
+        r = apri(tsd, "contratto.pdf.p7m.tsd", ancore=self.ancore)
+        self.assertEqual((r["formato"], r["contenuto"], r["nome_contenuto"]), ("tsd", PDF, "contratto.pdf"))
+        self.assertTrue(r["marche"][0]["valida"], r["marche"])
+        f = r["firme"][0]
+        self.assertTrue(f["marca_temporale"]["esterna"])
+        self.assertEqual(f["data_riferimento"][:10], "2021-06-01")
+        self.assertEqual(r["esito"], "valida", f["motivi"])
+        self.assertIn("Luigi Verdi", r["riepilogo"])
+        self.assertIn("01/06/2021", r["riepilogo"])
+        # marca che riguarda un altro documento: la marca non vale e la firma torna scaduta
+        falsa = busta_tsd(der, self.marca_su(b"altro"))
+        r = apri(falsa, "x.p7m.tsd", ancore=self.ancore)
+        self.assertFalse(r["marche"][0]["valida"])
+        self.assertEqual(r["esito"], "non valida")
+        # documento solo marcato, senza firme
+        r = apri(busta_tsd(PDF, self.marca_su(PDF), nome="relazione.pdf"), "relazione.pdf.tsd", ancore=self.ancore)
+        self.assertEqual((r["firme"], r["esito"], r["contenuto"]), ([], "valida", PDF))
+        self.assertIn("Marca temporale valida del 01/06/2021", r["riepilogo"])
+
+    def test_m7m(self):
+        der = p7m(PDF, self.vecchio, self.vk)
+        m7m = busta_m7m(der, self.marca_su(der))
+        self.assertTrue(busta.e_busta_firmata(m7m) and firma_digitale.e_busta_firmata(m7m))
+        r = apri(m7m, "contratto.pdf.m7m", ancore=self.ancore)
+        self.assertEqual((r["formato"], r["esito"], r["contenuto"], r["nome_contenuto"]),
+                         ("m7m", "valida", PDF, "contratto.pdf"), r)
+        self.assertEqual(r["firme"][0]["data_riferimento"][:10], "2021-06-01")
+        # un messaggio di posta qualunque con un .p7m allegato non è un .m7m
+        eml = m7m.split(b"--" + b"----=_Parte_0_prova" + b"\r\nContent-Type: application/timestamp")[0]
+        self.assertFalse(busta.e_busta_firmata(eml, "messaggio.eml"))
+        self.assertFalse(firma_digitale.e_busta_firmata(eml, "messaggio.eml"))
+        with self.assertRaises(firma_digitale.FirmaErrore):
+            apri(eml, "rotto.m7m", ancore=self.ancore)
+
+    def test_pdf_firmato_dentro(self):
+        pdf = aggiungi_firma_pdf(PDF_BASE, 5, firmatore_cades(self.cert, self.key))
+        self.assertTrue(busta.e_pdf_firmato(pdf) and firma_digitale.e_pdf_firmato(pdf))
+        self.assertFalse(busta.e_busta_firmata(pdf, "tavola.pdf"))
+        r = apri(pdf, "tavola.pdf", ancore=self.ancore)
+        self.assertEqual((r["formato"], r["esito"], r["contenuto"], r["nome_contenuto"]),
+                         ("pades", "valida", pdf, "tavola.pdf"), r["firme"])
+        self.assertTrue(r["firme"][0]["copre_tutto"])
+        # un byte cambiato dentro l'intervallo firmato
+        alterato = pdf.replace(b"/MediaBox [0 0 595 842]", b"/MediaBox [0 0 842 595]")
+        self.assertEqual(apri(alterato, "tavola.pdf", ancore=self.ancore)["esito"], "non valida")
+        # aggiunta non firmata dopo la firma (una nota): non può più essere "valida"
+        nota = pdf + b"\n6 0 obj\n<< /Type /Annot /Subtype /Text /Contents (aggiunta) >>\nendobj\n%%EOF\n"
+        r = apri(nota, "tavola.pdf", ancore=self.ancore)
+        self.assertEqual(r["esito"], "da verificare")
+        self.assertIn("modificato dopo l'ultima firma", r["riepilogo"])
+        # dati di verifica aggiunti dopo la firma (PAdES-LT): normali, l'esito resta
+        lt = pdf + b"\n6 0 obj\n<< /Type /Catalog /DSS 7 0 R >>\nendobj\n7 0 obj\n<< /Certs [] >>\nendobj\n%%EOF\n"
+        r = apri(lt, "tavola.pdf", ancore=self.ancore)
+        self.assertEqual(r["esito"], "valida")
+        self.assertIn("PAdES-LT", " ".join(r["firme"][0]["note"]))
+        # seconda firma in una revisione successiva: due firme, la prima con la nota della revisione
+        doppio = aggiungi_firma_pdf(pdf, 6, firmatore_cades(*titolare(self.ca, self.ca_key, cn="Anna Bianchi")))
+        r = apri(doppio, "tavola.pdf", ancore=self.ancore)
+        self.assertEqual([f["firmatario"] for f in r["firme"]], ["Mario Rossi", "Anna Bianchi"])
+        self.assertEqual(r["esito"], "valida")
+        self.assertIn("revisione successiva", " ".join(r["firme"][0]["note"]))
+        # un PDF qualunque non è firmato
+        self.assertFalse(apri(PDF_BASE, "x.pdf")["firmato"])
+        # /Contents che non è un CMS (vecchio adbe.x509.rsa_sha1): firma da verificare, il PDF resta leggibile
+        rsa = aggiungi_firma_pdf(PDF_BASE, 5, lambda dati: self.key.sign(dati, padding.PKCS1v15(), hashes.SHA1()),
+                                 b"/adbe.x509.rsa_sha1")
+        r = apri(rsa, "vecchio.pdf", ancore=self.ancore)
+        self.assertEqual((r["esito"], r["contenuto"]), ("da verificare", rsa))
+        self.assertIn("formato non gestito", r["riepilogo"])
+
+    def test_pdf_marca_del_documento(self):
+        pdf = aggiungi_firma_pdf(PDF_BASE, 5, firmatore_cades(self.vecchio, self.vk))
+        self.assertEqual(apri(pdf, "x.pdf", ancore=self.ancore)["esito"], "non valida")      # scaduto
+        marcato = aggiungi_firma_pdf(pdf, 6, firmatore_marca(self.tsa, self.tsa_key, self.quando), b"/ETSI.RFC3161")
+        r = apri(marcato, "x.pdf", ancore=self.ancore)
+        self.assertEqual(len(r["firme"]), 1)
+        self.assertTrue(r["marche"][0]["valida"], r["marche"])
+        self.assertTrue(r["firme"][0]["marca_temporale"]["esterna"])
+        self.assertEqual(r["esito"], "valida", r["firme"][0]["motivi"])
+
+    def test_senza_verifica_e_riga_di_comando(self):
+        r = apri(aggiungi_firma_pdf(PDF_BASE, 5, firmatore_cades(self.cert, self.key)), "x.pdf", verifica=False)
+        self.assertEqual((r["esito"], r["firme"][0]["firmatario"]), (None, "Mario Rossi"))
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            (tmp / "doc.pdf").write_bytes(PDF)
+            (tmp / "doc.pdf.p7s").write_bytes(p7s(PDF, self.cert, self.key))
+            r = subprocess.run([sys.executable, str(CARTELLA / "firma.py"), "apri", str(tmp / "doc.pdf.p7s"),
+                                "--documento", str(tmp / "doc.pdf"), "--senza-rete", "--senza-verifica"],
+                               capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            rapporto = json.loads(r.stdout.strip().splitlines()[-1])
+            self.assertEqual((rapporto["formato"], rapporto["nome_contenuto"]), ("p7s", "doc.pdf"))
+            r = subprocess.run([sys.executable, str(CARTELLA / "firma.py"), "apri", str(tmp / "doc.pdf.p7s"),
+                                "--senza-rete"], capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(r.returncode, 2)                          # .p7s senza documento: illeggibile
+
+
 def crea_fixture(cartella: Path) -> None:
     """File per i test Node e per le prove dal vivo dei programmi (ente di prova fuori dagli elenchi ufficiali)."""
     cartella.mkdir(parents=True, exist_ok=True)
@@ -286,6 +485,13 @@ def crea_fixture(cartella: Path) -> None:
     (cartella / "firmato.pdf.p7m").write_bytes(der)
     (cartella / "alterato.pdf.p7m").write_bytes(der.replace(b"/Catalog", b"/Catalgo"))
     (cartella / "documento.pdf").write_bytes(PDF)
+    # formati della voce 122: firma staccata, buste con marca separata, PDF firmato dentro (marca di adesso)
+    tsa, tsa_key = titolare(ca, ca_key, tsa=True, cn="Marca di Prova")
+    token = token_marca(hashlib.sha256(der).digest(), tsa, tsa_key, ADESSO - timedelta(minutes=1))
+    (cartella / "documento.pdf.p7s").write_bytes(p7s(PDF, cert, key))
+    (cartella / "firmato.pdf.p7m.tsd").write_bytes(busta_tsd(der, token))
+    (cartella / "firmato.pdf.m7m").write_bytes(busta_m7m(der, token))
+    (cartella / "pades.pdf").write_bytes(aggiungi_firma_pdf(PDF_BASE, 5, firmatore_cades(cert, key)))
 
 
 class RigaDiComandoEClient(unittest.TestCase):

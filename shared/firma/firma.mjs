@@ -5,6 +5,8 @@
 import mod from './firma.js';
 
 export const eBustaFirmata = mod.eBustaFirmata;
+export const ePdfFirmato = mod.ePdfFirmato;
+export const eFirmaStaccata = mod.eFirmaStaccata;
 export const apri = mod.apri;
 export const nomeSenzaP7m = mod.nomeSenzaP7m;
 export const pythonFirma = mod.pythonFirma;
