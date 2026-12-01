@@ -1,4 +1,4 @@
-<!-- "><(((º> sabusabu <º)))>< -->
+<!-- "><(((º> sabusabu <º)))><" -->
 # VFP Transfer — Guida per chi lo usa
 
 **VFP Transfer** porta i documenti dell'azienda dentro **Viewpoint For Projects** (VFP, l'archivio di
@@ -27,13 +27,14 @@ gialle.
 7. [Problemi frequenti e messaggi](07-problemi-frequenti.md)
 8. [Appendice per l'amministratore di sistema](08-amministratore-di-sistema.md)
 9. [Modelli Word (amministratori)](09-modelli-word.md)
+10. [Moduli: compilare una maschera da un documento](10-moduli.md)
 
 ## Chi vede cosa
 
 | Chi | Cosa vede |
 |---|---|
 | **Amministratore** | tutto, nelle tre aree (Documenti, Posta, Mezzi): trasferimenti, storico, smistamento AI, flusso posta, caselle, mezzi, modelli Word, attività utenti, impostazioni |
-| **Utente dell'area Documenti** | la Panoramica dei documenti, l'invio del report via email, Confronta documenti |
+| **Utente dell'area Documenti** | la Panoramica dei documenti, i Moduli, l'invio del report via email, Confronta documenti |
 | **Utente dell'area Posta** | la Panoramica della posta, il Flusso posta, l'invio del report, Confronta documenti |
 | **Utente dell'area Mezzi** | la pagina Mezzi e Confronta documenti |
 

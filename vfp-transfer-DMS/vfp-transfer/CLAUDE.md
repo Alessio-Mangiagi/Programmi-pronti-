@@ -61,7 +61,11 @@ Programma Python che trasferisce documenti da un altro DMS (esportato su disco) 
   Endpoint `/api/ai/analyze|status|start` in `vfp_gui.py`.
 - Claude: `claude_json.py` (URL fisso, uscita JSON con `output_config.format`, `fallbacks: "default"` sui modelli che
   lo accettano, errori su refusal/max_tokens). MAI `tool_choice` forzato: su claude-opus-5-5 da' 400.
-- Moduli autocompilati: `moduli.py` (solo logica + CLI, pagina e API ancora da fare). Definizioni in `moduli/*.json`
+- Moduli autocompilati: `moduli.py` (logica + CLI) + pagina Moduli (`ui/js/moduli.js`, rotte `/api/moduli/...` con
+  ruolo `area:documenti` in `vfp_gui`, 01/12/2026): `/api/moduli/carica` legge il file a blocchi prima del limite JSON
+  (`_moduli_carica`, temporanea in `MODULI_ARCHIVIO/.caricamenti` sempre cancellata), `/api/moduli/da-posta` accetta solo
+  un riferimento `email/nome` ritrovato in `allegati_posta` (mai un percorso), `/api/moduli/file` dà PDF o documento.
+  Test `tests/test_moduli_pagina.py`. Definizioni in `moduli/*.json`
   (`valida_modulo`, tipi in `TIPI`), lettura locale (`testo_documento`: pypdf, DOCX via zipfile, TXT) + regole
   (`compila_locale`: regex del campo, etichette `cerca`), poi Claude solo sui campi mancanti secondo `MODULI_AI`
   (no/conferma/auto, in `OTP_KEYS` perche' decide se il contenuto esce verso Anthropic). Ogni valore passa da
@@ -152,7 +156,8 @@ Programma Python che trasferisce documenti da un altro DMS (esportato su disco) 
 - Logica, GUI e posta provate solo con client VFP e caselle finti (mai contro VFP/Microsoft 365 reali).
 - Da verificare alla prima prova reale: formato delle risposte delle liste (gestito in `_items`),
   dettagli dello scambio token, disponibilita' dello scope `offline_access`.
-- Moduli: in attesa delle maschere vere dall'utente; da fare pagina "Moduli" + API in `vfp_gui.py`.
+- Moduli: pagina e API fatte (01/12/2026) sui moduli di esempio; in attesa delle maschere vere dall'utente (basta
+  aggiungere i file JSON in `moduli/`). Origini cartella e DMS non ancora nella pagina (ci sono in `moduli.py`).
 - Mezzi: format veri in `Programmi-pronti-\Contratti\Modelli Word\Mezzi\FORMAT CONTRATTUALI\<commessa>\` (fuori da
   git, = `MODELLI_SORGENTE` nel `.env` di sviluppo), 293 .doc + 8 .docx. Sostituzioni verificate sul nolo a freddo
   101-003 (16 aree su 21 dai dati); nolo a caldo e righe INPS/INAIL a puntini da provare/compilare a mano.

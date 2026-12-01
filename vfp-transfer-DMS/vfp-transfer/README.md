@@ -454,11 +454,15 @@ Per provare senza toccare il DMS vero: SeedDMS portabile su questo PC (`avvia_se
 utente `admin`). `python strumenti_prova\popola_seeddms.py` lo riempie con due commesse finte (cartelle, revisioni,
 nomi con caratteri speciali, un file da 12 MB); scrive nel DMS e per questo funziona solo verso 127.0.0.1.
 
-## Moduli autocompilati (in costruzione)
+## Moduli autocompilati
 
 Da un documento che non è una lettera (DDT, verbale, certificato, fattura...) il programma compila una maschera, la
-fa rivedere all'utente e salva il **PDF del modulo compilato**. Per ora c'è la logica, con una prova da riga di comando;
-la pagina arriverà insieme ai moduli veri.
+fa rivedere all'utente e salva il **PDF del modulo compilato**. Pagina **Moduli** (area Documenti, guida cap. 10):
+documento caricato dal browser o allegato della posta automatica, bozza, conferma con il PDF. Rotte
+`/api/moduli`, `/api/moduli/record`, `/api/moduli/posta`, `/api/moduli/carica` (corpo = il file), `/api/moduli/da-posta`
+(allegato per riferimento, mai per percorso), `/api/moduli/salva`, `/api/moduli/file` (ruolo `area:documenti`).
+Le maschere vere si aggiungono come file `moduli/<id>.json`: la pagina le elenca da sola. Prova anche da riga di
+comando:
 ```
 python moduli.py --modulo esempio_ddt --file D:\documenti\ddt.pdf          (solo lettura sul PC)
 python moduli.py --modulo esempio_ddt --file D:\documenti\ddt.pdf --ai     (completa con Claude i campi mancanti)
