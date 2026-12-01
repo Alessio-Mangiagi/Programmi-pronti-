@@ -1,3 +1,4 @@
+// "><(((º> sabusabu <º)))><"
 // render.js — costruisce il report a pagine (diff testuale) dal job completato.
 // Struttura dati dal server (per pagina): { status, ops[], boxes[], page_a/b,
 // source_a/b, only_in }. Ogni `op` è una riga del diff con type:
@@ -101,16 +102,35 @@ function renderRiepilogo(job) {
   }));
 }
 
-// Firma digitale dei documenti .p7m (server.py, apri_busta): job.firma_a / job.firma_b = {esito, riepilogo,
-// firme[{firmatario, codice_fiscale, ente, tipo, esito, motivi, data_firma, marca_temporale}]} oppure null se il
-// documento non è firmato; job.firma_nota = confronto fra le due firme. Colore dall'esito: verde valida, rosso
-// non valida, giallo da verificare, grigio non firmato. Il riquadro compare solo se almeno uno è firmato.
+// Firma digitale dei documenti firmati (server.py, apri_busta): buste .p7m, .tsd e .m7m (marca temporale
+// accanto) e PDF firmati dentro (PAdES). job.firma_a / job.firma_b = {esito, riepilogo, formato, documento,
+// avviso, marche[{data, esito, ente, motivo}], firme[{firmatario, codice_fiscale, ente, tipo, esito, motivi, note,
+// data_firma, marca_temporale, marca_esterna}]} oppure null se il documento non è firmato; job.firma_nota =
+// confronto fra le due firme. Colore dall'esito: verde valida, rosso non valida, giallo da verificare, grigio non
+// firmato. Il riquadro compare solo se almeno uno è firmato. I confronti nello storico di prima della voce 122
+// non hanno formato, marche, note e avviso: tutto qui li tratta come facoltativi.
 const ESITO_FIRMA = {
   'valida': ['valida', 'Firma valida'],
   'non valida': ['non-valida', 'Firma NON valida'],
   'da verificare': ['da-verificare', 'Firma da verificare'],
 };
+// Documento solo marcato (busta .tsd/.m7m o PDF con la sola marca del documento, senza firme): il badge parla
+// di marca, non di firma, perché nessuno ha firmato.
+const ESITO_MARCA = {
+  'valida': ['valida', 'Marca temporale valida'],
+  'non valida': ['non-valida', 'Marca temporale NON valida'],
+  'da verificare': ['da-verificare', 'Marca temporale da verificare'],
+};
+// Come è firmato il documento, sotto il nome: stesse etichette di _FORMATI_FIRMA in server.py (il .p7m è il caso
+// di sempre e non si scrive).
+const FORMATI_FIRMA = {
+  'tsd': 'busta .tsd con marca temporale',
+  'm7m': 'busta .m7m con marca temporale',
+  'pades': 'firma dentro il PDF',
+};
 const dataIt = s => (s ? new Date(s).toLocaleDateString('it-IT') : '');
+const elenco = (voci, cls) => ((voci || []).length
+  ? '<ul class="' + cls + '">' + voci.map(m => '<li>' + esc(m) + '</li>').join('') + '</ul>' : '');
 
 function cardFirma(lato, nome, f) {
   if (!f) {
@@ -118,20 +138,35 @@ function cardFirma(lato, nome, f) {
            '<span class="firma-badge nessuna">Non firmato</span></div>' +
            '<p class="firma-nome">' + esc(nome || '') + '</p></div>';
   }
-  const [cls, testo] = ESITO_FIRMA[f.esito] || ['da-verificare', 'Firma non verificata'];
+  const soloMarca = !(f.firme || []).length && (f.marche || []).length > 0;
+  const [cls, testo] = (soloMarca ? ESITO_MARCA : ESITO_FIRMA)[f.esito]
+    || ['da-verificare', soloMarca ? 'Marca temporale non verificata' : 'Firma non verificata'];
+  // marca esterna = della busta .tsd/.m7m o del documento PDF: vale anche per le firme dentro (come in Dike)
+  const esterna = f.formato === 'pades' ? ' (del PDF)' : ' (della busta)';
   const firmatari = (f.firme || []).map(x =>
     '<li><b>' + esc(x.firmatario || '?') + '</b>' +
       (x.codice_fiscale ? ' · ' + esc(x.codice_fiscale) : '') +
       (x.ente ? ' · ' + esc(x.ente) : '') +
       (x.tipo ? ' · ' + esc(x.tipo) : '') +
-      (x.marca_temporale ? ' · marca temporale del ' + dataIt(x.marca_temporale)
+      (x.marca_temporale ? ' · marca temporale' + (x.marca_esterna ? esterna : '') + ' del ' + dataIt(x.marca_temporale)
                          : x.data_firma ? ' · firmato il ' + dataIt(x.data_firma) + ' (data dichiarata)' : '') +
-      ((x.motivi || []).length ? '<ul class="firma-motivi">' + x.motivi.map(m => '<li>' + esc(m) + '</li>').join('') + '</ul>' : '') +
+      elenco(x.motivi, 'firma-motivi') +
+      elenco(x.note, 'firma-motivi firma-note') +      // note: informazioni, non cambiano l'esito
     '</li>').join('');
+  // marche esterne: una riga ciascuna, col perché se è stata verificata e non è valida (una marca non verificata,
+  // nella versione autonoma, dice già "non verificata" nella riga stessa)
+  const marche = (f.marche || []).map(m =>
+    '<li><b>Marca temporale</b>' + (m.data ? ' del ' + dataIt(m.data) : '') +
+      (m.ente ? ' · ' + esc(m.ente) : '') + ' · ' + esc(m.esito || 'non verificata') +
+      (m.motivo && m.esito && m.esito !== 'valida' ? elenco([m.motivo], 'firma-motivi') : '') +
+    '</li>').join('');
+  const formato = FORMATI_FIRMA[f.formato] ? ' · ' + FORMATI_FIRMA[f.formato] : '';
   return '<div class="firma-card ' + cls + '"><div class="firma-head"><span class="firma-lato">' + lato + '</span>' +
          '<span class="firma-badge ' + cls + '">' + testo + '</span></div>' +
-         '<p class="firma-nome">' + esc(nome || '') + (f.documento ? ' → ' + esc(f.documento) : '') + '</p>' +
-         '<ul class="firma-firmatari">' + firmatari + '</ul></div>';
+         '<p class="firma-nome">' + esc(nome || '') + (f.documento ? ' → ' + esc(f.documento) : '') + esc(formato) + '</p>' +
+         // avviso: PDF firmato dentro la cui firma il motore non ha potuto leggere (il confronto si è fatto lo stesso)
+         (f.avviso ? '<p class="firma-nota">' + esc(f.avviso) + '</p>' : '') +
+         '<ul class="firma-firmatari">' + firmatari + marche + '</ul></div>';
 }
 
 function renderFirme(job) {
@@ -170,7 +205,6 @@ export function render(job) {
     const [badge, label] = BADGE[p.status] || BADGE.diff;
     const lines = p.ops.map((op, o) => opHtml(op, r, o, numeri.has(r + ':' + o))).join('');
 
-    // "><(((º> sabusabu <º)))><"
     card.innerHTML =
       '<div class="core">' +
         '<div class="page-head">' +

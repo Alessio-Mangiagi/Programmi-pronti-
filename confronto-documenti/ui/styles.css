@@ -336,7 +336,7 @@ select:focus { border-color: var(--navy); box-shadow: 0 0 0 3px rgba(16,64,112,.
 
 /* Riepilogo numeri e date cambiati */
 .res-names { font-weight: 600; color: var(--ink-2); }
-/* ---------- firma digitale (.p7m): riquadro A/B sopra il riepilogo (render.js, renderFirme) ---------- */
+/* ---------- firma digitale (.p7m, .tsd, .m7m, PDF firmati dentro): riquadro A/B sopra il riepilogo (render.js, renderFirme) ---------- */
 .firme { padding: 1rem 1.2rem; margin-bottom: 1rem; }
 .firme h3 { font-weight: 700; font-size: .95rem; color: var(--navy); margin-bottom: .5rem; }
 .firma-nota { font-size: .85rem; color: var(--ink-2); margin-bottom: .6rem; }
@@ -356,6 +356,8 @@ select:focus { border-color: var(--navy); box-shadow: 0 0 0 3px rgba(16,64,112,.
 .firma-nome { font-size: .8rem; color: var(--dim); word-break: break-word; margin-bottom: .3rem; }
 .firma-firmatari { list-style: none; display: grid; gap: .3rem; font-size: .82rem; color: var(--ink); }
 .firma-motivi { list-style: disc; margin: .2rem 0 0 1.1rem; color: var(--ink-2); font-size: .78rem; }
+/* note = informazioni che non cambiano l'esito (PDF firmato di nuovo dopo, dati per la verifica nel tempo): più tenui dei motivi */
+.firma-note { list-style: circle; color: var(--dim); }
 
 .riepilogo { padding: 1rem 1.2rem; margin-bottom: 1rem; }
 .riepilogo h3 { font-weight: 700; font-size: .95rem; color: var(--navy); margin-bottom: .6rem; display: flex; align-items: center; gap: .5rem; }

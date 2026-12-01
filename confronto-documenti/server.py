@@ -1,3 +1,4 @@
+# "><(((º> sabusabu <º)))><"
 # -*- coding: utf-8 -*-
 """
 Web app (Flask) per il confronto di documenti (PDF, immagini, Word, testo).
@@ -18,10 +19,13 @@ OCR: testo embedded quando c'è, altrimenti Tesseract o PaddleOCR (scelta via
 campo 'model'), con preprocessing scansioni e confronto tollerante al rumore
 OCR. I modelli vision via Ollama restano solo nella CLI di confronta_pdf.py.
 
-PDF firmati digitalmente (.p7m, CAdES): il worker apre la busta col motore comune
-shared/firma (apri_busta), confronta il documento contenuto e mette nel job
-firma_a / firma_b (esito, riepilogo, firmatari) e firma_nota (confronto fra le
-firme). Una firma non valida si segnala, non blocca il confronto.
+Documenti firmati digitalmente: buste .p7m (CAdES), .tsd e .m7m (con la marca
+temporale accanto) e PDF firmati dentro (PAdES). Il worker apre la busta col motore
+comune shared/firma (apri_busta), confronta il documento contenuto (per i PDF
+firmati dentro, il PDF stesso) e mette nel job firma_a / firma_b (esito, riepilogo,
+firmatari, marche) e firma_nota (confronto fra le firme). Una firma non valida si
+segnala, non blocca il confronto. Le firme staccate .p7s si rifiutano (serve il
+documento a parte, e il confronto prende un file per lato).
 
 Confronti contemporanei limitati (CONFRONTO_MAX_PARALLELI, default 2): l'OCR
 usa già tutti i core, oltre si va in coda invece di rallentare tutti.
@@ -97,10 +101,11 @@ except ImportError:
 if cosedil_sso is not None:
     cosedil_sso.init(app, app_id="confronta", percorsi_liberi=PERCORSI_SUITE if suite_link else ())
 
-# PDF firmati digitalmente (.p7m, CAdES): li apre e ne verifica la firma il motore comune della suite
-# (shared/firma, README lì e CONTRATTI.md §10). busta.py è solo libreria standard: le librerie di verifica stanno
-# nell'ambiente shared/firma/.venv, che busta.apri richiama come processo separato. Senza il modulo (Docker fuori
-# dalla suite, exe senza la cartella accanto) i .p7m danno un messaggio chiaro, il resto del confronto funziona.
+# Documenti firmati digitalmente (.p7m, .tsd, .m7m, PDF firmati dentro): li apre e ne verifica la firma il motore
+# comune della suite (shared/firma, README lì e CONTRATTI.md §10). busta.py è solo libreria standard: le librerie
+# di verifica stanno nell'ambiente shared/firma/.venv, che busta.apri richiama come processo separato. Senza il
+# modulo (Docker fuori dalla suite, exe senza la cartella accanto) le buste danno un messaggio chiaro e i PDF
+# firmati dentro si confrontano come PDF qualunque; il resto del confronto funziona.
 # Nell'exe PyInstaller busta.py NON sta nel bundle (ConfrontaPDF.spec non lo include, apposta): si importa dal
 # disco, da FIRMA_DIR o da <cartella dell'exe>\shared\firma, dove lo copia shared\firma\copia-motore.bat. Così
 # busta.py trova accanto a sé firma.py e il .venv del motore, che dentro l'exe non potrebbero stare.
@@ -265,10 +270,17 @@ _STATI_REVISIONE = {"vista": "vista", "ok": "accettata", "dubbio": "da chiarire"
 
 ALLOWED_EXTS = {".pdf", ".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp",
                 ".webp", ".gif", ".docx", ".txt", ".md", ".csv"}
-# Busta firmata: "contratto.pdf.p7m". Si accetta se dentro c'è un formato di ALLOWED_EXTS (o se il nome non lo
-# dice: lo stabilisce il motore dal contenuto, dopo l'apertura).
-EXT_FIRMATA = ".p7m"
-# Testa del file letta per riconoscere una busta anche senza estensione .p7m (DER o base64, vedi busta.py).
+# Buste firmate col documento dentro: "contratto.pdf.p7m" (CAdES), "contratto.pdf.p7m.tsd" (RFC 5544: il .p7m, o
+# il documento solo marcato, con la marca temporale accanto), "contratto.pdf.m7m" (messaggio MIME di Dike/ArubaSign
+# col .p7m e la marca). Si accettano se dentro c'è un formato di ALLOWED_EXTS (o se il nome non lo dice: lo
+# stabilisce il motore dal contenuto, dopo l'apertura). Stesso elenco di ESTENSIONI_BUSTA in shared/firma/busta.py.
+EXT_BUSTE = (".p7m", ".tsd", ".m7m")
+# Firma staccata: nel .p7s ci sono solo le firme, il documento firmato è un altro file. Il confronto prende UN file
+# per lato e non ha dove mettere il secondo: si rifiuta subito dicendo cosa caricare al suo posto (stesso testo in
+# ui/js/dropzones.js, che lo dice già quando si trascina il file).
+EXT_STACCATA = ".p7s"
+MSG_STACCATA = "Firma staccata .p7s: serve anche il documento firmato. Caricare la busta .p7m oppure il PDF"
+# Testa del file letta per riconoscere una busta anche senza estensione (DER, base64, MIME: vedi busta.py) e un PDF.
 TESTA_BUSTA = 64 * 1024
 
 # Codici lingua Tesseract validi: token minuscoli (es. ita, eng, chi_sim) uniti
@@ -471,20 +483,39 @@ def _posizioni(ops: list[dict], n_a: int, n_b: int):
 
 
 # --------------------------------------------------------------------------
-# PDF firmati digitalmente (.p7m)
+# Documenti firmati digitalmente: buste .p7m / .tsd / .m7m e PDF firmati dentro (PAdES)
 # --------------------------------------------------------------------------
 
-def _senza_p7m(nome: str) -> str:
-    """"offerta.pdf.p7m.p7m" → "offerta.pdf" (buste annidate)."""
+def _e_busta_per_nome(nome: str) -> bool:
+    """Vero se il nome finisce con l'estensione di una busta col documento dentro (.p7m, .tsd, .m7m)."""
+    return (nome or "").lower().rstrip().endswith(EXT_BUSTE)
+
+
+def _e_firma_staccata(nome: str) -> bool:
+    """Vero per un .p7s (solo firme, senza il documento): il confronto lo rifiuta con MSG_STACCATA."""
+    return (nome or "").lower().rstrip().endswith(EXT_STACCATA)
+
+
+def _senza_busta(nome: str) -> str:
+    """"offerta.pdf.p7m.p7m" → "offerta.pdf", "offerta.pdf.p7m.tsd" → "offerta.pdf" (buste annidate o marcate)."""
     base = Path(nome or "").name
-    while base.lower().endswith(EXT_FIRMATA):
-        base = base[:-len(EXT_FIRMATA)]
+    while _e_busta_per_nome(base):
+        base = base.rstrip()[:-4]           # .p7m, .tsd e .m7m sono tutte di 4 caratteri
     return base
+
+
+# Come si chiama, nei report, il modo in cui il documento è firmato. Il .p7m è il caso di sempre e resta senza
+# etichetta (le righe dei report sono quelle di prima); gli altri si nominano perché chi legge sappia cosa ha
+# davanti (la marca della .tsd/.m7m vale anche per le firme dentro, la firma PAdES sta nel PDF stesso).
+# Stesse etichette in ui/js/render.js (FORMATI_FIRMA), per la scheda in pagina.
+_FORMATI_FIRMA = {"tsd": "busta .tsd con marca temporale", "m7m": "busta .m7m con marca temporale",
+                  "pades": "firma dentro il PDF"}
 
 
 def _riassunto_firma(rapporto: dict) -> dict:
     """Il rapporto del motore ridotto a quello che serve a pagina, report e storico (niente dati superflui):
-    esito della busta, riga di riepilogo e, per ogni firmatario, chi è, ente, tipo, esito, motivi e date."""
+    esito della busta, riga di riepilogo, formato (p7m/tsd/m7m/pades), marche esterne (della busta .tsd/.m7m o del
+    documento PDF) e, per ogni firmatario, chi è, ente, tipo, esito, motivi, note e date."""
     firme = []
     for f in rapporto.get("firme") or []:
         marca = f.get("marca_temporale") or {}
@@ -492,42 +523,76 @@ def _riassunto_firma(rapporto: dict) -> dict:
             "firmatario": f.get("firmatario"), "codice_fiscale": f.get("codice_fiscale"),
             "organizzazione": f.get("organizzazione"), "ente": f.get("ente_certificatore"),
             "tipo": f.get("tipo"), "esito": f.get("esito"), "motivi": f.get("motivi") or [],
+            # note = informazioni che non cambiano l'esito (PDF firmato di nuovo dopo, dati per la verifica nel
+            # tempo aggiunti dopo la firma); i motivi invece spiegano perché l'esito non è "valida"
+            "note": f.get("note") or [],
             "data_firma": f.get("data_firma_dichiarata"),
             "marca_temporale": marca.get("data") if marca.get("valida") else None,
+            # la marca non è della firma ma della busta .tsd/.m7m o del documento PDF: vale anche per questa firma
+            "marca_esterna": bool(marca.get("valida") and marca.get("esterna")),
             "certificato_valido_al": f.get("certificato_valido_al"),
         })
+    marche = [{"data": m.get("data"), "esito": m.get("esito"), "ente": m.get("ente"), "motivo": m.get("motivo")}
+              for m in rapporto.get("marche") or []]
+    formato = rapporto.get("formato") or "p7m"      # motore di prima della voce 122: solo .p7m
     elenchi = rapporto.get("elenchi") or {}
     return {"esito": rapporto.get("esito"), "riepilogo": rapporto.get("riepilogo") or "",
-            "livelli": rapporto.get("livelli") or 1, "documento": rapporto.get("nome_contenuto"),
-            "firme": firme, "elenchi_del": elenchi.get("aggiornati_il")}
+            "livelli": rapporto.get("livelli") or 1, "formato": formato,
+            # per un PDF firmato dentro il documento confrontato è il file stesso: niente "→ contenuto" in pagina
+            "documento": None if formato == "pades" else rapporto.get("nome_contenuto"),
+            "firme": firme, "marche": marche, "elenchi_del": elenchi.get("aggiornati_il"), "avviso": None}
 
 
-def apri_busta(path: Path, nome: str) -> tuple[Path, dict | None]:
-    """Se il file caricato è una busta .p7m ne estrae il documento (accanto, nella stessa cartella temporanea) e
-    rende (percorso del documento, riassunto della firma); un file non firmato torna com'è con None.
+def apri_busta(path: Path, nome: str, avvisa=None) -> tuple[Path, dict | None]:
+    """Se il file caricato è una busta (.p7m, .tsd, .m7m) ne estrae il documento (accanto, nella stessa cartella
+    temporanea) e rende (percorso del documento, riassunto della firma); un PDF firmato dentro (PAdES) torna com'è
+    col riassunto; un file non firmato torna com'è con None. `avvisa(messaggio)`, facoltativo: per dire nel job
+    che si sta verificando la firma (qualche secondo, di più se gli enti per la revoca rispondono piano).
 
     Una firma non valida NON blocca: il confronto si fa e la firma si segnala. Bloccano solo le buste che non si
-    possono aprire (DocumentError con un messaggio per l'utente): motore non installato, .p7m rotto o con la
-    firma staccata, contenuto in un formato che il confronto non legge. Se la sola verifica non riesce (rete,
-    processo che non risponde) il documento si estrae senza verifica e la firma resta "da verificare"."""
+    possono aprire (DocumentError con un messaggio per l'utente): motore non installato, busta rotta o con la
+    firma staccata, contenuto in un formato che il confronto non legge, .p7s senza il documento. Se la sola
+    verifica non riesce (rete, processo che non risponde) il documento si estrae senza verifica e la firma resta
+    "da verificare". Per i PDF firmati dentro non blocca mai niente: il PDF si legge comunque (_firma_del_pdf)."""
+    if _e_firma_staccata(nome):
+        # di solito lo ferma già /api/compare (e la pagina, al trascinamento): qui per chi arriva al worker da altre vie
+        raise DocumentError(f"«{nome}» — {MSG_STACCATA}.")
     with open(path, "rb") as fh:
         testa = fh.read(TESTA_BUSTA)
     if firma_busta is None:
-        if nome.lower().endswith(EXT_FIRMATA):
+        if _e_busta_per_nome(nome):
             # busta.py non importato: exe senza la cartella shared\firma accanto, o Docker fuori dalla suite
-            raise DocumentError(f"«{nome}» è firmato digitalmente (.p7m) ma questa installazione non ha il "
-                                "componente della firma digitale: copiare la cartella shared\\firma della suite "
-                                "accanto al programma (o indicarla con FIRMA_DIR) e riavviarlo.")
-        return path, None
-    if not firma_busta.e_busta_firmata(testa, nome):
-        return path, None
+            raise DocumentError(f"«{nome}» è firmato digitalmente ({Path(nome.rstrip()).suffix.lower()}) ma questa "
+                                "installazione non ha il componente della firma digitale: copiare la cartella "
+                                "shared\\firma della suite accanto al programma (o indicarla con FIRMA_DIR) e "
+                                "riavviarlo.")
+        return path, None                   # anche un PDF firmato dentro: senza motore è un PDF qualunque
+    if firma_busta.e_busta_firmata(testa, nome):
+        return _apri_busta_col_documento(path, nome, avvisa)
+    # PDF firmato dentro: la firma (/ByteRange) può stare ovunque nel file, di solito in fondo, quindi la testa non
+    # basta e si legge tutto, ma solo per i PDF. getattr: un motore di prima della voce 122 (FIRMA_DIR verso
+    # un'installazione vecchia) non ha e_pdf_firmato, e allora i PDF restano PDF qualunque come prima.
+    e_pdf_firmato = getattr(firma_busta, "e_pdf_firmato", None)
+    if e_pdf_firmato is not None and b"%PDF-" in testa[:1024]:
+        dati = path.read_bytes()
+        if e_pdf_firmato(dati):
+            return path, _firma_del_pdf(dati, nome, avvisa)
+    return path, None
+
+
+def _apri_busta_col_documento(path: Path, nome: str, avvisa) -> tuple[Path, dict]:
+    """Busta .p7m / .tsd / .m7m: estrae il documento accanto al file caricato e ne verifica la firma."""
+    if avvisa:
+        avvisa(f"Verifica della firma digitale di «{nome}»...")
+    # per i messaggi: l'estensione vera, o .p7m se la busta è stata riconosciuta dal contenuto
+    tipo = Path(nome.rstrip()).suffix.lower() if _e_busta_per_nome(nome) else ".p7m"
     dati = path.read_bytes()
     try:
         contenuto, nome_doc, rapporto = firma_busta.apri(dati, nome)
     except firma_busta.FirmaNonInstallata as exc:
         # il messaggio del client dice già cosa fare: "in installazione, riprovare fra qualche minuto" (la prima
         # busta avvia da sola installa.bat in disparte) oppure quale installa.bat lanciare a mano
-        raise DocumentError(f"«{nome}» è firmato digitalmente (.p7m) ma il componente della firma digitale non è "
+        raise DocumentError(f"«{nome}» è firmato digitalmente ({tipo}) ma il componente della firma digitale non è "
                             f"pronto. {exc}") from None
     except firma_busta.BustaIllegibile as exc:
         raise DocumentError(f"«{nome}»: {exc}") from None
@@ -549,6 +614,41 @@ def apri_busta(path: Path, nome: str) -> tuple[Path, dict | None]:
     return estratto, _riassunto_firma(rapporto)
 
 
+def _firma_del_pdf(dati: bytes, nome: str, avvisa) -> dict | None:
+    """Riassunto della firma di un PDF firmato dentro (PAdES), None se il motore dice che non è firmato.
+
+    Il PDF si confronta comunque, così com'è: qui un errore del motore non blocca mai il confronto (al contrario
+    delle buste, dove senza motore il documento non si potrebbe nemmeno estrarre). Verifica non riuscita (rete,
+    tempo scaduto): si rilegge senza verifica per avere almeno i firmatari, "da verificare". Motore non pronto,
+    PDF che il motore non legge o altro errore: la scheda dice solo che il PDF è firmato e perché la firma non è
+    stata letta (_firma_non_letta), senza firmatari."""
+    if avvisa:
+        avvisa(f"Verifica della firma digitale di «{nome}»...")
+    try:
+        _, _, rapporto = firma_busta.apri(dati, nome)
+    except (firma_busta.FirmaNonInstallata, firma_busta.BustaIllegibile) as exc:
+        return _firma_non_letta(exc)
+    except Exception as exc:                         # noqa: BLE001 - verifica fallita (rete, tempo scaduto)
+        try:
+            _, _, rapporto = firma_busta.apri(dati, nome, verifica=False)
+        except Exception:                            # noqa: BLE001 - nemmeno la lettura: si confronta senza
+            return _firma_non_letta(exc)
+        rapporto["esito"] = "da verificare"
+        rapporto["riepilogo"] = f"Firma non verificata ({str(exc)[:120]}): " + (rapporto.get("riepilogo") or "")
+    if not rapporto.get("firmato"):
+        return None                                  # /ByteRange c'era ma nessuna firma leggibile: PDF qualunque
+    return _riassunto_firma(rapporto)
+
+
+def _firma_non_letta(exc: Exception) -> dict:
+    """Riassunto di un PDF firmato dentro la cui firma il motore non ha potuto leggere: niente firmatari, esito
+    None ("Firma non verificata" in pagina), il motivo in `avviso` (scheda in pagina) e nel riepilogo (report)."""
+    motivo = str(exc)[:300] or exc.__class__.__name__
+    return {"esito": None, "riepilogo": f"PDF firmato digitalmente, firma non verificata: {motivo}",
+            "livelli": 1, "formato": "pades", "documento": None, "firme": [], "marche": [], "elenchi_del": None,
+            "avviso": f"Firma non letta: {motivo}"}
+
+
 def _chi_firma(firma: dict) -> set[str]:
     """Firmatari di una busta, per riconoscerli fra A e B: codice fiscale se c'è, altrimenti il nome."""
     return {(f.get("codice_fiscale") or f.get("firmatario") or "?").upper() for f in firma.get("firme") or []}
@@ -563,7 +663,11 @@ def nota_firme(firma_a: dict | None, firma_b: dict | None) -> str | None:
     if firma_b and not firma_a:
         return f"Solo B è firmato digitalmente (firma {firma_b['esito'] or 'non verificata'}); A non è firmato."
     nomi = lambda f: ", ".join(x.get("firmatario") or "?" for x in f["firme"]) or "?"   # noqa: E731
-    if _chi_firma(firma_a) == _chi_firma(firma_b):
+    if not (firma_a.get("firme") and firma_b.get("firme")):
+        # uno dei due senza firmatari letti (PDF firmato dentro che il motore non ha potuto leggere, busta senza
+        # firmatari): due insiemi vuoti non vogliono dire "stessi firmatari"
+        frase = "A e B firmati digitalmente (firmatari non confrontabili: di uno dei due non sono stati letti)"
+    elif _chi_firma(firma_a) == _chi_firma(firma_b):
         frase = f"A e B firmati digitalmente dagli stessi firmatari ({nomi(firma_a)})"
     else:
         frase = f"Firmatari diversi: A da {nomi(firma_a)}, B da {nomi(firma_b)}"
@@ -578,7 +682,10 @@ def _righe_firme(job: dict) -> list[str]:
     for lato in ("a", "b"):
         f = job.get(f"firma_{lato}")
         if f:
-            righe.append(f"Firma digitale {lato.upper()}: {f.get('riepilogo') or f.get('esito') or ''}")
+            # "Firma digitale A (firma dentro il PDF): …": il formato solo se non è il solito .p7m (vedi _FORMATI_FIRMA)
+            etichetta = _FORMATI_FIRMA.get(f.get("formato"))
+            formato = f" ({etichetta})" if etichetta else ""
+            righe.append(f"Firma digitale {lato.upper()}{formato}: {f.get('riepilogo') or f.get('esito') or ''}")
     if job.get("firma_nota"):
         righe.append(job["firma_nota"])
     return righe
@@ -610,19 +717,20 @@ def run_compare(job_id: str, path1: Path, path2: Path, name1: str, name2: str,
     allineamento pagine -> diff per riga/parola -> salva i risultati nel job.
     """
     doc1 = doc2 = None
-    estratti: list[Path] = []          # documenti tirati fuori dalle buste .p7m: da cancellare a fine job
+    estratti: list[Path] = []          # documenti tirati fuori dalle buste .p7m/.tsd/.m7m: da cancellare a fine job
     try:
         ignore = compile_ignore(ignore_raw)
 
         update_job(job_id, status="rendering", message="Apertura documenti...")
         try:
-            # Buste firmate (.p7m): prima si apre la busta e si verifica la firma, poi si confronta il
-            # documento contenuto come qualunque altro. firma_a/firma_b restano nel job (e nello storico).
+            # Documenti firmati (buste .p7m/.tsd/.m7m, PDF firmati dentro): prima si apre la busta e si verifica
+            # la firma, poi si confronta il documento contenuto come qualunque altro. firma_a/firma_b restano nel
+            # job (e nello storico). Il messaggio "Verifica della firma..." lo mette apri_busta solo se il file è
+            # davvero firmato: un PDF firmato dentro non lo si riconosce dal nome.
             firme, documenti = {}, {"a": path1, "b": path2}
             for lato, nome in (("a", name1), ("b", name2)):
-                if nome.lower().endswith(EXT_FIRMATA):
-                    update_job(job_id, message=f"Verifica della firma digitale di «{nome}»...")
-                nuovo, firme[lato] = apri_busta(documenti[lato], nome)
+                nuovo, firme[lato] = apri_busta(documenti[lato], nome,
+                                                avvisa=lambda m: update_job(job_id, message=m))
                 if nuovo != documenti[lato]:
                     estratti.append(nuovo)
                     documenti[lato] = nuovo
@@ -662,7 +770,6 @@ def run_compare(job_id: str, path1: Path, path2: Path, name1: str, name2: str,
         texts2, src2 = collect_texts(doc2, model, **common)
 
         update_job(job_id, message="Allineamento pagine e calcolo differenze...")
-        # "><(((º> sabusabu <º)))><"
         pairs = align_pages(texts1, texts2, tolerant=tolerant)
 
         # righe di ogni pagina dopo i filtri "ignora" dell'utente
@@ -888,7 +995,7 @@ def build_report_docx(job: dict) -> bytes:
     mr.italic = True
     mr.font.color.rgb = GREY
     doc.add_paragraph().add_run(job.get("message", "")).bold = True
-    for riga in _righe_firme(job):                    # firma digitale dei documenti .p7m
+    for riga in _righe_firme(job):                    # firma digitale dei documenti firmati (buste, PAdES)
         par = doc.add_paragraph(riga)
         par.paragraph_format.space_after = Pt(0)
         for run in par.runs:
@@ -1021,9 +1128,14 @@ def build_report_xlsx(job: dict) -> bytes:
     ws.auto_filter.ref = ws.dimensions
 
     info = wb.create_sheet("Confronto")
-    # firma digitale dei .p7m: riepilogo per documento e confronto fra le firme (vedi apri_busta)
-    firme = [(f"Firma {lato.upper()}", (job.get(f"firma_{lato}") or {}).get("riepilogo", ""))
-             for lato in ("a", "b") if job.get(f"firma_{lato}")]
+    # firma digitale (buste .p7m/.tsd/.m7m, PDF firmati dentro): riepilogo per documento e confronto fra le firme
+    # (vedi apri_busta); il formato nell'intestazione solo se non è il solito .p7m, come in _righe_firme
+    firme = []
+    for lato in ("a", "b"):
+        f = job.get(f"firma_{lato}")
+        if f:
+            etichetta = _FORMATI_FIRMA.get(f.get("formato"))
+            firme.append((f"Firma {lato.upper()}" + (f" ({etichetta})" if etichetta else ""), f.get("riepilogo", "")))
     if job.get("firma_nota"):
         firme.append(("Firme", job["firma_nota"]))
     for k, v in (("Documento A", job.get("name_a", "")), ("Documento B", job.get("name_b", "")),
@@ -1133,7 +1245,7 @@ def build_report_pdf(job: dict) -> bytes:
                             "Destra: documento B con le differenze."),
                       fontname="helv", fontsize=9, color=GREY)
     y_firme = M + 114
-    for riga in _righe_firme(job):                    # firma digitale dei .p7m, sotto la legenda
+    for riga in _righe_firme(job):                    # firma digitale dei documenti firmati, sotto la legenda
         y_firme += 13
         cover.insert_text((M, y_firme), latin(riga[:170]), fontname="helv", fontsize=8.5, color=INK)
     righe_num = _righe_riepilogo(job)
@@ -1218,11 +1330,13 @@ def models():
 
 def _save_upload(f, tmp_dir: Path, job_id: str, side: str) -> Path | None:
     """Salva il file caricato nella cartella temporanea; None se il formato non è ammesso.
-    Una busta firmata (.p7m) è ammessa se dentro c'è un formato ammesso o se il nome non lo dice
-    ("documento.p7m"): la apre e la controlla apri_busta nel worker."""
-    ext = Path(f.filename or "").suffix.lower()
-    if ext == EXT_FIRMATA:
-        interna = Path(_senza_p7m(f.filename)).suffix.lower()
+    Una busta firmata (.p7m, .tsd, .m7m) è ammessa se dentro c'è un formato ammesso o se il nome non lo dice
+    ("documento.p7m", "busta.tsd"): la apre e la controlla apri_busta nel worker. I .p7s (firme staccate) li
+    ferma prima compare() col messaggio che spiega cosa caricare."""
+    ext = Path((f.filename or "").rstrip()).suffix.lower()
+    if ext in EXT_BUSTE:
+        # "contratto.pdf.p7m.tsd" → ".pdf"; "contratto.pdf.p7s.p7m" → ".p7s", che non è ammesso
+        interna = Path(_senza_busta(f.filename)).suffix.lower()
         if interna and interna not in ALLOWED_EXTS:
             return None
     elif ext not in ALLOWED_EXTS:
@@ -1252,6 +1366,12 @@ def compare():
     ignore_raw = request.form.get("ignore", "").splitlines()
     ripetute = request.form.get("ripetute", "1") not in ("0", "false", "off")
 
+    # Firma staccata .p7s: non è un formato "sbagliato" ma un file incompleto. Lo si dice con le parole giuste
+    # invece del generico "Formato non supportato" (vale anche per SkyTower e VFP Transfer, che chiamano qui).
+    for f in (f1, f2):
+        if _e_firma_staccata(f.filename):
+            return jsonify({"error": f"«{f.filename}» — {MSG_STACCATA}."}), 400
+
     tmp_dir = Path(tempfile.gettempdir())
     job_id = uuid.uuid4().hex[:12]
     path1 = _save_upload(f1, tmp_dir, job_id, "a")
@@ -1260,8 +1380,8 @@ def compare():
         for p in (path1, path2):
             if p:
                 p.unlink(missing_ok=True)
-        return jsonify({"error": "Formato non supportato. Ammessi: PDF (anche firmati .p7m), "
-                                 "immagini, Word (.docx), testo."}), 400
+        return jsonify({"error": "Formato non supportato. Ammessi: PDF (anche firmati: .p7m, .tsd, .m7m o firma "
+                                 "dentro il PDF), immagini, Word (.docx), testo."}), 400
 
     with JOBS_LOCK:
         JOBS[job_id] = {

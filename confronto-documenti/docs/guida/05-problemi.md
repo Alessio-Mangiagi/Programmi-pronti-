@@ -6,9 +6,10 @@
 | Cosa succede | Cosa fare |
 |---|---|
 | **Avvia confronto** resta grigio | Manca uno dei due documenti: riempi sia A sia B. |
-| Il file non entra nel riquadro | Formato non supportato: usa PDF (anche firmato `.p7m`), immagine, Word `.docx` o testo. I vecchi `.doc` vanno salvati come `.docx`. |
-| «… è firmato digitalmente (.p7m) ma il componente della firma digitale non è installato» | Il motore della firma della suite non è ancora pronto (si installa da solo al primo avvio, serve la rete): aspetta un minuto e rifai il confronto; se resta, avvisa l'amministratore. |
-| «Firma staccata: la busta non contiene il documento» o «Busta firmata illeggibile» | Il `.p7m` è rotto oppure contiene solo la firma senza il documento: chiedi a chi l'ha mandato il file completo. |
+| Il file non entra nel riquadro | Formato non supportato: usa PDF (anche firmato: `.p7m`, `.tsd`, `.m7m` o firma dentro il PDF), immagine, Word `.docx` o testo. I vecchi `.doc` vanno salvati come `.docx`. |
+| «Firma staccata .p7s: serve anche il documento firmato. Caricare la busta .p7m oppure il PDF» | Il `.p7s` contiene solo le firme, non il documento: carica al suo posto la busta `.p7m` oppure il PDF firmato. |
+| «… è firmato digitalmente (.p7m) ma il componente della firma digitale non è pronto» (o `.tsd`, `.m7m`) | Il motore della firma della suite non è ancora pronto (si installa da solo al primo avvio, serve la rete): aspetta un minuto e rifai il confronto; se resta, avvisa l'amministratore. Un PDF con la firma dentro invece si confronta lo stesso: la scheda dice **Firma non verificata** e il perché. |
+| «Firma staccata: la busta non contiene il documento» o «Busta firmata illeggibile» | Il `.p7m` (o la `.tsd`, il `.m7m`) è rotto oppure contiene solo la firma senza il documento: chiedi a chi l'ha mandato il file completo. |
 | Firma **da verificare** con «Stato di revoca non controllabile» | Il programma non ha raggiunto l'ente certificatore (rete assente o ente che non risponde): rifai il confronto più tardi. |
 | Il pannello cartella non mostra un file | Formato non supportato, oppure il nome non corrisponde a quanto scritto in *Cerca per nome…*. |
 | Tante differenze "finte" su una scansione | Attiva **Confronto tollerante** e **Migliora scansioni**, o passa a **300 DPI · Preciso**. |

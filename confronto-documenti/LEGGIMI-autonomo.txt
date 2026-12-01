@@ -3,8 +3,8 @@ CONFRONTO DOCUMENTI - versione autonoma
 
 Mette a confronto due versioni dello stesso documento (computo, capitolato,
 offerta, contratto...) e mostra ogni differenza: righe tolte, righe aggiunte,
-numeri e date cambiati. Legge PDF (anche scansionati o firmati .p7m),
-immagini, Word (.docx) e file di testo.
+numeri e date cambiati. Legge PDF (anche scansionati o firmati: .p7m, .tsd,
+.m7m, firma dentro il PDF), immagini, Word (.docx) e file di testo.
 
 Non serve installare niente: né Python, né altri programmi, né internet.
 I documenti restano su questo computer.
@@ -45,9 +45,13 @@ chiudere anche quella. Per riaprirlo, di nuovo doppio clic sull'exe.
 
 DA SAPERE
 ---------
-- PDF firmati (.p7m): il programma apre il documento firmato e dice chi l'ha
-  firmato, ma NON controlla se la firma è valida. Per la verifica usa un
-  programma di firma (Dike, ArubaSign, FirmaCerta...).
+- PDF firmati (.p7m, e .tsd o .m7m con la marca temporale): il programma apre
+  il documento firmato e dice chi l'ha firmato e la data della marca, ma NON
+  controlla se firma e marca sono valide. I PDF con la firma dentro si
+  confrontano come PDF normali. Per la verifica usa un programma di firma
+  (Dike, ArubaSign, FirmaCerta...).
+- Firma staccata (.p7s): da sola non basta, contiene solo le firme. Carica la
+  busta .p7m oppure il PDF firmato.
 - Scansioni e foto vengono lette con l'OCR: ci vuole più tempo (anche qualche
   minuto per documenti lunghi) e qualche carattere può essere letto male.
 - Le cartelle "_internal" e "Tesseract-OCR" servono al programma: vanno

@@ -41,7 +41,7 @@ per chi lo riceve (testo in `LEGGIMI-autonomo.txt`). Variabili della build:
 | Porta | `5001`; se è di un altro programma, la prima libera fino a `5020`. |
 | Già aperto | Un secondo doppio clic non avvia un altro programma: riapre la pagina. |
 | Dati | Storico e cache OCR in `%LOCALAPPDATA%\Confronto Documenti` (o `CONFRONTO_DATI`). |
-| PDF firmati `.p7m` | Estrae il documento e legge i firmatari, **senza verificare la firma** (`busta_autonoma.py`): in pagina e nei report compare «Firma non verificata». |
+| PDF firmati `.p7m`, `.tsd`, `.m7m` | Estrae il documento e legge firmatari e data della marca temporale, **senza verificare né firma né marca** (`busta_autonoma.py`): in pagina e nei report compare «Firma non verificata». I PDF con la firma dentro si confrontano come PDF qualunque (nessuna scheda della firma); la firma staccata `.p7s` si rifiuta come nella versione della suite. |
 | Chiusura | Si chiude la finestra nera del programma. |
 
 Per avere anche la verifica completa delle firme si può copiare accanto all'exe
@@ -158,14 +158,22 @@ su file caricati e durata.
 | `CONFRONTO_STORICO_GIORNI` | `30` | Dopo quanti giorni lo storico viene cancellato. |
 | `CONFRONTO_MAX_PARALLELI` | `2` | Confronti eseguiti insieme; gli altri aspettano in coda. |
 
-## PDF firmati digitalmente (.p7m)
+## PDF firmati digitalmente (.p7m, .tsd, .m7m, PDF firmati dentro)
 
-I `.p7m` (buste CAdES) si aprono col motore comune della suite `shared/firma`
+I documenti firmati si aprono col motore comune della suite `shared/firma`
 (client `busta.py`, nessuna libreria nuova in questo programma): `apri_busta` in
 `server.py` estrae il documento, lo confronta come gli altri e mette nel job
 `firma_a` / `firma_b` (esito `valida` | `non valida` | `da verificare`, riepilogo,
-firmatari) e `firma_nota` (confronto fra le due firme), anche nello storico e nei
-report. La verifica è completa (catena fino agli elenchi eIDAS europei e AgID,
+formato, firmatari, marche temporali) e `firma_nota` (confronto fra le due firme),
+anche nello storico e nei report. Formati (voce 122 del 01/12/2026):
+
+| File | Cosa fa il programma |
+|------|----------------------|
+| `.p7m` (busta CAdES, anche annidata o in base64) | estrae il documento e verifica le firme |
+| `.tsd`, `.m7m` (busta con la marca temporale accanto, Dike/ArubaSign) | come il `.p7m`; la marca vale come data certa anche per le firme dentro |
+| PDF con la firma dentro (PAdES) | confronta il PDF così com'è e verifica le firme; se il motore non è pronto o dà errore il confronto si fa lo stesso e la scheda della firma dice perché non è stata letta |
+| `.p7s` (firma staccata) | rifiutato con «Firma staccata .p7s: serve anche il documento firmato. Caricare la busta .p7m oppure il PDF» (il confronto prende un file per lato) |
+ La verifica è completa (catena fino agli elenchi eIDAS europei e AgID,
 revoca OCSP/CRL, marca temporale): vedi `shared/firma/README.md` e
 `shared/suite/CONTRATTI.md` §10. Installazione: `shared\firma\installa.bat`, che
 `avvia.vbs` e `Avvia con console.bat` lanciano da soli se `shared/firma/.venv`
@@ -177,11 +185,12 @@ avvia da sola `installa.bat` in disparte e risponde "riprovare fra qualche minut
 **Exe (PyInstaller).** `build-exe.bat` costruisce `dist\ConfrontaPDF.exe` e gli copia
 accanto il motore in `dist\shared\firma` (`shared\firma\copia-motore.bat`): si
 distribuisce la cartella `dist` intera. L'exe importa `busta.py` da quella cartella (o da
-`FIRMA_DIR`); sul PC di destinazione per i `.p7m` serve Python 3.12 e la rete la prima
-volta (`shared\firma\installa.bat`, o lo fa l'exe da solo alla prima busta). Senza la
-cartella `shared\firma` accanto i `.p7m` danno un messaggio che dice di copiarla; il
-resto del confronto funziona. Docker: la cartella `shared/` non c'è, i `.p7m` rispondono
-con lo stesso messaggio.
+`FIRMA_DIR`); sul PC di destinazione per le buste firmate serve Python 3.12 e la rete la
+prima volta (`shared\firma\installa.bat`, o lo fa l'exe da solo alla prima busta). Senza la
+cartella `shared\firma` accanto le buste `.p7m`, `.tsd` e `.m7m` danno un messaggio che dice
+di copiarla e i PDF firmati dentro si confrontano senza la scheda della firma; il resto del
+confronto funziona. Docker: la cartella `shared/` non c'è, le buste rispondono con lo stesso
+messaggio.
 
 ## Dati salvati
 
@@ -201,7 +210,8 @@ Backup: basta copiare la cartella dati (volume `/data` in Docker).
 sessione del portale, il **token di servizio** di `shared/suite` (header
 `X-Suite-Token`, con `X-Suite-Utente`/`X-Suite-Nome` per attribuire il confronto):
 così SkyTower confronta una revisione con la precedente senza cookie. Anche da
-qui si possono mandare buste `.p7m`: il job risponde con `firma_a`/`firma_b`. Vale solo per
+qui si possono mandare buste `.p7m`, `.tsd`, `.m7m` e PDF firmati dentro: il job risponde
+con `firma_a`/`firma_b` (un `.p7s` riceve 400 col messaggio della firma staccata). Vale solo per
 quelle rotte (`PERCORSI_SUITE` in `server.py`); senza token resta il gate SSO di
 sempre (401 se non loggati, 503 portale spento) e, se impostata, la
 `CONFRONTO_PASSWORD`. Con `COSEDIL_SSO=off` non cambia niente. Il confronto fatto

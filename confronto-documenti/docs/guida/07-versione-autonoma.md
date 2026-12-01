@@ -36,7 +36,8 @@ sull'exe. Se fai doppio clic mentre è già aperto, si riapre soltanto la pagina
 |---|---|---|
 | Accesso | dal Portale, con il tuo utente | nessun login: lo usa chi è al PC |
 | Chi lo raggiunge | i colleghi in rete | solo il PC su cui gira |
-| PDF firmati `.p7m` | firma verificata (valida / non valida) | il documento si apre e si vedono i firmatari, ma compare **Firma non verificata** |
+| PDF firmati `.p7m`, `.tsd`, `.m7m` | firma e marca temporale verificate (valida / non valida) | il documento si apre e si vedono i firmatari e la data della marca, ma compare **Firma non verificata** |
+| PDF con la firma dentro | firma verificata | confrontato come un PDF qualunque, senza la scheda della firma |
 | Confronto da SkyTower | sì | no |
 | Storico | per utente | quello del tuo PC, per 30 giorni |
 

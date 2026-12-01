@@ -4,7 +4,8 @@
 Confronto documenti mette a confronto **due versioni dello stesso documento**
 (computo, capitolato, offerta, contratto…) e mostra **ogni differenza**: righe
 tolte, righe aggiunte, numeri e date cambiati. Funziona con PDF (anche
-scansionati o firmati digitalmente `.p7m`, con la verifica della firma),
+scansionati o firmati digitalmente: `.p7m`, `.tsd`, `.m7m` o firma dentro il PDF,
+con la verifica della firma),
 immagini, Word (`.docx`) e file di testo. Tutto avviene sul
 computer o sul server dell'azienda: i documenti non vanno su internet.
 

@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- "><(((º> sabusabu <º)))><" -->
 <!--
   index.html — unica pagina dell'app "Confronto Documenti" (SPA senza framework).
   Struttura: nav (con il pulsante "Come funziona"), cassetto cartella, COME
@@ -177,7 +178,7 @@
           <div class="fmeta">PDF · immagine · Word · testo</div>
           <div class="frepl">Sostituisci</div>
         </div></div>
-        <input type="file" accept=".pdf,.p7m,.png,.jpg,.jpeg,.tif,.tiff,.bmp,.webp,.gif,.docx,.txt,.md,.csv">
+        <input type="file" accept=".pdf,.p7m,.tsd,.m7m,.png,.jpg,.jpeg,.tif,.tiff,.bmp,.webp,.gif,.docx,.txt,.md,.csv">
       </div>
 
       <div class="drop reveal" id="dropB" style="transition-delay:.12s">
@@ -188,7 +189,7 @@
           <div class="fmeta">PDF · immagine · Word · testo</div>
           <div class="frepl">Sostituisci</div>
         </div></div>
-        <input type="file" accept=".pdf,.p7m,.png,.jpg,.jpeg,.tif,.tiff,.bmp,.webp,.gif,.docx,.txt,.md,.csv">
+        <input type="file" accept=".pdf,.p7m,.tsd,.m7m,.png,.jpg,.jpeg,.tif,.tiff,.bmp,.webp,.gif,.docx,.txt,.md,.csv">
       </div>
     </div>
 
@@ -284,7 +285,8 @@
         Elenco Excel
       </a>
     </div>
-    <!-- Firma digitale dei documenti .p7m (render.js, renderFirme): esito e firmatari di A e B -->
+    <!-- Firma digitale dei documenti firmati (buste .p7m/.tsd/.m7m, PDF firmati dentro; render.js, renderFirme):
+         esito, firmatari e marche temporali di A e B -->
     <section class="firme shell" id="firme" aria-label="Firma digitale" hidden></section>
     <!-- Numeri e date cambiati (render.js) -->
     <section class="riepilogo shell" id="riepilogo" hidden></section>
@@ -354,7 +356,6 @@
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
       </button>
       <button class="v-btn" id="vNext" title="Pagina successiva">
-        <!-- "><(((º> sabusabu <º)))><" -->
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>
       </button>
       <button class="v-btn" id="vClose" title="Chiudi (Esc)">

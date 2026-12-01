@@ -14,8 +14,9 @@ confronta_pdf.py leggono all'import (per questo `import server` sta dentro main(
                             posto dove non si può scrivere.
 
 Se il programma è già aperto (stessa porta) non ne parte un secondo: si riapre solo la pagina nel browser.
-I PDF firmati .p7m si aprono con busta_autonoma (estrazione senza verifica della firma), a meno che accanto
-all'exe ci sia il motore vero in shared\\firma. L'OCR usa la cartella Tesseract-OCR accanto all'exe.
+I documenti firmati in busta (.p7m, .tsd, .m7m) si aprono con busta_autonoma (estrazione senza verifica della
+firma; i PDF firmati dentro restano PDF qualunque), a meno che accanto all'exe ci sia il motore vero in
+shared\\firma. L'OCR usa la cartella Tesseract-OCR accanto all'exe.
 
 Si può provare anche dal repo, senza costruire l'exe:  .venv\\Scripts\\python.exe autonomo.py
 """

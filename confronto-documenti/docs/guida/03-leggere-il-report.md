@@ -17,10 +17,13 @@ pulsanti per scaricare il risultato.
 - **Elenco Excel**: una riga per differenza (pagina, tipo, testo A e B, parole
   cambiate, numeri/date, stato di revisione e nota), con i filtri già attivi.
 
-## 3.2 Firma digitale dei documenti .p7m
+## 3.2 Firma digitale dei documenti firmati
 
-Se almeno uno dei due documenti è un PDF firmato digitalmente (`.p7m`), sopra il
-riepilogo compare il riquadro **Firma digitale**, con una scheda per A e una per B.
+Se almeno uno dei due documenti è firmato digitalmente (busta `.p7m`, busta con la
+marca temporale `.tsd` o `.m7m`, PDF con la firma dentro), sopra il riepilogo
+compare il riquadro **Firma digitale**, con una scheda per A e una per B. Sotto il
+nome del file la scheda dice come è firmato quando non è il solito `.p7m`
+(*busta .tsd con marca temporale*, *firma dentro il PDF*).
 
 ![Il riquadro Firma digitale: A firmato e valido, B non firmato](img/14-firma-digitale.png)
 
@@ -32,6 +35,16 @@ riepilogo compare il riquadro **Firma digitale**, con una scheda per A e una per
   chi ha firmato. Se la firma non è valida o è da verificare, l'elenco puntato
   spiega il motivo (documento modificato dopo la firma, certificato scaduto o
   revocato, ente non riconosciuto, revoca non controllabile senza rete…).
+- Buste `.tsd` e `.m7m`: in fondo alla scheda c'è la **marca temporale** della
+  busta con il suo esito. Vale anche per le firme dentro: accanto al firmatario
+  si legge *marca temporale (della busta) del …*, e una firma con il certificato
+  oggi scaduto resta valida se la marca è di quando il certificato era valido.
+- PDF con la firma dentro: se il PDF è stato firmato più volte o ha i dati per la
+  verifica nel tempo aggiunti dopo la firma, una nota (cerchietto vuoto) lo dice
+  senza cambiare l'esito; se dopo l'ultima firma il PDF è stato modificato, la
+  firma non è mai **valida**. Se la firma non si è potuta leggere (componente
+  della firma non pronto) la scheda dice **Firma non verificata** e il perché, ma
+  il confronto del testo si fa lo stesso.
 - La frase in alto confronta le due firme: *Solo A è firmato…*, *A e B firmati
   dagli stessi firmatari*, *Firmatari diversi…*. La stessa frase compare
   nell'esito e nei report Word, PDF ed Excel.

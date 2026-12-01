@@ -12,19 +12,22 @@ Python 3.10+ con il `.venv` creato da `Installa.bat`, Tesseract OCR con la
 lingua italiana (o la cartella `Tesseract-OCR` copiata accanto all'app).
 PaddleOCR è facoltativo e riusa il venv di OCR Documenti.
 
-**PDF firmati (.p7m).** Li apre e li verifica il motore comune della suite
-`shared/firma` (vedi il suo README): ambiente Python proprio `shared/firma/.venv`,
-creato da `shared\firma\installa.bat`. `avvia.vbs` e `Avvia con console.bat` lo
-lanciano da soli se manca (serve la rete la prima volta, per librerie ed elenchi
-ufficiali degli enti certificatori). Senza il motore i soli `.p7m` danno un
-messaggio chiaro; tutto il resto funziona. L'exe PyInstaller e l'immagine Docker
-non contengono `shared/`: lì i `.p7m` non si aprono.
+**PDF firmati (.p7m, .tsd, .m7m, firma dentro il PDF).** Li apre e li verifica il
+motore comune della suite `shared/firma` (vedi il suo README): ambiente Python
+proprio `shared/firma/.venv`, creato da `shared\firma\installa.bat`. `avvia.vbs` e
+`Avvia con console.bat` lo lanciano da soli se manca (serve la rete la prima volta,
+per librerie ed elenchi ufficiali degli enti certificatori). Senza il motore le
+sole buste `.p7m`, `.tsd` e `.m7m` danno un messaggio chiaro e i PDF firmati dentro
+si confrontano senza la verifica; tutto il resto funziona. L'exe PyInstaller e
+l'immagine Docker non contengono `shared/`: lì le buste non si aprono. La firma
+staccata `.p7s` si rifiuta sempre (serve il documento a parte).
 
 **Versione autonoma da inviare.** `build-autonomo.bat` produce
 `dist\Confronto-Documenti-autonomo.zip`: programma e OCR in una cartella, per
 un collega che non ha la suite. Niente login, solo sul suo PC, dati in
-`%LOCALAPPDATA%\Confronto Documenti`; i `.p7m` si aprono ma la firma **non**
-viene verificata. Dettagli in INSTALLAZIONE.md, «Versione autonoma»; per chi la
+`%LOCALAPPDATA%\Confronto Documenti`; le buste `.p7m`, `.tsd` e `.m7m` si aprono
+ma firma e marca temporale **non** vengono verificate, i PDF firmati dentro sono
+PDF qualunque. Dettagli in INSTALLAZIONE.md, «Versione autonoma»; per chi la
 riceve c'è il capitolo [Versione autonoma](07-versione-autonoma.md).
 
 **Accesso.** Dietro il Portale l'accesso passa dal login del Portale.

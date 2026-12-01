@@ -6,7 +6,7 @@
 #   - NON contiene i moduli della suite (gate SSO, token di servizio, avvisi al portale, client del motore della
 #     firma): niente pathex verso ../shared e, per sicurezza, sono anche negli excludes. server.py li importa
 #     dentro un try e, non trovandoli, gira "fuori dalla suite";
-#   - i .p7m li apre busta_autonoma.py (asn1crypto, Python puro, dentro l'exe);
+#   - le buste firmate (.p7m, .tsd, .m7m) le apre busta_autonoma.py (asn1crypto, Python puro, dentro l'exe);
 #   - cartella (onedir) invece di un solo file: l'exe unico si scompatta in %TEMP% a ogni avvio (lento, e gli
 #     antivirus lo rallentano ancora); tanto si consegna comunque una cartella, per via di Tesseract-OCR;
 #   - niente UPX: gli eseguibili compressi fanno scattare più spesso i falsi positivi degli antivirus.
