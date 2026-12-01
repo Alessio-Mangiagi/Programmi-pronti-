@@ -1,4 +1,4 @@
-<!-- "><(((º> sabusabu <º)))>< -->
+<!-- "><(((º> sabusabu <º)))><" -->
 # 5. Visualizzatore e annotazioni
 
 [← Indice](README.md)
@@ -120,6 +120,14 @@ Mentre il server apre la busta compare «Il server sta aprendo la busta firmata 
 busta non si apre (file rovinato, componente della firma non installato sul server) il messaggio dice perché e
 **Scarica il file firmato** resta disponibile. **Scarica** dà sempre il `.p7m` originale con la firma.
 
+**Altri formati di firma** (dal 01/12/2026), con la stessa etichetta e gli stessi dettagli:
+
+| File | Cosa vedi |
+|---|---|
+| `.pdf.p7m.tsd`, `.pdf.m7m` | Busta con la **marca temporale** accanto: come un `.p7m`. Se la firma non ha una marca sua, vale la data della marca della busta («Marca temporale della busta del …»): così una firma fatta con un certificato oggi scaduto resta valida |
+| `.pdf.p7s` | **Firma staccata**: il documento firmato è il file con lo stesso nome senza `.p7s` **nella stessa cartella** (di solito la revisione precedente dello stesso documento). Carica prima il PDF, poi la firma. Se il PDF manca, il messaggio lo dice: caricalo e premi **Verifica di nuovo** |
+| PDF firmato dentro | Il PDF si apre com'è, con l'etichetta della firma accanto. Se dopo l'ultima firma qualcuno ha aggiunto qualcosa al PDF (una nota, un campo), l'esito è «da verificare»: vale la versione firmata |
+
 ## 5.8 Timbri: firma, logo, «Approvato» sui PDF
 
 Un **timbro** è un'immagine (la tua firma su un foglio bianco, il logo dell'impresa, «Approvato DL») da mettere
@@ -177,7 +185,8 @@ Casi particolari:
 - Un documento **in approvazione** (workflow in corso) è bloccato come per il caricamento; se ti chiedono
   modifiche, puoi timbrarlo tu che hai il compito riaperto: la revisione timbrata è quella che il workflow prende.
 - Un PDF tavola **pubblicato** si timbra: nasce una WIP da condividere e pubblicare di nuovo.
-- I **documenti firmati digitalmente** (`.pdf.p7m`, §5.7) non si timbrano: la firma andrebbe persa. Timbra il PDF
+- I **documenti firmati digitalmente** (`.pdf.p7m` e gli altri formati di §5.7, compresi i PDF firmati dentro) non
+  si timbrano: la firma andrebbe persa. Timbra il PDF
   prima di firmarlo, o caricane una copia non firmata.
 - Un PDF con **firma digitale dentro** (PAdES) chiede conferma: la nuova revisione non avrà più una firma valida,
   quella di partenza la conserva.

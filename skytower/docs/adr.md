@@ -1163,6 +1163,16 @@ verifica della firma PAdES dentro un PDF (il PDF si legge già come prima). Test
 (motore finto per il flusso, motore vero con l'ente certificatore di prova se `shared/firma/.venv` c'è),
 `packages/iso19650/tests`, e2e `firma.spec.ts`; scenario U57.
 
+
+**Aggiornamento 01/12/2026 (voce 122, migrazione 0048).** Il derivato P7M vale anche per le buste `.tsd`/`.m7m` (marca
+temporale accanto al `.p7m`) e per le firme staccate `.p7s`: il worker cerca il documento firmato **nello stesso
+contenitore** (stesso nome senza `.p7s`, ultima revisione verificata, `cde.firma_documento_staccato`) e ne mette una
+copia nel derivato; lo stesso contenitore perché il derivato non mostri mai un documento di un contenitore che chi
+vede la firma non vede. I **PDF firmati dentro** (PAdES) si riconoscono dai byte (`/ByteRange`): il derivato P7M porta
+solo il rapporto e punta all'oggetto originale (nessuna copia: il vincolo di 0027 chiede una chiave sui derivati
+READY), il download inline ha `firma.pdf_firmato = true`. Scelta scartata: pyHanko completo nel motore (avrebbe chiesto
+di ricreare `shared/firma/.venv` su ogni PC).
+
 ## ADR-56 — Timbri sui PDF: il PDF timbrato è una nuova revisione WIP, con traccia di chi e quando
 
 **Contesto.** Il 09/11/2026 l'utente chiede di "inglobare una versione di Timbri in SkyTower" (scelta 4a): mettere
