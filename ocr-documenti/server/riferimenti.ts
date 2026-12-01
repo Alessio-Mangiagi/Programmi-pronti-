@@ -27,6 +27,7 @@ import { chiDa, puoVedere } from './accessoLavori.ts'
 import { fileLavoro, lavoro } from './lavori.ts'
 import { risultatoDaModulo } from './modulo.ts'
 import { descriviErrori, moduloDaRisultato } from '../src/lib/modulo-contratto.ts'
+import { senzaBusta } from '../src/lib/formati-firma.ts'
 
 // Cartella del banco di prova (i PDF) e dei riferimenti: quelle che usano harness e
 // confronto. OCR_DIR_BANCO la sposta (es. su un disco di rete condiviso).
@@ -35,11 +36,11 @@ export const DIR_RIFERIMENTI = path.join(DIR_BANCO, 'moduli-da-md')
 
 /**
  * Nome del documento come lo vede il banco: il file del contratto senza la busta
- * ".p7m" (l'harness lo apre e lavora sul contenuto). null se il nome non è un PDF o
- * un Word, o porta caratteri che non stanno in un nome di file.
+ * ".p7m", ".tsd" o ".m7m" (l'harness la apre e lavora sul contenuto). null se il nome non
+ * è un PDF o un Word (un ".p7s" non lo è), o porta caratteri che non stanno in un nome di file.
  */
 export const documentoDelBanco = (nome: string): string | null => {
-  const n = path.basename(String(nome ?? '')).replace(/(\.p7m)+$/i, '').trim()
+  const n = senzaBusta(path.basename(String(nome ?? ''))).trim()
   if (!/\.(pdf|docx)$/i.test(n) || n.startsWith('.') || /[<>:"/\\|?*\x00-\x1f]/.test(n)) return null
   return n
 }
@@ -92,7 +93,7 @@ export const salvaRiferimento = async (
 
 /**
  * POST /api/riferimenti  { documento, json, lavoroId? }
- *   documento: nome del file del contratto (anche .p7m); json: JSON ALYANTE corretto;
+ *   documento: nome del file del contratto (anche in busta .p7m, .tsd o .m7m); json: JSON ALYANTE corretto;
  *   lavoroId: lavoro sul server da cui prendere il PDF da mettere nel banco.
  * 403 a chi non è admin dell'app, 400 se nome o modulo non vanno.
  */

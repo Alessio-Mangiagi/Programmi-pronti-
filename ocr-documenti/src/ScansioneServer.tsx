@@ -129,7 +129,7 @@ export const ScansioneServer = ({ onChiudi }: { onChiudi: () => void }) => {
         {notizia && <div style={{ padding: '10px 12px', background: '#e8f5ec', border: `1px solid ${C.green}55`, borderRadius: 6, color: C.green }}>{notizia}</div>}
 
         {rigaCartella('contratti', 'Cartella dei contratti', 'C:\\Contratti\\Da leggere',
-          'Il server legge i PDF (anche firmati .p7m) e i moduli contratto .txt che trova qui; gli Excel e il Word con un nome simile al PDF vanno con lui come allegati e bozza. Dopo la scansione li sposta in «elaborati», o in «da controllare» se li ha respinti.')}
+          'Il server legge i PDF (anche firmati: buste .p7m, .tsd, .m7m e PDF con la firma dentro) e i moduli contratto .txt che trova qui; gli Excel e il Word con un nome simile al PDF vanno con lui come allegati e bozza. Dopo la scansione li sposta in «elaborati», o in «da controllare» se li ha respinti.')}
         {rigaCartella('destinazione', 'Cartella di destinazione', 'C:\\Contratti\\Excel per Alyante',
           'Qui finiscono <nome>_Import_Contratti.xlsx e <nome>_modulo.txt per ogni contratto, più registro_scansioni.csv con l\'esito di ogni file.')}
 

@@ -1,3 +1,4 @@
+// "><(((º> sabusabu <º)))><"
 import { useState, useCallback, useMemo, useRef, useEffect } from 'react'
 import * as XLSX from 'xlsx'
 import ReactMarkdown from 'react-markdown'
@@ -29,7 +30,7 @@ import { CONTRACT_COLUMNS, contractJsonToRow, contractJsonToMarkdown } from './l
 import { ALY_TESTATA_COLS, ALY_RIGHE_COLS, ALY_IMPORTI_COLS, ALY_TESTATA_KEYS, ALY_RIGHE_KEYS, ALY_IMPORTI_KEYS, alyanteJsonToMarkdown } from './lib/export-alyante'
 import { parseAlyante, IMPORT_CONTRATTI_COLS, buildImportContrattiRowsFromContract, buildImportContrattiRowsFromAlyante, problemiRiga, diagnostica, validateAlyanteImport, cellaCsv, scriviImportContrattiXlsx, rowsHaveData, type CellaImport, type Avviso } from './lib/import-contratti'
 
-import { firmaDi, originaleDi, registraFirma, preparaFile, notaFirma, sembraFirmato } from './lib/firma'
+import { firmaDi, originaleDi, avvisoFirmaDi, registraFirma, preparaFile, verificaPdfFirmati, notaFirma, daPreparare } from './lib/firma'
 import { BadgeFirma, RiquadroFirma } from './FirmaDigitale'
 
 import { VistaConfronto } from './VistaConfronto'
@@ -407,19 +408,22 @@ export default function App() {
   }, [fileUrl])
 
   // Accoda uno o più file e rendi attivo il primo nuovo.
-  // PDF firmati in busta .p7m: prima si aprono sul server (src/lib/firma.ts) e in coda va il
-  // PDF estratto col rapporto della firma; poi si riparte da qui con l'appendFiles della
-  // render più recente (ref), perché durante l'attesa la coda può essere cambiata.
+  // Buste firmate (.p7m, .tsd, .m7m): prima si aprono sul server (src/lib/firma.ts) e in coda va
+  // il PDF estratto col rapporto della firma; poi si riparte da qui con l'appendFiles della
+  // render più recente (ref), perché durante l'attesa la coda può essere cambiata. Un .p7s da
+  // solo si ferma lì col motivo. I PDF invece entrano subito: se hanno la firma dentro (PAdES)
+  // la verifica arriva in sottofondo e il badge compare quando c'è.
   const appendFilesRef = useRef<(incoming: File[]) => void>(() => {})
   const appendFiles = useCallback((incoming: FileList | File[], preparati = false) => {
     const arr = Array.from(incoming).filter(Boolean)
     if (!arr.length) return
     // `preparati`: già passati da preparaFile (anche un file senza estensione che non era una
     // busta): non si riapre, altrimenti si girerebbe in tondo
-    if (!preparati && arr.some(f => /\.p7m\s*$/i.test(f.name) || /pkcs7/i.test(f.type) || !/\.[a-z0-9]{1,5}$/i.test(f.name))) {
+    if (!preparati && arr.some(daPreparare)) {
       void preparaFile(arr).then(({ pronti, errori }) => {
-        if (errori.length) setError(errori.join(' · '))
+        // prima la coda, poi il messaggio: accodare passa da loadPreview, che azzera l'errore
         if (pronti.length) appendFilesRef.current(pronti)
+        if (errori.length) setError(errori.join(' · '))
       })
       return
     }
@@ -431,8 +435,16 @@ export default function App() {
     // si riparte da zero: la sessione precedente non interessa più
     setSessionePrecedente(null)
     decisioneSessione.current = true
+    // PDF firmati dentro: verifica in sottofondo (1-2 s a PDF sul server), il PDF è già in coda e
+    // si legge comunque. Il rapporto sta in firmaDi(file), fuori dallo stato di React: una coda
+    // nuova con gli stessi file fa ridisegnare badge e riquadro e salva il rapporto nella sessione.
+    // Una verifica non riuscita è solo un avviso.
+    void verificaPdfFirmati(arr).then(({ verificati, avvisi }) => {
+      if (verificati) setQueue(q => [...q])
+      if (avvisi.length) setError(avvisi.join(' · '))
+    })
   }, [queue.length, loadPreview])
-  // i file già aperti (niente .p7m) rientrano senza ripassare dal server
+  // i file già aperti (buste aperte, niente da rifare) rientrano senza ripassare dal server
   useEffect(() => { appendFilesRef.current = f => appendFiles(f, true) }, [appendFiles])
 
   // Seleziona un file della coda come attivo (bloccato durante l'elaborazione).
@@ -1685,7 +1697,7 @@ export default function App() {
     if (!s) return
     setSessionePrecedente(null)
     decisioneSessione.current = true
-    // il rapporto della firma (.p7m) torna attaccato al File ripreso da IndexedDB
+    // il rapporto della firma (busta o PDF firmato dentro) torna attaccato al File ripreso da IndexedDB
     s.voci.forEach(v => registraFirma(v.file, v.firma))
     const voci = s.voci.map(({ firma: _firma, ...v }) => ({ ...v, formato: v.formato as Format | undefined, confronto: v.confronto as VoceCoda['confronto'], incerte: v.incerte as Incerta[] | undefined, motore: (v.motore === 'ocr' || v.motore === 'claude' ? v.motore : undefined) as Motore | undefined }))
     setQueue(voci)
@@ -1911,13 +1923,13 @@ export default function App() {
       if (automatica && imp.avvio === 'arrivo' && ora - t.file.lastModified < ETA_MINIMA_MS) continue
       candidati.push(t)
     }
-    // contratti firmati (.p7m): si apre la busta e in coda va il PDF estratto, col rapporto della
-    // firma; l'originale firmato resta legato al PDF (originaleDi) e a fine giro si sposta LUI,
-    // perché il valore legale ce l'ha la busta. Una busta che non si apre resta nella cartella,
-    // si segnala e in automatico non si riprova a ogni giro.
+    // contratti firmati in busta (.p7m, .tsd, .m7m): si apre la busta e in coda va il PDF estratto,
+    // col rapporto della firma; l'originale firmato resta legato al PDF (originaleDi) e a fine giro
+    // si sposta LUI, perché il valore legale ce l'ha la busta. Una busta che non si apre, o un .p7s
+    // senza il documento, resta nella cartella, si segnala e in automatico non si riprova a ogni giro.
     const nonAperti: string[] = []
     for (const t of candidati.slice()) {
-      if (!sembraFirmato(t.file)) continue
+      if (!daPreparare(t.file)) continue
       const { pronti, errori } = await preparaFile([t.file])
       if (pronti.length) t.file = pronti[0]
       else {
@@ -1927,6 +1939,9 @@ export default function App() {
       }
     }
     if (nonAperti.length) setError(nonAperti.join(' · '))
+    // PDF con la firma dentro: verificati prima di elaborare (qui si aspetta), così esito o
+    // avviso finiscono nel registro. Il PDF si elabora comunque, verificato o no.
+    await verificaPdfFirmati(candidati.map(t => t.file))
     const documenti = candidati.filter(t => detectKind(t.file) !== 'excel')
     if (!documenti.length) {
       // all'orario si segna lo stesso: altrimenti ripartirebbe a ogni controllo del timer
@@ -1984,7 +1999,8 @@ export default function App() {
         }
         const compagni = [...allegatiPerDocumento(f), bozzaWordPer(f)].filter((x): x is File => !!x && !!r.origini[chiaveFile(x)])
         for (const x of [f, ...compagni]) {
-          // PDF estratto da un .p7m: si sposta la busta firmata vera, non la sua copia PDF
+          // PDF estratto da una busta (.p7m, .tsd, .m7m): si sposta la busta firmata vera, non la
+          // sua copia PDF. Un PDF firmato dentro non ha originale: si sposta lui
           const daSpostare = originaleDi(x) ?? x
           giaScansionati.current.add(chiaveFile(x))
           giaScansionati.current.add(chiaveFile(daSpostare))
@@ -1994,8 +2010,9 @@ export default function App() {
             nota = `${nota ? `${nota} · ` : ''}${x.name} non spostato: ${err instanceof Error ? err.message : String(err)}`
           }
         }
-        // nel registro anche l'esito della firma digitale (contratti .p7m)
-        const note = [notaFirma(firmaDi(f)), nota].filter(Boolean).join(' · ')
+        // nel registro anche l'esito della firma digitale (buste e PDF firmati dentro), o perché non
+        // è stata verificata
+        const note = [notaFirma(firmaDi(f)) || avvisoFirmaDi(f), nota].filter(Boolean).join(' · ')
         righe.push(rigaRegistro({ quando: new Date(), file: r.origini[chiaveFile(f)] ?? f.name, esito: ok ? 'elaborato' : 'da controllare', voci, note }))
         esiti.push({ nome: f.name, ok, ...(nota ? { msg: nota } : {}) })
         setBatchLog(esiti.slice())
@@ -2388,7 +2405,6 @@ export default function App() {
           const boldRe = /\*\*(.*?)\*\*/g
           let last = 0, m: RegExpExecArray | null
           while ((m = boldRe.exec(line)) !== null) {
-            // "><(((º> sabusabu <º)))><"
             if (m.index > last) runs.push(new TextRun(line.slice(last, m.index)))
             runs.push(new TextRun({ text: m[1], bold: true }))
             last = m.index + m[0].length
@@ -2758,7 +2774,7 @@ export default function App() {
         multiple
         title="Seleziona file da elaborare"
         aria-label="Seleziona file da elaborare"
-        accept=".pdf,.p7m,.docx,.doc,.xlsx,.xls,.md,.markdown,.txt,image/*,application/pkcs7-mime,text/markdown,text/plain,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"
+        accept=".pdf,.p7m,.tsd,.m7m,.p7s,.docx,.doc,.xlsx,.xls,.md,.markdown,.txt,image/*,application/pkcs7-mime,application/timestamped-data,text/markdown,text/plain,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"
         style={{ display: 'none' }}
         onChange={e => { if (e.target.files?.length) { appendFiles(e.target.files); e.target.value = '' } }}
       />
@@ -2909,7 +2925,7 @@ export default function App() {
                           </td>
                           <td>
                             <NomeFile nome={item.file.name} style={{ fontWeight: 600 }} />
-                            {/* PDF estratto da una busta .p7m: esito della firma digitale */}
+                            {/* busta firmata aperta o PDF firmato dentro: esito della firma digitale */}
                             <BadgeFirma rapporto={firmaDi(item.file)} />
                           </td>
                           <td className="num" style={{ color: C.muted }}>{meta ? (meta.pagine ?? '—') : allegato ? '—' : '…'}</td>
@@ -3227,7 +3243,7 @@ export default function App() {
               </div>
             )}
 
-            {/* ── Firma digitale del documento attivo (.p7m): esito e dettaglio dei firmatari ── */}
+            {/* ── Firma digitale del documento attivo (busta o PDF firmato): esito e dettaglio dei firmatari ── */}
             {activeIdx >= 0 && queue[activeIdx] && <RiquadroFirma key={chiaveFile(queue[activeIdx].file)} rapporto={firmaDi(queue[activeIdx].file)} />}
 
             {/* ── Contenuto: originale e/o risultato ── */}

@@ -77,8 +77,10 @@ export const prossimoAvvio = (imp: Pianificazione, ora: Date, ultimoControllo: n
 // Tipi di file che il programma elabora (vedi detectKind). Gli Excel entrano come
 // ALLEGATI del contratto con lo stesso nome, non da soli. Esclusi i file temporanei di
 // Office ("~$…"), quelli nascosti e il registro che il programma stesso scrive.
-// .p7m = contratto firmato digitalmente (busta CAdES): App.tsx lo apre e in coda va il PDF
-const ESTENSIONI = /\.(pdf|p7m|docx|xlsx|xls|xlsm|png|jpe?g|tiff?|bmp|webp|txt|md)$/i
+// .p7m/.tsd/.m7m = contratto firmato digitalmente in busta (CAdES, con la marca temporale per
+// .tsd e .m7m): browser e server la aprono e si lavora sul PDF. .p7s = firma staccata: entra
+// solo per essere segnalata («serve anche il documento firmato», lib/formati-firma.ts).
+const ESTENSIONI = /\.(pdf|p7m|tsd|m7m|p7s|docx|xlsx|xls|xlsm|png|jpe?g|tiff?|bmp|webp|txt|md)$/i
 export const daConsiderare = (nome: string): boolean =>
   ESTENSIONI.test(nome) && !nome.startsWith('~$') && !nome.startsWith('.') && nome !== REGISTRO
 

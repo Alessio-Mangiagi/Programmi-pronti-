@@ -38,8 +38,8 @@ Sotto vedi l'avanzamento mentre lavora (*In corso: nome del contratto — OCR pa
 l'esito dell'ultima scansione, il prossimo avvio e gli ultimi contratti con il loro esito
 e il numero di voci. La finestra si aggiorna da sola ogni pochi secondi.
 
-**Cosa legge il server da solo**: i **PDF** (anche scansionati), i **PDF firmati
-`.p7m`** e i **moduli contratto `.txt`**. Gli **Excel** e il **Word** con un nome simile
+**Cosa legge il server da solo**: i **PDF** (anche scansionati, anche con la firma
+dentro), le **buste firmate `.p7m`, `.tsd` e `.m7m`** e i **moduli contratto `.txt`**. Gli **Excel** e il **Word** con un nome simile
 al PDF vanno con lui, come allegati e come bozza da confrontare (come nella coda). Le
 **immagini**, i **Word senza PDF** e i file `.doc` restano nella cartella: la finestra li
 elenca in giallo (*Restano nella cartella, da caricare dalla pagina*) e li carichi
@@ -78,10 +78,15 @@ Per ogni contratto trovato nella cartella il programma fa lo stesso giro di
 L'Excel e il modulo sono **gli stessi** nelle due schede: stesso programma di lettura,
 stesse celle rosse per i codici fuori elenco.
 
-I contratti **firmati digitalmente** (`.pdf.p7m`) si leggono come gli altri (vedi
-[2.5](02-contratto-excel.md#25-contratti-firmati-digitalmente-p7m)): in *elaborati*
-finisce il `.p7m` originale, quello con valore legale, e nel registro la colonna delle
-note riporta l'esito della firma (*Firmato .p7m — …*).
+I contratti **firmati digitalmente** si leggono come gli altri (vedi
+[2.5](02-contratto-excel.md#25-contratti-firmati-digitalmente)): in *elaborati* finisce
+la busta originale (`.p7m`, `.tsd` o `.m7m`), quella con valore legale, e nel registro la
+colonna delle note riporta l'esito della firma (*Firmato .p7m — …*, *Firmato .tsd — …*;
+per un PDF con la firma dentro *Firmato — …*). Se la firma di un PDF non si è potuta
+controllare il PDF si elabora lo stesso e la nota lo dice. Un **`.p7s`** da solo (solo la
+firma, senza il documento) non si legge: con la scansione *Sul server* va in *da controllare*,
+con quella *In questo browser* resta nella cartella; in tutti e due i casi col motivo
+(*Firma staccata .p7s: serve anche il documento firmato…*).
 
 Un file `.txt` che non è un modulo contratto resta dov'è. Niente viene sovrascritto: se
 in *elaborati* c'è già un file con lo stesso nome, il nuovo diventa `nome (2).pdf`.

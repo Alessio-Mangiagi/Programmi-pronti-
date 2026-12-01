@@ -23,8 +23,8 @@ Nella riga della coda compaiono le etichette essenziali (es. *3 voci*,
 **maschera** usata (es. *subappalto*), quanti campi di testata sono rimasti
 vuoti, quante righe vanno riviste, quanti campi ha completato l'Assist AI.
 
-**Formati accettati:** PDF (con testo o scansionato), PDF **firmati
-digitalmente** in busta `.p7m` (vedi [2.5](#25-contratti-firmati-digitalmente-p7m)),
+**Formati accettati:** PDF (con testo o scansionato), contratti **firmati
+digitalmente**: buste `.p7m`, `.tsd`, `.m7m` e PDF con la firma dentro (vedi [2.5](#25-contratti-firmati-digitalmente)),
 immagini (JPG, PNG, WEBP, GIF), Word `.docx` (i vecchi `.doc` vanno salvati come
 `.docx`), Excel, testo. Le pagine con testo selezionabile e i Word si leggono **direttamente**,
 senza OCR: più veloce e senza errori di lettura. Le pagine scansionate passano
@@ -86,15 +86,23 @@ cambiare a mano dal menu **⋮** della riga.
 | **Rivedi** | apre il risultato nel pannello |
 | **⋮** | **Apri in un'altra finestra** (il file così com'è, comodo da tenere accanto all'Excel), scelta della bozza abbinata, **Rimuovi dalla coda** |
 
-## 2.5 Contratti firmati digitalmente (.p7m)
+## 2.5 Contratti firmati digitalmente
 
-Un contratto firmato con la firma digitale arriva spesso come `contratto.pdf.p7m`:
-una «busta» che contiene il PDF e la firma. Si carica come un PDF qualunque
-(trascinandolo, con **Aggiungi documenti** o dalla
+Un contratto firmato con la firma digitale può arrivare in tre forme:
+
+| File | Cos'è |
+|---|---|
+| `contratto.pdf.p7m` | una «busta» che contiene il PDF e la firma: il caso più comune |
+| `contratto.pdf.p7m.tsd` oppure `contratto.pdf.m7m` | la stessa busta con accanto la **marca temporale**, che prova la data della firma (la preparano Dike, ArubaSign e programmi simili) |
+| `contratto.pdf` con la firma dentro | un PDF normale firmato «dentro» (firma PAdES, per esempio da Acrobat o da Dike): il programma se ne accorge da solo |
+
+Si carica come un PDF qualunque (trascinandolo, con **Aggiungi documenti** o dalla
 [scansione di una cartella](07-scansione-cartella.md)).
 
-1. Il programma apre la busta e mette in coda il **PDF contenuto**, con lo stesso
-   nome senza `.p7m` (es. *Contratto nolo Edil Rossi.pdf*). Da qui si elabora come
+1. Una busta (`.p7m`, `.tsd`, `.m7m`) il programma la apre e mette in coda il **PDF
+   contenuto**, con lo stesso nome senza la busta (es. *Contratto nolo Edil Rossi.pdf*).
+   Un PDF firmato dentro entra in coda subito, così com'è: la firma si controlla mentre
+   lo guardi e l'etichetta compare dopo un paio di secondi. Da qui si elabora come
    sempre: **Elabora → Excel**, modulo contratto, confronto con la bozza Word.
 2. Sotto il nome, nella coda, un'etichetta dice com'è la firma:
 
@@ -108,7 +116,13 @@ una «busta» che contiene il PDF e la firma. Si carica come un PDF qualunque
    **Dettagli firma** si vedono il firmatario (nome, codice fiscale, azienda), l'ente
    che ha emesso il certificato, il tipo di firma (*firma digitale*, *firma
    elettronica qualificata*…), la data di firma, l'eventuale marca temporale e i
-   motivi di un esito non verde.
+   motivi di un esito non verde. Per le buste `.tsd`/`.m7m` (e per i PDF con la marca
+   del documento) c'è anche la **marca temporale della busta** o **del documento**: vale
+   come data della firma per le firme che non hanno una marca propria, così una firma con
+   un certificato oggi scaduto resta valida se era valido alla data della marca. Un PDF
+   firmato più volte (più firmatari, o aggiornato e firmato di nuovo) ha una riga per
+   firma, con le note in corsivo; se è stato modificato dopo l'ultima firma, la firma
+   non risulta valida.
 
 ![Un contratto firmato .p7m in coda: etichetta e dettagli della firma](img/19-firma-digitale.png)
 
@@ -116,6 +130,17 @@ Una firma non valida **non blocca** la lettura: il programma la segnala e il
 contratto si elabora lo stesso. Se il contratto deve avere valore legale, controlla
 la firma prima di importare l'Excel. La verifica usa gli elenchi ufficiali europei
 degli enti certificatori (con quello italiano di AgID), aggiornati ogni giorno.
+
+Se il controllo della firma non si può fare (motore della firma non installato o fermo),
+un **PDF firmato dentro si legge lo stesso**: in alto compare l'avviso *firma nel PDF non
+verificata, il documento si legge lo stesso* e sotto il nome non c'è l'etichetta. Una busta
+`.p7m`/`.tsd`/`.m7m` invece senza il motore non si apre (vedi [Problemi](05-problemi.md)).
+
+**Firma staccata (`.p7s`).** Un file `.p7s` contiene solo la firma: il documento firmato è
+un file a parte. Da solo non si legge e non si verifica, e il programma lo rifiuta col
+messaggio *Firma staccata .p7s: serve anche il documento firmato. Caricare la busta .p7m
+oppure il PDF*. Carica il PDF (si legge, ma senza il controllo della firma) oppure chiedi
+il contratto in busta `.p7m`.
 
 L'Excel `Import_Contratti` non cambia (le colonne sono quelle di Alyante): l'esito
 della firma resta nella coda, nella sessione salvata e, nella scansione di una

@@ -58,6 +58,9 @@ describe('daConsiderare', () => {
   it('prende documenti, immagini, moduli e allegati Excel', () => {
     for (const n of ['Contratto.pdf', 'bozza.DOCX', 'scan.jpg', 'modulo.txt', 'allegato.xlsx']) expect(daConsiderare(n)).toBe(true)
   })
+  it('prende i firmati: buste .p7m, .tsd, .m7m e il .p7s (per segnalare che manca il documento)', () => {
+    for (const n of ['Contratto.pdf.p7m', 'Contratto.pdf.p7m.tsd', 'Contratto.pdf.M7M', 'Contratto.pdf.p7s']) expect(daConsiderare(n)).toBe(true)
+  })
   it('lascia i temporanei di Office, i nascosti, il registro e i tipi sconosciuti', () => {
     for (const n of ['~$Contratto.docx', '.DS_Store', REGISTRO, 'archivio.zip', 'note.msg']) expect(daConsiderare(n)).toBe(false)
   })

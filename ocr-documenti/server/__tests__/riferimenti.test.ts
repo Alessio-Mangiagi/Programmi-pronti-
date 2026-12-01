@@ -19,8 +19,13 @@ const RISULTATO = JSON.stringify({
 })
 
 describe('nome del documento nel banco', () => {
-  it('toglie la busta .p7m e il percorso, accetta solo PDF e Word', () => {
+  it('toglie la busta (.p7m, .tsd, .m7m) e il percorso, accetta solo PDF e Word', () => {
     expect(documentoDelBanco('Contratto Rossi.pdf.p7m')).toBe('Contratto Rossi.pdf')
+    // buste con la marca temporale, anche attorno a un .p7m (voce 122, 01/12/2026)
+    expect(documentoDelBanco('Contratto Rossi.pdf.p7m.tsd')).toBe('Contratto Rossi.pdf')
+    expect(documentoDelBanco('Contratto Rossi.pdf.M7M')).toBe('Contratto Rossi.pdf')
+    // la firma staccata non è il documento
+    expect(documentoDelBanco('Contratto Rossi.pdf.p7s')).toBeNull()
     expect(documentoDelBanco('../../segreti/x.pdf')).toBe('x.pdf')
     expect(documentoDelBanco('nota.txt')).toBeNull()
     expect(documentoDelBanco('a?b.pdf')).toBeNull()

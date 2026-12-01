@@ -19,11 +19,12 @@
  * Stesso Excel del browser (byteImportContrattiXlsx, celle fuori elenco in rosso) e stesso
  * modulo contratto (moduloDaRisultato).
  *
- * File letti: .pdf, .p7m (busta aperta e verificata dal motore comune shared/firma), moduli
- * contratto .txt/.md. Gli Excel con un nome simile al PDF entrano come allegati, il Word
- * con un nome simile come bozza da confrontare (come nella coda del browser). Restano nella
- * cartella, elencati nello stato, i file che il server non legge da solo (Word senza PDF,
- * immagini, .doc): si caricano dalla pagina.
+ * File letti: .pdf (con la firma dentro: verificata), buste firmate .p7m, .tsd, .m7m (aperte
+ * e verificate dal motore comune shared/firma), moduli contratto .txt/.md. Gli Excel con un
+ * nome simile al PDF entrano come allegati, il Word con un nome simile come bozza da
+ * confrontare (come nella coda del browser). Restano nella cartella, elencati nello stato, i
+ * file che il server non legge da solo (Word senza PDF, immagini, .doc): si caricano dalla
+ * pagina. Una firma staccata .p7s da sola va in «da controllare» col motivo nel registro.
  *
  * Impostazioni in _cartella/impostazioni.json (OCR_CARTELLA_DIR per spostarle).
  * Rotte: GET /api/cartella (tutti: chi non è admin vede solo se è attiva), PUT /api/cartella
@@ -45,6 +46,8 @@ import { descriviErrori, eModulo, moduloDaRisultato } from '../src/lib/modulo-co
 import { docxHtmlATesto } from '../src/lib/testo-nativo.ts'
 import { impostaElenchi } from '../src/lib/elenchi-client.ts'
 import { nomeFileSicuro, nomiSimili } from '../src/lib/nomi-file.ts'
+import { MSG_FIRMA_STACCATA, notaRapporto } from '../src/lib/formati-firma.ts'
+import type { ClientFirma } from './firma.ts'
 import {
   ETA_MINIMA_MS, INTESTAZIONE_REGISTRO, REGISTRO, SOTTOCARTELLA_FATTI, SOTTOCARTELLA_RESPINTI,
   daConsiderare, deveAvviare, nomeLibero, prossimoAvvio, rigaRegistro, type ModoAvvio, type Pianificazione,
@@ -154,7 +157,8 @@ const chiave = (c: Candidato) => `${c.nome}|${c.dimensione}|${c.modificato}`
 const eExcel = (n: string) => /\.(xlsx|xls|xlsm)$/i.test(n)
 const eWord = (n: string) => /\.docx$/i.test(n)
 const eTesto = (n: string) => /\.(txt|md)$/i.test(n)
-const eDocumento = (n: string) => /\.(pdf|p7m)$/i.test(n)
+// .p7s compreso: entra solo per essere respinto col motivo (vedi apriFirmaDocumento)
+const eDocumento = (n: string) => /\.(pdf|p7m|tsd|m7m|p7s)$/i.test(n)
 
 /** Allegati Excel → testo "ALLEGATO <nome>", come testoAllegatiExcel nel browser (App.tsx). */
 const testoAllegati = async (excel: Candidato[]): Promise<string> => {
@@ -195,22 +199,41 @@ const fineLavoro = (id: string): Promise<Lavoro> => new Promise(resolve => {
 interface EsitoElaborazione { json: string; formato: 'contratti' | 'contract'; nota: string }
 
 /**
+ * La firma digitale di un documento della cartella, prima di leggerlo (voce 122, 01/12/2026):
+ *  - busta .p7m/.tsd/.m7m (per nome o contenuto): si apre col motore comune, che verifica anche la
+ *    firma; si lavora sul documento estratto e a fine giro si sposta la busta originale;
+ *  - PDF con la firma dentro (PAdES): si verifica e si legge lui. Se il motore non risponde o non è
+ *    installato il PDF si legge lo stesso e il motivo resta nella nota: la firma non deve fermarlo;
+ *  - .p7s da solo: solo le firme, il documento firmato manca → errore col motivo, «da controllare».
+ * Restituisce il documento da leggere e la nota per il registro («Firmato .p7m — …», «Firmato — …»).
+ */
+export const apriFirmaDocumento = async (contenuto: Buffer, nome: string, client: ClientFirma = firmaComune):
+  Promise<{ contenuto: Buffer; nome: string; nota: string }> => {
+  // .p7s per primo: per contenuto somiglia a una busta (SignedData) ma il documento non c'è
+  if (client.eFirmaStaccata(nome)) throw new Error(MSG_FIRMA_STACCATA)
+  if (client.eBustaFirmata(contenuto, nome)) {
+    const aperta = await client.apri(contenuto, nome)
+    return { contenuto: aperta.contenuto, nome: aperta.nomeContenuto, nota: notaRapporto(aperta.rapporto) }
+  }
+  if (client.ePdfFirmato(contenuto)) {
+    try {
+      const { rapporto } = await client.apri(contenuto, nome)
+      return { contenuto, nome, nota: notaRapporto(rapporto) }
+    } catch (err) {
+      return { contenuto, nome, nota: `Firma nel PDF non verificata: ${err instanceof Error ? err.message : String(err)}` }
+    }
+  }
+  return { contenuto, nome, nota: '' }
+}
+
+/**
  * Un documento dall'inizio alla fine: busta firmata aperta, modulo letto alla lettera o PDF
  * mandato ai lavori lato server, poi Excel e modulo nella destinazione. Solleva un errore
  * con un testo per chi legge il registro se il documento va controllato a mano.
  */
 const elaboraDocumento = async (doc: Candidato, allegati: Candidato[], bozza: Candidato | null, imp: ImpostazioniServer): Promise<EsitoElaborazione & { voci: number }> => {
-  let contenuto: Buffer = await fs.readFile(doc.percorso)
-  let nome = doc.nome
-  let nota = ''
-  // contratto firmato digitalmente: la busta si apre col motore comune, che verifica anche
-  // la firma; si lavora sul documento estratto e a fine giro si sposta la busta originale
-  if (/\.p7m$/i.test(nome) || firmaComune.eBustaFirmata(contenuto, nome)) {
-    const aperta = await firmaComune.apri(contenuto, nome)
-    contenuto = aperta.contenuto
-    nome = aperta.nomeContenuto
-    nota = aperta.rapporto?.riepilogo ? `Firmato .p7m — ${aperta.rapporto.riepilogo}` : ''
-  }
+  // contratto firmato digitalmente (busta o PDF firmato dentro): apriFirmaDocumento qui sopra
+  const { contenuto, nome, nota } = await apriFirmaDocumento(await fs.readFile(doc.percorso), doc.nome)
   let esito: EsitoElaborazione
   const ePdf = contenuto.subarray(0, 5).toString('latin1') === '%PDF-'
   if (!ePdf && (eTesto(nome) || eModulo(contenuto.toString('utf8')))) {
@@ -241,7 +264,8 @@ const elaboraDocumento = async (doc: Candidato, allegati: Candidato[], bozza: Ca
   if (!ic.rowsHaveData(rows)) throw new Error('Testo non riconosciuto come contratto: nessun dato estratto. Controlla che la scansione sia leggibile.')
   // Nomi come nel browser: l'Excel ripulisce il nome intero (salvaFile), il modulo solo la
   // base (App.tsx). Diversi solo per uno spazio in coda al nome, ma così sono gli stessi file.
-  const base = doc.nome.replace(/\.p7m$/i, '').replace(/\.[^.]+$/, '')
+  // nome della busta senza .p7m/.tsd/.m7m (anche una dentro l'altra), poi senza l'estensione del documento
+  const base = firmaComune.nomeSenzaP7m(doc.nome).replace(/\.[^.]+$/, '')
   await fs.writeFile(path.join(imp.destinazione, nomeFileSicuro(`${base}_Import_Contratti.xlsx`)), await ic.byteImportContrattiXlsx(rows!))
   let voci = 0
   try {
@@ -319,8 +343,11 @@ export const scansiona = async (automatica: boolean): Promise<void> => {
     const pdf = documenti.filter(c => /\.pdf$/i.test(c.nome))
     // Allegati e bozza come nella coda del browser: con un solo documento tutti gli Excel
     // sono suoi; con più documenti valgono quelli col nome simile. La bozza Word è il Word
-    // col nome simile (o l'unico Word se c'è un solo PDF).
-    const allegatiDi = (d: Candidato) => documenti.length <= 1 ? excel : excel.filter(x => nomiSimili(d.nome, x.nome))
+    // col nome simile (o l'unico Word se c'è un solo PDF). Un .p7s viene respinto: non si porta
+    // dietro allegati né conta fra i documenti (con "x.pdf" e "x.pdf.p7s" gli Excel restano di x.pdf).
+    const staccata = (d: Candidato) => firmaComune.eFirmaStaccata(d.nome)
+    const daLeggere = documenti.filter(d => !staccata(d)).length
+    const allegatiDi = (d: Candidato) => staccata(d) ? [] : daLeggere <= 1 ? excel : excel.filter(x => nomiSimili(d.nome, x.nome))
     const bozzaDi = (d: Candidato): Candidato | null => {
       if (!/\.pdf$/i.test(d.nome) || !word.length) return null
       if (word.length === 1 && pdf.length === 1) return word[0]

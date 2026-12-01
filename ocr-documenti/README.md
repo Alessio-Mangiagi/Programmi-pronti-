@@ -1,3 +1,4 @@
+<!-- "><(((º> sabusabu <º)))><" -->
 # OCR Documenti — PaddleOCR + assist Ollama
 
 Web app COSEDIL per estrarre contratti edili scansionati (PDF/immagini) e compilare
@@ -5,8 +6,6 @@ Web app COSEDIL per estrarre contratti edili scansionati (PDF/immagini) e compil
 
 Variante **PaddleOCR** della webapp Tesseract: stessa interfaccia, stessi parser e stessa
 ricostruzione geometrica delle tabelle — cambia solo il motore OCR.
-
-<!-- "><(((º> sabusabu <º)))><" -->
 
 Pipeline ibrida:
 
@@ -83,19 +82,31 @@ risolve reinstallando, serve l'IT. Il resto del programma (PDF con testo, .docx,
 | Word | `.docx`, `.doc` |
 | Excel | `.xlsx`, `.xls` |
 | Testo | `.md`, `.txt` |
-| PDF firmato digitalmente (busta CAdES) | `.p7m` (`.pdf.p7m`, anche annidate o in base64) |
+| PDF firmato digitalmente in busta (CAdES) | `.p7m` (`.pdf.p7m`, anche annidate o in base64) |
+| Busta firmata con marca temporale | `.tsd` (es. `.pdf.p7m.tsd`), `.m7m` (Dike, ArubaSign) |
+| PDF con la firma dentro (PAdES) | `.pdf` (riconosciuto dal contenuto) |
+| Firma staccata | `.p7s`: **non accettata da sola** (manca il documento firmato: si carica la busta o il PDF) |
 
-**PDF firmati (.p7m)** — 06/11/2026. Il browser manda la busta a `POST /api/firma/apri`
-(`server/firma.ts`, corpo grezzo + header `X-Nome-File`), che la apre col motore comune
-`shared/firma` (verifica completa: integrità, catena fino agli enti qualificati degli elenchi
-eIDAS, revoca, marca temporale; README e CONTRATTI §10 lì). In coda va il **PDF estratto**
+**Documenti firmati** — 06/11/2026 i `.p7m`, 01/12/2026 (voce 122) anche `.tsd`, `.m7m` e PDF
+firmati dentro. Il browser manda la busta a `POST /api/firma/apri` (`server/firma.ts`, corpo
+grezzo + header `X-Nome-File`), che la apre col motore comune `shared/firma` (verifica completa:
+integrità, catena fino agli enti qualificati degli elenchi eIDAS, revoca, marca temporale anche
+esterna della `.tsd`/`.m7m`; README e CONTRATTI §10 lì). In coda va il **PDF estratto**
 (`src/lib/firma.ts`: `preparaFile`, rapporto in `firmaDi(file)`, originale in `originaleDi(file)`),
-quindi anteprima, testo nativo, OCR, modulo ed Excel non cambiano. Badge e dettagli in
-`src/FirmaDigitale.tsx`; il rapporto entra nella sessione salvata e nel registro della scansione
-di cartella, che sposta il `.p7m` originale. L'Excel Import_Contratti non cambia (formato fisso
-di Alyante). Risposte: 503 motore non installato (`shared\firma\installa.bat`, lo lancia
-`avvia.bat`), 422 busta illeggibile, 502 motore fermo; firma non valida = 200 col rapporto.
-Anche `npm run harness` legge i `.p7m` di `contratti/` (estratti in `.harness-cache/firmati/`).
+quindi anteprima, testo nativo, OCR, modulo ed Excel non cambiano. Un **PDF firmato dentro**
+(c'è un `/ByteRange` nei suoi byte) entra subito in coda; la verifica arriva in sottofondo
+(`verificaPdfFirmati`, stessa rotta: risponde `formato: 'pades'` col PDF invariato) e il badge
+compare dopo. Se la verifica non riesce il PDF si legge lo stesso, con un avviso
+(`avvisoFirmaDi`). Un `.p7s` da solo si ferma col motivo («Firma staccata .p7s: serve anche il
+documento firmato…», `src/lib/formati-firma.ts`, comune a browser e server). Badge e dettagli
+(firmatari, note, marche della busta o del documento) in `src/FirmaDigitale.tsx`; il rapporto
+entra nella sessione salvata e nel registro della scansione di cartella («Firmato .p7m — …»,
+«Firmato .tsd — …», «Firmato — …» per il PDF firmato dentro), che sposta la busta originale.
+L'Excel Import_Contratti non cambia (formato fisso di Alyante). Risposte: 503 motore non
+installato (`shared\firma\installa.bat`, lo lancia `avvia.bat`), 422 busta illeggibile o `.p7s`
+da solo (`FIRMA_STACCATA`), 502 motore fermo; firma non valida = 200 col rapporto.
+Anche `npm run harness` legge le buste `.p7m`, `.tsd` e `.m7m` di `contratti/` (estratte in
+`.harness-cache/firmati/`); i PDF firmati dentro li legge come gli altri, senza verifica.
 
 Multi-file: si possono trascinare più file insieme, ognuno tiene il proprio risultato in coda.
 
@@ -191,7 +202,9 @@ ogni browser, anche Firefox, e anche a pagina chiusa. Percorsi completi (anche d
 impostati solo dall'admin dell'app (`GET/PUT /api/cartella`, `POST /api/cartella/avvia`;
 chi non è admin vede solo se è attiva) e salvati in `_cartella/impostazioni.json`. Ogni PDF
 diventa un lavoro lato server (`creaLavoro` + `ricevutoFile`, stessa filiera e cache di
-«Elabora → Excel»), le buste `.p7m` si aprono col motore comune, i moduli `.txt` si leggono
+«Elabora → Excel»), le buste `.p7m`/`.tsd`/`.m7m` si aprono col motore comune e i PDF
+firmati dentro si verificano (se il motore non risponde il PDF si legge lo stesso, col motivo
+nel registro), un `.p7s` da solo va in «da controllare», i moduli `.txt` si leggono
 alla lettera; Excel e bozza Word col nome simile vanno col PDF (`nomiSimili`). L'Excel è lo
 stesso del browser (`byteImportContrattiXlsx`), come il modulo e il registro. Immagini, Word
 senza PDF e `.doc` restano nella cartella e la scheda li elenca. Regole comuni (quando partire,
@@ -288,9 +301,10 @@ all'OCR. "Scansiona con AI" resta una richiesta esplicita e scavalca la scorciat
 `npm test` (vitest) copre le librerie condivise (`src/lib/__tests__/`), l'aggancio agli
 elenchi Alyante e le righe Import_Contratti (`server/__tests__/`, `src/lib/__tests__/`).
 `npm run check` = typecheck (frontend + server) + ESLint + test: è quello che gira in CI.
-PDF firmati `.p7m`: `server/__tests__/firma.test.ts` (rotta con client finto + motore vero sulle
-fixture di `shared/firma/test_firma.py`, saltato se manca `shared/firma/.venv`) e
-`src/lib/__tests__/firma.test.ts` (client del browser).
+Documenti firmati: `server/__tests__/firma.test.ts` (rotta e passo della firma della scansione
+di cartella, con client finto + motore vero sulle fixture di `shared/firma/test_firma.py`:
+`.p7m`, `.tsd`, `.m7m`, `pades.pdf`, `.p7s`; saltato se manca `shared/firma/.venv`) e
+`src/lib/__tests__/firma.test.ts` (client del browser: buste, PDF firmati dentro, `.p7s`).
 
 **Regressione sui contratti reali**: `server/__tests__/baseline.test.ts` rigioca la parte
 deterministica della pipeline (testo → `estrai` → struttura → elenchi) su ogni cartella di
@@ -340,7 +354,7 @@ Strumenti di supporto:
 | Problema | Soluzione |
 |----------|-----------|
 | PaddleOCR non trovato | Ricreare il venv (vedi Prerequisiti) o impostare `PYTHON_BIN` |
-| *Componente firma digitale non installato* su un `.p7m` | Lanciare `shared\firma\installa.bat` (serve la rete); `FIRMA_PYTHON` per un altro interprete |
+| *Componente firma digitale non installato* su un `.p7m`/`.tsd`/`.m7m` (o *firma nel PDF non verificata* su un PDF firmato) | Lanciare `shared\firma\installa.bat` (serve la rete); `FIRMA_PYTHON` per un altro interprete |
 | Server non raggiungibile — riprovo | Pagina aperta prima del backend (`npm run dev`: Vite è su prima) o backend spento. `App.tsx` ripete `/api/health` e `/api/elenchi` ogni 3 s finché rispondono; intanto la scansione della cartella non parte (l'automatica riprova al giro dopo) |
 | Primo scan lentissimo | Normale una volta sola: download modelli (~30 MB) + caricamento |
 | 0 articoli sempre (`[Tabella TSV] ricostruiti 0`) | Layout non ancora tarato: guardare la sezione `### TABELLA ARTICOLI` in MD |

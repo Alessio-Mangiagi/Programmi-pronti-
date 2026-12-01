@@ -1,3 +1,4 @@
+// "><(((º> sabusabu <º)))><"
 // Sessione di lavoro su IndexedDB: coda (file compresi), risultati, confronti, lavori
 // lato server in corso. Un reload, o una scheda chiusa per sbaglio, non buttano via
 // 800 pagine di OCR: all'avvio l'app propone «Riprendi».
@@ -14,7 +15,7 @@ export interface VoceSalvata {
   incerte?: unknown
   lavoroId?: string
   motore?: string
-  /** rapporto della firma digitale se il documento è stato estratto da un .p7m (src/lib/firma.ts) */
+  /** rapporto della firma digitale: documento estratto da una busta (.p7m, .tsd, .m7m) o PDF firmato dentro (src/lib/firma.ts) */
   firma?: unknown
 }
 export interface Sessione {
@@ -43,7 +44,6 @@ const conStore = async <T,>(modo: IDBTransactionMode, fn: (s: IDBObjectStore) =>
   try {
     return await new Promise<T>((res, rej) => {
       const tx = db.transaction(STORE, modo)
-      // "><(((º> sabusabu <º)))><"
       const req = fn(tx.objectStore(STORE))
       tx.oncomplete = () => res(req.result)
       tx.onerror = () => rej(tx.error)

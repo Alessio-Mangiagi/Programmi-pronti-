@@ -1,23 +1,30 @@
 // "><(((º> sabusabu <º)))><"
 /**
- * PDF FIRMATI DIGITALMENTE (.p7m, CAdES) — rotta del backend che apre la busta.
+ * DOCUMENTI FIRMATI DIGITALMENTE — rotta del backend che apre le buste e verifica le firme.
  *
  * Richiesta del 06/11/2026: OCR Documenti deve leggere anche i contratti firmati in busta
- * `.p7m`, con la verifica completa della firma. La busta e la verifica (catena fino agli
- * enti qualificati degli elenchi eIDAS, revoca, marca temporale) le fa il motore comune
- * della suite `shared/firma` (README lì, CONTRATTI.md §10): qui c'è solo il passaggio fra
- * il browser e quel motore.
+ * `.p7m`, con la verifica completa della firma. Voce 122 (01/12/2026): anche le buste con la
+ * marca temporale `.tsd` e `.m7m` e i PDF con la firma dentro (PAdES). La busta e la verifica
+ * (catena fino agli enti qualificati degli elenchi eIDAS, revoca, marca temporale) le fa il
+ * motore comune della suite `shared/firma` (README lì, CONTRATTI.md §10): qui c'è solo il
+ * passaggio fra il browser e quel motore.
  *
  *   POST /api/firma/apri   corpo = byte del file, header X-Nome-File = nome (URI-encoded)
- *     200 { firmato: false }                                   il file non era una busta
- *     200 { firmato: true, nomeContenuto, tipo, contenuto (base64), rapporto }
- *     422 { error, codice: 'BUSTA_ILLEGGIBILE' }               .p7m rotto o firma staccata
+ *     200 { firmato: false }                                   né busta né PDF firmato dentro
+ *     200 { firmato: true, formato, nomeContenuto, tipo, contenuto (base64), rapporto }
+ *         busta .p7m/.tsd/.m7m: contenuto = il documento estratto;
+ *         PDF firmato dentro: formato 'pades', contenuto = il PDF invariato
+ *     422 { error, codice: 'FIRMA_STACCATA' }                  .p7s da solo: manca il documento
+ *     422 { error, codice: 'BUSTA_ILLEGGIBILE' }               busta rotta
  *     503 { error, codice: 'FIRMA_NON_INSTALLATA' }            manca shared/firma/.venv
  *     502 { error, codice: 'FIRMA_ERRORE' }                    motore fermo o andato in timeout
  *
- * Il browser sostituisce poi in coda il .p7m con il PDF estratto (src/lib/firma.ts): da lì
- * in avanti pdf.js, OCR, modulo contratto ed Excel lavorano sul PDF come sempre. Una firma
- * NON valida non è un errore: arriva nel rapporto e l'interfaccia la segnala.
+ * Il browser sostituisce poi in coda la busta con il PDF estratto (src/lib/firma.ts): da lì
+ * in avanti pdf.js, OCR, modulo contratto ed Excel lavorano sul PDF come sempre. Un PDF firmato
+ * dentro resta lui, col rapporto. Una firma NON valida non è un errore: arriva nel rapporto e
+ * l'interfaccia la segnala. Per un PDF firmato dentro anche gli errori del motore restano
+ * errori qui (il messaggio dice cosa manca): è il browser che li tratta come un avviso e legge
+ * il PDF lo stesso.
  * La rotta passa dal gate SSO come le altre /api (server.ts) e il corpo ha lo stesso tetto
  * delle pagine (OCR_MAX_MB).
  */
@@ -25,10 +32,16 @@ import path from 'path'
 import type { Express, Request, RequestHandler, Response } from 'express'
 import firmaComune from '../../shared/firma/firma.mjs'
 import type { RapportoFirma } from '../../shared/firma/firma.mjs'
+import { MSG_FIRMA_STACCATA } from '../src/lib/formati-firma.ts'
 
 /** Il pezzo del client comune che serve qui: sostituibile nei test con uno finto. */
 export interface ClientFirma {
+  /** busta col documento dentro: .p7m, .tsd, .m7m (per nome o contenuto) */
   eBustaFirmata(buffer: Buffer, nome?: string | null): boolean
+  /** PDF con la firma dentro (PAdES) o con la marca del documento */
+  ePdfFirmato(buffer: Buffer): boolean
+  /** .p7s: solo le firme, il documento è un file a parte */
+  eFirmaStaccata(nome?: string | null): boolean
   apri(buffer: Buffer, nome?: string | null, opzioni?: { rete?: boolean; verifica?: boolean; timeoutMs?: number }):
     Promise<{ contenuto: Buffer; nomeContenuto: string; rapporto: RapportoFirma }>
 }
@@ -58,12 +71,18 @@ export const gestoreApriFirma = (client: ClientFirma = firmaComune) => async (re
   const corpo = req.body
   if (!Buffer.isBuffer(corpo) || !corpo.length) return res.status(400).json({ error: 'Nessun file ricevuto' })
   const nome = nomeDallaRichiesta(req)
-  if (!client.eBustaFirmata(corpo, nome)) return res.json({ firmato: false })
+  // .p7s prima di tutto: per contenuto somiglia a una busta (SignedData), ma senza il documento
+  // firmato non c'è niente da aprire né da verificare
+  if (client.eFirmaStaccata(nome)) return res.status(422).json({ error: `${nome}: ${MSG_FIRMA_STACCATA}`, codice: 'FIRMA_STACCATA' })
+  const busta = client.eBustaFirmata(corpo, nome)
+  if (!busta && !client.ePdfFirmato(corpo)) return res.json({ firmato: false })
   try {
     const { contenuto, nomeContenuto, rapporto } = await client.apri(corpo, nome)
     if (!rapporto?.firmato) return res.json({ firmato: false })
     return res.json({
-      firmato: true, nomeContenuto, tipo: tipoDa(nomeContenuto, contenuto),
+      // formato anche fuori dal rapporto, per chi non lo legge tutto; il motore lo mette sempre
+      firmato: true, formato: rapporto.formato ?? (busta ? 'p7m' : 'pades'),
+      nomeContenuto, tipo: tipoDa(nomeContenuto, contenuto),
       contenuto: contenuto.toString('base64'), rapporto,
     })
   } catch (err: unknown) {

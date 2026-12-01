@@ -22,11 +22,12 @@ compare come *PP-OCRv5, GPU*. Se l'installazione non riesce il programma usa il
 processore, più lento ma con lo stesso risultato: per ritentare si cancella la cartella
 e si riavvia.
 
-**Firma digitale (.p7m).** I contratti firmati li apre e li verifica il motore
-comune della suite `shared\firma` (ambiente Python suo, elenchi ufficiali degli enti
+**Firma digitale (.p7m, .tsd, .m7m, PDF firmati dentro).** I contratti firmati li apre
+e li verifica il motore comune della suite `shared\firma` (ambiente Python suo, elenchi ufficiali degli enti
 certificatori scaricati in `shared\firma\cache`). `avvia.bat` lo installa da solo
 al primo avvio (`shared\firma\installa.bat`, serve la rete); se la pagina dice
-*Componente firma digitale non installato*, lancia a mano quel file. Dettagli in
+*Componente firma digitale non installato* (o *firma nel PDF non verificata* sui PDF
+firmati dentro, che intanto si leggono lo stesso), lancia a mano quel file. Dettagli in
 `shared/firma/README.md`.
 
 **Lettura senza AI.** Due aiuti all'OCR girano da soli, senza modelli in più né rete:

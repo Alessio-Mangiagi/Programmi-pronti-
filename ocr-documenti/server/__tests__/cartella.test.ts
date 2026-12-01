@@ -3,7 +3,8 @@
 // controllate (percorsi completi ed esistenti, cartelle diverse) e un giro completo su
 // cartelle temporanee con un modulo contratto, che si legge alla lettera senza OCR:
 // Excel e modulo nella destinazione, originale in «elaborati», modulo sbagliato in «da
-// controllare» col motivo nel registro, file che il server non legge lasciati dove sono.
+// controllare» col motivo nel registro, file che il server non legge lasciati dove sono,
+// firma staccata .p7s respinta col motivo (la firma di buste e PDF: server/__tests__/firma.test.ts).
 // I PDF passano dai lavori lato server (OCR): provati dal vivo, non qui.
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import os from 'os'
@@ -80,6 +81,22 @@ describe('un giro della scansione', () => {
     expect(registro).toMatch(/Contratto Bianchi\.txt;da controllare;;Modulo contratto non valido/)
     expect(_perTest.stato.ultimi.map(e => e.esito).sort()).toEqual(['da controllare', 'elaborato'])
     expect(_perTest.stato.inCorso).toBe(false)
+  })
+
+  it('firma staccata .p7s: «da controllare» col motivo, senza portarsi dietro gli Excel del contratto', async () => {
+    const modulo = moduloDaRisultato(RISULTATO, { origine: 'Contratto Rossi.pdf' }).testo
+    fs.writeFileSync(path.join(contratti, 'Contratto Rossi.txt'), modulo, 'utf8')
+    fs.writeFileSync(path.join(contratti, 'Contratto Rossi.pdf.p7s'), 'solo le firme')
+    fs.writeFileSync(path.join(contratti, 'Contratto Rossi allegato.xlsx'), 'excel finto')
+    _perTest.imposta({ ...IMPOSTAZIONI_SERVER_INIZIALI, contratti, destinazione })
+
+    await scansiona(false)
+
+    // il .p7s non conta fra i documenti: col solo modulo, l'Excel è suo e va con lui
+    expect(fs.readdirSync(path.join(contratti, 'elaborati')).sort()).toEqual(['Contratto Rossi allegato.xlsx', 'Contratto Rossi.txt'])
+    expect(fs.readdirSync(path.join(contratti, 'da controllare'))).toEqual(['Contratto Rossi.pdf.p7s'])
+    const registro = fs.readFileSync(path.join(destinazione, 'registro_scansioni.csv'), 'utf8')
+    expect(registro).toMatch(/Contratto Rossi\.pdf\.p7s;da controllare;;Firma staccata \.p7s: serve anche il documento firmato/)
   })
 
   it('un secondo giro automatico non rifà i file rimasti nella cartella', async () => {

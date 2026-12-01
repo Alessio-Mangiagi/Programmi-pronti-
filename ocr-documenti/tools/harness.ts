@@ -1,3 +1,4 @@
+// "><(((º> sabusabu <º)))><"
 /**
  * Banco di prova offline della pipeline di estrazione.
  *
@@ -14,10 +15,13 @@
  *   npm run harness -- --assist     # abilita l'assist LLM (default: spento, non deterministico)
  *   npm run harness -- --cartella contratti/formattati   # PDF da un'altra cartella
  *
- * Contratti firmati digitalmente (.pdf.p7m, .docx.p7m): la busta si apre col motore comune
+ * Contratti firmati digitalmente in busta (.pdf.p7m, .docx.p7m e, dal 01/12/2026, anche le buste
+ * con la marca temporale .tsd e .m7m): la busta si apre col motore comune
  * shared/firma (stessa verifica della pagina), il documento estratto va in
  * .harness-cache/firmati/ e si analizza come gli altri; esito e riepilogo della firma
  * finiscono nel report (campo `firma`). Motore non installato = errore del solo file.
+ * I PDF con la firma dentro (PAdES) si leggono come gli altri, senza verifica: al banco
+ * interessa l'estrazione, e la verifica (1-2 s a PDF, rete per la revoca) la fa la pagina.
  *
  * Un documento che è un MODULO CONTRATTO stampato (riga di riconoscimento in testa) si
  * legge come fanno i lavori lato server: alla lettera, righe a capo ricucite, niente
@@ -193,7 +197,7 @@ interface Esito {
   testataVuota: string[]    // campi di testata rimasti vuoti
   importiVuoti: string[]
   modulo?: boolean          // letto come MODULO CONTRATTO (alla lettera), non dai parser
-  firma?: { esito: string | null; riepilogo: string }   // contratto arrivato in busta .p7m
+  firma?: { esito: string | null; riepilogo: string }   // contratto arrivato in busta .p7m/.tsd/.m7m
   errore?: string
 }
 
@@ -229,7 +233,6 @@ const analizza = async (documento: string): Promise<Esito> => {
         const nativo = nativi[i]
         if (nativo) { esito.pagineNative++; testi.push(unisciMigliaiaSpazio(nativo)); continue }
         const t = await ocrConCache(pagine[i])
-        // "><(((º> sabusabu <º)))><"
         if (testoGarbled(t)) esito.paginePerse++
         testi.push(t)
       }
@@ -292,7 +295,7 @@ const analizza = async (documento: string): Promise<Esito> => {
 }
 
 const documenti = readdirSync(DIR_CONTRATTI)
-  .filter(f => /\.(pdf|docx)(\.p7m)*$/i.test(f))
+  .filter(f => /\.(pdf|docx)(\.(p7m|tsd|m7m))*$/i.test(f))
   .filter(f => !filtri.length || filtri.some(x => f.toLowerCase().includes(x.toLowerCase())))
   .map(f => path.join(DIR_CONTRATTI, f))
 
@@ -303,11 +306,12 @@ if (!documenti.length) {
 
 console.log(`Banco di prova su ${documenti.length} contratti — cache: ${noCache ? 'IGNORATA' : DIR_BLOCCHI}\n`)
 const esiti: Esito[] = []
-// Busta .p7m → documento estratto in .harness-cache/firmati/ (stesso motore della pagina,
-// server/firma.ts → shared/firma). Il nome resta quello del contratto senza ".p7m".
+// Busta .p7m/.tsd/.m7m → documento estratto in .harness-cache/firmati/ (stesso motore della
+// pagina, server/firma.ts → shared/firma). Il nome resta quello del contratto senza la busta.
 const firma = (await import('../../shared/firma/firma.mjs')).default
+const { RX_BUSTA } = await import('../src/lib/formati-firma.ts')   // .p7m, .tsd, .m7m: le stesse della pagina
 const apriBusta = async (documento: string): Promise<{ file: string; firma?: Esito['firma']; errore?: string }> => {
-  if (!/\.p7m$/i.test(documento)) return { file: documento }
+  if (!RX_BUSTA.test(documento)) return { file: documento }
   try {
     const { contenuto, nomeContenuto, rapporto } = await firma.apri(await fs.readFile(documento), path.basename(documento))
     const dir = path.join(DIR_CACHE, 'firmati')
