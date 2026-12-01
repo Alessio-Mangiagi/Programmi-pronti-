@@ -139,17 +139,25 @@ Tutto sotto `data/` (mai versionato):
 data/archivio/        file originali (per le buste .p7m/.tsd/.m7m anche <id>.contenuto.pdf estratto)
 data/documenti.json   metadati + testo estratto
 data/requisiti.json   checklist
+data/permessi.json    chi può modificare le checklist (oltre agli amministratori)
 data/verifiche.json   storico esiti
 ```
 
 ## Da fare (lo scheletro si ferma qui)
 
-- collegare PaddleOCR e/o Claude vision (i due adattatori segnaposto);
-- editor a campi per le checklist (oggi si modifica il JSON).
+- collegare PaddleOCR e/o Claude vision (i due adattatori segnaposto).
+
+## Checklist: editor e permessi (01/12/2026, voce 23)
+
+Editor a campi in `static/js/checklist.js` (scheda JSON per incollare/copiare). Leggere è di tutti;
+creare, cambiare ed eliminare (`POST/PUT/DELETE /api/requisiti`) solo agli amministratori e agli username
+abilitati in `data/permessi.json`, che cambiano soltanto gli amministratori (`GET/PUT /api/permessi/checklist`,
+`src/models/permessi.ts`). Il token di servizio della suite non è mai abilitato. `POST /api/requisiti/prova`
+applica un requisito a un documento già letto senza salvare nulla. `/api/stato` ha `modificaChecklist`.
 
 ## Test
 
-`npm test` (79 casi): motore delle regole, ricerca, import da Claude, fogli, firma, token della
+`npm test` (84 casi): motore delle regole, ricerca, import da Claude, fogli, firma, token della
 suite, confidenza delle pagine di Tesseract e, dal 27/11/2026, i **test di integrazione delle rotte**:
 
 - `src/__tests__/rotte.test.ts`: l'app vera in ascolto su una porta libera, chiamata con
