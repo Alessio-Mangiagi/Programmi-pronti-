@@ -1086,3 +1086,10 @@ tr.cf-current td { background: var(--blue-soft); }
 .mz-esiti { margin-top: 1rem; border: 1px solid var(--border); border-radius: 6px; padding: .75rem .9rem; font-size: .87rem; }
 .mz-esiti ul { margin: .4rem 0 0; padding-left: 1.1rem; }
 .mz-esiti li + li { margin-top: .2rem; }
+
+/* Pagina «Moduli» (voce 63): campo da completare evidenziato, testo fisso delle sezioni come nel PDF */
+#moForm .mo-manca input, #moForm .mo-manca textarea, #moForm .mo-manca select { border-color: var(--amber); }
+.mo-testo { white-space: pre-wrap; font-size: .9rem; line-height: 1.5; margin: .3rem 0 1rem; }
+#view-moduli .check { display: block; margin-top: .8rem; }
+#view-moduli .check .hint { display: block; margin-left: 1.6rem; }
+#view-moduli .actions { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: 1rem; }

@@ -196,6 +196,7 @@ function showView(name) {
   if (name === 'storico') loadReport();
   if (name === 'smistamento') aiPoll();
   if (name === 'mezzi' && $('#mzEditor').hidden) loadMezzi();
+  if (name === 'moduli' && $('#moEditor').hidden) loadModuli();  // modulo aperto: resta com'e'
   if (name === 'attivita') loadActivity();
   if (name === 'posta' || name === 'flusso') loadMail();
   if (name === 'panoramica') loadOverview();

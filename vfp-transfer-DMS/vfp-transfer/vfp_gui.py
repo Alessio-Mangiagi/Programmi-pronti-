@@ -80,6 +80,7 @@ import confronto
 import env_config
 import mail_send
 import mezzi
+import moduli
 import modelli_protetti
 import ponte
 import report_excel
@@ -898,6 +899,109 @@ def api_modelli_controlla(sess):
 
 # --------------------------------------------------------------------------- mezzi a nolo (mezzi.py)
 
+# --------------------------------------------------------------------------- moduli autocompilati (voce 63)
+# Pagina «Moduli» dell'area Documenti (01/12/2026) sopra moduli.py: un documento caricato dal browser o un allegato
+# della posta automatica compila una maschera moduli/<id>.json, prima sul PC e poi con Claude solo se MODULI_AI lo
+# permette; l'utente rivede, salva la bozza o conferma (PDF del modulo + anagrafica del fornitore). Le maschere vere
+# si aggiungono come file JSON in MODULI_DIR e la pagina le elenca da sola: finche' non arrivano restano gli esempi.
+
+def _moduli_ctx():
+    s = env_config.load_settings()
+    return s, moduli.archivio(s)
+
+
+def _modulo_pubblico(m):
+    """La definizione di un modulo per la pagina: campi, sezioni e chiave del fornitore (niente percorsi)."""
+    return {k: m.get(k) for k in ("id", "nome", "descrizione", "campi", "sezioni", "chiave_fornitore", "nome_fornitore")}
+
+
+def _modulo_record(s, rec):
+    """Record + definizione del suo modulo + testo delle sezioni fisse (es. Art. 1) con i dati di adesso."""
+    m = moduli.carica_modulo(s, rec["modulo"])
+    sezioni = [{"titolo": z.get("titolo", ""), "testo": moduli.testo_sezione(m, z, rec["valori"])}
+               for z in m.get("sezioni") or []]
+    return {"record": rec, "modulo": _modulo_pubblico(m), "sezioni": sezioni}
+
+
+def api_moduli():
+    s, arch = _moduli_ctx()
+    return {"moduli": [_modulo_pubblico(m) for m in moduli.elenco_moduli(s).values()],
+            "sorgenti": moduli.SORGENTI, "ai": moduli.modalita_ai(s), "ai_chiave": bool(s.get("ANTHROPIC_API_KEY")),
+            "recenti": arch.elenco(100), "estensioni": sorted(moduli.ESTENSIONI), "max_mb": moduli.MAX_MB}
+
+
+def api_moduli_record(query):
+    s, arch = _moduli_ctx()
+    return _modulo_record(s, arch.leggi(_q(query, "id")))
+
+
+def _rif_posta(a):
+    """Riferimento di un allegato della posta per la pagina: cartella dell'email + nome, mai il percorso sul disco."""
+    return f"{a['email']}/{a['nome']}"
+
+
+def api_moduli_posta():
+    s, _ = _moduli_ctx()
+    return {"allegati": [{"rif": _rif_posta(a), "email": a["email"], "nome": a["nome"], "byte": a["byte"]}
+                         for a in moduli.allegati_posta(s, 300)]}
+
+
+def _moduli_compila(s, arch, modulo_id, path, origine, usa_ai, sess):
+    """Compila il modulo dal file e crea il record in bozza; dice anche come e' andata la lettura (pagina)."""
+    modulo = moduli.carica_modulo(s, modulo_id)
+    moduli.controlla_file(path)
+    esito = moduli.compila(s, modulo, path, usa_ai=usa_ai, anagrafica=arch.anagrafica)
+    rec = arch.nuovo(modulo, path, esito, origine, sess["user"])
+    attivita.record(sess["user"], "modifica", "Modulo compilato da un documento", f"{modulo['nome']}: {Path(path).name}",
+                    role=sess["role"])
+    out = _modulo_record(s, rec)
+    out["esito"] = {k: esito.get(k) for k in ("leggibile", "pagine", "ai_usata", "ai_possibile", "nota_ai", "fornitore")}
+    return out
+
+
+def api_moduli_da_posta(body, sess):
+    """Allegato della posta scelto per riferimento: lo si ritrova nell'elenco, cosi' la pagina non puo' far leggere
+    un file qualunque del disco."""
+    s, arch = _moduli_ctx()
+    rif = str(body.get("rif") or "")
+    voce = next((a for a in moduli.allegati_posta(s, 2000) if _rif_posta(a) == rif), None)
+    if voce is None:
+        raise ValueError("allegato della posta non trovato (forse spostato o cancellato)")
+    return _moduli_compila(s, arch, str(body.get("modulo") or ""), Path(voce["file"]),
+                           {"tipo": "posta", "email": voce["email"]}, bool(body.get("ai")), sess)
+
+
+def api_moduli_salva(body, sess):
+    """Bozza (modifiche) o conferma: con la conferma servono gli obbligatori, nasce il PDF e i dati del fornitore
+    vanno in anagrafica (se cambiano quelli registrati serve aggiorna_anagrafica, scelta esplicita)."""
+    s, arch = _moduli_ctx()
+    rec = arch.leggi(str(body.get("id") or ""))
+    modulo = moduli.carica_modulo(s, rec["modulo"])
+    conferma = bool(body.get("conferma"))
+    modifiche = body.get("modifiche") or {}
+    if not isinstance(modifiche, dict):
+        raise ValueError("modifiche non valide")
+    rec = arch.salva(modulo, rec["id"], {str(k): str(v) for k, v in modifiche.items()}, sess["user"],
+                     conferma=conferma, aggiorna_anagrafica=bool(body.get("aggiorna_anagrafica")))
+    attivita.record(sess["user"], "modifica", "Modulo confermato" if conferma else "Modulo salvato in bozza",
+                    f"{modulo['nome']} {rec['id']}", role=sess["role"])
+    return _modulo_record(s, rec)
+
+
+def moduli_file(query):
+    """(byte, nome, tipo) del PDF del modulo confermato (quale=pdf) o della copia del documento letto (documento)."""
+    _, arch = _moduli_ctx()
+    rec = arch.leggi(_q(query, "id"))
+    quale = _q(query, "quale") or "pdf"
+    nome = rec.get("pdf") if quale == "pdf" else rec.get("documento")
+    if not nome:
+        raise ValueError("PDF non ancora pronto: confermare il modulo" if quale == "pdf" else "documento assente")
+    percorso = arch._dir(rec["id"]) / nome
+    if quale == "pdf":
+        return percorso.read_bytes(), f"{rec['modulo_nome']} {rec['id']}.pdf", "application/pdf"
+    return percorso.read_bytes(), rec["origine"].get("nome_file") or nome, "application/octet-stream"
+
+
 def _mezzi():
     s = env_config.load_settings()
     return s, mezzi.carica_maschera(s), mezzi.pratiche(s)
@@ -1149,6 +1253,9 @@ class Handler(BaseHTTPRequestHandler):
             "/api/modelli": ("admin", lambda: api_modelli()),
             "/api/modelli/aree": ("admin", lambda: api_modelli_aree(q)),
             "/api/modelli/pratica": ("admin", lambda: api_modelli_pratica(q)),
+            "/api/moduli": ("area:documenti", lambda: api_moduli()),
+            "/api/moduli/record": ("area:documenti", lambda: api_moduli_record(q)),
+            "/api/moduli/posta": ("area:documenti", lambda: api_moduli_posta()),
             "/api/mezzi": ("area:mezzi", lambda: api_mezzi()),
             "/api/mezzi/pratica": ("area:mezzi", lambda: api_mezzi_pratica(q)),
             "/api/mezzi/fornitore": ("area:mezzi", lambda: api_mezzi_fornitore(q)),
@@ -1159,6 +1266,16 @@ class Handler(BaseHTTPRequestHandler):
         if url.path in routes:
             role, fn = routes[url.path]
             return self._allowed(sess, role) and self._guard(fn)
+        if url.path == "/api/moduli/file":  # PDF del modulo confermato o copia del documento letto
+            if not self._allowed(sess, "area:documenti"):
+                return
+            try:
+                data, nome, tipo = moduli_file(q)
+            except (ValueError, OSError) as e:
+                return self._send(404, {"error": str(e)})
+            attivita.record(sess["user"], "report", "Modulo scaricato", nome, role=sess["role"])
+            return self._send(200, data, tipo,
+                              {"Content-Disposition": f"attachment; filename=\"modulo.pdf\"; filename*=UTF-8''{quote(nome)}"})
         if url.path == "/api/mezzi/contratto.docx":
             if not self._allowed(sess, "area:mezzi"):
                 return
@@ -1254,6 +1371,9 @@ class Handler(BaseHTTPRequestHandler):
         if urlparse(self.path).path.startswith("/api/confronto/"):  # file fino a 200 MB: prima del limite JSON
             sess = self._session()
             return self._allowed(sess, "utente") and self._confronto_post(urlparse(self.path).path, sess)
+        if urlparse(self.path).path == "/api/moduli/carica":  # documento da cui compilare un modulo, oltre il limite JSON
+            sess = self._session()
+            return self._allowed(sess, "area:documenti") and self._moduli_carica(sess)
         if urlparse(self.path).path == "/api/mezzi/allega":  # documento del mezzo dal browser, anche lui oltre il limite JSON
             sess = self._session()
             return self._allowed(sess, "area:mezzi") and self._mezzi_allega(sess)
@@ -1308,6 +1428,8 @@ class Handler(BaseHTTPRequestHandler):
             "/api/modelli/pratica": ("admin", lambda: api_modelli_nuova(body, sess)),
             "/api/modelli/compila": ("admin", lambda: api_modelli_compila(body, sess)),
             "/api/modelli/controlla": ("admin", lambda: api_modelli_controlla(sess)),
+            "/api/moduli/da-posta": ("area:documenti", lambda: api_moduli_da_posta(body, sess)),
+            "/api/moduli/salva": ("area:documenti", lambda: api_moduli_salva(body, sess)),
             "/api/mezzi/salva": ("area:mezzi", lambda: api_mezzi_salva(body, sess)),
             "/api/mezzi/contratto/anteprima": ("area:mezzi", lambda: api_mezzi_anteprima(body)),
             "/api/mezzi/contratto": ("area:mezzi", lambda: api_mezzi_contratto(body, sess)),
@@ -1338,6 +1460,41 @@ class Handler(BaseHTTPRequestHandler):
         self._send(200, {"ok": True, "role": role}, extra={"Set-Cookie": cookie})
 
     # ----------------------------------------------------------------------- documenti dei mezzi dal browser
+
+    def _moduli_carica(self, sess):
+        """Corpo della richiesta = il file; modulo, nome e ai nell'indirizzo. Scritto a blocchi in una cartella
+        temporanea dell'archivio dei moduli: il record ne tiene una copia, la temporanea si cancella sempre."""
+        q = parse_qs(urlparse(self.path).query)
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            length = -1
+        if length <= 0 or length > moduli.MAX_MB * 1024 * 1024:
+            self.close_connection = True
+            return self._send(413, {"error": f"File vuoto o oltre {moduli.MAX_MB} MB"})
+        import shutil
+        import estrai_dms
+        s, arch = _moduli_ctx()
+        tmp = arch.base / ".caricamenti" / secrets.token_hex(8)
+        try:
+            tmp.mkdir(parents=True)
+            nome = estrai_dms.nome_sicuro(Path(_q(q, "nome") or "documento.pdf").name)
+            f_path = tmp / nome
+            resto = length
+            with open(f_path, "wb") as f:
+                while resto > 0:
+                    blocco = self.rfile.read(min(resto, 1024 * 1024))
+                    if not blocco:
+                        raise ValueError("caricamento interrotto")
+                    f.write(blocco)
+                    resto -= len(blocco)
+            return self._guard(_moduli_compila, s, arch, _q(q, "modulo"), f_path, {"tipo": "caricamento"},
+                               _q(q, "ai") == "1", sess)
+        except (ValueError, OSError) as e:
+            self.close_connection = True  # il corpo non letto non deve finire nella richiesta successiva
+            return self._send(400, {"error": str(e)})
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
 
     def _mezzi_allega(self, sess):
         """Corpo della richiesta = il file; id, tipo, nome e scadenza nell'indirizzo. Scritto a blocchi nella pratica."""

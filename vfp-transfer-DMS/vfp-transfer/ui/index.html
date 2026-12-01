@@ -87,6 +87,7 @@
     <button class="tab is-active" role="tab" data-area="comune" data-tutti data-view="panoramica" aria-selected="true"><svg class="ic"><use href="#i-home"/></svg>Panoramica</button>
     <button class="tab" role="tab" data-admin data-area="documenti" data-view="trasferimento" aria-selected="false"><svg class="ic"><use href="#i-swap"/></svg>Trasferimento</button>
     <button class="tab" role="tab" data-admin data-area="documenti" data-view="smistamento" aria-selected="false"><svg class="ic"><use href="#i-spark"/></svg>Smistamento AI</button>
+    <button class="tab" role="tab" data-utente data-area="documenti" data-view="moduli" aria-selected="false"><svg class="ic"><use href="#i-file"/></svg>Moduli</button>
     <button class="tab" role="tab" data-utente data-area="mezzi" data-view="mezzi" aria-selected="false"><svg class="ic"><use href="#i-truck"/></svg>Mezzi</button>
     <button class="tab" role="tab" data-admin data-area="documenti" data-view="storico" aria-selected="false"><svg class="ic"><use href="#i-history"/></svg>Storico</button>
     <button class="tab" role="tab" data-utente data-area="posta" data-view="flusso" aria-selected="false"><svg class="ic"><use href="#i-board"/></svg>Flusso posta<span class="nav-count" id="flCount" hidden>0</span></button>
@@ -899,6 +900,88 @@
   </section>
 
   <!-- ======================================================= MODELLI WORD PROTETTI (solo admin, modelli.js) -->
+  <!-- Moduli autocompilati (voce 63): ui/js/moduli.js, rotte /api/moduli/... -->
+  <section class="view" id="view-moduli" role="tabpanel" hidden>
+    <div class="page-head page-head-row">
+      <div>
+        <p class="eyebrow">Documenti in arrivo</p>
+        <h1>Moduli</h1>
+        <p class="lead">Da un documento (DDT, verbale, certificato, fattura) il programma compila la maschera del modulo: prima legge il PC, poi, solo se lo chiedi, Claude completa i campi mancanti. Ricontrolli, correggi e confermi: nasce il PDF del modulo e i dati del fornitore restano in anagrafica per i documenti successivi.</p>
+      </div>
+      <div class="head-actions">
+        <button class="btn btn-ghost" id="moReload" type="button"><svg class="ic"><use href="#i-refresh"/></svg>Aggiorna</button>
+      </div>
+    </div>
+
+    <div class="error-box" id="moError" hidden></div>
+
+    <div id="moHome">
+      <article class="card">
+        <div class="card-head"><div><h2>Nuovo modulo da un documento</h2><p class="muted small" id="moFileHint"></p></div></div>
+        <div class="field-grid">
+          <div class="field">
+            <label for="moModulo">Modulo</label>
+            <select id="moModulo"></select>
+            <p class="hint" id="moNessuno" hidden>Nessun modulo nella cartella dei moduli: aggiungere le maschere (file JSON).</p>
+          </div>
+          <div class="field">
+            <label for="moFile">Documento</label>
+            <input id="moFile" type="file">
+          </div>
+        </div>
+        <label class="check" id="moAiBox" hidden><input type="checkbox" id="moAi"> Completa con Claude i campi che il PC non trova
+          <span class="hint" id="moAiHint"></span></label>
+        <div class="actions">
+          <button class="btn btn-primary" id="moCarica" type="button"><svg class="ic"><use href="#i-file"/></svg>Leggi e compila</button>
+          <button class="btn btn-secondary" id="moPostaBtn" type="button"><svg class="ic"><use href="#i-mail"/></svg>Scegli un allegato della posta</button>
+        </div>
+        <div id="moPostaBox" hidden>
+          <div class="table-wrap table-scroll">
+            <table class="data">
+              <thead><tr><th>Allegato</th><th>Email</th><th>Dimensione</th><th></th></tr></thead>
+              <tbody id="moPosta"></tbody>
+            </table>
+            <div class="empty small" id="moPostaEmpty" hidden>Nessun allegato salvato dalla posta automatica.</div>
+          </div>
+        </div>
+      </article>
+
+      <article class="card">
+        <div class="card-head"><div><h2>Moduli compilati</h2><p class="muted small">Dal più recente. Le bozze si riaprono e si completano; quelli confermati hanno il PDF.</p></div></div>
+        <div class="table-wrap table-scroll">
+          <table class="data">
+            <thead><tr><th>Creato</th><th>Modulo</th><th>Documento</th><th>Origine</th><th>Utente</th><th>Da completare</th><th>Stato</th><th></th></tr></thead>
+            <tbody id="moRecenti"></tbody>
+          </table>
+          <div class="empty small" id="moRecentiEmpty" hidden>Nessun modulo compilato ancora.</div>
+        </div>
+      </article>
+    </div>
+
+    <!-- modulo compilato aperto -->
+    <div id="moEditor" hidden>
+      <div class="mz-bar">
+        <button class="btn btn-ghost btn-sm" id="moBack" type="button"><svg class="ic cf-flip"><use href="#i-chevron"/></svg>Tutti i moduli</button>
+        <div class="mz-bar-title"><strong id="moTitle"></strong><span class="muted small" id="moSub"></span></div>
+        <span class="muted small" id="moSaveState"></span>
+        <a class="btn btn-ghost" id="moDoc" href="#" download><svg class="ic"><use href="#i-download"/></svg>Documento letto</a>
+        <a class="btn btn-secondary" id="moPdf" href="#" download hidden><svg class="ic"><use href="#i-download"/></svg>Scarica PDF</a>
+        <button class="btn btn-secondary" id="moSalva" type="button">Salva bozza</button>
+        <button class="btn btn-primary" id="moConferma" type="button"><svg class="ic"><use href="#i-check"/></svg>Conferma</button>
+      </div>
+      <div class="banner banner-warn" id="moWarn" hidden><svg class="ic"><use href="#i-alert"/></svg><div id="moWarnText"></div></div>
+      <article class="card">
+        <form id="moForm" onsubmit="return false"></form>
+        <label class="check" id="moAnagBox" hidden><input type="checkbox" id="moAnag"> Aggiorna i dati registrati del fornitore
+          <span class="hint">Solo dopo una verifica diretta con il fornitore: un IBAN cambiato è il segnale tipico delle truffe.</span></label>
+      </article>
+      <article class="card" id="moSezioni" hidden>
+        <div class="card-head"><div><h2>Testo del modulo</h2><p class="muted small">Le parti fisse con i dati di adesso (come finiranno nel PDF).</p></div></div>
+        <div id="moSezioniTesto"></div>
+      </article>
+    </div>
+  </section>
+
   <section class="view" id="view-modelli" role="tabpanel" hidden>
     <div class="page-head page-head-row">
       <div>
@@ -1613,6 +1696,7 @@
 <script src="js/utenti.js"></script>
 <script src="js/smistamento.js"></script>
 <script src="js/mezzi.js"></script>
+<script src="js/moduli.js"></script>
 <script src="js/protocolli.js"></script>
 <script src="js/ricerca.js"></script>
 <script src="js/confronto.js"></script>
