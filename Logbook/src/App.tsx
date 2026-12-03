@@ -18,6 +18,7 @@ import { Dashboard } from './pagine/Dashboard';
 import { Dipendenti } from './pagine/Dipendenti';
 import { Esporta } from './pagine/Esporta';
 import { Importa } from './pagine/Importa';
+import { Riepiloghi } from './pagine/Riepiloghi';
 import { Impostazioni } from './pagine/Impostazioni';
 import { Login } from './pagine/Login';
 import { PasswordProvvisoria } from './pagine/PasswordProvvisoria';
@@ -56,6 +57,7 @@ function Rotte() {
         <Route path="assenze/:id" element={<SchedaAssenza />} />
         <Route path="importa" element={<SoloAdmin><Importa /></SoloAdmin>} />
         <Route path="esporta" element={<SoloAdmin><Esporta /></SoloAdmin>} />
+        <Route path="riepiloghi" element={<SoloAdmin><Riepiloghi /></SoloAdmin>} />
         <Route path="impostazioni" element={<SoloAdmin><Impostazioni /></SoloAdmin>} />
         <Route path="registro" element={<SoloAdmin><Registro /></SoloAdmin>} />
         {/* Giorno 43: pagina del caposquadra (chi non lo è vede un avviso; il server rifiuta comunque). */}

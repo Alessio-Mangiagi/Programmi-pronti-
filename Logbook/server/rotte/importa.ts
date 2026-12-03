@@ -7,7 +7,8 @@
  *                    restituisce ogni riga con i suoi errori, senza scrivere nulla
  * - POST /conferma   stesso file: lo ricontrolla e, solo se non ha errori, importa tutte le
  *                    righe in un'unica transazione (origine IMPORT_EXCEL); altrimenti 400
- *                    con l'anteprima degli errori.
+ *                    con l'anteprima degli errori. Dal 03/12/2026, col foglio «Dati» dei
+ *                    riepiloghi, nella stessa transazione anche correzioni e cancellazioni.
  *
  * Il file viaggia due volte (anteprima e conferma) invece di tenerlo in memoria sul
  * server: niente stato da ripulire e la conferma vede sempre i dati aggiornati (es. ore
@@ -53,30 +54,51 @@ export function rotteImporta(prisma: PrismaClient, oggi: () => string) {
       res.status(400).json({ errore: esito.erroreFile ?? 'Il file contiene errori: nessuna riga importata', ...perInterfaccia(esito) });
       return;
     }
-    const daImportare = esito.righe.filter((r) => !r.ignorata);
+    const valide = esito.righe.filter((r) => !r.ignorata);
+    const nuove = valide.filter((r) => r.azione === 'nuova');
+    const modificate = valide.filter((r) => r.azione === 'modificata');
+    const eliminate = valide.filter((r) => r.azione === 'eliminata');
     // Giorno 37: nessuna riga in un mese chiuso da HR (tutto o niente, come il resto dell'import).
-    await controllaMesiAperti(prisma, daImportare.map((r) => r.data!));
+    // Dal 03/12/2026 contano anche le date di prima delle fasce corrette o cancellate.
+    const date = [...nuove, ...modificate].map((r) => r.data!).concat([...modificate, ...eliminate].map((r) => r.dataPrima!));
+    await controllaMesiAperti(prisma, date);
     try {
-      await prisma.registrazioneOraria.createMany({
-        data: daImportare.map((r) => ({
-          dipendenteId: r.dipendenteId!,
-          progettoId: r.progettoId!,
-          data: r.data!,
-          oraInizio: r.oraInizio!,
-          oraFine: r.oraFine!,
-          note: r.note,
-          origine: 'IMPORT_EXCEL' as const,
-        })),
-      });
+      // Tutto in una transazione: o si applica l'intero file o nulla.
+      await prisma.$transaction([
+        ...(eliminate.length ? [prisma.registrazioneOraria.deleteMany({ where: { id: { in: eliminate.map((r) => r.idFascia!) } } })] : []),
+        ...modificate.map((r) =>
+          prisma.registrazioneOraria.update({
+            where: { id: r.idFascia! },
+            data: { dipendenteId: r.dipendenteId!, progettoId: r.progettoId!, data: r.data!, oraInizio: r.oraInizio!, oraFine: r.oraFine!, note: r.note },
+          }),
+        ),
+        ...(nuove.length
+          ? [
+              prisma.registrazioneOraria.createMany({
+                data: nuove.map((r) => ({
+                  dipendenteId: r.dipendenteId!,
+                  progettoId: r.progettoId!,
+                  data: r.data!,
+                  oraInizio: r.oraInizio!,
+                  oraFine: r.oraFine!,
+                  note: r.note,
+                  origine: 'IMPORT_EXCEL' as const,
+                })),
+              }),
+            ]
+          : []),
+      ]);
     } catch (e) {
       console.error('[logbook] import fallito:', e);
       throw new ErroreHttp(500, 'Import non riuscito: nessuna riga è stata salvata');
     }
-    const date = daImportare.map((r) => r.data!).sort();
+    const ordinate = [...date].sort();
     res.json({
-      importate: daImportare.length,
+      importate: nuove.length,
+      modificate: modificate.length,
+      eliminate: eliminate.length,
       minuti: esito.riepilogo.minuti,
-      periodo: `dal ${formattaData(date[0])} al ${formattaData(date[date.length - 1])}`,
+      periodo: `dal ${formattaData(ordinate[0])} al ${formattaData(ordinate[ordinate.length - 1])}`,
     });
   });
 

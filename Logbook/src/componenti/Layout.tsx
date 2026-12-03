@@ -39,6 +39,8 @@ const MENU: VoceMenu[] = [
   { a: '/assenze', etichetta: 'Assenze', icona: 'assenze', etichettaDipendente: 'Le mie assenze' },
   // Giorno 45: spese anticipate dai dipendenti, con lo scontrino.
   { a: '/note-spese', etichetta: 'Note spese', icona: 'scontrino', etichettaDipendente: 'Le mie note spese' },
+  // 03/12/2026: riepiloghi personalizzabili (schermo, stampa, Excel da modificare e ricaricare).
+  { a: '/riepiloghi', etichetta: 'Riepiloghi', icona: 'riepiloghi', soloAdmin: true },
   { a: '/importa', etichetta: 'Importa', icona: 'importa', soloAdmin: true },
   { a: '/esporta', etichetta: 'Esporta', icona: 'esporta', soloAdmin: true },
   // Dal 24/11/2026: collegamento a SkyTower e altre impostazioni, solo amministratori.

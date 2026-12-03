@@ -698,6 +698,67 @@ possono modificare e restano 400 giorni.
 
 ![Registro attività](img/45-registro-attivita.png)
 
+### Riepiloghi: calendario, per dipendente, per progetto (solo HR)
+
+Dal menu **Riepiloghi**. Si sceglie il periodo (da una data a un'altra, oppure una scorciatoia),
+i dipendenti e i progetti (nessuna spunta = tutti), e Copilota mostra quattro viste:
+
+- **Calendario**: una riga per dipendente (o per dipendente e i suoi progetti), una colonna per
+  ogni giorno da lunedì a venerdì, con le ore del giorno. Le assenze approvate hanno la sigla e il
+  colore: **FE** ferie, **MA** malattia, giallo per il permesso (con le ore lavorate); i festivi
+  sono in grigio. In fondo il totale di ogni giorno.
+- **Per dipendente**: ore del periodo, ore contrattuali attese, giorni di ferie e malattia, ore di
+  permesso, costi.
+- **Per progetto**: ore e costi di ogni progetto, con preventivo e percentuale di ore usate.
+- **Dipendenti × progetti**: l'incrocio, con i totali di riga e di colonna.
+
+![Riepiloghi a schermo](img/64-riepiloghi.png)
+
+**Mostra le scelte** apre il pannello per adattare i riepiloghi:
+
+- **Viste**: quali delle quattro vedere (e mettere nell'Excel e in stampa).
+- **Colonne**: assenze e ore attese, reparto/mansione/cliente, costo lordo e preventivo, costo
+  netto, note delle fasce; **Colonne di tempo**: solo il totale, oppure una colonna per
+  settimana o per mese.
+- **Raggruppa e ordina**: dipendenti per reparto o mansione, progetti per cliente o stato, con i
+  subtotali di ogni gruppo; ordine per nome o per ore. **Dettaglio** mette sotto ogni dipendente
+  i suoi progetti e sotto ogni progetto i suoi dipendenti.
+- **Modelli salvati**: scrivete un nome e **Salva modello** per ritrovare le stesse scelte la
+  volta dopo (con la spunta, anche i dipendenti e i progetti scelti). Un modello con lo stesso
+  nome viene sovrascritto. I modelli sono comuni a tutti gli amministratori.
+
+![Le scelte dei riepiloghi](img/65-riepiloghi-scelte.png)
+
+**Stampa / PDF** stampa le viste scelte, una per pagina, in orizzontale (per il PDF scegliete
+«Salva come PDF» come stampante). **Scarica Excel** dà un file con le stesse viste.
+
+#### Modificare l'Excel e ricaricarlo
+
+L'Excel dei Riepiloghi si **modifica e si ricarica in Copilota**. Tutto passa dal foglio **Dati**:
+una riga per ogni fascia oraria del periodo, con la colonna **ID Copilota** (il numero della
+fascia in Copilota) e la colonna **Elimina**. Le altre viste del file (Calendario, Per
+dipendente…) sono formule su Dati: cambiando un orario in Dati si aggiornano da sole.
+
+- **Correggere**: cambiate data, orari, matricola, codice progetto o note sulla riga. Non
+  toccate l'ID.
+- **Aggiungere**: scrivete una riga nuova in fondo **senza ID** (le formule sono già pronte;
+  matricola e codice progetto hanno il menu a tendina).
+- **Cancellare**: scrivete **X** nella colonna Elimina. Togliere la riga dal foglio non basta: viene
+  solo ignorata.
+- Potete aggiungere fogli, colonne e formule vostre: Copilota rilegge solo le sue colonne di Dati.
+
+Poi **Importa → scegliete il file**. L'anteprima dice cosa succede a ogni riga: **nuova**,
+**modificata** (con com'era prima), **da cancellare**, **invariata** (nascoste di serie). Le
+regole sono quelle di sempre e con anche un solo errore non si salva nulla. Se nel frattempo
+qualcuno ha cambiato in Copilota una fascia che anche voi avete modificato nel file, quella riga
+è segnalata e non viene sovrascritta: riscaricate il file e rifate la modifica. **Conferma** salva
+tutto insieme.
+
+![Anteprima di un Excel dei Riepiloghi ricaricato](img/66-ricarica-excel.png)
+
+Le assenze compaiono nell'Excel (foglio Assenze e sigle del calendario) ma si gestiscono solo in
+Copilota: le modifiche fatte lì non vengono ricaricate.
+
 ### Importare le ore da Excel
 
 1. **Importa → Scarica il modello .xlsx**. Il foglio "Ore" ha le colonne Matricola, Data
@@ -707,6 +768,8 @@ possono modificare e restano 400 giorni.
    con «0004» o con la sigla del contratto di prima.
 2. Compilate una riga per ogni fascia oraria. La riga di esempio viene ignorata.
 3. Scegliete il file: Copilota mostra l'**anteprima** e controlla ogni riga.
+   Va bene anche l'Excel dei **Riepiloghi** modificato a mano (vedi sopra): con quello si
+   correggono e si cancellano anche le ore già registrate.
 
 ![Anteprima dell'import con errori](img/10-importa-anteprima.png)
 
@@ -752,8 +815,9 @@ totali si aggiornano da soli.
 - Un mese senza paga dà la cella del costo vuota (vale zero nei totali).
 - Le formule sono quelle normali di Excel: un Excel in italiano le mostra come SOMMA,
   SOMMA.SE, SOMMA.PIÙ.SE e MATR.SOMMA.PRODOTTO. Funzionano anche con LibreOffice.
-- Le modifiche fatte nel file **restano nel file**: Copilota non le legge. Per cambiare una
-  paga davvero si usa la scheda del dipendente.
+- Le modifiche fatte in questi file **restano nel file**: Copilota non le legge. Per cambiare una
+  paga davvero si usa la scheda del dipendente. L'unico Excel che si ricarica è quello dei
+  **Riepiloghi** (foglio Dati, vedi sopra): così si correggono, aggiungono e cancellano le ore.
 
 **Sabato e domenica non compaiono mai** nelle estrazioni (report, estratti mensili, Excel,
 stampa e PDF): nel fine settimana non si registrano ore.

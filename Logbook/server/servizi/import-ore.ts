@@ -12,6 +12,16 @@
  * L'import è "tutto o niente": `analizzaFile` restituisce ogni riga con i suoi errori; si
  * importa solo se nessuna riga ha errori (scelta della specifica: un file con errori viene
  * rifiutato indicando le righe sbagliate).
+ *
+ * Dal 03/12/2026 si ricarica anche il foglio «Dati» dei riepiloghi (servizi/riepiloghi-excel.ts),
+ * scaricato, modificato in Excel e riportato in Copilota. Le sue colonne in più:
+ * - «ID Copilota»: la fascia già registrata. Riga con ID e valori cambiati = correzione; con valori
+ *   uguali = invariata (non si tocca); senza ID = ora nuova, come nel modello;
+ * - «Elimina»: X = cancella la fascia con quell'ID (togliere la riga dal file non cancella nulla);
+ * - «Versione» (nascosta): quando la fascia è stata salvata l'ultima volta. Se in Copilota è cambiata
+ *   dopo l'esportazione e il file la modifica, la riga è un errore: non si sovrascrive il lavoro altrui.
+ * Le regole sono le stesse delle ore nuove, controllate sullo stato finale: le fasce che il file
+ * cancella o sposta non contano più nelle sovrapposizioni e nei massimi del giorno.
  */
 import ExcelJS from 'exceljs';
 import type { PrismaClient } from '../../generated/prisma/client';
@@ -21,11 +31,13 @@ import { durataMinuti } from '../../comune/orari';
 import { messaggioMassimo, siSovrappongono } from '../../comune/registrazioni';
 import { caricaContestoOre, erroriRegole } from './regole-ore';
 import { caricaLibro, dataCella, orarioCella, stileIntestazione, testoCella } from './excel';
+import { nomeMese } from './mesi-chiusi';
 
 const MARCATORE_ESEMPIO = 'RIGA DI ESEMPIO';
-const MAX_RIGHE = 5000;
+/** Righe al massimo per file: il foglio «Dati» di un periodo lungo porta anche le righe invariate. */
+const MAX_RIGHE = 20000;
 
-/** Colonne del foglio: chiave interna, intestazione nel modello, nomi riconosciuti all'import. */
+/** Colonne del modello: chiave interna, intestazione nel modello, nomi riconosciuti all'import. */
 const COLONNE = [
   { chiave: 'matricola', titolo: 'Matricola', alias: ['matricola', 'matr'] },
   { chiave: 'data', titolo: 'Data (gg/mm/aaaa)', alias: ['data', 'giorno'] },
@@ -35,7 +47,17 @@ const COLONNE = [
   { chiave: 'note', titolo: 'Note', alias: ['note', 'descrizione'] },
 ] as const;
 
-type ChiaveColonna = (typeof COLONNE)[number]['chiave'];
+/** Colonne in più del foglio «Dati» dei riepiloghi (03/12/2026), facoltative. */
+const COLONNE_RICARICA = [
+  { chiave: 'id', alias: ['id copilota', 'id'] },
+  { chiave: 'elimina', alias: ['elimina', 'cancella'] },
+  { chiave: 'versione', alias: ['versione'] },
+] as const;
+
+type ChiaveColonna = (typeof COLONNE)[number]['chiave'] | (typeof COLONNE_RICARICA)[number]['chiave'];
+
+/** Cosa succede alla riga confermando: senza ID è sempre "nuova". */
+export type AzioneRiga = 'nuova' | 'modificata' | 'eliminata' | 'invariata';
 
 /** Una riga del file dopo il controllo. `riga` è il numero di riga di Excel (1 = intestazioni). */
 export type RigaImport = {
@@ -51,14 +73,23 @@ export type RigaImport = {
   minuti: number | null;
   errori: string[];
   ignorata?: string;
+  /** Dal 03/12/2026: ID della fascia in Copilota (foglio «Dati»), azione e com'era prima. */
+  idFascia?: number | null;
+  azione?: AzioneRiga;
+  prima?: string;
   /** Id risolti, usati solo dalla conferma (non servono all'interfaccia). */
   dipendenteId?: number;
   progettoId?: number;
+  /** Data della fascia com'è ora in Copilota (righe modificate o eliminate): conta per i mesi chiusi. */
+  dataPrima?: string;
 };
 
 export type EsitoAnalisi = {
   righe: RigaImport[];
-  riepilogo: { totali: number; valide: number; conErrori: number; ignorate: number; minuti: number };
+  riepilogo: {
+    totali: number; valide: number; conErrori: number; ignorate: number; minuti: number;
+    nuove: number; modificate: number; eliminate: number; invariate: number;
+  };
   importabile: boolean;
   /** Errore del file nel suo insieme (foglio vuoto, intestazioni mancanti...). */
   erroreFile?: string;
@@ -132,15 +163,21 @@ export async function creaModello(prisma: PrismaClient, oggi: string): Promise<E
   return libro;
 }
 
+
+/** Una fascia come la mostra l'anteprima: "02/12/2026 08:00-12:00 PRG-001 · Rossi Mario". */
+function descriviFascia(f: { data: string; oraInizio: string; oraFine: string; progetto: { codice: string }; dipendente: { cognome: string; nome: string } }) {
+  return `${formattaData(f.data)} ${f.oraInizio}-${f.oraFine} ${f.progetto.codice} · ${f.dipendente.cognome} ${f.dipendente.nome}`;
+}
+
 /**
  * Legge il file e controlla ogni riga: forma dei dati, esistenza di dipendente e progetto,
  * regole di contesto (servizi/regole-ore.ts), sovrapposizioni con le ore già registrate e
- * con le altre righe del file.
+ * con le altre righe del file. Con le colonne del foglio «Dati» anche ID, Elimina e Versione.
  */
 export async function analizzaFile(prisma: PrismaClient, dati: Buffer, oggi: string): Promise<EsitoAnalisi> {
   const vuoto = (erroreFile: string): EsitoAnalisi => ({
     righe: [],
-    riepilogo: { totali: 0, valide: 0, conErrori: 0, ignorate: 0, minuti: 0 },
+    riepilogo: { totali: 0, valide: 0, conErrori: 0, ignorate: 0, minuti: 0, nuove: 0, modificate: 0, eliminate: 0, invariate: 0 },
     importabile: false,
     erroreFile,
   });
@@ -151,21 +188,24 @@ export async function analizzaFile(prisma: PrismaClient, dati: Buffer, oggi: str
   } catch (e) {
     return vuoto((e as Error).message);
   }
-  const foglio = libro.getWorksheet('Ore') ?? libro.worksheets[0];
+  const foglio = libro.getWorksheet('Ore') ?? libro.getWorksheet('Dati') ?? libro.worksheets[0];
   if (!foglio) return vuoto('Il file non contiene fogli');
 
-  // Riconosce le colonne dall'intestazione.
+  // Riconosce le colonne dall'intestazione; le altre (Ore, Dipendente, costi, colonne aggiunte a mano) si ignorano.
   const posizioni = new Map<ChiaveColonna, number>();
+  const tutte = [...COLONNE, ...COLONNE_RICARICA];
   foglio.getRow(1).eachCell((cella, numero) => {
     const nome = normalizza(testoCella(cella));
-    const colonna = COLONNE.find((c) => (c.alias as readonly string[]).includes(nome));
+    const colonna = tutte.find((c) => (c.alias as readonly string[]).includes(nome));
     if (colonna && !posizioni.has(colonna.chiave)) posizioni.set(colonna.chiave, numero);
   });
   const mancanti = COLONNE.filter((c) => c.chiave !== 'note' && !posizioni.has(c.chiave)).map((c) => c.titolo);
   if (mancanti.length) return vuoto(`Mancano le colonne: ${mancanti.join(', ')}. Usa il modello scaricabile da Copilota.`);
+  const conNote = posizioni.has('note');
 
   // Prima passata: lettura e controlli di forma.
   const righe: RigaImport[] = [];
+  const versioni = new Map<RigaImport, string>();
   const cella = (r: ExcelJS.Row, chiave: ChiaveColonna) => r.getCell(posizioni.get(chiave) ?? 999);
   for (let n = 2; n <= foglio.rowCount; n++) {
     const r = foglio.getRow(n);
@@ -175,7 +215,9 @@ export async function analizzaFile(prisma: PrismaClient, dati: Buffer, oggi: str
     const testoInizio = testoCella(cella(r, 'oraInizio'));
     const testoFine = testoCella(cella(r, 'oraFine'));
     const note = testoCella(cella(r, 'note')) || null;
-    if (!matricola && !codiceProgetto && !testoData && !testoInizio && !testoFine && !note) continue; // riga vuota
+    const testoId = posizioni.has('id') ? testoCella(cella(r, 'id')) : '';
+    const testoElimina = posizioni.has('elimina') ? testoCella(cella(r, 'elimina')) : '';
+    if (!matricola && !codiceProgetto && !testoData && !testoInizio && !testoFine && !note && !testoId && !testoElimina) continue; // riga vuota
     if (righe.length >= MAX_RIGHE) return vuoto(`Troppe righe: massimo ${MAX_RIGHE} per file`);
 
     const riga: RigaImport = {
@@ -184,11 +226,28 @@ export async function analizzaFile(prisma: PrismaClient, dati: Buffer, oggi: str
       oraInizio: orarioCella(cella(r, 'oraInizio')),
       oraFine: orarioCella(cella(r, 'oraFine')),
       dipendente: null, progetto: null, minuti: null, errori: [],
+      idFascia: null, azione: 'nuova',
     };
     if (note?.toUpperCase().startsWith(MARCATORE_ESEMPIO)) {
       riga.ignorata = 'Riga di esempio del modello';
       righe.push(riga);
       continue;
+    }
+    if (testoId) {
+      const id = Number(testoId);
+      if (Number.isInteger(id) && id > 0) riga.idFascia = id;
+      else riga.errori.push(`ID Copilota non valido: "${testoId}" (lascialo vuoto per le ore nuove)`);
+    }
+    if (posizioni.has('versione')) versioni.set(riga, testoCella(cella(r, 'versione')));
+    if (testoElimina) {
+      if (testoElimina.toUpperCase() !== 'X') riga.errori.push('Nella colonna Elimina scrivi X per cancellare la fascia, oppure lasciala vuota');
+      else if (!testoId) riga.ignorata = "X in Elimina su una riga senza ID Copilota: non c'è nulla da cancellare";
+      else riga.azione = 'eliminata';
+      // Per cancellare basta l'ID: gli altri campi della riga non contano.
+      if (riga.ignorata || riga.azione === 'eliminata') {
+        righe.push(riga);
+        continue;
+      }
     }
     if (!matricola) riga.errori.push('Matricola mancante');
     if (!codiceProgetto) riga.errori.push('Codice progetto mancante');
@@ -206,6 +265,47 @@ export async function analizzaFile(prisma: PrismaClient, dati: Buffer, oggi: str
     if (note && note.length > 500) riga.errori.push('Note troppo lunghe (massimo 500 caratteri)');
     righe.push(riga);
   }
+
+  // Lo stesso ID due volte: vale la prima riga, le altre sono errori.
+  const primaConId = new Map<number, number>();
+  for (const r of righe) {
+    if (r.ignorata || !r.idFascia) continue;
+    const prima = primaConId.get(r.idFascia);
+    if (prima) r.errori.push(`ID ripetuto: la stessa fascia è già alla riga ${prima} del file`);
+    else primaConId.set(r.idFascia, r.riga);
+  }
+
+  // Fasce di Copilota citate dagli ID.
+  const ids = [...primaConId.keys()];
+  const salvate = ids.length
+    ? await prisma.registrazioneOraria.findMany({
+        where: { id: { in: ids } },
+        include: { dipendente: { select: { matricola: true, cognome: true, nome: true } }, progetto: { select: { codice: true, nome: true } } },
+      })
+    : [];
+  const perId = new Map(salvate.map((s) => [s.id, s]));
+  for (const r of righe) {
+    if (r.ignorata || !r.idFascia || primaConId.get(r.idFascia) !== r.riga) continue;
+    const s = perId.get(r.idFascia);
+    if (!s) {
+      if (r.azione === 'eliminata') r.ignorata = 'Fascia già cancellata in Copilota';
+      else r.errori.push(`La fascia con ID ${r.idFascia} non c'è più in Copilota (cancellata dopo che hai scaricato il file): svuota l'ID per inserirla di nuovo`);
+      continue;
+    }
+    r.prima = descriviFascia(s);
+    r.dataPrima = s.data;
+    if (r.azione === 'eliminata') {
+      // L'anteprima mostra la fascia che si cancella com'è in Copilota.
+      Object.assign(r, {
+        matricola: s.dipendente.matricola, data: s.data, oraInizio: s.oraInizio, oraFine: s.oraFine, codiceProgetto: s.progetto.codice,
+        note: s.note, dipendente: `${s.dipendente.cognome} ${s.dipendente.nome}`, progetto: s.progetto.nome, minuti: durataMinuti(s.oraInizio, s.oraFine),
+      });
+    } else {
+      r.azione = 'modificata'; // diventa "invariata" se tutti i valori coincidono (sotto)
+      if (!conNote) r.note = s.note; // senza la colonna Note, le note restano quelle di Copilota
+    }
+  }
+
   const daControllare = righe.filter((r) => !r.ignorata);
   if (!daControllare.length) {
     const esito = vuoto(righe.length ? 'Il file contiene solo la riga di esempio: aggiungi le ore da importare' : 'Il file non contiene ore da importare');
@@ -216,69 +316,92 @@ export async function analizzaFile(prisma: PrismaClient, dati: Buffer, oggi: str
   // Giorno 26: il dipendente si riconosce dal NUMERO di matricola (unico fra tutti), così
   // valgono anche i file vecchi con "0004" o con la sigla del contratto di prima ("DET-0004"
   // per chi ora è IND-0004). Le matricole senza numero si confrontano com'erano.
-  const [tutti, progetti] = await Promise.all([
+  const attive = daControllare.filter((r) => r.azione === 'nuova' || r.azione === 'modificata');
+  const [tuttiDip, progetti] = await Promise.all([
     prisma.dipendente.findMany(),
-    prisma.progetto.findMany({ where: { codice: { in: [...new Set(daControllare.map((r) => r.codiceProgetto))] } } }),
+    prisma.progetto.findMany({ where: { codice: { in: [...new Set(attive.map((r) => r.codiceProgetto))] } } }),
   ]);
-  const perNumero = new Map(tutti.flatMap((d) => (numeroMatricola(d.matricola) !== null ? [[numeroMatricola(d.matricola)!, d] as const] : [])));
-  const perTesto = new Map(tutti.map((d) => [d.matricola.toUpperCase(), d]));
+  const perNumero = new Map(tuttiDip.flatMap((d) => (numeroMatricola(d.matricola) !== null ? [[numeroMatricola(d.matricola)!, d] as const] : [])));
+  const perTesto = new Map(tuttiDip.map((d) => [d.matricola.toUpperCase(), d]));
   const trova = (matricola: string) => {
     const numero = numeroMatricola(matricola);
     return (numero !== null ? perNumero.get(numero) : undefined) ?? perTesto.get(matricola.trim().toUpperCase());
   };
-  for (const r of daControllare) {
-    const dip = trova(r.matricola);
-    // Da qui la riga usa la matricola attuale: "0004" e "IND-0004" nello stesso file sono la stessa persona.
-    if (dip) r.matricola = dip.matricola;
-  }
-  const dipendenti = tutti.filter((d) => daControllare.some((r) => r.matricola === d.matricola));
-  const perMatricola = new Map(dipendenti.map((d) => [d.matricola, d]));
   const perCodice = new Map(progetti.map((p) => [p.codice, p]));
-  const date = daControllare.map((r) => r.data).filter((d): d is string => !!d).sort();
-  const contesto = date.length
-    ? await caricaContestoOre(prisma, { dipendenteIds: dipendenti.map((d) => d.id), da: date[0], a: date[date.length - 1], oggi })
-    : null;
-  const esistenti = date.length
-    ? await prisma.registrazioneOraria.findMany({
-        where: { dipendenteId: { in: dipendenti.map((d) => d.id) }, data: { gte: date[0], lte: date[date.length - 1] } },
-        include: { progetto: { select: { codice: true } } },
-      })
-    : [];
-
-  for (const r of daControllare) {
-    const dip = perMatricola.get(r.matricola);
+  for (const r of attive) {
+    const dip = r.matricola ? trova(r.matricola) : undefined;
     const prog = perCodice.get(r.codiceProgetto);
-    if (r.matricola && !dip) r.errori.push(`Dipendente inesistente: matricola "${r.matricola}"`);
-    if (r.codiceProgetto && !prog) r.errori.push(`Progetto inesistente: codice "${r.codiceProgetto}"`);
+    // Da qui la riga usa la matricola attuale: "0004" e "IND-0004" nello stesso file sono la stessa persona.
     if (dip) {
+      r.matricola = dip.matricola;
       r.dipendente = `${dip.cognome} ${dip.nome}`;
       r.dipendenteId = dip.id;
-    }
+    } else if (r.matricola) r.errori.push(`Dipendente inesistente: matricola "${r.matricola}"`);
     if (prog) {
       r.progetto = prog.nome;
       r.progettoId = prog.id;
+    } else if (r.codiceProgetto) r.errori.push(`Progetto inesistente: codice "${r.codiceProgetto}"`);
+  }
+
+  // Righe con ID: uguali a Copilota → invariate; cambiate → controllo della versione.
+  for (const r of attive) {
+    if (r.azione !== 'modificata' || !r.idFascia) continue;
+    const s = perId.get(r.idFascia);
+    if (!s) continue;
+    const uguale =
+      r.dipendenteId === s.dipendenteId && r.progettoId === s.progettoId && r.data === s.data && r.oraInizio === s.oraInizio && r.oraFine === s.oraFine && (r.note ?? '') === (s.note ?? '');
+    if (uguale && !r.errori.length) {
+      r.azione = 'invariata';
+      continue;
     }
+    const versione = versioni.get(r);
+    if (versione && versione !== s.aggiornatoIl.toISOString()) {
+      r.errori.push(`Questa fascia è stata cambiata in Copilota dopo che hai scaricato il file (ora è ${r.prima}): riscarica il file e rifai la modifica`);
+    }
+  }
+
+  // Stato finale: le fasce di Copilota che il file cambia o cancella non contano più come "già registrate".
+  const daScrivere = attive.filter((r) => r.azione !== 'invariata');
+  const toccate = new Set(daControllare.flatMap((r) => ((r.azione === 'modificata' || r.azione === 'eliminata') && r.idFascia ? [r.idFascia] : [])));
+  const dipendenteIds = [...new Set(daScrivere.flatMap((r) => (r.dipendenteId ? [r.dipendenteId] : [])))];
+  const date = daScrivere.map((r) => r.data).filter((d): d is string => !!d).sort();
+  const contesto = date.length && dipendenteIds.length
+    ? await caricaContestoOre(prisma, { dipendenteIds, da: date[0], a: date[date.length - 1], oggi })
+    : null;
+  const esistenti = contesto
+    ? await prisma.registrazioneOraria.findMany({
+        where: { dipendenteId: { in: dipendenteIds }, data: { gte: date[0], lte: date[date.length - 1] } },
+        include: { progetto: { select: { codice: true } } },
+      })
+    : [];
+  const restanti = esistenti.filter((e) => !toccate.has(e.id));
+
+  for (const r of daScrivere) {
+    const dip = r.dipendenteId;
+    const prog = r.progettoId ? progetti.find((p) => p.id === r.progettoId) : undefined;
     if (!dip || !prog || !r.data || !contesto) continue;
-    for (const e of erroriRegole(contesto, { dipendenteId: dip.id, data: r.data, progettoId: prog.id })) r.errori.push(e.messaggio);
+    // Correggendo una fascia vecchia, un progetto chiuso o tolto già presente quel giorno resta ammesso (come nel calendario).
+    const giaPresenti = r.azione === 'modificata' ? new Set(esistenti.filter((e) => e.dipendenteId === dip && e.data === r.data).map((e) => e.progettoId)) : undefined;
+    for (const e of erroriRegole(contesto, { dipendenteId: dip, data: r.data, progettoId: prog.id }, giaPresenti)) r.errori.push(e.messaggio);
     if (r.oraInizio && r.oraFine && r.minuti) {
       const fascia = { oraInizio: r.oraInizio, oraFine: r.oraFine };
-      const giaInDb = esistenti.find((e) => e.dipendenteId === dip.id && e.data === r.data && siSovrappongono(fascia, e));
+      const giaInDb = restanti.find((e) => e.dipendenteId === dip && e.data === r.data && siSovrappongono(fascia, e));
       if (giaInDb) {
         r.errori.push(`Si sovrappone alle ore già registrate ${giaInDb.oraInizio}-${giaInDb.oraFine} (${giaInDb.progetto.codice}) del ${formattaData(r.data)}`);
       }
-      const nelFile = daControllare.find(
-        (altra) => altra !== r && altra.riga < r.riga && altra.matricola === r.matricola && altra.data === r.data && altra.oraInizio && altra.oraFine && altra.minuti && siSovrappongono(fascia, { oraInizio: altra.oraInizio, oraFine: altra.oraFine }),
+      const nelFile = daScrivere.find(
+        (altra) => altra !== r && altra.riga < r.riga && altra.dipendenteId === dip && altra.data === r.data && altra.oraInizio && altra.oraFine && altra.minuti && siSovrappongono(fascia, { oraInizio: altra.oraInizio, oraFine: altra.oraFine }),
       );
       if (nelFile) r.errori.push(`Si sovrappone alla riga ${nelFile.riga} del file (${nelFile.oraInizio}-${nelFile.oraFine})`);
 
-      // Ore massime giornaliere del progetto: ore già nel database + righe precedenti del
+      // Ore massime giornaliere del progetto: ore che restano nel database + righe precedenti del
       // file per lo stesso dipendente, giorno e progetto + questa riga.
       if (prog.maxMinutiGiorno != null) {
-        const giaInDbMinuti = esistenti
-          .filter((e) => e.dipendenteId === dip.id && e.data === r.data && e.progettoId === prog.id)
+        const giaInDbMinuti = restanti
+          .filter((e) => e.dipendenteId === dip && e.data === r.data && e.progettoId === prog.id)
           .reduce((s, e) => s + durataMinuti(e.oraInizio, e.oraFine), 0);
-        const precedentiNelFile = daControllare
-          .filter((x) => x.riga < r.riga && x.matricola === r.matricola && x.data === r.data && x.codiceProgetto === r.codiceProgetto && x.minuti)
+        const precedentiNelFile = daScrivere
+          .filter((x) => x.riga < r.riga && x.dipendenteId === dip && x.data === r.data && x.progettoId === prog.id && x.minuti)
           .reduce((s, x) => s + (x.minuti ?? 0), 0);
         const totale = giaInDbMinuti + precedentiNelFile + r.minuti;
         if (totale > prog.maxMinutiGiorno) r.errori.push(messaggioMassimo(prog.codice, totale, prog.maxMinutiGiorno));
@@ -286,16 +409,34 @@ export async function analizzaFile(prisma: PrismaClient, dati: Buffer, oggi: str
     }
   }
 
+  // Mesi chiusi da HR (Giorno 37): né ore nuove, né correzioni, né cancellazioni.
+  const chiusi = new Set((await prisma.meseChiuso.findMany({ select: { mese: true } })).map((m) => m.mese));
+  if (chiusi.size) {
+    for (const r of daControllare) {
+      if (r.azione === 'invariata') continue;
+      const mesi = new Set([...(r.azione !== 'eliminata' && r.data ? [r.data.slice(0, 7)] : []), ...(r.dataPrima ? [r.dataPrima.slice(0, 7)] : [])]);
+      for (const m of mesi) if (chiusi.has(m)) r.errori.push(`Il mese di ${nomeMese(m)} è chiuso: HR deve prima riaprirlo`);
+    }
+  }
+
   const conErrori = daControllare.filter((r) => r.errori.length).length;
+  const conta = (azione: AzioneRiga) => daControllare.filter((r) => r.azione === azione).length;
+  const riepilogo = {
+    totali: righe.length,
+    valide: daControllare.length - conErrori,
+    conErrori,
+    ignorate: righe.length - daControllare.length,
+    minuti: daScrivere.reduce((s, r) => s + (r.errori.length ? 0 : (r.minuti ?? 0)), 0),
+    nuove: conta('nuova'),
+    modificate: conta('modificata'),
+    eliminate: conta('eliminata'),
+    invariate: conta('invariata'),
+  };
+  const daFare = riepilogo.nuove + riepilogo.modificate + riepilogo.eliminate;
   return {
     righe,
-    riepilogo: {
-      totali: righe.length,
-      valide: daControllare.length - conErrori,
-      conErrori,
-      ignorate: righe.length - daControllare.length,
-      minuti: daControllare.reduce((s, r) => s + (r.errori.length ? 0 : (r.minuti ?? 0)), 0),
-    },
-    importabile: conErrori === 0,
+    riepilogo,
+    importabile: conErrori === 0 && daFare > 0,
+    ...(conErrori === 0 && daFare === 0 ? { erroreFile: "Il file non ha differenze con Copilota: non c'è nulla da salvare" } : {}),
   };
 }

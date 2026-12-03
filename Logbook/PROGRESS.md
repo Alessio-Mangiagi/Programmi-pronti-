@@ -55,7 +55,9 @@ sessione per riprendere da dove si era rimasti.
 - **Fatto prima:** pubblicazione su Vercel seguendo docs/vercel.md (progetto, database Neon a Francoforte, variabili); poi prova dal vivo sull'indirizzo pubblico
 - **Risposte del 25/11 (1a 2a 3a):** indirizzo del proprietario corretto nel .env (quello con la n, scritto solo lì); copia vecchia in Documents\suite cosedil lasciata com'è
 - **Conferma dell'utente (24/11):** Giorni 11 e 12 accettati; confermate le tre scelte aperte (festività del paese = città della sede, 4 ottobre festa nazionale, festività senza costo negli estratti)
-- **Ultimo aggiornamento:** 25/11/2026
+- **30/11:** paga oraria per periodo, Excel con le formule e foglio «Paghe», più proprietari; pubblicato su Vercel solo `Logbook/` (commit `1ec98b4`) ✅
+- **03/12:** riepiloghi personalizzabili (calendario, per dipendente, per progetto, incrocio) a schermo, in stampa e in Excel da modificare e ricaricare ✅ (non ancora pubblicato)
+- **Ultimo aggiornamento:** 03/12/2026
 
 ## Cosa c'era nella cartella
 
@@ -1272,3 +1274,42 @@ Richiesta dell'utente: "metti in un file .md le info che servono per avviare que
 - **Provato da zero**: zip estratto in una cartella di prova, `InstallaLogbook.exe --si --senza-collegamento` (dipendenze, database vuoto con le festività, amministratore con password provvisoria, interfaccia compilata), server avviato su una porta a parte, pagina servita e accesso dell'amministratore riuscito. Non provate su un PC pulito le domande a mano, l'icona e la parte di rete.
 - **Avanzamenti**: `Stato avanzamento programmi.xlsx` al 27/11. Copilota al 100%, stato "Finito il 27/11/2026". Restano tre voci segnate "dopo la consegna": dati veri e un mese con HR, e gli straordinari (decisione e sviluppo) solo se il committente li chiede. Suite al 92,7%, 75 attività aperte, fine stimata 09/04/2027.
 - Da qui in poi su Copilota: solo richieste nuove dell'utente o del committente. Il sito su Vercel resta fermo alla versione del 26/11 finché l'utente non riapre le pubblicazioni su `main`.
+
+### Paga per periodo, Excel con le formule, più proprietari (30/11/2026)
+
+Scritto qui il 03/12 (il lavoro del 30/11 era solo nel commit `1ec98b4` e nel README). Paga oraria per
+periodo nella scheda dipendente (`PagaOraria`, `comune/paghe.ts`); tutti gli Excel con le formule e il
+foglio «Paghe» (`server/servizi/excel-formule.ts`); `LOGBOOK_PROPRIETARIO` a elenco. Su Vercel entra
+solo la cartella `Logbook/` (risposta 1a del 30/11).
+
+### Riepiloghi personalizzabili ed Excel da ricaricare (03/12/2026)
+
+Richiesta dell'utente: «lavorare agli output per la visualizzazione a calendario e quella riassuntiva
+per utente e per progetto»; «l'output deve essere personalizzabile e modificabile su excel e
+ricaricabile sul programma per inserire i dati». Risposte: schermo + Excel + stampa/PDF; periodo da data
+a data; ore totali e per giorno, incrocio, costi, assenze; si modifica il foglio «Dati»; si ricaricano
+solo le ore; si cancella con la colonna «Elimina»; personalizzabile = fogli e colonne, modelli salvati,
+raggruppa e ordina, libertà in Excel.
+
+- **Pagina Riepiloghi** (menu, solo HR): periodo, dipendenti e progetti, scelte (viste, righe del
+  calendario, colonne di tempo per settimana o mese, assenze, costi lordo/netto con preventivo,
+  anagrafica, dettaglio, raggruppa per reparto/mansione e cliente/stato, ordina per nome o ore),
+  modelli salvati con nome (`ModelloRiepilogo`, comuni agli amministratori). Stampa/PDF una vista per
+  pagina (`.stampa-riepilogo` in `src/index.css`: niente scorrimento e caratteri piccoli su carta).
+- **Excel**: viste come formule su «Dati»; «Dati» con ID, Elimina, Versione nascosta, menu a tendina,
+  300 righe libere; fogli Assenze (solo lettura), Paghe (con i costi), Elenchi, Istruzioni.
+- **Importa**: stesso file, anteprima con azione per riga (nuova, modificata con il «prima», da
+  cancellare, invariata), conflitto se la fascia è cambiata in Copilota dopo l'esportazione, ID ripetuti,
+  X sbagliata, fascia sparita, mesi chiusi; conferma in una transazione. Modello classico invariato.
+- `src/componenti/Selezione.tsx`: filtri di periodo e caselle spostati da Esporta per usarli in tutte e due.
+- Registro attività: etichette per Riepiloghi e Import.
+- **Verifiche**: 344 test (10 nuovi in `riepiloghi.test.ts`), typecheck pulito. Formule ricalcolate da
+  Microsoft Excel via COM: 3.964 su 3.964 uguali ai numeri di Copilota (configurazione completa e
+  semplice). File salvato da Excel senza modifiche → 323 righe invariate, nessun errore; file modificato
+  in Excel (X, orario, riga nuova) → riconosciuti. Prova dal browser (Chromium, server di prova su DB
+  con i dati di esempio): login, scelte, modello salvato, stampa in PDF, Excel scaricato, modificato e
+  ricaricato da Importa, salvato. Immagini 64–66 nella guida.
+- NON fatto: pubblicazione su Vercel e aggiornamento dell'installazione di questo PC (servono la tua
+  conferma). Su Vercel un file da ricaricare oltre 4,5 MB verrebbe rifiutato (limite delle richieste):
+  con i dati attesi (qualche migliaio di fasce) il file resta sotto il mega.
+

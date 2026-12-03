@@ -743,3 +743,20 @@ model NotaSpesa {
   @@index([dipendenteId, stato])
   @@index([stato])
 }
+
+// ---------------------------------------------------------------------------
+// Riepiloghi personalizzabili (03/12/2026): modelli salvati da HR
+// ---------------------------------------------------------------------------
+
+/// Scelte della pagina Riepiloghi salvate con un nome (viste, colonne, raggruppa e ordina, dipendenti e
+/// progetti scelti), comuni a tutti gli amministratori. `config` è il JSON di schemaModelloSalvato
+/// (comune/riepiloghi-output.ts) senza il nome.
+model ModelloRiepilogo {
+  id           Int      @id @default(autoincrement())
+  nome         String   @unique
+  config       String
+  /// Nome utente di chi l'ha salvato l'ultima volta (testo: resta anche se l'account sparisce).
+  salvatoDa    String
+  creatoIl     DateTime @default(now())
+  aggiornatoIl DateTime @updatedAt
+}

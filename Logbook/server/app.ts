@@ -28,6 +28,7 @@ import { rotteImporta } from './rotte/importa';
 import { rotteDipendenti } from './rotte/dipendenti';
 import { rotteProgetti } from './rotte/progetti';
 import { rotteRegistrazioni } from './rotte/registrazioni';
+import { rotteRiepiloghi } from './rotte/riepiloghi';
 import { rotteAttestati, rotteDocumentiDipendente } from './rotte/attestati';
 import { rotteFile } from './rotte/file';
 import { rotteImpostazioni } from './rotte/impostazioni';
@@ -191,6 +192,8 @@ export function creaApp(prisma: PrismaClient, opzioni: OpzioniApp = {}) {
   api.use('/festivita', rotteFestivita(prisma));
   api.use('/importa', rotteImporta(prisma, oggi));
   api.use('/esporta', rotteEsporta(prisma));
+  // 03/12/2026: riepiloghi personalizzabili (schermo, stampa, Excel da ricaricare).
+  api.use('/riepiloghi', rotteRiepiloghi(prisma));
   api.use('/dashboard', rotteDashboard(prisma, oggi));
   // Giorno 15 (24/11/2026): file, attestati, documenti del dipendente, impostazioni.
   api.use('/file', rotteFile(prisma, cartellaDocumenti));

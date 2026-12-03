@@ -172,6 +172,27 @@ apposta. Verifica del 30/11: i cinque file ricalcolati da LibreOffice senza i ri
 stessi numeri di Copilota in tutte le 1.386 formule. Nei test `server/__tests__/excel-prova.ts`
 (`normalizza`, `formulaDi`).
 
+### Riepiloghi personalizzabili ed Excel da ricaricare (dal 03/12/2026)
+
+Pagina **Riepiloghi** (solo HR, `src/pagine/Riepiloghi.tsx`, API `/api/riepiloghi`): calendario
+(dipendenti, o dipendenti e progetti, × giorni lun–ven, con assenze e festivi), riepilogo per
+dipendente, per progetto e incrocio. Scelte in `comune/riepiloghi-output.ts` (`schemaConfigOutput`:
+viste, righe del calendario, colonne di tempo, dettaglio, raggruppa, ordina, colonne); i modelli
+salvati stanno nella tabella `ModelloRiepilogo` (migrazione `20261203120000_modelli_riepilogo`; su
+PostgreSQL la crea `db push`). Numeri calcolati una volta in `server/servizi/riepiloghi.ts` e usati da
+schermo, stampa ed Excel; gruppi e ordine dalle stesse funzioni (`gruppiDipendenti`, `gruppiProgetti`).
+
+L'Excel (`server/servizi/riepiloghi-excel.ts`) ha il foglio **Dati**, una riga per fascia, con
+`ID Copilota`, `Elimina` e `Versione` (nascosta, `aggiornatoIl` della fascia), più 300 righe libere
+con le formule pronte. Tutte le viste sono SUMIFS sulle colonne intere di Dati (righe con X in Elimina
+escluse), quindi si aggiornano modificando Dati. **Importa** riconosce queste colonne
+(`server/servizi/import-ore.ts`): riga senza ID = nuova, con ID e valori diversi = modificata (errore se
+in Copilota è cambiata dopo l'esportazione), X = cancellata, uguale = invariata; regole e
+sovrapposizioni controllate sullo stato finale, mesi chiusi riga per riga, tutto in una transazione.
+Il modello classico (foglio Ore senza ID) funziona come prima. Verifica del 03/12: due file
+(configurazione completa e semplice) ricalcolati da Microsoft Excel danno gli stessi numeri di Copilota
+in tutte le 3.964 formule; un file salvato da Excel senza modifiche viene riletto come tutto invariato.
+
 ### Caposquadra (dal 26/11/2026)
 
 HR nomina il caposquadra di un progetto con la spunta sulla assegnazione
@@ -306,6 +327,7 @@ come testo sia come valori data/ora di Excel.
 | Festività | Nazionali calcolate per anno, locali (patrono) e aziendali inserite da HR |
 | Import | Modello Excel, anteprima con errori riga per riga, import "tutto o niente" |
 | Export | Calendario lavorato (un foglio per dipendente) e ore per progetto (con costo lordo) |
+| Riepiloghi | Calendario, per dipendente, per progetto e dipendenti × progetti su un periodo da data a data; viste, colonne (assenze, costi, anagrafica, settimane/mesi), raggruppa e ordina, dettaglio, modelli salvati; a schermo, stampa/PDF ed Excel con il foglio «Dati» da modificare e ricaricare (Importa) |
 | Estratti mensili | Per mese e dipendente: "mese a calendario" (calendario + anagrafica + progetti) e "giorni e costi" (una riga per giorno con costo netto/lordo, ferie e malattia comprese); anteprima, Excel e stampa/PDF |
 | Limiti | Nessun inserimento prima del 01/01/2020; ore massime al giorno per progetto (per dipendente, salvataggio bloccato oltre il limite) |
 | Attestati e documenti | Scheda dipendente divisa in schede; attestati con tipo, rilascio, scadenza e file (in dashboard 30 giorni prima della scadenza), documenti del dipendente; file fino a 20 MB in `data/documenti`, controllati anche nel contenuto |

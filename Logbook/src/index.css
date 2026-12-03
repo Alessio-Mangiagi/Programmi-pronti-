@@ -181,6 +181,24 @@ h3 {
   main {
     padding: 0 !important;
   }
+  /* Riepiloghi (03/12/2026): su carta niente scorrimento orizzontale, tabelle strette perché stiano
+     nella larghezza della pagina A4 orizzontale anche con un mese intero di giorni. */
+  .stampa-riepilogo .overflow-x-auto {
+    overflow: visible !important;
+  }
+  .stampa-riepilogo table.cifre {
+    font-size: 7pt !important;
+  }
+  .stampa-riepilogo table.cifre th,
+  .stampa-riepilogo table.cifre td {
+    padding: 1px 3px !important;
+  }
+  .stampa-riepilogo table.cifre th {
+    font-size: 6.5pt !important;
+  }
+  .stampa-riepilogo table.cifre td.pl-5 {
+    padding-left: 12px !important;
+  }
   .pagina-stampa {
     break-after: page;
     border: none !important;

@@ -38,6 +38,8 @@ const TRATTI = {
   campanella: 'M6 9.5a6 6 0 1 1 12 0c0 4.5 2 6 2 6H4s2-1.5 2-6ZM10 19a2 2 0 0 0 4 0',
   // Giorno 34: registro attività (elenco puntato).
   registro: 'M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01',
+  // 03/12/2026: riepiloghi (tabella a griglia).
+  riepiloghi: 'M4 5.5A1.5 1.5 0 0 1 5.5 4h13A1.5 1.5 0 0 1 20 5.5v13a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18.5v-13ZM4 9.5h16M4 14.5h16M10 9.5V20',
 } as const;
 
 export type NomeIcona = keyof typeof TRATTI;
