@@ -355,7 +355,9 @@ export function SchedaDipendente() {
           </section>
         </div>
 
-        <div className="mt-5 flex flex-wrap items-center justify-end gap-2 border-t border-gray-100 pt-3">
+        {/* 04/12/2026: sul telefono il modulo è lungo circa 1.300 pixel; i pulsanti restano attaccati in fondo
+            allo schermo finché il modulo è visibile, così si salva senza scorrere fino alla fine. */}
+        <div className="mt-5 flex flex-wrap items-center justify-end gap-2 border-t border-gray-100 pt-3 max-sm:sticky max-sm:bottom-0 max-sm:z-10 max-sm:-mx-3 max-sm:-mb-3 max-sm:rounded-b-lg max-sm:bg-white/95 max-sm:px-3 max-sm:pb-3 max-sm:backdrop-blur">
           <Pulsante onClick={() => naviga('/dipendenti')}>{nuovo ? 'Annulla' : 'Chiudi'}</Pulsante>
           <Pulsante type="submit" variante="primario" disabled={invio}>
             {invio ? 'Salvataggio…' : nuovo ? 'Crea dipendente' : 'Salva modifiche'}

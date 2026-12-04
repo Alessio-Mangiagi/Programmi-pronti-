@@ -1437,3 +1437,10 @@ screenshot tutte le pagine di HR e del dipendente, su monitor e telefono. Corret
   un tocco aggiunge o toglie (prima serviva Ctrl+clic, impossibile sul telefono); il suggerimento del pannello
   cambia di conseguenza (`soloTocco` in `PannelloGiorni.tsx`).
 - Vista settimana: le fasce su due colonne regolari (tre da 640px) invece di righe di larghezza variabile.
+
+### Dipendenti da telefono (04/12/2026)
+
+- Scheda dipendente: sotto i 640px i pulsanti «Chiudi» e «Salva modifiche» (o «Crea dipendente») restano
+  attaccati in fondo allo schermo finché il modulo è visibile; il modulo è lungo circa 1.300 pixel.
+- Schede del telefono di tutte le tabelle (`Tabella.tsx`): le voci senza valore non compaiono più
+  (es. «Account —» per chi non ha un account).

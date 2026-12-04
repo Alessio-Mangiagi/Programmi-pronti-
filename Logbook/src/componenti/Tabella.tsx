@@ -164,7 +164,8 @@ export function Tabella<T>({
               </div>
             )}
             <dl className="cifre mt-1 flex flex-wrap gap-x-4 gap-y-1">
-              {dettagli.map((c) => (
+              {/* 04/12/2026: nelle schede del telefono le voci senza valore (es. «Account —») non compaiono. */}
+              {dettagli.filter((c) => !c.valore || (c.valore(r) ?? '') !== '').map((c) => (
                 <div key={c.chiave} className="flex min-w-0 max-w-full items-baseline gap-1.5">
                   <dt className="shrink-0 font-ui text-[0.68rem] font-semibold uppercase tracking-[0.03em] text-gray-500">{c.titolo}</dt>
                   <dd className="min-w-0 break-words">{contenuto(c, r)}</dd>
