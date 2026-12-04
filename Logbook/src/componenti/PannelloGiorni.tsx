@@ -24,6 +24,7 @@ import type { Assegnato, Progetto } from '../tipi';
 import { Icona } from './icone';
 import { corrisponde, SceltaConRicerca } from './SceltaConRicerca';
 import { Avviso, classiInput, Pulsante } from './ui';
+import { soloTocco } from '../tocco';
 
 const GIORNI_BREVI = ['dom', 'lun', 'mar', 'mer', 'gio', 'ven', 'sab'];
 
@@ -34,9 +35,6 @@ export type AssenzaPannello = { id: number; dipendenteId: number; tipo: keyof ty
 type Riga = { chiave: number; oraInizio: string; oraFine: string };
 let contatore = 0;
 const riga = (oraInizio: string, oraFine: string): Riga => ({ chiave: ++contatore, oraInizio, oraFine });
-
-/** Schermo senza mouse (telefono, tablet): niente Ctrl+clic, i giorni si aggiungono toccandoli. */
-export const soloTocco = () => typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches;
 
 export function PannelloGiorni({
   giorni,

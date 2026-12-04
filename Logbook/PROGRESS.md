@@ -1444,3 +1444,16 @@ screenshot tutte le pagine di HR e del dipendente, su monitor e telefono. Corret
   attaccati in fondo allo schermo finché il modulo è visibile; il modulo è lungo circa 1.300 pixel.
 - Schede del telefono di tutte le tabelle (`Tabella.tsx`): le voci senza valore non compaiono più
   (es. «Account —» per chi non ha un account).
+
+### Tutte le pagine da telefono (04/12/2026)
+
+Controllo a 390px di tutte le pagine (HR, dipendente, accesso): nessuna esce dallo schermo. Ritocchi:
+- Esporta, estratti mensili: a schermo i primi tre dipendenti e «Mostra tutti (N)»; con tutti i
+  dipendenti l'anteprima era lunga quasi 19.000 pixel sul telefono. Stampa / PDF ed Excel restano completi
+  (gli altri estratti sono `hidden print:block`).
+- Registro attività: sul telefono un elenco compatto (utente · azione, esito, dettaglio, quando · indirizzo)
+  al posto della tabella, che nascondeva azione ed esito fuori a destra.
+- Schede del telefono (`Tabella.tsx`): non compaiono neanche le voci il cui contenuto è vuoto (es. «Allegato»
+  nelle assenze senza file).
+- Importa: sugli schermi senza mouse il riquadro dice «Tocca per scegliere il file .xlsx» invece di
+  «Trascina qui». `soloTocco` spostato in `src/tocco.ts` (usato anche dal calendario).

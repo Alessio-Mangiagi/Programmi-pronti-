@@ -67,7 +67,7 @@ function righeAnagrafica(e: EstrattoDipendente): [string, string][] {
 }
 
 /** Layout 1: calendario a sinistra, anagrafica a destra, progetti in basso. */
-function MeseACalendario({ e, nomeMese }: { e: EstrattoDipendente; nomeMese: string }) {
+function MeseACalendario({ e, nomeMese, soloStampa }: { e: EstrattoDipendente; nomeMese: string; soloStampa?: boolean }) {
   const perData = new Map(e.giorni.map((g) => [g.data, g]));
   // Settimane da lunedì a venerdì (Giorno 25): ogni settimana è una riga flex di cinque celle.
   const settimane: (GiornoEstratto | null)[][] = settimaneDelMese(e.mese).map((lunedi) =>
@@ -75,7 +75,7 @@ function MeseACalendario({ e, nomeMese }: { e: EstrattoDipendente; nomeMese: str
   );
   const t = e.totali;
   return (
-    <section className="pagina-stampa scheda min-w-0 flex-[1_1_56rem] p-3 sm:p-4">
+    <section className={`pagina-stampa scheda min-w-0 flex-[1_1_56rem] p-3 sm:p-4 ${soloStampa ? 'hidden print:block' : ''}`}>
       <div className="flex flex-wrap gap-4 print:flex-nowrap">
         <div className="min-w-0 flex-[3_1_28rem]">
           <h3 className="mb-2 text-lg font-semibold text-marchio">Ore di {nomeMese}</h3>
@@ -183,10 +183,10 @@ function MeseACalendario({ e, nomeMese }: { e: EstrattoDipendente; nomeMese: str
 }
 
 /** Layout 2: giorni in verticale con ore, assenze e costi. */
-function GiorniECosti({ e, nomeMese }: { e: EstrattoDipendente; nomeMese: string }) {
+function GiorniECosti({ e, nomeMese, soloStampa }: { e: EstrattoDipendente; nomeMese: string; soloStampa?: boolean }) {
   const t = e.totali;
   return (
-    <section className="pagina-stampa scheda min-w-0 flex-[1_1_56rem] p-3 sm:p-4">
+    <section className={`pagina-stampa scheda min-w-0 flex-[1_1_56rem] p-3 sm:p-4 ${soloStampa ? 'hidden print:block' : ''}`}>
       <h3 className="text-lg font-semibold text-marchio">
         {e.dipendente.cognome} {e.dipendente.nome} — giorni e costi di {nomeMese}
       </h3>
@@ -250,12 +250,16 @@ function GiorniECosti({ e, nomeMese }: { e: EstrattoDipendente; nomeMese: string
   );
 }
 
+/** Estratti mostrati a schermo prima di «Mostra tutti». */
+const ANTEPRIMA = 3;
+
 export function EstrattiMensili({ dipendenteIds, progettoIds }: { dipendenteIds: number[]; progettoIds: number[] }) {
   const [mese, setMese] = useState(aggiungiGiorni(oggiIso().slice(0, 8) + '01', -1).slice(0, 7)); // mese scorso
   const [vista, setVista] = useState<'calendario' | 'giorni'>('calendario');
   const [dati, setDati] = useState<Risposta | null>(null);
   const [errore, setErrore] = useState<string | null>(null);
   const [caricamento, setCaricamento] = useState(false);
+  const [tutti, setTutti] = useState(false);
   const filtri = { mese, dipendenteIds, progettoIds };
   const chiave = JSON.stringify(filtri);
 
@@ -316,8 +320,23 @@ export function EstrattiMensili({ dipendenteIds, progettoIds }: { dipendenteIds:
         // A schermo gli estratti si affiancano quando c'è spazio; in stampa tornano uno sotto l'altro (un dipendente per pagina).
         <div className={`flex flex-wrap gap-6 print:block ${caricamento ? 'opacity-60' : ''}`}>
           {dati.estratti.length === 0 && <Avviso tipo="info" className="basis-full">Nessun dipendente nel mese con i filtri scelti.</Avviso>}
-          {dati.estratti.map((e) =>
-            vista === 'calendario' ? <MeseACalendario key={e.dipendente.id} e={e} nomeMese={dati.nomeMese} /> : <GiorniECosti key={e.dipendente.id} e={e} nomeMese={dati.nomeMese} />,
+          {/* 04/12/2026: a schermo i primi tre (con tutti i dipendenti l'anteprima era lunga quasi 19.000
+              pixel sul telefono); gli altri compaiono con «Mostra tutti» e vanno comunque in stampa. */}
+          {dati.estratti.map((e, i) => {
+            const soloStampa = !tutti && i >= ANTEPRIMA;
+            return vista === 'calendario' ? (
+              <MeseACalendario key={e.dipendente.id} e={e} nomeMese={dati.nomeMese} soloStampa={soloStampa} />
+            ) : (
+              <GiorniECosti key={e.dipendente.id} e={e} nomeMese={dati.nomeMese} soloStampa={soloStampa} />
+            );
+          })}
+          {dati.estratti.length > ANTEPRIMA && (
+            <div className="no-print basis-full text-center">
+              <Pulsante onClick={() => setTutti((t) => !t)}>
+                {tutti ? `Mostra solo i primi ${ANTEPRIMA}` : `Mostra tutti (${dati.estratti.length})`}
+              </Pulsante>
+              {!tutti && <p className="mt-1 text-xs text-gray-500">Stampa / PDF ed Excel comprendono comunque tutti i {dati.estratti.length} dipendenti.</p>}
+            </div>
           )}
         </div>
       )}

@@ -22,6 +22,7 @@ import { Avviso, Caricamento, Etichetta, IntestazionePagina, Pulsante } from '..
 import { Icona } from '../componenti/icone';
 import { ImportMassivo } from '../componenti/ImportMassivo';
 import { useAuth } from '../auth';
+import { soloTocco } from '../tocco';
 
 type RigaImport = {
   riga: number; matricola: string; data: string | null; oraInizio: string | null; oraFine: string | null;
@@ -180,12 +181,13 @@ function ImportaOre() {
               {file ? (
                 <>
                   <b className="block truncate font-semibold text-testo-forte">{file.name}</b>
-                  <span className="text-xs text-gray-500">Clic o trascina un altro file per cambiarlo</span>
+                  <span className="text-xs text-gray-500">{soloTocco() ? 'Tocca per cambiarlo' : 'Clic o trascina un altro file per cambiarlo'}</span>
                 </>
               ) : (
                 <>
-                  <b className="block font-semibold text-testo-forte">Trascina qui il file .xlsx</b>
-                  <span className="text-xs text-gray-500">oppure clic per sceglierlo</span>
+                  {/* Sul telefono non si trascina: solo il tocco. */}
+                  <b className="block font-semibold text-testo-forte">{soloTocco() ? 'Tocca per scegliere il file .xlsx' : 'Trascina qui il file .xlsx'}</b>
+                  {!soloTocco() && <span className="text-xs text-gray-500">oppure clic per sceglierlo</span>}
                 </>
               )}
             </span>
