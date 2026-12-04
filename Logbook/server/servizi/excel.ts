@@ -12,6 +12,7 @@
 import type { Response } from 'express';
 import ExcelJS from 'exceljs';
 import JSZip from 'jszip';
+import zlib from 'node:zlib';
 import { daDataItaliana, daDateUtc, isDataValida } from '../../comune/date';
 import { isOrarioValido, orarioDaMinuti } from '../../comune/orari';
 
@@ -44,6 +45,7 @@ export async function inviaExcel(res: Response, libro: ExcelJS.Workbook, nomeFil
  * Se la prima lettura fallisce si riprova senza le note (all'import non servono).
  */
 export async function caricaLibro(dati: Buffer): Promise<ExcelJS.Workbook> {
+  await controllaEspansione(dati);
   const leggi = async (byte: Buffer) => {
     const libro = new ExcelJS.Workbook();
     // ExcelJS dichiara un tipo Buffer più vecchio di quello di @types/node: stesso oggetto.
@@ -58,6 +60,47 @@ export async function caricaLibro(dati: Buffer): Promise<ExcelJS.Workbook> {
     } catch {
       throw new Error('Il file non è un Excel .xlsx valido (i vecchi .xls vanno salvati come .xlsx)');
     }
+  }
+}
+
+/**
+ * Byte al massimo del contenuto scompattato di un .xlsx. Un file di 20.000 righe ne occupa circa 7,5 MB.
+ *
+ * Verifica di sicurezza del 04/12/2026: un .xlsx è uno zip, e uno zip di pochi KB può contenere centinaia
+ * di MB di testo ripetuto. ExcelJS scompattava tutto in memoria: con i 10 MB ammessi dalle rotte si
+ * arrivava a gigabyte e il server si fermava. Ora ogni parte si scompatta con un tetto (zlib si ferma al
+ * limite), prima di darlo a ExcelJS. Le dimensioni dichiarate nello zip non bastano: si possono falsificare.
+ */
+export const MAX_XLSX_SCOMPATTATO = 100 * 1024 * 1024;
+
+type ParteZip = { dir: boolean; _data?: { compressedContent?: Uint8Array; compression?: { magic?: string } } };
+
+async function controllaEspansione(dati: Buffer) {
+  let zip: JSZip;
+  try {
+    zip = await JSZip.loadAsync(dati); // legge solo l'indice dello zip, non scompatta
+  } catch {
+    return; // non è uno zip: ci pensa caricaLibro a dire che non è un Excel valido
+  }
+  const troppo = new Error('Il file Excel è troppo grande una volta aperto: dividilo in più file');
+  let restano = MAX_XLSX_SCOMPATTATO;
+  for (const parte of Object.values(zip.files) as unknown as ParteZip[]) {
+    if (parte.dir) continue;
+    const compresso = parte._data?.compressedContent;
+    if (!compresso) continue;
+    const metodo = parte._data?.compression?.magic;
+    let byte: number;
+    if (metodo === '\x00\x00') byte = compresso.length; // non compresso
+    else {
+      try {
+        byte = zlib.inflateRawSync(compresso, { maxOutputLength: restano + 1 }).length;
+      } catch (e) {
+        if ((e as { code?: string }).code === 'ERR_BUFFER_TOO_LARGE') throw troppo;
+        continue; // parte rovinata: la segnala ExcelJS
+      }
+    }
+    restano -= byte;
+    if (restano < 0) throw troppo;
   }
 }
 
