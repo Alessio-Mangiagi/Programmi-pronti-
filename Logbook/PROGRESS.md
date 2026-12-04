@@ -1428,3 +1428,12 @@ screenshot tutte le pagine di HR e del dipendente, su monitor e telefono. Corret
   `@media screen`: la stampa non cambia); sul telefono i nomi vanno a capo, così la vista «per progetto»
   sta nello schermo. Anche la legenda del calendario resta ferma.
 
+
+### Calendario da telefono (04/12/2026)
+
+- Frecce, Oggi e periodo restano insieme nella barra (prima la freccia «‹» restava sola sulla prima riga).
+- Toccando un giorno il pannello si porta sotto la barra in alto, non più coperto (`scroll-mt-[4.5rem]`).
+- Su schermi senza mouse (`pointer: coarse`) HR sceglie più giorni toccandoli: con dei giorni già scelti
+  un tocco aggiunge o toglie (prima serviva Ctrl+clic, impossibile sul telefono); il suggerimento del pannello
+  cambia di conseguenza (`soloTocco` in `PannelloGiorni.tsx`).
+- Vista settimana: le fasce su due colonne regolari (tre da 640px) invece di righe di larghezza variabile.

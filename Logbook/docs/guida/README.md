@@ -222,6 +222,8 @@ giorno lo sceglie e apre il pannello a destra (sotto il calendario sugli schermi
 
 - **Ctrl + clic** aggiunge o toglie un giorno; **Maiusc + clic** sceglie tutti i giorni fra
   quello cliccato prima e questo (solo quelli che ricevono ore).
+- Sul **telefono o tablet**, con un giorno già scelto, ogni tocco su un altro giorno lo aggiunge
+  o lo toglie.
 - Nel pannello si sceglie il **progetto** (scrivendo alcune lettere), si spuntano i
   **dipendenti assegnati** a quel progetto (**Tutti** / **Nessuno**, filtro se sono tanti),
   si indicano le **fasce orarie** (di partenza 08:00-12:00 e 13:00-17:00) e una nota.

@@ -44,7 +44,7 @@ import { calcolaTotali, inizioSettimana } from '../../comune/riepiloghi';
 import { useAuth } from '../auth';
 import { COLORE_FESTIVITA, COLORI_ASSENZA, coloreFascia, coloreProgetto } from '../colori';
 import { EditorGiornata } from '../componenti/EditorGiornata';
-import { PannelloGiorni } from '../componenti/PannelloGiorni';
+import { PannelloGiorni, soloTocco } from '../componenti/PannelloGiorni';
 import { SceltaConRicerca } from '../componenti/SceltaConRicerca';
 import { dettaglioDipendente, nomiSenzaOmonimie } from '../../comune/omonimi';
 import { Avviso, Caricamento, IntestazionePagina, Pulsante } from '../componenti/ui';
@@ -204,7 +204,8 @@ export function Calendario() {
   const cliccaGiorno = (data: string, e: MouseEvent) => {
     if (!admin) return apriGiorno(data);
     if (motivoNonLavorativo(data) && !(perGiorno.fasce.get(data) ?? []).length) return;
-    const aggiungi = e.ctrlKey || e.metaKey;
+    // Sul telefono non ci sono Ctrl e Maiusc: con dei giorni già scelti un tocco aggiunge o toglie (04/12/2026).
+    const aggiungi = e.ctrlKey || e.metaKey || (soloTocco() && scelti.length > 0);
     if (e.shiftKey && ancora) {
       const [x, y] = ancora < data ? [ancora, data] : [data, ancora];
       const intervallo = giorniMostrati.filter((g) => g >= x && g <= y && !motivoEscluso(g));
@@ -275,10 +276,13 @@ export function Calendario() {
         >
           Lun–Ven
         </button>
-        <Pulsante onClick={() => sposta(-1)} aria-label="Periodo precedente">‹</Pulsante>
-        <Pulsante onClick={() => setRiferimento(oggi)}>Oggi</Pulsante>
-        <Pulsante onClick={() => sposta(1)} aria-label="Periodo successivo">›</Pulsante>
-        <span className="min-w-44 px-2 font-semibold capitalize text-marchio">{periodo}</span>
+        {/* Frecce, Oggi e periodo restano insieme anche quando la barra va a capo (telefono). */}
+        <div className="flex items-center gap-2">
+          <Pulsante onClick={() => sposta(-1)} aria-label="Periodo precedente">‹</Pulsante>
+          <Pulsante onClick={() => setRiferimento(oggi)}>Oggi</Pulsante>
+          <Pulsante onClick={() => sposta(1)} aria-label="Periodo successivo">›</Pulsante>
+          <span className="px-2 font-semibold capitalize text-marchio sm:min-w-44">{periodo}</span>
+        </div>
         {vista === 'mese' && mesiChiusi?.some((m) => m.mese === primoDelMese.slice(0, 7)) && (
           <span className="inline-flex items-center gap-1 rounded bg-gray-100 px-2 py-1 text-xs font-medium text-gray-700" title="Mese chiuso da HR: ore e assenze non si modificano più">
             <Icona nome="lucchetto" dimensione={14} /> Mese chiuso
@@ -408,7 +412,7 @@ export function Calendario() {
                       )}
 
                       {/* Etichette per esteso: sempre nella settimana, nel mese da 640px. */}
-                      <div className={`min-w-0 gap-0.5 ${vista === 'mese' ? 'hidden flex-col sm:flex' : 'flex flex-wrap md:flex-col'}`}>
+                      <div className={`min-w-0 gap-0.5 ${vista === 'mese' ? 'hidden flex-col sm:flex' : 'grid grid-cols-2 sm:grid-cols-3 md:flex md:flex-col'}`}>
                         {fest && (
                           <span className="truncate rounded px-1" style={{ backgroundColor: COLORE_FESTIVITA.sfondo, color: COLORE_FESTIVITA.testo }} title={fest.descrizione}>
                             {fest.descrizione}
@@ -490,7 +494,7 @@ export function Calendario() {
       )}
 
       {admin && conScelta && dati && (
-        <div ref={pannello} className="scroll-mt-4 xl:sticky xl:top-4 xl:w-[23rem] xl:shrink-0">
+        <div ref={pannello} className="scroll-mt-[4.5rem] xl:sticky xl:top-4 xl:w-[23rem] xl:shrink-0">
           <PannelloGiorni
             giorni={scelti}
             motivoEscluso={motivoEscluso}

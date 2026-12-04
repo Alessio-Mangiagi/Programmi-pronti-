@@ -35,6 +35,9 @@ type Riga = { chiave: number; oraInizio: string; oraFine: string };
 let contatore = 0;
 const riga = (oraInizio: string, oraFine: string): Riga => ({ chiave: ++contatore, oraInizio, oraFine });
 
+/** Schermo senza mouse (telefono, tablet): niente Ctrl+clic, i giorni si aggiungono toccandoli. */
+export const soloTocco = () => typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches;
+
 export function PannelloGiorni({
   giorni,
   motivoEscluso,
@@ -142,7 +145,9 @@ export function PannelloGiorni({
       <div className="flex items-start justify-between gap-2">
         <div>
           <div className="sopratitolo">{giorni.length === 1 ? 'Giorno scelto' : `${giorni.length} giorni scelti`}</div>
-          <p className="mt-0.5 text-xs text-gray-500">Ctrl+clic aggiunge o toglie un giorno, Maiusc+clic sceglie un intervallo.</p>
+          <p className="mt-0.5 text-xs text-gray-500">
+            {soloTocco() ? 'Tocca altri giorni del calendario per aggiungerli o toglierli.' : 'Ctrl+clic aggiunge o toglie un giorno, Maiusc+clic sceglie un intervallo.'}
+          </p>
         </div>
         <button type="button" onClick={onChiudi} className="rounded p-1 text-gray-500 hover:bg-gray-100" aria-label="Chiudi il pannello e svuota la scelta">
           <Icona nome="chiudi" dimensione={16} />
