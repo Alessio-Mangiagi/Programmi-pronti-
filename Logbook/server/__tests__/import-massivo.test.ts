@@ -141,6 +141,9 @@ describe('dalla griglia', () => {
     expect(errori(1)).toBe('');
     expect(errori(2)).toContain('fine settimana');
     expect(errori(3)).toContain('ferie');
+    // il numero di riga nei messaggi è quello della griglia (colonna #), non quello del foglio interno
+    const sovrapposte = await invia(admin, 'anteprima', 'ore', [['150', '16/11/2026', '08:00', '12:00', 'PRG-150', ''], ['150', '16/11/2026', '11:00', '13:00', 'PRG-150', '']]);
+    expect(sovrapposte.corpo.righe.find((r: { riga: number }) => r.riga === 2).errori.join(' ')).toContain('Si sovrappone alla riga 1 (08:00-12:00)');
     const c = await invia(admin, 'conferma', 'ore', righe.slice(0, 1));
     expect(c.corpo.salvate).toBe(1);
     expect(await db.prisma.registrazioneOraria.count({ where: { dipendente: { matricola: 'IND-0150' } } })).toBe(1);

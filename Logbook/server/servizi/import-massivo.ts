@@ -628,9 +628,12 @@ async function analizzaOre(prisma: ClientDb, righe: RigaLetta[], oggi: string): 
   for (const r of righe) if (!presenti.has(r.n)) foglio.getRow(r.n + 1).values = [r.v.matricola, r.v.data, r.v.oraInizio, r.v.oraFine, r.v.codiceProgetto, r.v.note];
   const daControllare = righe.length - presenti.size;
   const analisi: EsitoAnalisi = daControllare ? await analizzaFoglio(prisma, foglio, oggi) : { righe: [], riepilogo: { totali: 0, valide: 0, conErrori: 0, ignorate: 0, minuti: 0, nuove: 0, modificate: 0, eliminate: 0, invariate: 0 }, importabile: false };
+  // Il foglio ha l'intestazione in riga 1: «riga N del file» dell'import classico è la riga N−1 della griglia
+  // (04/12/2026: i messaggi indicavano la riga sbagliata, una in più della colonna # della griglia).
+  const rigaDellaGriglia = (m: string) => m.replace(/alla riga (\d+) del file/g, (_, n: string) => `alla riga ${Number(n) - 1}`);
   const esiti: EsitoRigaMassiva[] = analisi.righe.map((r) => ({
     riga: r.riga - 1,
-    errori: r.errori,
+    errori: r.errori.map(rigaDellaGriglia),
     azione: r.ignorata ? 'ignorata' : 'nuova',
     nota: r.ignorata ?? (r.dipendente && r.data ? `${r.dipendente} · ${formattaData(r.data)} ${r.oraInizio ?? ''}-${r.oraFine ?? ''}` : undefined),
   }));
