@@ -28,6 +28,9 @@ import { Avviso, Caricamento, Campo, classiInput, IntestazionePagina, Pulsante }
 import type { Dipendente, Progetto } from '../tipi';
 import { usaDati } from '../usaDati';
 
+/** Righe al massimo di un file ricaricato in Importa (MAX_RIGHE in server/servizi/import-ore.ts). */
+const LIMITE_RICARICA = 20000;
+
 type ModelloSalvato = { id: number; nome: string; config: ConfigOutput; dipendenteIds: number[]; progettoIds: number[]; salvatoDa: string };
 
 const ore = (minuti: number) => (minuti ? formattaOre(minuti) : '');
@@ -574,6 +577,11 @@ export function Riepiloghi() {
             {config.colonne.costi && <span className="cifre">costo lordo <b>{euro(dati.totale.costoLordo) || '—'}</b></span>}
             {carica && <span className="text-gray-400">aggiornamento…</span>}
           </div>
+        )}
+        {dati && dati.totale.fasce > LIMITE_RICARICA && (
+          <Avviso tipo="attenzione" className="mb-3">
+            Il periodo ha {dati.totale.fasce.toLocaleString('it-IT')} fasce: l'Excel si scarica, ma per <b>ricaricarlo</b> in Importa ne servono al massimo {LIMITE_RICARICA.toLocaleString('it-IT')}. Per correggere le ore scarica un periodo più corto (es. un mese) o meno dipendenti.
+          </Avviso>
         )}
       </div>
 

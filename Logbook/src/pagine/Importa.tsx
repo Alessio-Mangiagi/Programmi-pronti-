@@ -20,6 +20,8 @@ import { formattaOre } from '../../comune/orari';
 import { api, ErroreApi, scaricaFile } from '../api';
 import { Avviso, Caricamento, Etichetta, IntestazionePagina, Pulsante } from '../componenti/ui';
 import { Icona } from '../componenti/icone';
+import { ImportMassivo } from '../componenti/ImportMassivo';
+import { useAuth } from '../auth';
 
 type RigaImport = {
   riga: number; matricola: string; data: string | null; oraInizio: string | null; oraFine: string | null;
@@ -35,12 +37,50 @@ type Esito = {
   };
   importabile: boolean;
   erroreFile?: string;
+  /** Righe oltre le 2.000 mostrate (04/12/2026): contano nei numeri ma non sono in tabella. */
+  righeNonMostrate?: number;
 };
 
 const ETICHETTE_AZIONE = { nuova: 'nuova', modificata: 'modificata', eliminata: 'da cancellare', invariata: 'invariata' } as const;
 const COLORI_AZIONE = { nuova: 'blu', modificata: 'giallo', eliminata: 'rosso', invariata: 'grigio' } as const;
 
+/**
+ * Pagina Importa: l'import delle ore da Excel per tutti gli HR e, dal 04/12/2026, la scheda «Import
+ * massivo» per gli account autorizzati (utente.importMassivo).
+ */
 export function Importa() {
+  const { utente } = useAuth();
+  const [scheda, setScheda] = useState<'ore' | 'massivo'>('ore');
+  if (!utente?.importMassivo) return <ImportaOre />;
+  return (
+    <>
+      <div className="mb-4 flex gap-1 border-b border-gray-200" role="tablist">
+        {([['ore', 'Ore da Excel'], ['massivo', 'Import massivo']] as const).map(([k, t]) => (
+          <button
+            key={k}
+            type="button"
+            role="tab"
+            aria-selected={scheda === k}
+            onClick={() => setScheda(k)}
+            className={`-mb-px rounded-t border px-4 py-2 text-sm ${scheda === k ? 'border-gray-200 border-b-white bg-white font-semibold text-marchio' : 'border-transparent text-gray-600 hover:text-marchio'}`}
+          >
+            {t}
+          </button>
+        ))}
+      </div>
+      {scheda === 'ore' ? (
+        <ImportaOre />
+      ) : (
+        <>
+          <IntestazionePagina titolo="Import massivo" sottotitolo="Dipendenti, progetti, assegnazioni, assenze e ore in blocco: si controlla tutto prima di salvare, con un solo errore non si salva nulla" />
+          <ImportMassivo />
+        </>
+      )}
+    </>
+  );
+}
+
+function ImportaOre() {
   const [file, setFile] = useState<File | null>(null);
   const [esito, setEsito] = useState<Esito | null>(null);
   const [soloErrori, setSoloErrori] = useState(false);
@@ -167,6 +207,11 @@ export function Importa() {
                 </div>
               </div>
 
+              {!!esito.righeNonMostrate && (
+                <Avviso tipo="info">
+                  File grande: in tabella ci sono {esito.righe.length.toLocaleString('it-IT')} righe (prima quelle con errori e quelle che cambiano), le altre {esito.righeNonMostrate.toLocaleString('it-IT')} sono controllate e contate ma non elencate.
+                </Avviso>
+              )}
               <div className="overflow-x-auto scheda">
                 <table className="cifre w-full text-sm">
                   <thead className="intestazione-tabella">

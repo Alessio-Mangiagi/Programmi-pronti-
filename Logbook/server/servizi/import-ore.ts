@@ -31,7 +31,7 @@ import { durataMinuti } from '../../comune/orari';
 import { messaggioMassimo, siSovrappongono } from '../../comune/registrazioni';
 import { caricaContestoOre, erroriRegole } from './regole-ore';
 import { caricaLibro, dataCella, orarioCella, stileIntestazione, testoCella } from './excel';
-import { nomeMese } from './mesi-chiusi';
+import { controllaMesiAperti, nomeMese } from './mesi-chiusi';
 
 const MARCATORE_ESEMPIO = 'RIGA DI ESEMPIO';
 /** Righe al massimo per file: il foglio «Dati» di un periodo lungo porta anche le righe invariate. */
@@ -174,22 +174,31 @@ function descriviFascia(f: { data: string; oraInizio: string; oraFine: string; p
  * regole di contesto (servizi/regole-ore.ts), sovrapposizioni con le ore già registrate e
  * con le altre righe del file. Con le colonne del foglio «Dati» anche ID, Elimina e Versione.
  */
-export async function analizzaFile(prisma: PrismaClient, dati: Buffer, oggi: string): Promise<EsitoAnalisi> {
-  const vuoto = (erroreFile: string): EsitoAnalisi => ({
-    righe: [],
-    riepilogo: { totali: 0, valide: 0, conErrori: 0, ignorate: 0, minuti: 0, nuove: 0, modificate: 0, eliminate: 0, invariate: 0 },
-    importabile: false,
-    erroreFile,
-  });
+const esitoVuoto = (erroreFile: string): EsitoAnalisi => ({
+  righe: [],
+  riepilogo: { totali: 0, valide: 0, conErrori: 0, ignorate: 0, minuti: 0, nuove: 0, modificate: 0, eliminate: 0, invariate: 0 },
+  importabile: false,
+  erroreFile,
+});
 
+export async function analizzaFile(prisma: PrismaClient, dati: Buffer, oggi: string): Promise<EsitoAnalisi> {
   let libro: ExcelJS.Workbook;
   try {
     libro = await caricaLibro(dati);
   } catch (e) {
-    return vuoto((e as Error).message);
+    return esitoVuoto((e as Error).message);
   }
   const foglio = libro.getWorksheet('Ore') ?? libro.getWorksheet('Dati') ?? libro.worksheets[0];
-  if (!foglio) return vuoto('Il file non contiene fogli');
+  if (!foglio) return esitoVuoto('Il file non contiene fogli');
+  return analizzaFoglio(prisma, foglio, oggi);
+}
+
+/**
+ * Controlla un foglio già letto (riga 1 = intestazioni). Lo usano il file di Importa e, dal 04/12/2026,
+ * la griglia delle ore dell'import massivo (servizi/import-massivo.ts), che costruisce il foglio dal testo.
+ */
+export async function analizzaFoglio(prisma: PrismaClient, foglio: ExcelJS.Worksheet, oggi: string): Promise<EsitoAnalisi> {
+  const vuoto = esitoVuoto;
 
   // Riconosce le colonne dall'intestazione; le altre (Ore, Dipendente, costi, colonne aggiunte a mano) si ignorano.
   const posizioni = new Map<ChiaveColonna, number>();
@@ -440,3 +449,40 @@ export async function analizzaFile(prisma: PrismaClient, dati: Buffer, oggi: str
     ...(conErrori === 0 && daFare === 0 ? { erroreFile: "Il file non ha differenze con Copilota: non c'è nulla da salvare" } : {}),
   };
 }
+
+/**
+ * Salva un esito senza errori in una transazione: cancellazioni, correzioni, ore nuove (origine
+ * IMPORT_EXCEL). Prima controlla i mesi chiusi (date nuove e di prima). Usato da Importa e dall'import
+ * massivo. Restituisce quante righe di ogni tipo e le date toccate.
+ */
+export async function salvaOre(prisma: PrismaClient, esito: EsitoAnalisi) {
+  const valide = esito.righe.filter((r) => !r.ignorata);
+  const nuove = valide.filter((r) => r.azione === 'nuova');
+  const modificate = valide.filter((r) => r.azione === 'modificata');
+  const eliminate = valide.filter((r) => r.azione === 'eliminata');
+  // Giorno 37: nessuna riga in un mese chiuso da HR (tutto o niente, come il resto dell'import).
+  // Dal 03/12/2026 contano anche le date di prima delle fasce corrette o cancellate.
+  const date = [...nuove, ...modificate].map((r) => r.data!).concat([...modificate, ...eliminate].map((r) => r.dataPrima!));
+  await controllaMesiAperti(prisma, date);
+  // Tutto in una transazione: o si applica l'intero file o nulla.
+  await prisma.$transaction([
+    ...(eliminate.length ? [prisma.registrazioneOraria.deleteMany({ where: { id: { in: eliminate.map((r) => r.idFascia!) } } })] : []),
+    ...modificate.map((r) =>
+      prisma.registrazioneOraria.update({
+        where: { id: r.idFascia! },
+        data: { dipendenteId: r.dipendenteId!, progettoId: r.progettoId!, data: r.data!, oraInizio: r.oraInizio!, oraFine: r.oraFine!, note: r.note },
+      }),
+    ),
+    ...(nuove.length
+      ? [
+          prisma.registrazioneOraria.createMany({
+            data: nuove.map((r) => ({
+              dipendenteId: r.dipendenteId!, progettoId: r.progettoId!, data: r.data!, oraInizio: r.oraInizio!, oraFine: r.oraFine!, note: r.note, origine: 'IMPORT_EXCEL' as const,
+            })),
+          }),
+        ]
+      : []),
+  ]);
+  return { nuove: nuove.length, modificate: modificate.length, eliminate: eliminate.length, date: [...date].sort() };
+}
+

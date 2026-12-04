@@ -759,6 +759,27 @@ tutto insieme.
 Le assenze compaiono nell'Excel (foglio Assenze e sigle del calendario) ma si gestiscono solo in
 Copilota: le modifiche fatte lì non vengono ricaricate.
 
+### Import massivo (solo account autorizzati)
+
+In **Importa** chi è autorizzato (i proprietari e l'amministratore dell'installazione, o chi è scritto in
+`LOGBOOK_IMPORT_MASSIVO`) vede anche la scheda **Import massivo**: carica in blocco dipendenti, progetti,
+assegnazioni, assenze e ore.
+
+1. Le schede vanno caricate **nell'ordine**: Dipendenti → Progetti → Assegnazioni → Assenze → Ore. Ogni
+   scheda usa le matricole e i codici delle precedenti, che devono essere già salvati.
+2. Le righe si **incollano da Excel** (copiate le celle e incollate con Ctrl+V nella prima cella: la
+   griglia si riempie da lì in giù), si scrivono a mano (matricole, codici progetto, contratti e tipi di
+   assenza hanno i suggerimenti) oppure arrivano dal **modello .xlsx** (Scarica il modello, compilate i
+   fogli, Carica Excel: ogni foglio riempie la sua scheda). Passando sul titolo di una colonna si legge
+   cosa scrivere.
+3. **Controlla**: ogni riga viene verificata con le regole delle schede di Copilota (codice fiscale,
+   matricola, date, sovrapposizioni, giorni festivi…). Gli errori compaiono in rosso sopra la griglia,
+   riga per riga. Dipendenti, progetti, assegnazioni e assenze **già presenti si saltano** (non si
+   modificano: per cambiarli c'è la loro scheda).
+4. **Salva**: con anche un solo errore non si salva nulla. Le assenze entrano già approvate.
+
+Limiti: 5.000 righe per dipendenti e progetti, 10.000 per le assenze, 20.000 per assegnazioni e ore.
+
 ### Importare le ore da Excel
 
 1. **Importa → Scarica il modello .xlsx**. Il foglio "Ore" ha le colonne Matricola, Data

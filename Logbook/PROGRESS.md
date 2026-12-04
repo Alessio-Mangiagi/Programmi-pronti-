@@ -1313,3 +1313,37 @@ raggruppa e ordina, libertà in Excel.
   conferma). Su Vercel un file da ricaricare oltre 4,5 MB verrebbe rifiutato (limite delle richieste):
   con i dati attesi (qualche migliaio di fasce) il file resta sotto il mega.
 
+
+### Dati di prova in più sul sito online (03/12/2026)
+
+Richiesta dell'utente: «aggiungi altri dati di prova per avere una idea migliore». `scripts/dati-prova.ts`
+(nuovo) aggiunge a un database che ha già dei dati: 12 dipendenti (matricole 0101–0112, senza account di
+accesso, uno assunto a ottobre, uno cessato il 13/11, due part-time, aumento da novembre per cinque), 4
+progetti DEMO-01…04 con cliente e preventivo, 1.381 fasce (5.435 ore) dal 01/09 al 02/12 e 19 assenze
+(approvate, in attesa, una rifiutata). `--togli` toglie solo quei codici. Provato prima su un SQLite
+temporaneo: ogni fascia passa `erroriRegole` e non si sovrappone, codici fiscali validi, secondo lancio
+rifiutato, `--togli` completo. Poi lanciato sul database di Vercel (Neon): online ora 14 dipendenti.
+
+### Test di carico di import ed export (04/12/2026)
+
+Richiesta: «fai un test per capire se importa ed esporta funzionano bene e dimmi se posso caricare dati in
+maniera massiva». `scripts/carico/import-export.mts`, risultati in `docs/test-di-carico.md`: 19.800 righe
+importate in circa 8 s, un file con un solo errore rifiutato senza salvare nulla, tutti gli export su
+25.800 fasce entro 3 s, giro completo dei Riepiloghi con 200 modifiche applicate. Corretto: l'anteprima di
+Importa manda al massimo 2.000 righe (era 4,9 MB, oltre il limite di Vercel); la pagina Riepiloghi avvisa
+quando il periodo supera le 20.000 fasce ricaricabili. Visto due volte un crash nativo di un processo di
+vitest su Windows (0xC0000409) su file diversi, non riprodotto lanciando il file da solo.
+
+### Import massivo (04/12/2026)
+
+Richiesta: «crea una maschera per import massive dove gli id si possono compilare», poi «inserisci la
+maschera in import e rendila visibile solo a me, Gaetano e admin». Risposte: codici leggibili (matricola,
+codice progetto), cinque tipi (dipendenti, progetti, assegnazioni, assenze, ore), pagina con griglia più
+Excel. Scheda di Importa per `LOGBOOK_IMPORT_MASSIVO` (default: proprietari + `LOGBOOK_ADMIN_USERNAME`).
+`analizzaFile` diviso in `analizzaFile` + `analizzaFoglio`, salvataggio in `salvaOre` (riusati dalla
+griglia delle ore). Trovato dai test e corretto: date vere in celle formattate come testo arrivavano come
+numero seriale. Verifiche: 352 test (8 nuovi), prova dal browser (un altro HR non vede la scheda; incolla
+di tre righe, una con tre errori elencati, corretta, due dipendenti salvati).
+Nota: sul sito Vercel l'account `admin` oggi ha ruolo dipendente, quindi non vede Importa finché non
+gli si dà il ruolo HR.
+

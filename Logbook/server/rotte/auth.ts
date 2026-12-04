@@ -39,6 +39,7 @@ import { apriSessione, chiudiSessione, fidatiDelPc, improntaToken, leggiCookie, 
 import { ErroreHttp, richiestaNonValida } from '../errori';
 import { richiediLogin } from '../middleware';
 import { proprietarioCon, type ConfigProprietario } from './proprietario';
+import { puoImportMassivo } from '../servizi/import-massivo';
 import { DURATA_CODICE_MS, registroCodici } from '../servizi/codice-conferma';
 import { attesaLeggibile, limitatoreInMemoria, type Limitatore } from '../servizi/limitatore';
 import { statoTemporaneo } from '../servizi/stato-temporaneo';
@@ -76,6 +77,8 @@ type OpzioniAuth = {
   /** false = niente codice via email all'accesso degli amministratori. */
   codiceAccesso?: boolean;
   adesso?: () => number;
+  /** Nomi utente ammessi all'import massivo (04/12/2026): /io lo dice all'interfaccia. */
+  importMassivo?: string[];
   /** Blocco progressivo dei tentativi: in memoria (default) o sul database (Vercel, app.ts). */
   limitatore?: Limitatore;
 };
@@ -329,7 +332,12 @@ export function rotteAuth(prisma: PrismaClient, opzioni: OpzioniAuth = {}) {
   /** Chi sono: usato dal frontend all'apertura per sapere se mostrare login o app. */
   router.get('/io', richiediLogin, async (req, res) => {
     // Giorno 43: caposquadra di almeno un progetto attivo → l'interfaccia mostra "La mia squadra".
-    res.json({ ...req.utente, caposquadra: await isCaposquadra(prisma, req.utente!.dipendenteId) });
+    res.json({
+      ...req.utente,
+      caposquadra: await isCaposquadra(prisma, req.utente!.dipendenteId),
+      // 04/12/2026: la scheda «Import massivo» di Importa si vede solo agli autorizzati.
+      importMassivo: puoImportMassivo(req.utente, opzioni.importMassivo ?? []),
+    });
   });
 
   /** Cambio della propria password: chiede quella attuale e chiude le altre sessioni. */

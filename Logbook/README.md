@@ -193,6 +193,19 @@ Il modello classico (foglio Ore senza ID) funziona come prima. Verifica del 03/1
 (configurazione completa e semplice) ricalcolati da Microsoft Excel danno gli stessi numeri di Copilota
 in tutte le 3.964 formule; un file salvato da Excel senza modifiche viene riletto come tutto invariato.
 
+### Import massivo (dal 04/12/2026)
+
+Scheda **Import massivo** della pagina Importa, solo per gli account di `LOGBOOK_IMPORT_MASSIVO`
+(se manca: proprietari e `LOGBOOK_ADMIN_USERNAME`) con ruolo di amministratore; gli altri ricevono 403
+e non vedono la scheda (`/api/auth/io` → `importMassivo`). Cinque griglie nell'ordine di carico:
+dipendenti, progetti, assegnazioni, assenze (salvate approvate), ore. Si incolla da Excel, si scrive a
+mano con i suggerimenti (matricole, codici) o si carica il modello `.xlsx` con un foglio per tipo.
+Dipendenti e progetti si indicano con matricola e codice: gli id interni li trova Copilota. Regole delle
+schede (`schemaDipendente`, `schemaProgetto`, `schemaAssenza`, assegnazioni, ore con `analizzaFoglio`
+dell'import classico); ciò che c'è già si salta; un errore blocca tutto, salvataggio in transazione.
+Colonne in `comune/import-massivo.ts`, controlli in `server/servizi/import-massivo.ts`, rotte
+`/api/import-massivo` (modello, leggi, anteprima, conferma), griglia in `src/componenti/ImportMassivo.tsx`.
+
 ### Caposquadra (dal 26/11/2026)
 
 HR nomina il caposquadra di un progetto con la spunta sulla assegnazione
@@ -385,6 +398,7 @@ Tutto ha un default; per cambiarlo copiare `.env.example` in `.env`.
 | `LOGBOOK_COOKIE_SECURE` | — | `1` forza il cookie solo cifrato; dal 25/11/2026 lo diventa da solo quando la richiesta arriva in HTTPS |
 | `LOGBOOK_PROPRIETARIO` | — | Username del proprietario (un amministratore): dati di esempio e "Cancella tutti i dati". Più proprietari: nomi separati da virgole |
 | `LOGBOOK_PROPRIETARIO_EMAIL` | — | Indirizzo che riceve il codice di conferma (con più proprietari: un indirizzo per nome, nello stesso ordine) |
+| `LOGBOOK_IMPORT_MASSIVO` | proprietari + `LOGBOOK_ADMIN_USERNAME` | Nomi utente (amministratori) che vedono la scheda «Import massivo» di Importa |
 | `LOGBOOK_SMTP_HOST` / `_PORT` / `_SICUREZZA` | — / `587` / `starttls` | Server di posta che spedisce il codice (`ssl` sulla 465) |
 | `LOGBOOK_SMTP_UTENTE` / `_PASSWORD` | — | Credenziali della casella che spedisce |
 | `LOGBOOK_EMAIL_MITTENTE` | utente SMTP | Indirizzo "Da:" delle email |

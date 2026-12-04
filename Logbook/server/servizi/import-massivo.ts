@@ -1,0 +1,573 @@
+// "><(((º> sabusabu <º)))><"
+/**
+ * Import massivo (04/12/2026): dipendenti, progetti, assegnazioni, assenze e ore da una griglia di testo
+ * (incollata da Excel o scritta nella pagina Importa) o dal modello .xlsx con un foglio per tipo.
+ * Colonne in comune/import-massivo.ts. Lo vedono solo gli account di LOGBOOK_IMPORT_MASSIVO (richiesta:
+ * «rendila visibile solo a me, Gaetano e admin»; vedi `autorizzatiImportMassivo`).
+ *
+ * Regole, le stesse delle schede di Copilota:
+ * - dipendenti: schemaDipendente (codice fiscale, matricola con la sigla del contratto, date…), numero di
+ *   matricola e codice fiscale unici; chi c'è già (stesso codice fiscale e stesso numero) si salta;
+ * - progetti: schemaProgetto, codice unico; quelli già presenti si saltano;
+ * - assegnazioni: dipendente e progetto esistenti, dipendente non cessato, progetto non chiuso; già
+ *   presenti = saltate;
+ * - assenze: schemaAssenza, salvate come APPROVATE da chi importa; niente sovrapposizioni con altre
+ *   assenze (ferie e malattia coprono il giorno intero), niente ore già registrate nei giorni di ferie e
+ *   malattia, niente mesi chiusi; un'assenza identica già presente si salta;
+ * - ore: le regole dell'import classico (servizi/import-ore.ts, `analizzaFoglio`), riusate così come sono.
+ * Tutto o niente: con anche un solo errore non si salva nulla; il salvataggio è una transazione.
+ */
+import ExcelJS from 'exceljs';
+import type { PrismaClient, TipoContratto } from '../../generated/prisma/client';
+import { periodiSovrapposti, schemaAssenza } from '../../comune/assenze';
+import { daDataItaliana, formattaData, isDataValida } from '../../comune/date';
+import {
+  COLONNE_MASSIVO, ETICHETTE_MASSIVO, MAX_RIGHE_MASSIVO, normalizzaIntestazione, rigaVuota, TIPI_MASSIVO,
+  type EsitoMassivo, type EsitoRigaMassiva, type TipoMassivo,
+} from '../../comune/import-massivo';
+import { numeroMatricola, SIGLE_CONTRATTO } from '../../comune/matricola';
+import { ETICHETTE_CONTRATTO, schemaDipendente, schemaProgetto, TIPI_CONTRATTO, type DatiDipendente, type DatiProgetto } from '../../comune/schemi';
+import { proprietariDi, type ConfigProprietario } from '../rotte/proprietario';
+import { stileIntestazione, testoCella } from './excel';
+import { analizzaFoglio, salvaOre, type EsitoAnalisi } from './import-ore';
+import { meseDi } from './mesi-chiusi';
+
+// ── chi può usarlo ───────────────────────────────────────────────────────────────────────────
+
+/**
+ * Nomi utente autorizzati: LOGBOOK_IMPORT_MASSIVO (elenco separato da virgole) oppure, se manca, i
+ * proprietari (LOGBOOK_PROPRIETARIO) e l'amministratore dell'installazione (LOGBOOK_ADMIN_USERNAME).
+ * Serve comunque il ruolo di amministratore (HR).
+ */
+export function autorizzatiImportMassivo(env: NodeJS.ProcessEnv, proprietario: ConfigProprietario | undefined): string[] {
+  const elenco = (env.LOGBOOK_IMPORT_MASSIVO ?? '').split(',').map((v) => v.trim().toLowerCase()).filter(Boolean);
+  if (elenco.length) return elenco;
+  return [...new Set([...proprietariDi(proprietario).map((p) => p.username), (env.LOGBOOK_ADMIN_USERNAME ?? '').trim().toLowerCase()].filter(Boolean))];
+}
+
+export const puoImportMassivo = (utente: { ruolo: string; username: string } | undefined, autorizzati: string[]) =>
+  !!utente && utente.ruolo === 'ADMIN' && autorizzati.includes(utente.username.toLowerCase());
+
+// ── lettura del testo ────────────────────────────────────────────────────────────────────────
+
+/** "05/11/2026", "5/11/2026", "05.11.2026", "05-11-2026", "2026-11-05" → ISO, oppure null. */
+export function dataDaTesto(testo: string): string | null {
+  const t = testo.trim();
+  if (!t) return null;
+  if (isDataValida(t)) return t;
+  return daDataItaliana(t.replace(/[.-]/g, '/'));
+}
+
+/** "2", "2,5", "2.5", "2:30" → minuti, oppure null. */
+export function minutiDaTesto(testo: string): number | null {
+  const t = testo.trim().replace(',', '.');
+  if (!t) return null;
+  const hm = /^(\d{1,2}):(\d{2})$/.exec(t);
+  if (hm) return Number(hm[2]) < 60 ? Number(hm[1]) * 60 + Number(hm[2]) : null;
+  const n = Number(t);
+  return Number.isFinite(n) && n >= 0 ? Math.round(n * 60) : null;
+}
+
+/** "1.234,50 €", "22,5", "30000" → numero, oppure null (vuoto = null, non valido = NaN). */
+export function numeroDaTesto(testo: string): number | null {
+  let t = testo.trim().replace(/€/g, '').replace(/\s/g, '');
+  if (!t) return null;
+  if (t.includes(',')) t = t.replace(/\./g, '').replace(',', '.');
+  return Number(t);
+}
+
+const confronta = (s: string) => normalizzaIntestazione(s).replace(/[^a-z0-9]/g, '');
+
+function contrattoDaTesto(testo: string): TipoContratto | null {
+  const t = confronta(testo);
+  if (!t) return null;
+  for (const tipo of TIPI_CONTRATTO) {
+    if (confronta(tipo) === t || confronta(ETICHETTE_CONTRATTO[tipo]) === t || confronta(SIGLE_CONTRATTO[tipo]) === t) return tipo;
+  }
+  // "indeterminato", "determinato" senza "tempo"
+  return TIPI_CONTRATTO.find((tipo) => confronta(ETICHETTE_CONTRATTO[tipo]).endsWith(t) && t.length >= 5) ?? null;
+}
+
+function siNoDaTesto(testo: string): boolean | null {
+  const t = confronta(testo);
+  if (['', 'no', 'n', '0', 'false', 'falso'].includes(t)) return false;
+  if (['si', 's', 'x', '1', 'true', 'vero'].includes(t)) return true;
+  return null;
+}
+
+/** Messaggi di un errore Zod, senza ripetizioni. */
+const messaggi = (issues: { message: string }[]) => [...new Set(issues.map((i) => i.message))];
+
+// ── Excel → griglie di testo ─────────────────────────────────────────────────────────────────
+
+const due = (n: number) => String(n).padStart(2, '0');
+
+const COLONNE_DATA = new Set(['dataAssunzione', 'dataCessazione', 'dataInizio', 'dataFine', 'data']);
+const COLONNE_ORA = new Set(['oraInizio', 'oraFine']);
+
+/**
+ * Valore di una cella come lo scriverebbe una persona: date gg/mm/aaaa, orari HH:MM, numeri con la virgola.
+ * Nelle colonne di date e orari un numero è il seriale di Excel (data vera in una cella formattata come
+ * testo, o incollata): si riporta a data o orario.
+ */
+function testoDaCella(cella: ExcelJS.Cell, chiave: string): string {
+  let v = cella.value as unknown;
+  if (v && typeof v === 'object' && !(v instanceof Date) && 'result' in (v as object)) v = (v as { result: unknown }).result;
+  if (typeof v === 'number' && COLONNE_DATA.has(chiave) && v > 20000 && v < 80000) v = new Date(Date.UTC(1899, 11, 30) + Math.round(v) * 86_400_000);
+  if (typeof v === 'number' && COLONNE_ORA.has(chiave) && v >= 0 && v < 1) {
+    const minuti = Math.round(v * 1440);
+    return `${due(Math.floor(minuti / 60))}:${due(minuti % 60)}`;
+  }
+  if (v instanceof Date) {
+    // Le date di Excel prima del 1900 sono orari (frazione di giorno): ExcelJS le dà come Date del 1899.
+    if (v.getUTCFullYear() < 1900) return `${due(v.getUTCHours())}:${due(v.getUTCMinutes())}`;
+    return `${due(v.getUTCDate())}/${due(v.getUTCMonth() + 1)}/${v.getUTCFullYear()}`;
+  }
+  if (typeof v === 'number') return String(v).replace('.', ',');
+  if (typeof v === 'boolean') return v ? 'sì' : 'no';
+  return testoCella(cella);
+}
+
+/**
+ * Legge un .xlsx: per ogni foglio che si chiama come un tipo (Dipendenti, Progetti, Assegnazioni, Assenze,
+ * Ore) le righe nell'ordine delle colonne della griglia, riconosciute dal nome dell'intestazione.
+ */
+export function grigliaDaLibro(libro: ExcelJS.Workbook): { fogli: Partial<Record<TipoMassivo, string[][]>>; avvisi: string[] } {
+  const fogli: Partial<Record<TipoMassivo, string[][]>> = {};
+  const avvisi: string[] = [];
+  for (const foglio of libro.worksheets) {
+    const tipo = TIPI_MASSIVO.find((t) => confronta(ETICHETTE_MASSIVO[t]) === confronta(foglio.name));
+    if (!tipo) continue;
+    const colonne = COLONNE_MASSIVO[tipo];
+    const posizioni = new Map<number, number>(); // colonna Excel → indice nella griglia
+    foglio.getRow(1).eachCell((cella, n) => {
+      const nome = normalizzaIntestazione(testoCella(cella));
+      const i = colonne.findIndex((c) => c.alias.some((a) => normalizzaIntestazione(a) === nome));
+      if (i >= 0 && ![...posizioni.values()].includes(i)) posizioni.set(n, i);
+    });
+    const mancanti = colonne.filter((c, i) => c.obbligatoria && ![...posizioni.values()].includes(i)).map((c) => c.titolo);
+    if (mancanti.length) avvisi.push(`Foglio «${foglio.name}»: mancano le colonne ${mancanti.join(', ')}`);
+    const righe: string[][] = [];
+    for (let r = 2; r <= foglio.rowCount; r++) {
+      const riga = colonne.map(() => '');
+      for (const [n, i] of posizioni) riga[i] = testoDaCella(foglio.getRow(r).getCell(n), colonne[i].chiave);
+      if (!rigaVuota(riga)) righe.push(riga);
+    }
+    fogli[tipo] = righe;
+  }
+  if (!Object.keys(fogli).length) avvisi.push('Nessun foglio riconosciuto: i fogli devono chiamarsi Dipendenti, Progetti, Assegnazioni, Assenze o Ore (usa il modello)');
+  return { fogli, avvisi };
+}
+
+/** Modello .xlsx: un foglio per tipo con intestazioni, una riga d'esempio in grigio e note, Istruzioni ed Elenchi. */
+export async function creaModelloMassivo(prisma: PrismaClient): Promise<ExcelJS.Workbook> {
+  const [dipendenti, progetti] = await Promise.all([
+    prisma.dipendente.findMany({ where: { stato: 'ATTIVO' }, orderBy: [{ cognome: 'asc' }, { nome: 'asc' }], select: { matricola: true, cognome: true, nome: true } }),
+    prisma.progetto.findMany({ where: { stato: { not: 'CHIUSO' } }, orderBy: { codice: 'asc' }, select: { codice: true, nome: true } }),
+  ]);
+  const libro = new ExcelJS.Workbook();
+  libro.creator = 'Copilota';
+  const ist = libro.addWorksheet('Istruzioni');
+  ist.columns = [{ width: 22 }, { width: 110 }];
+  ist.addRow(['Copilota — import massivo']).font = { bold: true, size: 14, color: { argb: 'FF0C4577' } };
+  ist.addRow([]);
+  for (const r of [
+    ['Ordine', 'Dipendenti → Progetti → Assegnazioni → Assenze → Ore: ogni foglio usa le matricole e i codici dei fogli prima, che devono essere già salvati.'],
+    ['Come', 'In Copilota: Importa → Import massivo → Carica Excel. Ogni foglio riempie la sua scheda; poi Controlla e Salva, una scheda alla volta.'],
+    ['Riga d\'esempio', 'La riga 2 di ogni foglio (in grigio) è un esempio: cancellala o sovrascrivila.'],
+    ['Codici', 'Dipendenti e progetti si indicano con matricola e codice: gli id interni li trova Copilota.'],
+    ['Già presenti', 'Dipendenti, progetti, assegnazioni e assenze già in Copilota vengono saltati, non modificati: per cambiarli usa la loro scheda.'],
+    ['Tutto o niente', 'Se anche una sola riga ha un errore non si salva nulla: Copilota indica la riga e il motivo.'],
+    ['Formati', 'Date gg/mm/aaaa, orari HH:MM, importi con la virgola (22,50).'],
+  ] as [string, string][]) {
+    const riga = ist.addRow(r);
+    riga.getCell(1).font = { bold: true };
+    riga.alignment = { wrapText: true, vertical: 'top' };
+  }
+  for (const tipo of TIPI_MASSIVO) {
+    const foglio = libro.addWorksheet(ETICHETTE_MASSIVO[tipo], { views: [{ state: 'frozen', ySplit: 1 }] });
+    const colonne = COLONNE_MASSIVO[tipo];
+    foglio.columns = colonne.map((c) => ({ header: c.titolo + (c.obbligatoria ? ' *' : ''), width: Math.max(12, c.larghezza * 1.6), style: { numFmt: '@' } }));
+    stileIntestazione(foglio.getRow(1));
+    colonne.forEach((c, i) => {
+      if (c.aiuto) foglio.getRow(1).getCell(i + 1).note = c.aiuto;
+    });
+    const esempio = foglio.addRow(colonne.map((c) => c.esempio));
+    esempio.font = { italic: true, color: { argb: 'FF9CA3AF' } };
+  }
+  const el = libro.addWorksheet('Elenchi');
+  el.columns = [{ width: 12 }, { width: 28 }, { width: 3 }, { width: 14 }, { width: 34 }];
+  stileIntestazione(el.addRow(['Matricola', 'Dipendente', '', 'Codice progetto', 'Progetto']));
+  for (let i = 0; i < Math.max(dipendenti.length, progetti.length); i++) {
+    const d = dipendenti[i];
+    const p = progetti[i];
+    el.addRow([d?.matricola ?? null, d ? `${d.cognome} ${d.nome}` : null, null, p?.codice ?? null, p?.nome ?? null]);
+  }
+  return libro;
+}
+
+// ── controllo ────────────────────────────────────────────────────────────────────────────────
+
+type RigaTesto = Record<string, string>;
+/** Riga letta: valori per chiave di colonna, numero di riga nella griglia (da 1). */
+type RigaLetta = { n: number; v: RigaTesto };
+
+/** Esito del controllo con ciò che serve per salvare (non esce verso l'interfaccia). */
+export type AnalisiMassiva = { esito: EsitoMassivo; salva: (prisma: PrismaClient, utenteId: number) => Promise<{ salvate: number }> };
+
+/** Le righe della griglia come oggetti per chiave; quelle vuote si tolgono (contano nella numerazione). */
+function leggiGriglia(tipo: TipoMassivo, righe: string[][]): RigaLetta[] {
+  const colonne = COLONNE_MASSIVO[tipo];
+  return righe.flatMap((riga, i) => (rigaVuota(riga) ? [] : [{ n: i + 1, v: Object.fromEntries(colonne.map((c, k) => [c.chiave, String(riga[k] ?? '').trim()])) }]));
+}
+
+function chiudi(tipo: TipoMassivo, righe: EsitoRigaMassiva[]): EsitoMassivo {
+  const conta = (a: EsitoRigaMassiva['azione']) => righe.filter((r) => r.azione === a && !r.errori.length).length;
+  const conErrori = righe.filter((r) => r.errori.length).length;
+  const nuove = conta('nuova');
+  const esito: EsitoMassivo = {
+    tipo,
+    righe,
+    riepilogo: { totali: righe.length, nuove, presenti: conta('presente'), ignorate: conta('ignorata'), conErrori },
+    importabile: conErrori === 0 && nuove > 0,
+  };
+  if (!righe.length) esito.erroreGenerale = 'Nessuna riga da controllare';
+  else if (!conErrori && !nuove) esito.erroreGenerale = 'Niente di nuovo da salvare: le righe sono già tutte in Copilota';
+  return esito;
+}
+
+/** Riga d'esempio del modello (uguale all'esempio delle colonne): si ignora. */
+const eEsempio = (tipo: TipoMassivo, r: RigaLetta) => COLONNE_MASSIVO[tipo].every((c) => (r.v[c.chiave] ?? '') === c.esempio);
+
+export async function analizzaMassivo(prisma: PrismaClient, tipo: TipoMassivo, griglia: string[][], oggi: string): Promise<AnalisiMassiva> {
+  if (griglia.length > MAX_RIGHE_MASSIVO[tipo]) {
+    return { esito: { ...chiudi(tipo, []), erroreGenerale: `Troppe righe: massimo ${MAX_RIGHE_MASSIVO[tipo]} per ${ETICHETTE_MASSIVO[tipo].toLowerCase()}` }, salva: async () => ({ salvate: 0 }) };
+  }
+  const tutte = leggiGriglia(tipo, griglia);
+  const righe = tutte.filter((r) => !eEsempio(tipo, r));
+  const esempi: EsitoRigaMassiva[] = tutte.filter((r) => eEsempio(tipo, r)).map((r) => ({ riga: r.n, errori: [], azione: 'ignorata', nota: 'Riga d\'esempio del modello' }));
+  const conEsempi = (a: AnalisiMassiva): AnalisiMassiva => {
+    const tutteLeRighe = [...esempi, ...a.esito.righe].sort((x, y) => x.riga - y.riga);
+    return { ...a, esito: { ...chiudi(tipo, tutteLeRighe), ...(a.esito.erroreGenerale && !a.esito.righe.length ? { erroreGenerale: a.esito.erroreGenerale } : {}) } };
+  };
+  switch (tipo) {
+    case 'dipendenti': return conEsempi(await analizzaDipendenti(prisma, righe));
+    case 'progetti': return conEsempi(await analizzaProgetti(prisma, righe));
+    case 'assegnazioni': return conEsempi(await analizzaAssegnazioni(prisma, righe));
+    case 'assenze': return conEsempi(await analizzaAssenze(prisma, righe));
+    case 'ore': return conEsempi(await analizzaOre(prisma, righe, oggi));
+  }
+}
+
+/** Il dipendente di una matricola (anche solo il numero o con la sigla vecchia, come l'import delle ore). */
+function trovaDipendente<T extends { matricola: string }>(dipendenti: T[]) {
+  const perNumero = new Map(dipendenti.flatMap((d) => (numeroMatricola(d.matricola) !== null ? [[numeroMatricola(d.matricola)!, d] as const] : [])));
+  const perTesto = new Map(dipendenti.map((d) => [d.matricola.toUpperCase(), d]));
+  return (matricola: string) => {
+    const numero = numeroMatricola(matricola);
+    return (numero !== null ? perNumero.get(numero) : undefined) ?? perTesto.get(matricola.trim().toUpperCase());
+  };
+}
+
+async function analizzaDipendenti(prisma: PrismaClient, righe: RigaLetta[]): Promise<AnalisiMassiva> {
+  const esistenti = await prisma.dipendente.findMany({ select: { matricola: true, codiceFiscale: true, cognome: true, nome: true } });
+  const esiti: EsitoRigaMassiva[] = [];
+  const daCreare: DatiDipendente[] = [];
+  const numeriFile = new Map<number, number>();
+  const cfFile = new Map<string, number>();
+  for (const r of righe) {
+    const errori: string[] = [];
+    const contratto = contrattoDaTesto(r.v.tipoContratto);
+    if (r.v.tipoContratto && !contratto) errori.push(`Contratto "${r.v.tipoContratto}" non riconosciuto`);
+    const dataAssunzione = dataDaTesto(r.v.dataAssunzione);
+    const dataCessazione = dataDaTesto(r.v.dataCessazione);
+    if (r.v.dataAssunzione && !dataAssunzione) errori.push(`Data di assunzione non valida: "${r.v.dataAssunzione}" (gg/mm/aaaa)`);
+    if (r.v.dataCessazione && !dataCessazione) errori.push(`Data di cessazione non valida: "${r.v.dataCessazione}" (gg/mm/aaaa)`);
+    const lorda = numeroDaTesto(r.v.pagaLorda);
+    const netta = numeroDaTesto(r.v.pagaNetta);
+    if (lorda !== null && !(lorda > 0)) errori.push(`Paga lorda non valida: "${r.v.pagaLorda}"`);
+    if (netta !== null && !(netta >= 0)) errori.push(`Paga netta non valida: "${r.v.pagaNetta}"`);
+    if (netta !== null && lorda === null) errori.push('La paga netta va insieme alla paga lorda');
+    const ore = numeroDaTesto(r.v.oreSettimanali);
+    const letto = schemaDipendente.safeParse({
+      matricola: r.v.matricola, nome: r.v.nome, cognome: r.v.cognome, codiceFiscale: r.v.codiceFiscale, email: r.v.email, telefono: r.v.telefono,
+      mansione: r.v.mansione, reparto: r.v.reparto, dataAssunzione: dataAssunzione ?? undefined, dataCessazione: dataCessazione ?? '',
+      tipoContratto: contratto ?? undefined, oreSettimanali: ore === null ? undefined : ore,
+      paghe: lorda && dataAssunzione ? [{ dalMese: dataAssunzione.slice(0, 7), alMese: null, lordoCent: Math.round(lorda * 100), nettoCent: netta === null ? null : Math.round(netta * 100) }] : [],
+      stato: dataCessazione ? 'CESSATO' : 'ATTIVO',
+    });
+    // Campi già segnalati sopra (data o contratto non leggibili): lo schema non li ripete.
+    const giaSegnalati = new Set([...(r.v.tipoContratto && !contratto ? ['tipoContratto'] : []), ...(r.v.dataAssunzione && !dataAssunzione ? ['dataAssunzione'] : []), ...(r.v.dataCessazione && !dataCessazione ? ['dataCessazione'] : [])]);
+    if (!letto.success) errori.push(...messaggi(letto.error.issues.filter((i) => !giaSegnalati.has(String(i.path[0])))));
+    let azione: EsitoRigaMassiva['azione'] = 'nuova';
+    let nota: string | undefined;
+    if (letto.success && !errori.length) {
+      const d = letto.data;
+      const numero = numeroMatricola(d.matricola);
+      const stessoCf = esistenti.find((e) => e.codiceFiscale === d.codiceFiscale);
+      const stessoNumero = esistenti.find((e) => numero !== null && numeroMatricola(e.matricola) === numero);
+      if (stessoCf && stessoNumero === stessoCf) {
+        azione = 'presente';
+        nota = `C'è già: ${stessoCf.cognome} ${stessoCf.nome} (${stessoCf.matricola})`;
+      } else {
+        if (stessoCf) errori.push(`Codice fiscale già registrato per ${stessoCf.cognome} ${stessoCf.nome} (${stessoCf.matricola})`);
+        if (stessoNumero) errori.push(`Numero di matricola già usato da ${stessoNumero.cognome} ${stessoNumero.nome} (${stessoNumero.matricola})`);
+      }
+      if (numero !== null && numeriFile.has(numero)) errori.push(`Numero di matricola ripetuto: è già alla riga ${numeriFile.get(numero)}`);
+      if (cfFile.has(d.codiceFiscale)) errori.push(`Codice fiscale ripetuto: è già alla riga ${cfFile.get(d.codiceFiscale)}`);
+      if (numero !== null && !numeriFile.has(numero)) numeriFile.set(numero, r.n);
+      if (!cfFile.has(d.codiceFiscale)) cfFile.set(d.codiceFiscale, r.n);
+      if (azione === 'nuova' && !errori.length) daCreare.push(d);
+      if (!nota) nota = `${d.cognome} ${d.nome} · ${d.matricola}`;
+    }
+    esiti.push({ riga: r.n, errori, azione, nota });
+  }
+  return {
+    esito: chiudi('dipendenti', esiti),
+    salva: async (p) => {
+      // Mansioni nell'elenco (si arricchisce, come dalla scheda): quella scritta con altre maiuscole usa il nome già presente.
+      const elenco = await p.mansione.findMany();
+      const nuoveMansioni = new Map<string, string>();
+      for (const d of daCreare) {
+        if (!d.mansione) continue;
+        const uguale = elenco.find((m) => m.nome.toLocaleLowerCase('it') === d.mansione!.toLocaleLowerCase('it'));
+        if (uguale) d.mansione = uguale.nome;
+        else nuoveMansioni.set(d.mansione.toLocaleLowerCase('it'), nuoveMansioni.get(d.mansione.toLocaleLowerCase('it')) ?? d.mansione);
+      }
+      for (const d of daCreare) if (d.mansione) d.mansione = nuoveMansioni.get(d.mansione.toLocaleLowerCase('it')) ?? d.mansione;
+      await p.$transaction([
+        ...(nuoveMansioni.size ? [p.mansione.createMany({ data: [...nuoveMansioni.values()].map((nome) => ({ nome })) })] : []),
+        ...daCreare.map(({ paghe, ...scheda }) => {
+          const paga = paghe?.[0];
+          return p.dipendente.create({
+            data: {
+              ...scheda,
+              costoOrarioLordoCent: paga?.lordoCent ?? null, costoOrarioNettoCent: paga?.nettoCent ?? null,
+              ...(paga ? { paghe: { create: [paga] } } : {}),
+            },
+          });
+        }),
+      ]);
+      return { salvate: daCreare.length };
+    },
+  };
+}
+
+async function analizzaProgetti(prisma: PrismaClient, righe: RigaLetta[]): Promise<AnalisiMassiva> {
+  const esistenti = new Map((await prisma.progetto.findMany({ select: { codice: true, nome: true } })).map((p) => [p.codice, p]));
+  const esiti: EsitoRigaMassiva[] = [];
+  const daCreare: (DatiProgetto & { preventivoOre: number | null; preventivoManodoperaCent: number | null })[] = [];
+  const codiciFile = new Map<string, number>();
+  const stati: Record<string, string> = { attivo: 'ATTIVO', sospeso: 'SOSPESO', chiuso: 'CHIUSO', '': 'ATTIVO' };
+  for (const r of righe) {
+    const errori: string[] = [];
+    const stato = stati[confronta(r.v.stato)];
+    if (!stato) errori.push(`Stato "${r.v.stato}" non riconosciuto (Attivo, Sospeso, Chiuso)`);
+    const dataInizio = dataDaTesto(r.v.dataInizio);
+    const dataFine = dataDaTesto(r.v.dataFine);
+    if (r.v.dataInizio && !dataInizio) errori.push(`Data di inizio non valida: "${r.v.dataInizio}" (gg/mm/aaaa)`);
+    if (r.v.dataFine && !dataFine) errori.push(`Data di fine non valida: "${r.v.dataFine}" (gg/mm/aaaa)`);
+    const massimo = r.v.oreMassime ? minutiDaTesto(r.v.oreMassime) : null;
+    if (r.v.oreMassime && massimo === null) errori.push(`Ore massime non valide: "${r.v.oreMassime}" (es. 9 o 8:30)`);
+    const prevOre = numeroDaTesto(r.v.preventivoOre);
+    const prevEuro = numeroDaTesto(r.v.preventivoEuro);
+    if (prevOre !== null && !(prevOre >= 0 && prevOre <= 10_000_000)) errori.push(`Preventivo ore non valido: "${r.v.preventivoOre}"`);
+    if (prevEuro !== null && !(prevEuro >= 0 && prevEuro <= 1_000_000_000)) errori.push(`Preventivo € non valido: "${r.v.preventivoEuro}"`);
+    const letto = schemaProgetto.safeParse({
+      codice: r.v.codice, nome: r.v.nome, cliente: r.v.cliente, dataInizio: dataInizio ?? undefined, dataFine: dataFine ?? '',
+      stato: stato ?? 'ATTIVO', colore: '', maxMinutiGiorno: massimo === null ? '' : massimo, descrizione: r.v.descrizione, commessaSkytower: '',
+    });
+    const giaSegnalati = new Set([...(r.v.dataInizio && !dataInizio ? ['dataInizio'] : []), ...(r.v.dataFine && !dataFine ? ['dataFine'] : [])]);
+    if (!letto.success) errori.push(...messaggi(letto.error.issues.filter((i) => !giaSegnalati.has(String(i.path[0])))));
+    let azione: EsitoRigaMassiva['azione'] = 'nuova';
+    let nota: string | undefined;
+    if (letto.success && !errori.length) {
+      const p = letto.data;
+      const presente = esistenti.get(p.codice);
+      if (presente) {
+        azione = 'presente';
+        nota = `C'è già: ${presente.codice} · ${presente.nome}`;
+      }
+      if (codiciFile.has(p.codice)) errori.push(`Codice ripetuto: è già alla riga ${codiciFile.get(p.codice)}`);
+      else codiciFile.set(p.codice, r.n);
+      if (azione === 'nuova' && !errori.length) daCreare.push({ ...p, preventivoOre: prevOre, preventivoManodoperaCent: prevEuro === null ? null : Math.round(prevEuro * 100) });
+      nota ??= `${p.codice} · ${p.nome}`;
+    }
+    esiti.push({ riga: r.n, errori, azione, nota });
+  }
+  return {
+    esito: chiudi('progetti', esiti),
+    salva: async (p) => {
+      await p.$transaction([p.progetto.createMany({ data: daCreare })]);
+      return { salvate: daCreare.length };
+    },
+  };
+}
+
+async function analizzaAssegnazioni(prisma: PrismaClient, righe: RigaLetta[]): Promise<AnalisiMassiva> {
+  const [dipendenti, progetti, assegnazioni] = await Promise.all([
+    prisma.dipendente.findMany({ select: { id: true, matricola: true, cognome: true, nome: true, stato: true } }),
+    prisma.progetto.findMany({ select: { id: true, codice: true, nome: true, stato: true } }),
+    prisma.assegnazioneProgetto.findMany({ select: { progettoId: true, dipendenteId: true } }),
+  ]);
+  const trova = trovaDipendente(dipendenti);
+  const perCodice = new Map(progetti.map((p) => [p.codice, p]));
+  const gia = new Set(assegnazioni.map((a) => `${a.progettoId}:${a.dipendenteId}`));
+  const nelFile = new Map<string, number>();
+  const esiti: EsitoRigaMassiva[] = [];
+  const daCreare: { progettoId: number; dipendenteId: number; caposquadra: boolean }[] = [];
+  for (const r of righe) {
+    const errori: string[] = [];
+    const codice = r.v.codiceProgetto.toUpperCase();
+    if (!codice) errori.push('Codice progetto mancante');
+    if (!r.v.matricola) errori.push('Matricola mancante');
+    const p = codice ? perCodice.get(codice) : undefined;
+    const d = r.v.matricola ? trova(r.v.matricola) : undefined;
+    if (codice && !p) errori.push(`Progetto inesistente: codice "${codice}" (salva prima i progetti)`);
+    if (r.v.matricola && !d) errori.push(`Dipendente inesistente: matricola "${r.v.matricola}" (salva prima i dipendenti)`);
+    const capo = siNoDaTesto(r.v.caposquadra);
+    if (capo === null) errori.push(`Caposquadra: scrivi sì o no, non "${r.v.caposquadra}"`);
+    let azione: EsitoRigaMassiva['azione'] = 'nuova';
+    let nota: string | undefined;
+    if (p && d) {
+      nota = `${d.cognome} ${d.nome} → ${p.codice}`;
+      const chiave = `${p.id}:${d.id}`;
+      if (gia.has(chiave)) {
+        azione = 'presente';
+        nota = `${nota}: già assegnato`;
+      } else {
+        if (d.stato === 'CESSATO') errori.push(`${d.cognome} ${d.nome} è cessato: non si può assegnare`);
+        if (p.stato === 'CHIUSO') errori.push(`Il progetto ${p.codice} è chiuso`);
+      }
+      if (nelFile.has(chiave)) errori.push(`Assegnazione ripetuta: è già alla riga ${nelFile.get(chiave)}`);
+      else nelFile.set(chiave, r.n);
+      if (azione === 'nuova' && !errori.length) daCreare.push({ progettoId: p.id, dipendenteId: d.id, caposquadra: capo === true });
+    }
+    esiti.push({ riga: r.n, errori, azione, nota });
+  }
+  return {
+    esito: chiudi('assegnazioni', esiti),
+    salva: async (p) => {
+      await p.$transaction([p.assegnazioneProgetto.createMany({ data: daCreare })]);
+      return { salvate: daCreare.length };
+    },
+  };
+}
+
+async function analizzaAssenze(prisma: PrismaClient, righe: RigaLetta[]): Promise<AnalisiMassiva> {
+  const [dipendenti, chiusi] = await Promise.all([
+    prisma.dipendente.findMany({ select: { id: true, matricola: true, cognome: true, nome: true, dataAssunzione: true, dataCessazione: true } }),
+    prisma.meseChiuso.findMany({ select: { mese: true } }),
+  ]);
+  const meseChiuso = new Set(chiusi.map((m) => m.mese));
+  const trova = trovaDipendente(dipendenti);
+  type Letta = { r: RigaLetta; dipendenteId: number; tipo: 'FERIE' | 'PERMESSO' | 'MALATTIA'; dataInizio: string; dataFine: string; minutiPermesso: number | null; protocolloCertificato: string | null; noteHr: string | null; errori: string[] };
+  const lette: (Letta | { r: RigaLetta; errori: string[] })[] = [];
+  const tipi: Record<string, Letta['tipo']> = { ferie: 'FERIE', permesso: 'PERMESSO', malattia: 'MALATTIA' };
+  for (const r of righe) {
+    const errori: string[] = [];
+    const d = r.v.matricola ? trova(r.v.matricola) : undefined;
+    if (!r.v.matricola) errori.push('Matricola mancante');
+    else if (!d) errori.push(`Dipendente inesistente: matricola "${r.v.matricola}"`);
+    const tipo = tipi[confronta(r.v.tipo)];
+    if (!tipo) errori.push(r.v.tipo ? `Tipo "${r.v.tipo}" non riconosciuto (Ferie, Permesso, Malattia)` : 'Tipo mancante');
+    const dal = dataDaTesto(r.v.dataInizio);
+    const al = dataDaTesto(r.v.dataFine);
+    if (!r.v.dataInizio) errori.push('Data «Dal» mancante');
+    else if (!dal) errori.push(`Data «Dal» non valida: "${r.v.dataInizio}"`);
+    if (!r.v.dataFine) errori.push('Data «Al» mancante');
+    else if (!al) errori.push(`Data «Al» non valida: "${r.v.dataFine}"`);
+    const minuti = r.v.orePermesso ? minutiDaTesto(r.v.orePermesso) : null;
+    if (r.v.orePermesso && minuti === null) errori.push(`Ore di permesso non valide: "${r.v.orePermesso}" (es. 2 o 2:30)`);
+    if (r.v.noteHr.length > 500) errori.push('Note HR: massimo 500 caratteri');
+    if (errori.length || !d || !tipo || !dal || !al) {
+      lette.push({ r, errori });
+      continue;
+    }
+    const letto = schemaAssenza.safeParse({ tipo, dataInizio: dal, dataFine: al, minutiPermesso: minuti ?? '', protocolloCertificato: r.v.protocollo, noteDipendente: '', fileId: '' });
+    if (!letto.success) errori.push(...messaggi(letto.error.issues));
+    if (dal < d.dataAssunzione) errori.push(`${d.cognome} ${d.nome} è stato assunto il ${formattaData(d.dataAssunzione)}`);
+    if (d.dataCessazione && al > d.dataCessazione) errori.push(`${d.cognome} ${d.nome} è cessato il ${formattaData(d.dataCessazione)}`);
+    for (let m = meseDi(dal); m <= meseDi(al); m = m.slice(5) === '12' ? `${Number(m.slice(0, 4)) + 1}-01` : `${m.slice(0, 5)}${String(Number(m.slice(5)) + 1).padStart(2, '0')}`) {
+      if (meseChiuso.has(m)) errori.push(`Il mese ${m.slice(5)}/${m.slice(0, 4)} è chiuso: HR deve prima riaprirlo`);
+    }
+    lette.push({ r, dipendenteId: d.id, tipo, dataInizio: dal, dataFine: al, minutiPermesso: tipo === 'PERMESSO' ? minuti : null, protocolloCertificato: r.v.protocollo || null, noteHr: r.v.noteHr || null, errori });
+  }
+  const valide = lette.filter((l): l is Letta => 'tipo' in l);
+  const ids = [...new Set(valide.map((l) => l.dipendenteId))];
+  const date = valide.flatMap((l) => [l.dataInizio, l.dataFine]).sort();
+  const [altre, ore] = ids.length
+    ? await Promise.all([
+        prisma.assenza.findMany({ where: { dipendenteId: { in: ids }, stato: { not: 'RIFIUTATA' }, dataInizio: { lte: date[date.length - 1] }, dataFine: { gte: date[0] } } }),
+        prisma.registrazioneOraria.findMany({ where: { dipendenteId: { in: ids }, data: { gte: date[0], lte: date[date.length - 1] } }, select: { dipendenteId: true, data: true }, distinct: ['dipendenteId', 'data'] }),
+      ])
+    : [[], []];
+  const intere = (t: string) => t === 'FERIE' || t === 'MALATTIA';
+  const periodo = (a: { dataInizio: string; dataFine: string }) => (a.dataInizio === a.dataFine ? `il ${formattaData(a.dataInizio)}` : `dal ${formattaData(a.dataInizio)} al ${formattaData(a.dataFine)}`);
+  const esiti: EsitoRigaMassiva[] = [];
+  const daCreare: Letta[] = [];
+  for (const l of lette) {
+    if (!('tipo' in l)) {
+      esiti.push({ riga: l.r.n, errori: l.errori, azione: 'nuova' });
+      continue;
+    }
+    let azione: EsitoRigaMassiva['azione'] = 'nuova';
+    const d = dipendenti.find((x) => x.id === l.dipendenteId)!;
+    let nota = `${d.cognome} ${d.nome} · ${l.tipo.toLowerCase()} ${periodo(l)}`;
+    const identica = altre.find((a) => a.dipendenteId === l.dipendenteId && a.tipo === l.tipo && a.dataInizio === l.dataInizio && a.dataFine === l.dataFine && (a.minutiPermesso ?? null) === l.minutiPermesso);
+    if (identica) {
+      azione = 'presente';
+      nota += ': c\'è già';
+    } else {
+      const conflitto = altre.find((a) => a.dipendenteId === l.dipendenteId && periodiSovrapposti(l, a) && (intere(l.tipo) || intere(a.tipo)));
+      if (conflitto) l.errori.push(`Si sovrappone a ${conflitto.tipo.toLowerCase()} già presente ${periodo(conflitto)}`);
+      const nelFile = daCreare.find((a) => a.dipendenteId === l.dipendenteId && periodiSovrapposti(l, a) && (intere(l.tipo) || intere(a.tipo)));
+      if (nelFile) l.errori.push(`Si sovrappone alla riga ${nelFile.r.n} (${nelFile.tipo.toLowerCase()} ${periodo(nelFile)})`);
+      if (intere(l.tipo)) {
+        const conOre = ore.filter((o) => o.dipendenteId === l.dipendenteId && o.data >= l.dataInizio && o.data <= l.dataFine).map((o) => formattaData(o.data));
+        if (conOre.length) l.errori.push(`Ci sono ore registrate nel periodo (${conOre.slice(0, 5).join(', ')}${conOre.length > 5 ? '…' : ''}): toglile prima`);
+      }
+      if (!l.errori.length) daCreare.push(l);
+    }
+    esiti.push({ riga: l.r.n, errori: l.errori, azione, nota });
+  }
+  return {
+    esito: chiudi('assenze', esiti),
+    salva: async (p, utenteId) => {
+      const decisoIl = new Date();
+      await p.$transaction([
+        p.assenza.createMany({
+          data: daCreare.map((l) => ({
+            dipendenteId: l.dipendenteId, tipo: l.tipo, dataInizio: l.dataInizio, dataFine: l.dataFine, minutiPermesso: l.minutiPermesso,
+            protocolloCertificato: l.protocolloCertificato, noteHr: l.noteHr, stato: 'APPROVATA' as const, decisoDaId: utenteId, decisoIl,
+          })),
+        }),
+      ]);
+      return { salvate: daCreare.length };
+    },
+  };
+}
+
+/** Le ore passano dalle regole dell'import classico: dalla griglia si costruisce il foglio «Ore». */
+async function analizzaOre(prisma: PrismaClient, righe: RigaLetta[], oggi: string): Promise<AnalisiMassiva> {
+  const libro = new ExcelJS.Workbook();
+  const foglio = libro.addWorksheet('Ore');
+  foglio.addRow(['Matricola', 'Data (gg/mm/aaaa)', 'Ora inizio (HH:MM)', 'Ora fine (HH:MM)', 'Codice progetto', 'Note']);
+  // Riga del foglio = n della griglia + 1 (le righe vuote della griglia restano vuote anche nel foglio).
+  for (const r of righe) foglio.getRow(r.n + 1).values = [r.v.matricola, r.v.data, r.v.oraInizio, r.v.oraFine, r.v.codiceProgetto, r.v.note];
+  const analisi: EsitoAnalisi = righe.length ? await analizzaFoglio(prisma, foglio, oggi) : { righe: [], riepilogo: { totali: 0, valide: 0, conErrori: 0, ignorate: 0, minuti: 0, nuove: 0, modificate: 0, eliminate: 0, invariate: 0 }, importabile: false };
+  const esiti: EsitoRigaMassiva[] = analisi.righe.map((r) => ({
+    riga: r.riga - 1,
+    errori: r.errori,
+    azione: r.ignorata ? 'ignorata' : 'nuova',
+    nota: r.ignorata ?? (r.dipendente && r.data ? `${r.dipendente} · ${formattaData(r.data)} ${r.oraInizio ?? ''}-${r.oraFine ?? ''}` : undefined),
+  }));
+  const esito = chiudi('ore', esiti);
+  if (analisi.erroreFile && !esiti.some((e) => e.errori.length)) esito.erroreGenerale = analisi.erroreFile;
+  return {
+    esito,
+    salva: async (p) => ({ salvate: (await salvaOre(p, analisi)).nuove }),
+  };
+}
+
+export { TIPI_MASSIVO };
