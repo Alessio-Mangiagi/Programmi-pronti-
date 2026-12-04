@@ -30,3 +30,6 @@ prisma/postgres/
 
 # Test di carico: numeri dell'ultima prova (scripts/carico/carico.mjs), si rigenerano
 scripts/carico/esito-*.json
+
+# File Excel di prova o scaricati da Copilota lasciati nella cartella (04/12/2026)
+/Copilota - *.xlsx

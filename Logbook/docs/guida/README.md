@@ -775,7 +775,8 @@ assegnazioni, assenze e ore.
 3. **Controlla**: ogni riga viene verificata con le regole delle schede di Copilota (codice fiscale,
    matricola, date, sovrapposizioni, giorni festivi…). Gli errori compaiono in rosso sopra la griglia,
    riga per riga. Dipendenti, progetti, assegnazioni e assenze **già presenti si saltano** (non si
-   modificano: per cambiarli c'è la loro scheda).
+   modificano: per cambiarli c'è la loro scheda). Qui si possono assegnare ai progetti anche i dipendenti
+   **cessati**, per caricare le ore del loro periodo di lavoro: le ore dopo la cessazione restano rifiutate.
 4. **Salva**: con anche un solo errore non si salva nulla. Le assenze entrano già approvate.
 
 Limiti: 5.000 righe per dipendenti e progetti, 10.000 per le assenze, 20.000 per assegnazioni e ore.

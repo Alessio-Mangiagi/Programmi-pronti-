@@ -1347,3 +1347,18 @@ di tre righe, una con tre errori elencati, corretta, due dipendenti salvati).
 Nota: sul sito Vercel l'account `admin` oggi ha ruolo dipendente, quindi non vede Importa finché non
 gli si dà il ruolo HR.
 
+
+### Test di carico dell'import massivo, file dell'utente, cessati (04/12/2026)
+
+- Sezione D del test di carico (`scripts/carico/import-export.mts`): ogni scheda al massimo. Corretti un
+  errore 500 (10.000 assenze di 5.000 persone: troppi parametri in una query, ora a blocchi) e la lentezza
+  dei controlli (indici per dipendente e giorno; dipendenti salvati in blocco). Numeri in `docs/test-di-carico.md`.
+- File dell'utente «modello import ore (20k righe)»: letto bene, rifiutato per i dati (ore dal 2023 prima
+  dell'apertura dei progetti e delle assunzioni, sovrapposizioni con le ore di prova, assegnazioni mancanti).
+- File «modello import massivo (20k righe ore)», scritto con openpyxl: ExcelJS non trovava le note delle celle
+  (indirizzi assoluti) e Copilota diceva «non è un Excel valido». `caricaLibro` ora riprova senza le note
+  (JSZip, dipendenza dichiarata); test nuovo.
+- Risposta dell'utente «permetti i cessati»: nell'import massivo un cessato si assegna ai progetti (per le ore
+  del suo periodo di lavoro, quelle dopo la cessazione restano rifiutate); dalla scheda del progetto no.
+  Simulazione del file dell'utente nell'ordine giusto: 25 dipendenti, 8 progetti, 57 assegnazioni, 201
+  assenze e 20.000 ore, tutto senza errori. 354 test.

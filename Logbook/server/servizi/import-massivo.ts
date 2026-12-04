@@ -9,7 +9,9 @@
  * - dipendenti: schemaDipendente (codice fiscale, matricola con la sigla del contratto, date…), numero di
  *   matricola e codice fiscale unici; chi c'è già (stesso codice fiscale e stesso numero) si salta;
  * - progetti: schemaProgetto, codice unico; quelli già presenti si saltano;
- * - assegnazioni: dipendente e progetto esistenti, dipendente non cessato, progetto non chiuso; già
+ * - assegnazioni: dipendente e progetto esistenti, progetto non chiuso; dal 04/12/2026 anche i dipendenti
+ *   cessati (risposta dell'utente: «permetti i cessati»), per caricare le ore del loro periodo di lavoro
+ *   (quelle dopo la cessazione restano rifiutate dalle regole delle ore); la scheda del progetto no; già
  *   presenti = saltate;
  * - assenze: schemaAssenza, salvate come APPROVATE da chi importa; niente sovrapposizioni con altre
  *   assenze (ferie e malattia coprono il giorno intero), niente ore già registrate nei giorni di ferie e
@@ -93,6 +95,19 @@ function siNoDaTesto(testo: string): boolean | null {
   if (['', 'no', 'n', '0', 'false', 'falso'].includes(t)) return false;
   if (['si', 's', 'x', '1', 'true', 'vero'].includes(t)) return true;
   return null;
+}
+
+/** Id per query al massimo: i database hanno un limite di parametri per singola query. */
+const BLOCCO_ID = 500;
+function* aBlocchi<T>(elenco: T[], dimensione: number): Generator<T[]> {
+  for (let i = 0; i < elenco.length; i += dimensione) yield elenco.slice(i, i + dimensione);
+}
+
+/** Raggruppa per chiave (confronti per dipendente senza scorrere ogni volta tutto l'elenco). */
+function perChiave<T>(elenco: T[], chiave: (x: T) => number): Map<number, T[]> {
+  const m = new Map<number, T[]>();
+  for (const x of elenco) m.set(chiave(x), [...(m.get(chiave(x)) ?? []), x]);
+  return m;
 }
 
 /** Messaggi di un errore Zod, senza ripetizioni. */
@@ -335,19 +350,20 @@ async function analizzaDipendenti(prisma: PrismaClient, righe: RigaLetta[]): Pro
         else nuoveMansioni.set(d.mansione.toLocaleLowerCase('it'), nuoveMansioni.get(d.mansione.toLocaleLowerCase('it')) ?? d.mansione);
       }
       for (const d of daCreare) if (d.mansione) d.mansione = nuoveMansioni.get(d.mansione.toLocaleLowerCase('it')) ?? d.mansione;
-      await p.$transaction([
-        ...(nuoveMansioni.size ? [p.mansione.createMany({ data: [...nuoveMansioni.values()].map((nome) => ({ nome })) })] : []),
-        ...daCreare.map(({ paghe, ...scheda }) => {
-          const paga = paghe?.[0];
-          return p.dipendente.create({
-            data: {
-              ...scheda,
-              costoOrarioLordoCent: paga?.lordoCent ?? null, costoOrarioNettoCent: paga?.nettoCent ?? null,
-              ...(paga ? { paghe: { create: [paga] } } : {}),
-            },
-          });
-        }),
-      ]);
+      // Inserimenti in blocco (test di carico del 04/12/2026): uno per dipendente erano 5.000 viaggi al database.
+      // Prima le schede, poi gli id ritrovati dal codice fiscale (unico), poi le paghe; tutto in una transazione.
+      await p.$transaction(async (tx) => {
+        if (nuoveMansioni.size) await tx.mansione.createMany({ data: [...nuoveMansioni.values()].map((nome) => ({ nome })) });
+        await tx.dipendente.createMany({
+          data: daCreare.map(({ paghe, ...scheda }) => ({ ...scheda, costoOrarioLordoCent: paghe?.[0]?.lordoCent ?? null, costoOrarioNettoCent: paghe?.[0]?.nettoCent ?? null })),
+        });
+        const conPaga = daCreare.filter((d) => d.paghe?.length);
+        const idPerCf = new Map<string, number>();
+        for (const blocco of aBlocchi(conPaga.map((d) => d.codiceFiscale), BLOCCO_ID)) {
+          for (const d of await tx.dipendente.findMany({ where: { codiceFiscale: { in: blocco } }, select: { id: true, codiceFiscale: true } })) idPerCf.set(d.codiceFiscale, d.id);
+        }
+        if (conPaga.length) await tx.pagaOraria.createMany({ data: conPaga.map((d) => ({ ...d.paghe![0], dipendenteId: idPerCf.get(d.codiceFiscale)! })) });
+      }, { timeout: 120_000 });
       return { salvate: daCreare.length };
     },
   };
@@ -406,7 +422,7 @@ async function analizzaProgetti(prisma: PrismaClient, righe: RigaLetta[]): Promi
 
 async function analizzaAssegnazioni(prisma: PrismaClient, righe: RigaLetta[]): Promise<AnalisiMassiva> {
   const [dipendenti, progetti, assegnazioni] = await Promise.all([
-    prisma.dipendente.findMany({ select: { id: true, matricola: true, cognome: true, nome: true, stato: true } }),
+    prisma.dipendente.findMany({ select: { id: true, matricola: true, cognome: true, nome: true, stato: true, dataCessazione: true } }),
     prisma.progetto.findMany({ select: { id: true, codice: true, nome: true, stato: true } }),
     prisma.assegnazioneProgetto.findMany({ select: { progettoId: true, dipendenteId: true } }),
   ]);
@@ -436,7 +452,8 @@ async function analizzaAssegnazioni(prisma: PrismaClient, righe: RigaLetta[]): P
         azione = 'presente';
         nota = `${nota}: già assegnato`;
       } else {
-        if (d.stato === 'CESSATO') errori.push(`${d.cognome} ${d.nome} è cessato: non si può assegnare`);
+        // Cessato: ammesso qui (storico), con una nota; dalla scheda del progetto resta vietato.
+        if (d.stato === 'CESSATO') nota = `${nota} (cessato${d.dataCessazione ? ` il ${formattaData(d.dataCessazione)}` : ''}: per le ore del suo periodo di lavoro)`;
         if (p.stato === 'CHIUSO') errori.push(`Il progetto ${p.codice} è chiuso`);
       }
       if (nelFile.has(chiave)) errori.push(`Assegnazione ripetuta: è già alla riga ${nelFile.get(chiave)}`);
@@ -460,6 +477,7 @@ async function analizzaAssenze(prisma: PrismaClient, righe: RigaLetta[]): Promis
     prisma.meseChiuso.findMany({ select: { mese: true } }),
   ]);
   const meseChiuso = new Set(chiusi.map((m) => m.mese));
+  const perIdDip = new Map(dipendenti.map((d) => [d.id, d]));
   const trova = trovaDipendente(dipendenti);
   type Letta = { r: RigaLetta; dipendenteId: number; tipo: 'FERIE' | 'PERMESSO' | 'MALATTIA'; dataInizio: string; dataFine: string; minutiPermesso: number | null; protocolloCertificato: string | null; noteHr: string | null; errori: string[] };
   const lette: (Letta | { r: RigaLetta; errori: string[] })[] = [];
@@ -496,13 +514,22 @@ async function analizzaAssenze(prisma: PrismaClient, righe: RigaLetta[]): Promis
   const valide = lette.filter((l): l is Letta => 'tipo' in l);
   const ids = [...new Set(valide.map((l) => l.dipendenteId))];
   const date = valide.flatMap((l) => [l.dataInizio, l.dataFine]).sort();
-  const [altre, ore] = ids.length
-    ? await Promise.all([
-        prisma.assenza.findMany({ where: { dipendenteId: { in: ids }, stato: { not: 'RIFIUTATA' }, dataInizio: { lte: date[date.length - 1] }, dataFine: { gte: date[0] } } }),
-        prisma.registrazioneOraria.findMany({ where: { dipendenteId: { in: ids }, data: { gte: date[0], lte: date[date.length - 1] } }, select: { dipendenteId: true, data: true }, distinct: ['dipendenteId', 'data'] }),
-      ])
-    : [[], []];
+  // A blocchi di dipendenti (test di carico del 04/12/2026): 10.000 assenze di 5.000 persone superavano il
+  // limite di parametri di una sola query («The query parameter limit supported by your database is exceeded»).
+  const altre: Awaited<ReturnType<typeof prisma.assenza.findMany>> = [];
+  const ore: { dipendenteId: number; data: string }[] = [];
+  for (const blocco of aBlocchi(ids, BLOCCO_ID)) {
+    const [a, o] = await Promise.all([
+      prisma.assenza.findMany({ where: { dipendenteId: { in: blocco }, stato: { not: 'RIFIUTATA' }, dataInizio: { lte: date[date.length - 1] }, dataFine: { gte: date[0] } } }),
+      prisma.registrazioneOraria.findMany({ where: { dipendenteId: { in: blocco }, data: { gte: date[0], lte: date[date.length - 1] } }, select: { dipendenteId: true, data: true }, distinct: ['dipendenteId', 'data'] }),
+    ]);
+    altre.push(...a);
+    ore.push(...o);
+  }
   const intere = (t: string) => t === 'FERIE' || t === 'MALATTIA';
+  const altrePer = perChiave(altre, (a) => a.dipendenteId);
+  const orePer = perChiave(ore, (o) => o.dipendenteId);
+  const createPer = new Map<number, Letta[]>();
   const periodo = (a: { dataInizio: string; dataFine: string }) => (a.dataInizio === a.dataFine ? `il ${formattaData(a.dataInizio)}` : `dal ${formattaData(a.dataInizio)} al ${formattaData(a.dataFine)}`);
   const esiti: EsitoRigaMassiva[] = [];
   const daCreare: Letta[] = [];
@@ -512,22 +539,25 @@ async function analizzaAssenze(prisma: PrismaClient, righe: RigaLetta[]): Promis
       continue;
     }
     let azione: EsitoRigaMassiva['azione'] = 'nuova';
-    const d = dipendenti.find((x) => x.id === l.dipendenteId)!;
+    const d = perIdDip.get(l.dipendenteId)!;
     let nota = `${d.cognome} ${d.nome} · ${l.tipo.toLowerCase()} ${periodo(l)}`;
-    const identica = altre.find((a) => a.dipendenteId === l.dipendenteId && a.tipo === l.tipo && a.dataInizio === l.dataInizio && a.dataFine === l.dataFine && (a.minutiPermesso ?? null) === l.minutiPermesso);
+    const identica = (altrePer.get(l.dipendenteId) ?? []).find((a) => a.tipo === l.tipo && a.dataInizio === l.dataInizio && a.dataFine === l.dataFine && (a.minutiPermesso ?? null) === l.minutiPermesso);
     if (identica) {
       azione = 'presente';
       nota += ': c\'è già';
     } else {
-      const conflitto = altre.find((a) => a.dipendenteId === l.dipendenteId && periodiSovrapposti(l, a) && (intere(l.tipo) || intere(a.tipo)));
+      const conflitto = (altrePer.get(l.dipendenteId) ?? []).find((a) => periodiSovrapposti(l, a) && (intere(l.tipo) || intere(a.tipo)));
       if (conflitto) l.errori.push(`Si sovrappone a ${conflitto.tipo.toLowerCase()} già presente ${periodo(conflitto)}`);
-      const nelFile = daCreare.find((a) => a.dipendenteId === l.dipendenteId && periodiSovrapposti(l, a) && (intere(l.tipo) || intere(a.tipo)));
+      const nelFile = (createPer.get(l.dipendenteId) ?? []).find((a) => periodiSovrapposti(l, a) && (intere(l.tipo) || intere(a.tipo)));
       if (nelFile) l.errori.push(`Si sovrappone alla riga ${nelFile.r.n} (${nelFile.tipo.toLowerCase()} ${periodo(nelFile)})`);
       if (intere(l.tipo)) {
-        const conOre = ore.filter((o) => o.dipendenteId === l.dipendenteId && o.data >= l.dataInizio && o.data <= l.dataFine).map((o) => formattaData(o.data));
+        const conOre = (orePer.get(l.dipendenteId) ?? []).filter((o) => o.data >= l.dataInizio && o.data <= l.dataFine).map((o) => formattaData(o.data));
         if (conOre.length) l.errori.push(`Ci sono ore registrate nel periodo (${conOre.slice(0, 5).join(', ')}${conOre.length > 5 ? '…' : ''}): toglile prima`);
       }
-      if (!l.errori.length) daCreare.push(l);
+      if (!l.errori.length) {
+        daCreare.push(l);
+        createPer.set(l.dipendenteId, [...(createPer.get(l.dipendenteId) ?? []), l]);
+      }
     }
     esiti.push({ riga: l.r.n, errori: l.errori, azione, nota });
   }

@@ -102,6 +102,17 @@ describe('dalla griglia', () => {
     expect(a.corpo).toMatchObject({ salvate: 2 });
     const capo = await db.prisma.assegnazioneProgetto.findFirstOrThrow({ where: { progetto: { codice: 'PRG-150' }, dipendente: { matricola: 'IND-0150' } } });
     expect(capo.caposquadra).toBe(true);
+
+    // Un cessato si assegna (per caricare le ore passate); le ore dopo la cessazione restano rifiutate.
+    await db.prisma.dipendente.create({
+      data: { matricola: 'IND-0160', nome: 'Ugo', cognome: 'Cessato', codiceFiscale: cf('CSSUGO70A01H501'), dataAssunzione: '2026-01-07', dataCessazione: '2026-11-13', stato: 'CESSATO', tipoContratto: 'INDETERMINATO', oreSettimanali: 40 },
+    });
+    const cessato = await invia(admin, 'conferma', 'assegnazioni', [['PRG-150', '160', '']]);
+    expect(cessato.stato).toBe(200);
+    expect(cessato.corpo.salvate).toBe(1);
+    const ore = await invia(admin, 'anteprima', 'ore', [['160', '12/11/2026', '08:00', '12:00', 'PRG-150', ''], ['160', '16/11/2026', '08:00', '12:00', 'PRG-150', '']]);
+    expect(ore.corpo.righe.find((r: { riga: number }) => r.riga === 1).errori).toEqual([]);
+    expect(ore.corpo.righe.find((r: { riga: number }) => r.riga === 2).errori.join(' ')).toContain('cessato il 13/11/2026');
   });
 
   it('assenze approvate, con le sovrapposizioni bloccate', async () => {
@@ -158,5 +169,29 @@ describe('dal modello .xlsx', () => {
     expect(r.corpo.fogli.dipendenti[0]).toEqual(COLONNE_MASSIVO.dipendenti.map((c) => c.esempio));
     const a = await invia(admin, 'anteprima', 'progetti', r.corpo.fogli.progetti);
     expect(a.corpo.riepilogo).toMatchObject({ nuove: 1, ignorate: 1, conErrori: 0 });
+  });
+});
+
+describe('file scritti da altri programmi', () => {
+  it('note delle celle salvate come fa openpyxl (indirizzi assoluti): il file si legge lo stesso', async () => {
+    const { default: JSZip } = await import('jszip');
+    const libro = new ExcelJS.Workbook();
+    const foglio = libro.addWorksheet('Progetti');
+    foglio.addRow(COLONNE_MASSIVO.progetti.map((c) => c.titolo));
+    foglio.getCell('A1').note = 'Nota sull\'intestazione';
+    foglio.addRow(['PRG-170', 'Scritto da Python', '', '02/11/2026', '', '', '', '', '', '']);
+    // Come openpyxl: note in xl/comments/comment1.xml e relazioni con indirizzi assoluti.
+    const zip = await JSZip.loadAsync(Buffer.from(await libro.xlsx.writeBuffer()));
+    const vecchia = Object.keys(zip.files).find((n) => /^xl\/comments\d+\.xml$/.test(n))!;
+    zip.file('xl/comments/comment1.xml', await zip.file(vecchia)!.async('string'));
+    zip.remove(vecchia);
+    const rels = 'xl/worksheets/_rels/sheet1.xml.rels';
+    zip.file(rels, (await zip.file(rels)!.async('string')).replace(/Target="\.\.\/comments\d+\.xml"/, 'Target="/xl/comments/comment1.xml"'));
+    const file = Buffer.from(await zip.generateAsync({ type: 'nodebuffer' }));
+    // ExcelJS da solo si ferma; Copilota no.
+    await expect(new ExcelJS.Workbook().xlsx.load(file as unknown as ExcelJS.Buffer)).rejects.toThrow();
+    const r = await admin.chiama('POST', '/api/import-massivo/leggi', undefined, { grezzo: file });
+    expect(r.stato).toBe(200);
+    expect(r.corpo.fogli.progetti[0].slice(0, 2)).toEqual(['PRG-170', 'Scritto da Python']);
   });
 });

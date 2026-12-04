@@ -12,6 +12,8 @@
  * B. Export su tutto il database (~26.000 fasce): riepilogo, calendario lavorato, ore per progetto,
  *    consulente (Excel e CSV), estratti mensili, riepiloghi (dati ed Excel).
  * C. Giro completo dei Riepiloghi su un mese: 100 orari cambiati, 50 X in Elimina, 50 righe nuove.
+ * D. Import massivo (04/12/2026) al massimo di ogni scheda: 5.000 dipendenti, 5.000 progetti, 20.000
+ *    assegnazioni, 10.000 assenze, 20.000 ore; più 5.000 dipendenti con un solo errore (nulla salvato).
  *
  * Uso, dalla cartella Logbook (lettera del disco maiuscola, come per vitest):  npx tsx scripts/carico/import-export.mts
  */
@@ -28,6 +30,7 @@ import { creaImpronta } from '../../server/auth/password';
 import { aggiungiFestivitaNazionali } from '../../server/servizi/festivita';
 import { intervalloDate, isFineSettimana } from '../../comune/date';
 import { durataMinuti } from '../../comune/orari';
+import { carattereControllo } from '../../comune/codiceFiscale';
 
 const OGGI = '2026-12-04';
 const N_DIP = 300;
@@ -68,7 +71,7 @@ await prisma.assegnazioneProgetto.createMany({
 await prisma.utente.create({ data: { username: 'hr.carico', passwordHash: await creaImpronta(PASSWORD), ruolo: 'ADMIN', passwordDaCambiare: false } });
 
 // ── server ──
-const server = creaApp(prisma, { oggi: () => OGGI, codiceAccesso: false, cartellaDocumenti: path.join(cartella, 'doc'), cartellaBackup: path.join(cartella, 'bk'), inviaEmail: null }).listen(0, '127.0.0.1');
+const server = creaApp(prisma, { oggi: () => OGGI, codiceAccesso: false, importMassivo: ['hr.carico'], cartellaDocumenti: path.join(cartella, 'doc'), cartellaBackup: path.join(cartella, 'bk'), inviaEmail: null }).listen(0, '127.0.0.1');
 await new Promise((ok) => server.once('listening', ok));
 const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 const login = await fetch(`${base}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Logbook': '1' }, body: JSON.stringify({ username: 'hr.carico', password: PASSWORD }) });
@@ -238,6 +241,60 @@ controlla((await prisma.registrazioneOraria.count({ where: { note: 'nuova in blo
 {
   const r = await chiama('POST', '/api/importa/anteprima', scaricati['Riepiloghi .xlsx (6 mesi, predefinito)']);
   annota(`   Excel dei Riepiloghi di 6 mesi ricaricato: ${r.ms} ms → ${r.json?.erroreFile ?? `${r.json?.riepilogo?.invariate} invariate`}`);
+}
+
+// ── D. import massivo al massimo di ogni scheda ──
+annota('\nD. Import massivo (griglia, codici leggibili)');
+const MESI_CF = 'ABCDEHLMPRST';
+const N_MASS = 5000;
+const nuoviDip = Array.from({ length: N_MASS }, (_, i) => {
+  const primi15 = `MSSVLR${String(50 + (i % 50))}${MESI_CF[Math.floor(i / 50) % 12]}${String(1 + (Math.floor(i / 600) % 28)).padStart(2, '0')}H501`;
+  return { matricola: String(10001 + i), cf: primi15 + carattereControllo(primi15) };
+});
+const progettiMass = Array.from({ length: N_MASS }, (_, i) => `MAS-${String(i + 1).padStart(4, '0')}`);
+const griglie: Record<string, string[][]> = {
+  dipendenti: nuoviDip.map((d, i) => [d.matricola, `Massivo${i}`, 'Valeria', d.cf, 'Tempo indeterminato', '40', '07/01/2026', '', ['Operaio', 'Geometra', 'Impiegata'][i % 3], ['Produzione', 'Magazzino'][i % 2], '', '', '21,50', '']),
+  progetti: progettiMass.map((c, i) => [c, `Cantiere massivo ${i + 1}`, `Cliente ${i % 40}`, '01/01/2026', '', 'Attivo', '9', '1000', '25000', '']),
+  // 4 progetti per dipendente
+  assegnazioni: nuoviDip.flatMap((d, i) => [0, 1, 2, 3].map((k) => [progettiMass[(i * 4 + k) % N_MASS], d.matricola, k === 0 && i % 25 === 0 ? 'sì' : ''])),
+  // 2 assenze per dipendente: ferie 12-16 ottobre e permesso di 2 ore il 20 ottobre
+  assenze: nuoviDip.flatMap((d) => [[d.matricola, 'Ferie', '12/10/2026', '16/10/2026', '', '', ''], [d.matricola, 'Permesso', '20/10/2026', '20/10/2026', '2', '', '']]),
+  // 4 giorni di ore per dipendente (2-5 novembre)
+  // ogni giorno su un progetto diverso fra i suoi 4: 5.000 codici progetto distinti nello stesso invio
+  ore: nuoviDip.flatMap((d, i) => ['02/11/2026', '03/11/2026', '04/11/2026', '05/11/2026'].map((g, k) => [d.matricola, g, '08:00', '16:00', progettiMass[(i * 4 + k) % N_MASS], ''])),
+};
+const contaTabella: Record<string, () => Promise<number>> = {
+  dipendenti: () => prisma.dipendente.count({ where: { cognome: { startsWith: 'Massivo' } } }),
+  progetti: () => prisma.progetto.count({ where: { codice: { startsWith: 'MAS-' } } }),
+  assegnazioni: () => prisma.assegnazioneProgetto.count({ where: { progetto: { codice: { startsWith: 'MAS-' } } } }),
+  assenze: () => prisma.assenza.count({ where: { dipendente: { cognome: { startsWith: 'Massivo' } } } }),
+  ore: () => prisma.registrazioneOraria.count({ where: { dipendente: { cognome: { startsWith: 'Massivo' } } } }),
+};
+const massivo = (percorso: string, tipo: string, righe: string[][]) => chiama('POST', `/api/import-massivo/${percorso}`, Buffer.from(JSON.stringify({ tipo, righe })));
+{
+  // un solo errore su 5.000 (31 febbraio): nulla salvato
+  const conErrore = griglie.dipendenti.map((r, i) => (i === N_MASS - 1 ? [...r.slice(0, 6), '31/02/2026', ...r.slice(7)] : r));
+  const c = await massivo('conferma', 'dipendenti', conErrore);
+  const salvati = await contaTabella.dipendenti();
+  annota(`   5000 dipendenti con UN errore · conferma ${c.ms} ms → stato ${c.stato}, errori ${c.json?.riepilogo?.conErrori}, salvati ${salvati}`);
+  controlla(c.stato === 400 && c.json?.riepilogo?.conErrori === 1 && salvati === 0, 'il file con un errore doveva essere rifiutato senza salvare nulla');
+}
+for (const tipo of ['dipendenti', 'progetti', 'assegnazioni', 'assenze', 'ore']) {
+  const righe = griglie[tipo];
+  const corpo = Buffer.from(JSON.stringify({ tipo, righe }));
+  const a = await massivo('anteprima', tipo, righe);
+  const c = await massivo('conferma', tipo, righe);
+  const salvate = await contaTabella[tipo]();
+  annota(`   ${tipo}: ${righe.length} righe · invio ${kb(corpo.length)} · controllo ${a.ms} ms (risposta ${kb(a.byte)}) · salvataggio ${c.ms} ms · nel database ${salvate}`);
+  controlla(a.json?.riepilogo?.nuove === righe.length && a.json?.riepilogo?.conErrori === 0, `${tipo}: controllo ${JSON.stringify(a.json?.riepilogo)} ${a.json?.righe?.find((r: { errori: string[] }) => r.errori.length)?.errori ?? ''}`);
+  controlla(c.stato === 200 && salvate === righe.length, `${tipo}: salvataggio ${c.stato} ${JSON.stringify(c.json)?.slice(0, 200)}, nel database ${salvate}`);
+  controlla(a.byte < 4.5 * 1024 * 1024 && corpo.length < 4.5 * 1024 * 1024, `${tipo}: oltre i 4,5 MB di Vercel (invio ${kb(corpo.length)}, risposta ${kb(a.byte)})`);
+}
+{
+  // gli stessi dipendenti una seconda volta: tutti già presenti, niente da salvare
+  const r = await massivo('anteprima', 'dipendenti', griglie.dipendenti);
+  annota(`   dipendenti ricaricati una seconda volta · ${r.ms} ms → già presenti ${r.json?.riepilogo?.presenti}, «${r.json?.erroreGenerale}»`);
+  controlla(r.json?.riepilogo?.presenti === N_MASS && !r.json?.importabile, 'i dipendenti già salvati dovevano risultare tutti già presenti');
 }
 
 annota(`\nEsito: ${problemi ? `${problemi} PROBLEMI` : 'tutti i controlli superati'} · memoria del processo ${kb(process.memoryUsage().rss)}`);

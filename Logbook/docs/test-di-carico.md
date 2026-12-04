@@ -183,3 +183,25 @@ Limiti che restano: 20.000 righe per file (sopra si divide il file); l'Excel dei
 fasce si scarica ma non si ricarica (la pagina lo dice); si importano in blocco solo le ore, non
 dipendenti, progetti o assenze. Su Vercel con Neon i tempi di conferma saranno più lunghi (database in
 rete), non misurati.
+
+### Aggiornamento del 04/12/2026: import massivo e ottimizzazioni
+
+Sezione D di `scripts/carico/import-export.mts`, ogni scheda al massimo consentito:
+
+| Import massivo | Controllo | Salvataggio |
+|---|---|---|
+| 5.000 dipendenti (con paga) | 0,4 s | 1,8 s |
+| 5.000 progetti | 0,1 s | 0,7 s |
+| 20.000 assegnazioni | 0,1 s | 1,0 s |
+| 10.000 assenze | 0,1 s | 1,3 s |
+| 20.000 ore (5.000 dipendenti, 5.000 progetti) | 0,4 s | 2,3 s |
+| 5.000 dipendenti con un errore | rifiutato in 0,3 s, nulla salvato | |
+
+Trovato e corretto durante la prova:
+- 10.000 assenze di 5.000 dipendenti superavano il limite di parametri di una query (errore 500): ora la
+  ricerca va a blocchi di 500 dipendenti;
+- confronti «ogni riga con tutte le altre» nell'analisi delle ore e delle assenze, e nella regola delle
+  ferie: ora indici per dipendente e giorno. Import classico di 19.800 righe: controllo da 3,5 s a 0,5 s;
+  file da 20.000 righe con un errore: da 9 s a 0,8 s; ore dell'import massivo: da 6,1 + 10,8 s a 0,4 + 2,3 s;
+- 5.000 dipendenti salvati uno per uno (6 s): ora inserimenti in blocco (1,8 s).
+Invio e risposta restano sotto i 4,5 MB di Vercel in tutte le prove (al massimo 1 MB).

@@ -11,6 +11,7 @@
  */
 import type { Response } from 'express';
 import ExcelJS from 'exceljs';
+import JSZip from 'jszip';
 import { daDataItaliana, daDateUtc, isDataValida } from '../../comune/date';
 import { isOrarioValido, orarioDaMinuti } from '../../comune/orari';
 
@@ -34,16 +35,52 @@ export async function inviaExcel(res: Response, libro: ExcelJS.Workbook, nomeFil
   res.send(dati);
 }
 
-/** Carica un .xlsx da un Buffer. Solleva un errore leggibile se non è un file Excel valido. */
+/**
+ * Carica un .xlsx da un Buffer. Solleva un errore leggibile se non è un file Excel valido.
+ *
+ * 04/12/2026: un file valido per Excel ma scritto da un altro programma (openpyxl, Python) metteva le note
+ * delle celle in xl/comments/comment1.xml con indirizzi assoluti; ExcelJS non le trova e si ferma con
+ * «Cannot read properties of undefined (reading 'comments')», e Copilota diceva «non è un Excel valido».
+ * Se la prima lettura fallisce si riprova senza le note (all'import non servono).
+ */
 export async function caricaLibro(dati: Buffer): Promise<ExcelJS.Workbook> {
-  const libro = new ExcelJS.Workbook();
-  try {
+  const leggi = async (byte: Buffer) => {
+    const libro = new ExcelJS.Workbook();
     // ExcelJS dichiara un tipo Buffer più vecchio di quello di @types/node: stesso oggetto.
-    await libro.xlsx.load(dati as unknown as ExcelJS.Buffer);
+    await libro.xlsx.load(byte as unknown as ExcelJS.Buffer);
+    return libro;
+  };
+  try {
+    return await leggi(dati);
   } catch {
-    throw new Error('Il file non è un Excel .xlsx valido (i vecchi .xls vanno salvati come .xlsx)');
+    try {
+      return await leggi(await senzaNote(dati));
+    } catch {
+      throw new Error('Il file non è un Excel .xlsx valido (i vecchi .xls vanno salvati come .xlsx)');
+    }
   }
-  return libro;
+}
+
+/** Lo stesso .xlsx senza note delle celle: relazioni «comments» e «vmlDrawing» e <legacyDrawing> tolti. */
+async function senzaNote(dati: Buffer): Promise<Buffer> {
+  const zip = await JSZip.loadAsync(dati);
+  const tolti = new Set<string>(); // Id delle relazioni tolte, per foglio
+  for (const nome of Object.keys(zip.files).filter((n) => /^xl\/worksheets\/_rels\/[^/]+\.rels$/.test(n))) {
+    const xml = await zip.file(nome)!.async('string');
+    const pulito = xml.replace(/<Relationship\b[^>]*\/relationships\/(?:comments|vmlDrawing)"[^>]*\/>/g, (rel) => {
+      const id = /\bId="([^"]+)"/.exec(rel)?.[1];
+      if (id) tolti.add(`${nome}|${id}`);
+      return '';
+    });
+    zip.file(nome, pulito);
+    const foglio = nome.replace('_rels/', '').replace(/\.rels$/, '');
+    const xmlFoglio = await zip.file(foglio)?.async('string');
+    if (xmlFoglio) zip.file(foglio, xmlFoglio.replace(/<legacyDrawing\b[^>]*\/>/g, ''));
+  }
+  for (const nome of Object.keys(zip.files)) {
+    if (/^xl\/(?:comments|drawings\/(?:vmlDrawing|commentsDrawing))/i.test(nome) || /^xl\/comments\d*\.xml$/i.test(nome)) zip.remove(nome);
+  }
+  return Buffer.from(await zip.generateAsync({ type: 'nodebuffer' }));
 }
 
 /** Valore "semplice" della cella: risolve formule, testo formattato e collegamenti. */

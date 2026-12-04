@@ -24,6 +24,8 @@ type ContestoOre = {
   progetti: Map<number, Progetto>;
   /** Ferie e malattie APPROVATE dei dipendenti nel periodo: giorni senza ore. */
   assenzeIntere: Assenza[];
+  /** Le stesse per dipendente (04/12/2026, test di carico: 20.000 righe × 10.000 assenze era lento). */
+  assenzePerDipendente: Map<number, Assenza[]>;
   /** Festività del periodo (data → descrizione): giorni senza ore. */
   festivita: Map<string, string>;
   /** Assegnazioni dipendente-progetto, chiave `${dipendenteId}:${progettoId}` (Giorno 17). */
@@ -58,6 +60,7 @@ export async function caricaContestoOre(
     dipendenti: new Map(dipendenti.map((d) => [d.id, d])),
     progetti: new Map(progetti.map((p) => [p.id, p])),
     assenzeIntere,
+    assenzePerDipendente: assenzeIntere.reduce((m, a) => m.set(a.dipendenteId, [...(m.get(a.dipendenteId) ?? []), a]), new Map<number, Assenza[]>()),
     festivita: new Map(festivita.map((f) => [f.data, f.descrizione])),
     assegnazioni: new Set(assegnazioni.map((a) => `${a.dipendenteId}:${a.progettoId}`)),
     oggi: opzioni.oggi,
@@ -96,7 +99,7 @@ export function erroriRegole(
   if (festa) {
     errori.push({ campo: 'data', messaggio: `Il ${formattaData(riga.data)} è festivo (${festa}): niente ore nei giorni festivi` });
   }
-  const assenza = ctx.assenzeIntere.find((a) => a.dipendenteId === riga.dipendenteId && a.dataInizio <= riga.data && riga.data <= a.dataFine);
+  const assenza = (ctx.assenzePerDipendente.get(riga.dipendenteId) ?? []).find((a) => a.dataInizio <= riga.data && riga.data <= a.dataFine);
   if (assenza) {
     const tipo = assenza.tipo === 'FERIE' ? 'ferie' : 'malattia';
     errori.push({ campo: 'data', messaggio: `Il ${formattaData(riga.data)} risulta in ${tipo} approvata: niente ore in quel giorno` });

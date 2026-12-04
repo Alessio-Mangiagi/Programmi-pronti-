@@ -385,32 +385,51 @@ export async function analizzaFoglio(prisma: PrismaClient, foglio: ExcelJS.Works
     : [];
   const restanti = esistenti.filter((e) => !toccate.has(e.id));
 
+  // Indici per dipendente e giorno (04/12/2026, test di carico): con 20.000 righe i confronti di ogni riga
+  // con tutte le altre costavano secondi. Stessi controlli, stesso ordine dei messaggi.
+  const giorno = (dipendenteId: number | undefined, data: string | null) => `${dipendenteId}|${data}`;
+  const indice = <T,>(elenco: T[], chiave: (x: T) => string) => {
+    const m = new Map<string, T[]>();
+    for (const x of elenco) {
+      const k = chiave(x);
+      const g = m.get(k);
+      if (g) g.push(x);
+      else m.set(k, [x]);
+    }
+    return m;
+  };
+  const esistentiDelGiorno = indice(esistenti, (e) => giorno(e.dipendenteId, e.data));
+  const restantiDelGiorno = indice(restanti, (e) => giorno(e.dipendenteId, e.data));
+  const fileDelGiorno = indice(daScrivere, (x) => giorno(x.dipendenteId, x.data));
+  const progettoPerId = new Map(progetti.map((p) => [p.id, p]));
   for (const r of daScrivere) {
     const dip = r.dipendenteId;
-    const prog = r.progettoId ? progetti.find((p) => p.id === r.progettoId) : undefined;
+    const prog = r.progettoId ? progettoPerId.get(r.progettoId) : undefined;
     if (!dip || !prog || !r.data || !contesto) continue;
     // Correggendo una fascia vecchia, un progetto chiuso o tolto già presente quel giorno resta ammesso (come nel calendario).
-    const giaPresenti = r.azione === 'modificata' ? new Set(esistenti.filter((e) => e.dipendenteId === dip && e.data === r.data).map((e) => e.progettoId)) : undefined;
+    const giaPresenti = r.azione === 'modificata' ? new Set((esistentiDelGiorno.get(giorno(dip, r.data)) ?? []).map((e) => e.progettoId)) : undefined;
     for (const e of erroriRegole(contesto, { dipendenteId: dip, data: r.data, progettoId: prog.id }, giaPresenti)) r.errori.push(e.messaggio);
     if (r.oraInizio && r.oraFine && r.minuti) {
       const fascia = { oraInizio: r.oraInizio, oraFine: r.oraFine };
-      const giaInDb = restanti.find((e) => e.dipendenteId === dip && e.data === r.data && siSovrappongono(fascia, e));
+      const restantiOggi = restantiDelGiorno.get(giorno(dip, r.data)) ?? [];
+      const fileOggi = fileDelGiorno.get(giorno(dip, r.data)) ?? [];
+      const giaInDb = restantiOggi.find((e) => siSovrappongono(fascia, e));
       if (giaInDb) {
         r.errori.push(`Si sovrappone alle ore già registrate ${giaInDb.oraInizio}-${giaInDb.oraFine} (${giaInDb.progetto.codice}) del ${formattaData(r.data)}`);
       }
-      const nelFile = daScrivere.find(
-        (altra) => altra !== r && altra.riga < r.riga && altra.dipendenteId === dip && altra.data === r.data && altra.oraInizio && altra.oraFine && altra.minuti && siSovrappongono(fascia, { oraInizio: altra.oraInizio, oraFine: altra.oraFine }),
+      const nelFile = fileOggi.find(
+        (altra) => altra !== r && altra.riga < r.riga && altra.oraInizio && altra.oraFine && altra.minuti && siSovrappongono(fascia, { oraInizio: altra.oraInizio, oraFine: altra.oraFine }),
       );
       if (nelFile) r.errori.push(`Si sovrappone alla riga ${nelFile.riga} del file (${nelFile.oraInizio}-${nelFile.oraFine})`);
 
       // Ore massime giornaliere del progetto: ore che restano nel database + righe precedenti del
       // file per lo stesso dipendente, giorno e progetto + questa riga.
       if (prog.maxMinutiGiorno != null) {
-        const giaInDbMinuti = restanti
-          .filter((e) => e.dipendenteId === dip && e.data === r.data && e.progettoId === prog.id)
+        const giaInDbMinuti = restantiOggi
+          .filter((e) => e.progettoId === prog.id)
           .reduce((s, e) => s + durataMinuti(e.oraInizio, e.oraFine), 0);
-        const precedentiNelFile = daScrivere
-          .filter((x) => x.riga < r.riga && x.dipendenteId === dip && x.data === r.data && x.progettoId === prog.id && x.minuti)
+        const precedentiNelFile = fileOggi
+          .filter((x) => x.riga < r.riga && x.progettoId === prog.id && x.minuti)
           .reduce((s, x) => s + (x.minuti ?? 0), 0);
         const totale = giaInDbMinuti + precedentiNelFile + r.minuti;
         if (totale > prog.maxMinutiGiorno) r.errori.push(messaggioMassimo(prog.codice, totale, prog.maxMinutiGiorno));
