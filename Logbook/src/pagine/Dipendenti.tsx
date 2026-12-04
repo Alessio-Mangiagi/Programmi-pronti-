@@ -12,14 +12,16 @@ import { Avviso, Caricamento, Etichetta, IntestazionePagina, Pulsante } from '..
 import type { Dipendente } from '../tipi';
 import { usaDati } from '../usaDati';
 
+// 04/12/2026: codice fiscale e reparto solo sugli schermi larghi (la tabella usciva a destra e la colonna
+// Stato era tagliata); sul telefono lo stato sta accanto al nome. Restano cercabili.
 const COLONNE: Colonna<Dipendente>[] = [
   { chiave: 'matricola', titolo: 'Matricola', valore: (d) => d.matricola },
   // principale: sul telefono il nome fa da titolo della scheda (componenti/Tabella.tsx).
-  { chiave: 'nome', titolo: 'Cognome e nome', valore: (d) => `${d.cognome} ${d.nome}`, render: (d) => <span className="font-medium">{d.cognome} {d.nome}</span>, principale: true },
-  { chiave: 'cf', titolo: 'Codice fiscale', valore: (d) => d.codiceFiscale, classe: 'font-mono text-xs' },
+  { chiave: 'nome', titolo: 'Cognome e nome', valore: (d) => `${d.cognome} ${d.nome}`, render: (d) => <span className="font-medium">{d.cognome} {d.nome}</span>, principale: true, classe: 'whitespace-nowrap' },
+  { chiave: 'cf', titolo: 'Codice fiscale', valore: (d) => d.codiceFiscale, classe: 'font-mono text-xs', secondaria: true },
   { chiave: 'mansione', titolo: 'Mansione', valore: (d) => d.mansione },
-  { chiave: 'reparto', titolo: 'Reparto', valore: (d) => d.reparto },
-  { chiave: 'contratto', titolo: 'Contratto', valore: (d) => ETICHETTE_CONTRATTO[d.tipoContratto] },
+  { chiave: 'reparto', titolo: 'Reparto', valore: (d) => d.reparto, secondaria: true },
+  { chiave: 'contratto', titolo: 'Contratto', valore: (d) => ETICHETTE_CONTRATTO[d.tipoContratto], classe: 'whitespace-nowrap' },
   { chiave: 'ore', titolo: 'Ore sett.', valore: (d) => d.oreSettimanali, allinea: 'destra' },
   { chiave: 'lordo', titolo: 'Paga lorda in corso', valore: (d) => d.costoOrarioLordoCent ?? null, render: (d) => formattaEuro(d.costoOrarioLordoCent), allinea: 'destra' },
   {
@@ -32,6 +34,7 @@ const COLONNE: Colonna<Dipendente>[] = [
     chiave: 'stato',
     titolo: 'Stato',
     valore: (d) => d.stato,
+    accantoAlTitolo: true,
     render: (d) => (d.stato === 'ATTIVO' ? <Etichetta colore="verde">Attivo</Etichetta> : <Etichetta colore="grigio">Cessato</Etichetta>),
   },
 ];

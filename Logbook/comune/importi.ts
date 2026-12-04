@@ -26,5 +26,7 @@ export function euroDaCentesimi(centesimi: number | null | undefined): string {
 /** 123456 → "1.234,56 €" (per tabelle e riepiloghi). */
 export function formattaEuro(centesimi: number | null | undefined): string {
   if (centesimi == null) return '—';
-  return new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR' }).format(centesimi / 100);
+  // useGrouping 'always' (04/12/2026): in italiano il punto delle migliaia di norma parte da 10.000, e si
+  // vedevano «5428,65 €» accanto a «10.500,95 €»; ora sempre «5.428,65 €».
+  return new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR', useGrouping: 'always' }).format(centesimi / 100);
 }

@@ -1403,3 +1403,20 @@ Richiesta: «modifica estetica di UI/UX, la dashboard è difficile da consultare
   e al mattino tutti risultavano indietro (barre gialle e rosse senza motivo). Test aggiornati.
 - Guida: testo e immagini della dashboard rifatti.
 
+### Ritocchi di UI/UX sulle altre pagine (04/12/2026)
+
+Richiesta: «fai un check delle altre pagine per la UI/UX, solo modifiche migliorative». Controllate dagli
+screenshot tutte le pagine di HR e del dipendente, su monitor e telefono. Corretto:
+
+- **Dipendenti**: la tabella usciva a destra (colonna Stato tagliata) e le righe andavano a capo. Codice
+  fiscale e reparto compaiono solo da 1536px (`secondaria` in `componenti/Tabella.tsx`, anche fuori dalle
+  schede del telefono); nome e contratto su una riga; sul telefono lo stato sta accanto al nome
+  (`accantoAlTitolo`).
+- **Importi**: `formattaEuro` con `useGrouping: 'always'` (in italiano il punto delle migliaia partiva da
+  10.000: «5428,65 €» accanto a «10.500,95 €»).
+- **Scheda progetto**: costo della manodopera nella colonna di destra (le colonne erano sbilanciate) e
+  titolo nello stile degli altri riquadri.
+- **Importa**: riquadro in cui trascinare il file, al posto del campo del browser («Choose File»).
+- **Calendario**: nella vista mese i progetti di ogni giorno sono in ordine di codice, alla stessa altezza
+  tutti i giorni (prima seguivano l'ordine delle fasce).
+

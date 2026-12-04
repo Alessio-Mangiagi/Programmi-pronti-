@@ -88,6 +88,7 @@ function ImportaOre() {
   const [lavoro, setLavoro] = useState<'controllo' | 'import' | null>(null);
   const [messaggio, setMessaggio] = useState<{ tipo: 'errore' | 'successo'; testo: string } | null>(null);
   const input = useRef<HTMLInputElement>(null);
+  const [trascina, setTrascina] = useState(false);
 
   const scegli = async (f: File | undefined) => {
     if (!f) return;
@@ -152,13 +153,44 @@ function ImportaOre() {
         <div className="scheda p-4">
           <div className="mb-1 text-xs font-semibold uppercase text-gray-500">2 · File compilato</div>
           <p className="mb-3 text-sm text-gray-600">Scegli il file: vedrai l'anteprima con gli eventuali errori riga per riga.</p>
-          <input
-            ref={input}
-            type="file"
-            accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-            onChange={(e) => scegli(e.target.files?.[0])}
-            className="block w-full text-sm file:mr-3 file:rounded file:border file:border-gray-300 file:bg-white file:px-3 file:py-1.5 file:text-sm hover:file:bg-gray-50"
-          />
+          {/* 04/12/2026: riquadro in cui trascinare il file, al posto del campo del browser («Choose File» in
+              inglese su alcuni PC); il clic apre la scelta del file come prima. */}
+          <label
+            className={`flex cursor-pointer flex-wrap items-center gap-3 rounded-lg border-2 border-dashed px-4 py-3 transition-colors focus-within:ring-2 focus-within:ring-marchio-chiaro ${trascina ? 'border-marchio bg-ghiaccio' : 'border-gray-300 hover:border-marchio hover:bg-ghiaccio'}`}
+            onDragOver={(e) => {
+              e.preventDefault();
+              setTrascina(true);
+            }}
+            onDragLeave={() => setTrascina(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setTrascina(false);
+              scegli(e.dataTransfer.files?.[0]);
+            }}
+          >
+            <input
+              ref={input}
+              type="file"
+              accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+              onChange={(e) => scegli(e.target.files?.[0])}
+              className="sr-only"
+            />
+            <Icona nome="importa" dimensione={22} className="shrink-0 text-marchio" aria-hidden="true" />
+            <span className="min-w-0 flex-1 text-sm">
+              {file ? (
+                <>
+                  <b className="block truncate font-semibold text-testo-forte">{file.name}</b>
+                  <span className="text-xs text-gray-500">Clic o trascina un altro file per cambiarlo</span>
+                </>
+              ) : (
+                <>
+                  <b className="block font-semibold text-testo-forte">Trascina qui il file .xlsx</b>
+                  <span className="text-xs text-gray-500">oppure clic per sceglierlo</span>
+                </>
+              )}
+            </span>
+            <span className="rounded border border-marchio px-3 py-1.5 font-display text-xs font-medium uppercase tracking-[0.05em] text-marchio">Scegli file</span>
+          </label>
         </div>
       </div>
 

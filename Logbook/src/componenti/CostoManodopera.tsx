@@ -97,7 +97,7 @@ export function CostoManodopera({ progettoId }: { progettoId: number }) {
 
   return (
     <section className="scheda p-3 sm:p-4" aria-labelledby="titolo-costo">
-      <h2 id="titolo-costo" className="font-display text-lg font-medium text-marchio">
+      <h2 id="titolo-costo" className="text-sm font-semibold uppercase text-gray-500">
         Costo della manodopera
       </h2>
       <p className="mb-3 text-sm text-gray-600">Ore registrate sul progetto per il costo orario lordo di ogni dipendente. Visibile solo a HR.</p>

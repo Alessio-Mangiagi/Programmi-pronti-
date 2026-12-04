@@ -356,6 +356,8 @@ export function Calendario() {
                   // Ore per progetto nel giorno (vista mese) o fasce una per una (vista settimana).
                   const perProgetto = new Map<number, { minuti: number; f: FasciaCal }>();
                   for (const f of fasce) perProgetto.set(f.progettoId, { minuti: (perProgetto.get(f.progettoId)?.minuti ?? 0) + f.minuti, f });
+                  // 04/12/2026: sempre in ordine di codice, così ogni progetto sta alla stessa altezza in tutti i giorni.
+                  const progettiDelGiorno = [...perProgetto.values()].sort((x, y) => x.f.progetto.codice.localeCompare(y.f.progetto.codice, 'it'));
                   // Sabato, domenica e festivi senza ore: la cella non si apre (niente da inserire).
                   const motivo = motivoNonLavorativo(d);
                   const chiuso = Boolean(motivo) && fasce.length === 0;
@@ -399,7 +401,7 @@ export function Calendario() {
                           {assenze.map((x) => (
                             <span key={x.id} className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: COLORI_ASSENZA[x.tipo].bordo }} />
                           ))}
-                          {[...perProgetto.values()].map(({ f }) => (
+                          {progettiDelGiorno.map(({ f }) => (
                             <span key={f.progettoId} className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: coloreFascia(f) }} />
                           ))}
                         </div>
@@ -428,7 +430,7 @@ export function Calendario() {
                           </span>
                         ))}
                         {vista === 'mese'
-                          ? [...perProgetto.values()].map(({ minuti, f }) => (
+                          ? progettiDelGiorno.map(({ minuti, f }) => (
                               <span key={f.progettoId} className="flex items-center justify-between gap-1 truncate rounded px-1 text-white" style={{ backgroundColor: coloreFascia(f) }} title={`${f.progetto.codice} ${f.progetto.nome}${f.progetto.maxMinutiGiorno != null ? ` — massimo ${formattaOre(f.progetto.maxMinutiGiorno)} ore al giorno per dipendente` : ''}`}>
                                 <span className="truncate">{f.progetto.codice}</span>
                                 <span className="cifre">
