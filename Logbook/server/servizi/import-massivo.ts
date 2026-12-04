@@ -33,6 +33,7 @@ import { proprietariDi, type ConfigProprietario } from '../rotte/proprietario';
 import { stileIntestazione, testoCella } from './excel';
 import { analizzaFoglio, salvaOre, type EsitoAnalisi } from './import-ore';
 import { meseDi } from './mesi-chiusi';
+import { inTransazione, type ClientDb } from './transazioni';
 
 // ── chi può usarlo ───────────────────────────────────────────────────────────────────────────
 
@@ -228,7 +229,7 @@ type RigaTesto = Record<string, string>;
 type RigaLetta = { n: number; v: RigaTesto };
 
 /** Esito del controllo con ciò che serve per salvare (non esce verso l'interfaccia). */
-export type AnalisiMassiva = { esito: EsitoMassivo; salva: (prisma: PrismaClient, utenteId: number) => Promise<{ salvate: number }> };
+export type AnalisiMassiva = { esito: EsitoMassivo; salva: (db: ClientDb, utenteId: number) => Promise<{ salvate: number }> };
 
 /** Le righe della griglia come oggetti per chiave; quelle vuote si tolgono (contano nella numerazione). */
 function leggiGriglia(tipo: TipoMassivo, righe: string[][]): RigaLetta[] {
@@ -254,7 +255,7 @@ function chiudi(tipo: TipoMassivo, righe: EsitoRigaMassiva[]): EsitoMassivo {
 /** Riga d'esempio del modello (uguale all'esempio delle colonne): si ignora. */
 const eEsempio = (tipo: TipoMassivo, r: RigaLetta) => COLONNE_MASSIVO[tipo].every((c) => (r.v[c.chiave] ?? '') === c.esempio);
 
-export async function analizzaMassivo(prisma: PrismaClient, tipo: TipoMassivo, griglia: string[][], oggi: string): Promise<AnalisiMassiva> {
+export async function analizzaMassivo(prisma: ClientDb, tipo: TipoMassivo, griglia: string[][], oggi: string): Promise<AnalisiMassiva> {
   if (griglia.length > MAX_RIGHE_MASSIVO[tipo]) {
     return { esito: { ...chiudi(tipo, []), erroreGenerale: `Troppe righe: massimo ${MAX_RIGHE_MASSIVO[tipo]} per ${ETICHETTE_MASSIVO[tipo].toLowerCase()}` }, salva: async () => ({ salvate: 0 }) };
   }
@@ -284,7 +285,7 @@ function trovaDipendente<T extends { matricola: string }>(dipendenti: T[]) {
   };
 }
 
-async function analizzaDipendenti(prisma: PrismaClient, righe: RigaLetta[]): Promise<AnalisiMassiva> {
+async function analizzaDipendenti(prisma: ClientDb, righe: RigaLetta[]): Promise<AnalisiMassiva> {
   const esistenti = await prisma.dipendente.findMany({ select: { matricola: true, codiceFiscale: true, cognome: true, nome: true } });
   const esiti: EsitoRigaMassiva[] = [];
   const daCreare: DatiDipendente[] = [];
@@ -352,7 +353,7 @@ async function analizzaDipendenti(prisma: PrismaClient, righe: RigaLetta[]): Pro
       for (const d of daCreare) if (d.mansione) d.mansione = nuoveMansioni.get(d.mansione.toLocaleLowerCase('it')) ?? d.mansione;
       // Inserimenti in blocco (test di carico del 04/12/2026): uno per dipendente erano 5.000 viaggi al database.
       // Prima le schede, poi gli id ritrovati dal codice fiscale (unico), poi le paghe; tutto in una transazione.
-      await p.$transaction(async (tx) => {
+      await inTransazione(p, async (tx) => {
         if (nuoveMansioni.size) await tx.mansione.createMany({ data: [...nuoveMansioni.values()].map((nome) => ({ nome })) });
         await tx.dipendente.createMany({
           data: daCreare.map(({ paghe, ...scheda }) => ({ ...scheda, costoOrarioLordoCent: paghe?.[0]?.lordoCent ?? null, costoOrarioNettoCent: paghe?.[0]?.nettoCent ?? null })),
@@ -363,13 +364,13 @@ async function analizzaDipendenti(prisma: PrismaClient, righe: RigaLetta[]): Pro
           for (const d of await tx.dipendente.findMany({ where: { codiceFiscale: { in: blocco } }, select: { id: true, codiceFiscale: true } })) idPerCf.set(d.codiceFiscale, d.id);
         }
         if (conPaga.length) await tx.pagaOraria.createMany({ data: conPaga.map((d) => ({ ...d.paghe![0], dipendenteId: idPerCf.get(d.codiceFiscale)! })) });
-      }, { timeout: 120_000 });
+      });
       return { salvate: daCreare.length };
     },
   };
 }
 
-async function analizzaProgetti(prisma: PrismaClient, righe: RigaLetta[]): Promise<AnalisiMassiva> {
+async function analizzaProgetti(prisma: ClientDb, righe: RigaLetta[]): Promise<AnalisiMassiva> {
   const esistenti = new Map((await prisma.progetto.findMany({ select: { codice: true, nome: true } })).map((p) => [p.codice, p]));
   const esiti: EsitoRigaMassiva[] = [];
   const daCreare: (DatiProgetto & { preventivoOre: number | null; preventivoManodoperaCent: number | null })[] = [];
@@ -414,13 +415,13 @@ async function analizzaProgetti(prisma: PrismaClient, righe: RigaLetta[]): Promi
   return {
     esito: chiudi('progetti', esiti),
     salva: async (p) => {
-      await p.$transaction([p.progetto.createMany({ data: daCreare })]);
+      await inTransazione(p, (tx) => tx.progetto.createMany({ data: daCreare }));
       return { salvate: daCreare.length };
     },
   };
 }
 
-async function analizzaAssegnazioni(prisma: PrismaClient, righe: RigaLetta[]): Promise<AnalisiMassiva> {
+async function analizzaAssegnazioni(prisma: ClientDb, righe: RigaLetta[]): Promise<AnalisiMassiva> {
   const [dipendenti, progetti, assegnazioni] = await Promise.all([
     prisma.dipendente.findMany({ select: { id: true, matricola: true, cognome: true, nome: true, stato: true, dataCessazione: true } }),
     prisma.progetto.findMany({ select: { id: true, codice: true, nome: true, stato: true } }),
@@ -465,13 +466,13 @@ async function analizzaAssegnazioni(prisma: PrismaClient, righe: RigaLetta[]): P
   return {
     esito: chiudi('assegnazioni', esiti),
     salva: async (p) => {
-      await p.$transaction([p.assegnazioneProgetto.createMany({ data: daCreare })]);
+      await inTransazione(p, (tx) => tx.assegnazioneProgetto.createMany({ data: daCreare }));
       return { salvate: daCreare.length };
     },
   };
 }
 
-async function analizzaAssenze(prisma: PrismaClient, righe: RigaLetta[]): Promise<AnalisiMassiva> {
+async function analizzaAssenze(prisma: ClientDb, righe: RigaLetta[]): Promise<AnalisiMassiva> {
   const [dipendenti, chiusi] = await Promise.all([
     prisma.dipendente.findMany({ select: { id: true, matricola: true, cognome: true, nome: true, dataAssunzione: true, dataCessazione: true } }),
     prisma.meseChiuso.findMany({ select: { mese: true } }),
@@ -565,35 +566,78 @@ async function analizzaAssenze(prisma: PrismaClient, righe: RigaLetta[]): Promis
     esito: chiudi('assenze', esiti),
     salva: async (p, utenteId) => {
       const decisoIl = new Date();
-      await p.$transaction([
-        p.assenza.createMany({
+      await inTransazione(p, (tx) =>
+        tx.assenza.createMany({
           data: daCreare.map((l) => ({
             dipendenteId: l.dipendenteId, tipo: l.tipo, dataInizio: l.dataInizio, dataFine: l.dataFine, minutiPermesso: l.minutiPermesso,
             protocolloCertificato: l.protocolloCertificato, noteHr: l.noteHr, stato: 'APPROVATA' as const, decisoDaId: utenteId, decisoIl,
           })),
         }),
-      ]);
+      );
       return { salvate: daCreare.length };
     },
   };
 }
 
 /** Le ore passano dalle regole dell'import classico: dalla griglia si costruisce il foglio «Ore». */
-async function analizzaOre(prisma: PrismaClient, righe: RigaLetta[], oggi: string): Promise<AnalisiMassiva> {
+/** "8:00", "08.00" → "08:00", oppure null. */
+const oraDaTesto = (t: string) => {
+  const m = /^(\d{1,2})[:.](\d{2})$/.exec(t.trim());
+  return m && Number(m[1]) < 24 && Number(m[2]) < 60 ? `${m[1].padStart(2, '0')}:${m[2]}` : null;
+};
+
+/**
+ * Righe identiche a fasce già registrate (stesso dipendente, giorno, orari e progetto): «già presenti»,
+ * come per le altre schede (04/12/2026: ricaricando lo stesso file le ore risultavano tutte sovrapposte e
+ * bloccavano il documento). Restituisce i numeri di riga.
+ */
+async function orePresenti(prisma: ClientDb, righe: RigaLetta[]): Promise<Set<number>> {
+  const [dipendenti, progetti] = await Promise.all([
+    prisma.dipendente.findMany({ select: { id: true, matricola: true } }),
+    prisma.progetto.findMany({ select: { id: true, codice: true } }),
+  ]);
+  const trova = trovaDipendente(dipendenti);
+  const perCodice = new Map(progetti.map((p) => [p.codice, p.id]));
+  const lette = righe.flatMap((r) => {
+    const d = r.v.matricola ? trova(r.v.matricola) : undefined;
+    const progettoId = perCodice.get(r.v.codiceProgetto.toUpperCase());
+    const data = dataDaTesto(r.v.data);
+    const inizio = oraDaTesto(r.v.oraInizio);
+    const fine = oraDaTesto(r.v.oraFine);
+    return d && progettoId && data && inizio && fine ? [{ n: r.n, chiave: `${d.id}|${data}|${inizio}|${fine}|${progettoId}`, dipendenteId: d.id, data }] : [];
+  });
+  if (!lette.length) return new Set();
+  const date = lette.map((l) => l.data).sort();
+  const esistenti = new Set<string>();
+  for (const blocco of aBlocchi([...new Set(lette.map((l) => l.dipendenteId))], BLOCCO_ID)) {
+    const fasce = await prisma.registrazioneOraria.findMany({
+      where: { dipendenteId: { in: blocco }, data: { gte: date[0], lte: date[date.length - 1] } },
+      select: { dipendenteId: true, data: true, oraInizio: true, oraFine: true, progettoId: true },
+    });
+    for (const f of fasce) esistenti.add(`${f.dipendenteId}|${f.data}|${f.oraInizio}|${f.oraFine}|${f.progettoId}`);
+  }
+  return new Set(lette.filter((l) => esistenti.has(l.chiave)).map((l) => l.n));
+}
+
+async function analizzaOre(prisma: ClientDb, righe: RigaLetta[], oggi: string): Promise<AnalisiMassiva> {
+  const presenti = await orePresenti(prisma, righe);
   const libro = new ExcelJS.Workbook();
   const foglio = libro.addWorksheet('Ore');
   foglio.addRow(['Matricola', 'Data (gg/mm/aaaa)', 'Ora inizio (HH:MM)', 'Ora fine (HH:MM)', 'Codice progetto', 'Note']);
   // Riga del foglio = n della griglia + 1 (le righe vuote della griglia restano vuote anche nel foglio).
-  for (const r of righe) foglio.getRow(r.n + 1).values = [r.v.matricola, r.v.data, r.v.oraInizio, r.v.oraFine, r.v.codiceProgetto, r.v.note];
-  const analisi: EsitoAnalisi = righe.length ? await analizzaFoglio(prisma, foglio, oggi) : { righe: [], riepilogo: { totali: 0, valide: 0, conErrori: 0, ignorate: 0, minuti: 0, nuove: 0, modificate: 0, eliminate: 0, invariate: 0 }, importabile: false };
+  for (const r of righe) if (!presenti.has(r.n)) foglio.getRow(r.n + 1).values = [r.v.matricola, r.v.data, r.v.oraInizio, r.v.oraFine, r.v.codiceProgetto, r.v.note];
+  const daControllare = righe.length - presenti.size;
+  const analisi: EsitoAnalisi = daControllare ? await analizzaFoglio(prisma, foglio, oggi) : { righe: [], riepilogo: { totali: 0, valide: 0, conErrori: 0, ignorate: 0, minuti: 0, nuove: 0, modificate: 0, eliminate: 0, invariate: 0 }, importabile: false };
   const esiti: EsitoRigaMassiva[] = analisi.righe.map((r) => ({
     riga: r.riga - 1,
     errori: r.errori,
     azione: r.ignorata ? 'ignorata' : 'nuova',
     nota: r.ignorata ?? (r.dipendente && r.data ? `${r.dipendente} · ${formattaData(r.data)} ${r.oraInizio ?? ''}-${r.oraFine ?? ''}` : undefined),
   }));
+  for (const r of righe) if (presenti.has(r.n)) esiti.push({ riga: r.n, errori: [], azione: 'presente', nota: `${r.v.matricola} · ${r.v.data} ${r.v.oraInizio}-${r.v.oraFine}: già registrata` });
+  esiti.sort((x, y) => x.riga - y.riga);
   const esito = chiudi('ore', esiti);
-  if (analisi.erroreFile && !esiti.some((e) => e.errori.length)) esito.erroreGenerale = analisi.erroreFile;
+  if (analisi.erroreFile && daControllare && !esiti.some((e) => e.errori.length)) esito.erroreGenerale = analisi.erroreFile;
   return {
     esito,
     salva: async (p) => ({ salvate: (await salvaOre(p, analisi)).nuove }),
@@ -601,3 +645,69 @@ async function analizzaOre(prisma: PrismaClient, righe: RigaLetta[], oggi: strin
 }
 
 export { TIPI_MASSIVO };
+
+// ── tutto il documento ───────────────────────────────────────────────────────────────────────
+
+export type EsitoDocumento = {
+  /** Esito di ogni scheda con righe, nell'ordine di carico. */
+  esiti: Partial<Record<TipoMassivo, EsitoMassivo>>;
+  /** Righe salvate per scheda (con salva = false: quante se ne salverebbero). */
+  salvate: Partial<Record<TipoMassivo, number>>;
+  /** Avvisi sul documento, es. schede controllate senza i dati di una scheda precedente con errori. */
+  avvisi: string[];
+  importabile: boolean;
+  /** true se i dati sono stati salvati davvero. */
+  salvato: boolean;
+};
+
+class FineControllo extends Error {}
+
+/**
+ * Controllo (e, con `salva`, salvataggio) dell'intero documento (04/12/2026, richiesta dell'utente
+ * «abilita nell'import un controllo che valga per tutto il documento»). Le schede si eseguono nell'ordine
+ * di carico DENTRO UN'UNICA TRANSAZIONE: ogni scheda senza errori viene scritta, così quelle dopo la
+ * vedono (le ore trovano i dipendenti, i progetti e le assegnazioni del file, e le assenze appena lette).
+ * Alla fine si annulla tutto se è solo un controllo o se anche una sola scheda ha errori; altrimenti si
+ * conferma: il documento si salva tutto insieme o niente.
+ */
+export async function documentoMassivo(
+  prisma: PrismaClient,
+  fogli: Partial<Record<TipoMassivo, string[][]>>,
+  oggi: string,
+  utenteId: number,
+  salva: boolean,
+): Promise<EsitoDocumento> {
+  let risultato: EsitoDocumento | undefined;
+  try {
+    await prisma.$transaction(
+      async (tx) => {
+        const esiti: EsitoDocumento['esiti'] = {};
+        const salvate: EsitoDocumento['salvate'] = {};
+        const avvisi: string[] = [];
+        const conErrori: TipoMassivo[] = [];
+        for (const tipo of TIPI_MASSIVO) {
+          const righe = fogli[tipo];
+          if (!righe?.some((r) => !rigaVuota(r))) continue;
+          const analisi = await analizzaMassivo(tx, tipo, righe, oggi);
+          esiti[tipo] = analisi.esito;
+          if (analisi.esito.riepilogo.conErrori || (analisi.esito.erroreGenerale && !analisi.esito.righe.length)) {
+            conErrori.push(tipo);
+            continue;
+          }
+          if (conErrori.length) avvisi.push(`${ETICHETTE_MASSIVO[tipo]}: controllata senza le righe di ${conErrori.map((t) => ETICHETTE_MASSIVO[t]).join(', ')}, che hanno errori: corretti quelli, ricontrolla`);
+          if (analisi.esito.riepilogo.nuove) salvate[tipo] = (await analisi.salva(tx, utenteId)).salvate;
+        }
+        const daSalvare = Object.values(salvate).reduce((s, n) => s + (n ?? 0), 0);
+        if (!Object.keys(esiti).length) avvisi.push('Il documento non ha righe');
+        else if (!conErrori.length && !daSalvare) avvisi.push('Niente di nuovo da salvare: le righe sono già tutte in Copilota');
+        risultato = { esiti, salvate, avvisi, importabile: !conErrori.length && daSalvare > 0, salvato: false };
+        if (!salva || !risultato.importabile) throw new FineControllo();
+        risultato.salvato = true;
+      },
+      { timeout: 300_000, maxWait: 20_000 },
+    );
+  } catch (e) {
+    if (!(e instanceof FineControllo)) throw e;
+  }
+  return risultato!;
+}

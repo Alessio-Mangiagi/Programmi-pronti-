@@ -25,6 +25,7 @@
  */
 import ExcelJS from 'exceljs';
 import type { PrismaClient } from '../../generated/prisma/client';
+import { inTransazione, type ClientDb } from './transazioni';
 import { aggiungiGiorni, DATA_MINIMA, formattaData, isFineSettimana, MESSAGGIO_DATA_MINIMA } from '../../comune/date';
 import { numeroMatricola } from '../../comune/matricola';
 import { durataMinuti } from '../../comune/orari';
@@ -197,7 +198,7 @@ export async function analizzaFile(prisma: PrismaClient, dati: Buffer, oggi: str
  * Controlla un foglio già letto (riga 1 = intestazioni). Lo usano il file di Importa e, dal 04/12/2026,
  * la griglia delle ore dell'import massivo (servizi/import-massivo.ts), che costruisce il foglio dal testo.
  */
-export async function analizzaFoglio(prisma: PrismaClient, foglio: ExcelJS.Worksheet, oggi: string): Promise<EsitoAnalisi> {
+export async function analizzaFoglio(prisma: ClientDb, foglio: ExcelJS.Worksheet, oggi: string): Promise<EsitoAnalisi> {
   const vuoto = esitoVuoto;
 
   // Riconosce le colonne dall'intestazione; le altre (Ore, Dipendente, costi, colonne aggiunte a mano) si ignorano.
@@ -474,7 +475,7 @@ export async function analizzaFoglio(prisma: PrismaClient, foglio: ExcelJS.Works
  * IMPORT_EXCEL). Prima controlla i mesi chiusi (date nuove e di prima). Usato da Importa e dall'import
  * massivo. Restituisce quante righe di ogni tipo e le date toccate.
  */
-export async function salvaOre(prisma: PrismaClient, esito: EsitoAnalisi) {
+export async function salvaOre(prisma: ClientDb, esito: EsitoAnalisi) {
   const valide = esito.righe.filter((r) => !r.ignorata);
   const nuove = valide.filter((r) => r.azione === 'nuova');
   const modificate = valide.filter((r) => r.azione === 'modificata');
@@ -483,25 +484,23 @@ export async function salvaOre(prisma: PrismaClient, esito: EsitoAnalisi) {
   // Dal 03/12/2026 contano anche le date di prima delle fasce corrette o cancellate.
   const date = [...nuove, ...modificate].map((r) => r.data!).concat([...modificate, ...eliminate].map((r) => r.dataPrima!));
   await controllaMesiAperti(prisma, date);
-  // Tutto in una transazione: o si applica l'intero file o nulla.
-  await prisma.$transaction([
-    ...(eliminate.length ? [prisma.registrazioneOraria.deleteMany({ where: { id: { in: eliminate.map((r) => r.idFascia!) } } })] : []),
-    ...modificate.map((r) =>
-      prisma.registrazioneOraria.update({
+  // Tutto in una transazione: o si applica l'intero file o nulla (dentro quella del documento, se c'è).
+  await inTransazione(prisma, async (tx) => {
+    if (eliminate.length) await tx.registrazioneOraria.deleteMany({ where: { id: { in: eliminate.map((r) => r.idFascia!) } } });
+    for (const r of modificate) {
+      await tx.registrazioneOraria.update({
         where: { id: r.idFascia! },
         data: { dipendenteId: r.dipendenteId!, progettoId: r.progettoId!, data: r.data!, oraInizio: r.oraInizio!, oraFine: r.oraFine!, note: r.note },
-      }),
-    ),
-    ...(nuove.length
-      ? [
-          prisma.registrazioneOraria.createMany({
-            data: nuove.map((r) => ({
-              dipendenteId: r.dipendenteId!, progettoId: r.progettoId!, data: r.data!, oraInizio: r.oraInizio!, oraFine: r.oraFine!, note: r.note, origine: 'IMPORT_EXCEL' as const,
-            })),
-          }),
-        ]
-      : []),
-  ]);
+      });
+    }
+    if (nuove.length) {
+      await tx.registrazioneOraria.createMany({
+        data: nuove.map((r) => ({
+          dipendenteId: r.dipendenteId!, progettoId: r.progettoId!, data: r.data!, oraInizio: r.oraInizio!, oraFine: r.oraFine!, note: r.note, origine: 'IMPORT_EXCEL' as const,
+        })),
+      });
+    }
+  });
   return { nuove: nuove.length, modificate: modificate.length, eliminate: eliminate.length, date: [...date].sort() };
 }
 

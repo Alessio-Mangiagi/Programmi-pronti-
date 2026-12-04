@@ -7,6 +7,10 @@ fasce orarie e progetti, e per gestire ferie, permessi, malattia e festività. I
 ore da Excel ed estrazioni in Excel.
 
 - **Guida d'uso** (per chi usa l'app, con immagini): [docs/guida/README.md](docs/guida/README.md)
+- **Problemi e messaggi d'errore**: dentro l'app, menu **Aiuto** (`/aiuto`, `src/pagine/Aiuto.tsx`);
+  riassunto in [Risoluzione dei problemi](#risoluzione-dei-problemi) qui sotto
+- **Avvio e installazione per chi non sviluppa**: [AVVIO.md](AVVIO.md)
+- **Test di carico** (utenti contemporanei, import ed export in blocco): [docs/test-di-carico.md](docs/test-di-carico.md)
 - **Storia dello sviluppo e decisioni**: [PROGRESS.md](PROGRESS.md)
 
 ## Requisiti
@@ -202,9 +206,27 @@ dipendenti, progetti, assegnazioni, assenze (salvate approvate), ore. Si incolla
 mano con i suggerimenti (matricole, codici) o si carica il modello `.xlsx` con un foglio per tipo.
 Dipendenti e progetti si indicano con matricola e codice: gli id interni li trova Copilota. Regole delle
 schede (`schemaDipendente`, `schemaProgetto`, `schemaAssenza`, assegnazioni, ore con `analizzaFoglio`
-dell'import classico); ciò che c'è già si salta; un errore blocca tutto, salvataggio in transazione.
+dell'import classico); ciò che c'è già si salta (anche le fasce identiche a quelle registrate); un errore
+blocca tutto, salvataggio in transazione. I dipendenti cessati si possono assegnare (per le ore del loro
+periodo di lavoro); la data di assunzione vale dal 01/01/1950.
+
+**Controllo dell'intero documento** (`documentoMassivo`): le cinque schede si eseguono nell'ordine dentro
+un'unica transazione del database, così ogni scheda vede i dati delle precedenti anche se non sono ancora
+salvati (le ore trovano dipendenti, progetti e assegnazioni nuovi del file). «Controlla tutto il
+documento» annulla la transazione alla fine; «Salva tutto il documento» la conferma solo se nessuna scheda
+ha errori: tutto o niente. Le funzioni di controllo e salvataggio accettano un client normale o di
+transazione (`server/servizi/transazioni.ts`).
+
 Colonne in `comune/import-massivo.ts`, controlli in `server/servizi/import-massivo.ts`, rotte
-`/api/import-massivo` (modello, leggi, anteprima, conferma), griglia in `src/componenti/ImportMassivo.tsx`.
+`/api/import-massivo` (modello, leggi, anteprima, conferma, documento/anteprima, documento/conferma),
+griglia in `src/componenti/ImportMassivo.tsx`. File `.xlsx` scritti da altri programmi (openpyxl, con
+le note delle celle in un percorso diverso): `caricaLibro` riprova senza le note.
+
+| Limite | Valore |
+|---|---|
+| Righe per invio | 5.000 dipendenti o progetti, 10.000 assenze, 20.000 assegnazioni o ore |
+| Cella | 500 caratteri |
+| Tempi (test di carico, PC) | 20.000 ore controllate in 0,4 s e salvate in 2,3 s; documento di 17.000 righe controllato in 2,5 s |
 
 ### Caposquadra (dal 26/11/2026)
 
@@ -331,18 +353,20 @@ come testo sia come valori data/ora di Excel.
 
 | Area | Cosa fa |
 |---|---|
-| Accesso | Login proprio, ruoli HR e Dipendente, sessioni di 12 ore, blocco dopo 5 tentativi |
+| Accesso | Login proprio, ruoli HR e Dipendente, sessioni di 12 ore (15 minuti senza attività), blocco progressivo dopo 10 password sbagliate, codice via email per gli amministratori |
 | Dashboard | HR: richieste da approvare, giorni senza ore, ore del mese per dipendente e progetto. Dipendente: ore del mese e giorni da registrare |
 | Calendario | Mese/settimana, filtri dipendente/progetto/tipo assenza, colori per progetto e assenze, totali, dettaglio del giorno modificabile |
 | Ore | Più fasce al giorno, ore calcolate, sovrapposizioni bloccate con messaggio chiaro |
 | Anagrafiche | Dipendenti (codice fiscale validato, matricola unica, paga oraria lorda e netta per periodo, account) e progetti |
 | Assenze | Ferie, permessi (ore), malattia (solo protocollo); richiesta → approvazione/modifica/rifiuto di HR |
 | Festività | Nazionali calcolate per anno, locali (patrono) e aziendali inserite da HR |
-| Import | Modello Excel, anteprima con errori riga per riga, import "tutto o niente" |
+| Import | Modello Excel delle ore, anteprima con errori riga per riga, import "tutto o niente"; ricarica dell'Excel dei Riepiloghi (ore nuove, corrette, cancellate) |
+| Import massivo | Solo account autorizzati: dipendenti, progetti, assegnazioni, assenze e ore in blocco da griglia o Excel, controllo e salvataggio dell'intero documento |
+| Aiuto | Per tutti: problemi comuni e messaggi d'errore spiegati, con ricerca; sezioni HR e import massivo solo a chi le usa |
 | Export | Calendario lavorato (un foglio per dipendente) e ore per progetto (con costo lordo) |
 | Riepiloghi | Calendario, per dipendente, per progetto e dipendenti × progetti su un periodo da data a data; viste, colonne (assenze, costi, anagrafica, settimane/mesi), raggruppa e ordina, dettaglio, modelli salvati; a schermo, stampa/PDF ed Excel con il foglio «Dati» da modificare e ricaricare (Importa) |
 | Estratti mensili | Per mese e dipendente: "mese a calendario" (calendario + anagrafica + progetti) e "giorni e costi" (una riga per giorno con costo netto/lordo, ferie e malattia comprese); anteprima, Excel e stampa/PDF |
-| Limiti | Nessun inserimento prima del 01/01/2020; ore massime al giorno per progetto (per dipendente, salvataggio bloccato oltre il limite) |
+| Limiti | Ore, assenze, festività e progetti non prima del 01/01/2020 (le assunzioni sì, dal 1950); ore massime al giorno per progetto (per dipendente, salvataggio bloccato oltre il limite) |
 | Attestati e documenti | Scheda dipendente divisa in schede; attestati con tipo, rilascio, scadenza e file (in dashboard 30 giorni prima della scadenza), documenti del dipendente; file fino a 20 MB in `data/documenti`, controllati anche nel contenuto |
 | Impostazioni | Solo admin: collegamento facoltativo a SkyTower (indirizzo, token di servizio della suite, email), con prova |
 | Schermi | Interfaccia in flexbox che si adatta da sola: dal cellulare (360px: tabelle a schede, calendario con pallini, editor a riquadri) agli schermi ultra wide (contenuto a tutta larghezza, riquadri affiancati). Regola spiegata in `src/index.css` |
@@ -427,9 +451,28 @@ data/        database SQLite (fuori da git)
 generated/   client Prisma generato (fuori da git, lo ricrea npm install)
 ```
 
+## Risoluzione dei problemi
+
+Il manuale completo è nell'app, menu **Aiuto**: ogni problema con causa e soluzione, cercabile anche col
+testo del messaggio d'errore. Qui i casi più frequenti per chi gestisce l'installazione.
+
+| Problema | Causa e soluzione |
+|---|---|
+| Un amministratore non riceve il codice di accesso | Server di posta non configurato (`LOGBOOK_SMTP_*`) o email mancante nella scheda; il codice vale 10 minuti. In emergenza: `LOGBOOK_ADMIN_REIMPOSTA` (vedi sopra) |
+| «Troppi tentativi» all'accesso | 10 password sbagliate: attesa da 5 minuti fino a 24 ore. Più di 30 accessi in 15 minuti dallo stesso indirizzo vengono respinti (uffici dietro un solo router) |
+| Import rifiutato | Tutto o niente: l'anteprima indica riga e motivo. Messaggi spiegati in Aiuto → Importare le ore / Import massivo |
+| «Il file non è un Excel .xlsx valido» | È un .xls o un file protetto: salvarlo come .xlsx. I .xlsx di altri programmi si leggono (note delle celle ignorate) |
+| Righe rifiutate per date vecchie | Ore, assenze, festività e progetti partono dal 01/01/2020 (`DATA_MINIMA`); le assunzioni dal 1950 (`DATA_MINIMA_ASSUNZIONE`) |
+| «Il mese di … è chiuso» | Mese chiuso da HR: riaprirlo da Esporta → Estratti mensili, correggere, richiudere |
+| Su Vercel una richiesta grande fallisce | Limite di 4,5 MB per richiesta e risposta: l'anteprima manda al massimo 2.000 righe; file oltre ~20.000 righe vanno divisi |
+| La scheda «Import massivo» non compare | L'account non è in `LOGBOOK_IMPORT_MASSIVO` (o, se vuota, fra proprietari e `LOGBOOK_ADMIN_USERNAME`) oppure non ha il ruolo di amministratore |
+| Test: «Vitest failed to find the runner» | Lanciare vitest da un percorso con la lettera del disco maiuscola (`C:/…`) |
+| Test: un processo esce con 0xC0000409 | Crash nativo intermittente di Windows visto qualche volta, su file diversi: rilanciare; il file da solo passa |
+
 ## Convenzioni dei dati
 
-- Date di calendario salvate come testo `AAAA-MM-GG`, mostrate come `gg/mm/aaaa`.
+- Date di calendario salvate come testo `AAAA-MM-GG`, mostrate come `gg/mm/aaaa`. Nulla prima del
+  01/01/2020, tranne la data di assunzione (dal 01/01/1950).
 - Orari `HH:MM` a 24 ore. Una fascia non attraversa la mezzanotte.
 - Le ore lavorate non si salvano: si calcolano sempre da inizio e fine della fascia; tutti
   i totali (calendario, dashboard, report) passano da `comune/riepiloghi.ts`.

@@ -779,6 +779,17 @@ assegnazioni, assenze e ore.
    **cessati**, per caricare le ore del loro periodo di lavoro: le ore dopo la cessazione restano rifiutate.
 4. **Salva**: con anche un solo errore non si salva nulla. Le assenze entrano già approvate.
 
+**Un file con tutto dentro: «Controlla tutto il documento».** Se il file contiene dipendenti e progetti
+nuovi e anche le loro ore, usa i due pulsanti in alto a destra. **Controlla tutto il documento** controlla
+le cinque schede insieme: ogni scheda viene verificata con i dati delle precedenti anche se non sono ancora
+salvati, quindi le ore trovano i dipendenti e i progetti nuovi del file. Il riquadro verde o rosso dice,
+scheda per scheda, quante righe si salverebbero e dove sono gli errori (la scheda con errori si apre da
+sola). **Salva tutto il documento** salva tutte le schede insieme: o tutto o niente.
+
+Ricaricando un file già salvato, tutto risulta «già presente» (anche le ore identiche) e non si salva nulla
+due volte. Le date di assunzione valgono dal 1950 e i dipendenti cessati si possono assegnare ai progetti
+per caricare le loro ore passate.
+
 Limiti: 5.000 righe per dipendenti e progetti, 10.000 per le assenze, 20.000 per assegnazioni e ore.
 
 ### Importare le ore da Excel
@@ -928,6 +939,14 @@ paghe resta uguale a quello che c'è in Copilota.
 
 Nel **Calendario** accanto al nome di un mese chiuso compare un lucchetto con *Mese chiuso*; chi
 prova a modificarne le ore riceve il messaggio "Il mese di … è chiuso".
+
+## Quando qualcosa non va: la pagina Aiuto
+
+Nel menu, **Aiuto** raccoglie i problemi più comuni con causa e soluzione: accesso e password, ore e
+calendario, assenze, import (anche ogni messaggio d'errore dell'import e dell'import massivo), esporta e
+riepiloghi, file ed email. In alto c'è la ricerca: si può scrivere anche il testo del messaggio che si vede
+(es. «mese chiuso», «non è assegnato»). Le sezioni per HR le vedono solo gli amministratori. Dalle pagine
+di import il collegamento «cosa significano gli errori» porta direttamente alla sezione giusta.
 
 ## 4. Dal cellulare e sugli schermi grandi
 

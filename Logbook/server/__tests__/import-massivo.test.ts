@@ -195,3 +195,55 @@ describe('file scritti da altri programmi', () => {
     expect(r.corpo.fogli.progetti[0].slice(0, 2)).toEqual(['PRG-170', 'Scritto da Python']);
   });
 });
+
+describe('tutto il documento insieme', () => {
+  const inviaDoc = (percorso: string, fogli: object) =>
+    admin.chiama('POST', `/api/import-massivo/documento/${percorso}`, undefined, { grezzo: Buffer.from(JSON.stringify({ fogli })) });
+  // Ogni scheda usa i dati delle precedenti, che NON sono ancora in Copilota.
+  const fogli = () => ({
+    dipendenti: [['180', 'Storico', 'Sergio', cf('STRSRG60A01H501'), 'Tempo indeterminato', '40', '15/03/2005', '', 'Muratore', 'Produzione', '', '', '20', '']],
+    progetti: [['PRG-180', 'Cantiere del documento', '', '01/10/2026', '', 'Attivo', '', '', '', '']],
+    assegnazioni: [['PRG-180', '180', '']],
+    assenze: [['180', 'Ferie', '02/11/2026', '03/11/2026', '', '', '']],
+    ore: [['180', '04/11/2026', '08:00', '12:00', 'PRG-180', ''], ['180', '05/11/2026', '08:00', '12:00', 'PRG-180', '']],
+  });
+
+  it('il controllo vede i dati delle schede precedenti e non lascia nulla nel database', async () => {
+    const r = await inviaDoc('anteprima', fogli());
+    expect(r.stato).toBe(200);
+    expect(r.corpo.importabile).toBe(true);
+    expect(r.corpo.salvato).toBe(false);
+    expect(r.corpo.salvate).toEqual({ dipendenti: 1, progetti: 1, assegnazioni: 1, assenze: 1, ore: 2 });
+    expect(await db.prisma.dipendente.count({ where: { cognome: 'Storico' } })).toBe(0);
+    expect(await db.prisma.progetto.count({ where: { codice: 'PRG-180' } })).toBe(0);
+  });
+
+  it('un errore in una scheda (ore in ferie) blocca tutto il documento', async () => {
+    const conErrore = { ...fogli(), ore: [['180', '02/11/2026', '08:00', '12:00', 'PRG-180', '']] };
+    const r = await inviaDoc('conferma', conErrore);
+    expect(r.stato).toBe(400);
+    expect(r.corpo.esiti.ore.righe[0].errori.join(' ')).toContain('ferie');
+    expect(await db.prisma.dipendente.count({ where: { cognome: 'Storico' } })).toBe(0);
+    // dipendente sbagliato: le schede dopo sono controllate senza di lui e lo dicono
+    const senzaDip = { ...fogli(), dipendenti: [['180', 'Storico', 'Sergio', 'SBAGLIATO', 'Tempo indeterminato', '40', '15/03/2005', '', '', '', '', '', '', '']] };
+    const r2 = await inviaDoc('anteprima', senzaDip);
+    expect(r2.corpo.importabile).toBe(false);
+    expect(r2.corpo.avvisi.join(' ')).toContain('controllata senza le righe di Dipendenti');
+  });
+
+  it('il salvataggio scrive tutte le schede insieme; assunzione del 2005 accettata', async () => {
+    const r = await inviaDoc('conferma', fogli());
+    expect(r.stato).toBe(200);
+    expect(r.corpo.salvato).toBe(true);
+    const sergio = await db.prisma.dipendente.findFirstOrThrow({ where: { cognome: 'Storico' }, include: { paghe: true } });
+    expect(sergio.dataAssunzione).toBe('2005-03-15');
+    expect(sergio.paghe[0].dalMese).toBe('2005-03');
+    expect(await db.prisma.registrazioneOraria.count({ where: { dipendenteId: sergio.id } })).toBe(2);
+    expect(await db.prisma.assenza.count({ where: { dipendenteId: sergio.id, stato: 'APPROVATA' } })).toBe(1);
+    // lo stesso documento di nuovo: tutto già presente, ore comprese (identiche = saltate, non sovrapposte)
+    const di_nuovo = await inviaDoc('anteprima', fogli());
+    expect(di_nuovo.corpo.esiti.dipendenti.riepilogo.presenti).toBe(1);
+    expect(di_nuovo.corpo.esiti.ore.riepilogo).toMatchObject({ presenti: 2, conErrori: 0 });
+    expect(di_nuovo.corpo.avvisi.join(' ')).toContain('Niente di nuovo');
+  });
+});

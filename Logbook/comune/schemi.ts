@@ -39,6 +39,18 @@ export const dataObbligatoria = (etichetta: string) =>
     .refine(isDataValida, `${etichetta}: data non valida`)
     .refine((d) => d >= DATA_MINIMA, `${etichetta}: ${MESSAGGIO_DATA_MINIMA.toLowerCase()}`);
 
+/**
+ * Data di assunzione (04/12/2026, richiesta dell'utente «togli il limite sulla data di assunzione»): chi è in
+ * azienda da prima del 2020 si registra con la sua data vera. Limite solo di buon senso: dal 01/01/1950.
+ * Ore, assenze e festività restano dal 01/01/2020 (DATA_MINIMA).
+ */
+export const DATA_MINIMA_ASSUNZIONE = '1950-01-01';
+const dataAssunzioneValida = (etichetta: string) =>
+  z
+    .string({ error: `${etichetta}: campo obbligatorio` })
+    .refine(isDataValida, `${etichetta}: data non valida`)
+    .refine((d) => d >= DATA_MINIMA_ASSUNZIONE, `${etichetta}: non prima del 01/01/1950`);
+
 /** Data "AAAA-MM-GG" facoltativa ("" → null), con lo stesso limite minimo. */
 const dataFacoltativa = (etichetta: string) =>
   z.preprocess(
@@ -80,7 +92,7 @@ export const schemaDipendente = z
     telefono: testoFacoltativo(30),
     mansione: testoFacoltativo(80),
     reparto: testoFacoltativo(80),
-    dataAssunzione: dataObbligatoria('Data assunzione'),
+    dataAssunzione: dataAssunzioneValida('Data assunzione'),
     dataCessazione: dataFacoltativa('Data cessazione'),
     tipoContratto: z.enum(TIPI_CONTRATTO, { error: 'Scegli il tipo di contratto' }),
     oreSettimanali: z.coerce

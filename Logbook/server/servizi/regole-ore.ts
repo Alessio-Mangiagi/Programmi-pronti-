@@ -16,7 +16,8 @@
  * Per questo il contesto (dipendenti, progetti, assenze) si carica una volta sola e le
  * regole restituiscono un elenco di errori invece di sollevare eccezioni.
  */
-import type { Assenza, Dipendente, PrismaClient, Progetto } from '../../generated/prisma/client';
+import type { Assenza, Dipendente, Progetto } from '../../generated/prisma/client';
+import type { ClientDb } from './transazioni';
 import { formattaData, isFineSettimana } from '../../comune/date';
 
 type ContestoOre = {
@@ -38,7 +39,7 @@ type ErroreRegola = { campo: 'dipendenteId' | 'progettoId' | 'data'; messaggio: 
 
 /** Carica quanto serve per controllare fasce di questi dipendenti fra `da` e `a`. */
 export async function caricaContestoOre(
-  prisma: PrismaClient,
+  prisma: ClientDb,
   opzioni: { dipendenteIds: number[]; da: string; a: string; oggi: string },
 ): Promise<ContestoOre> {
   const [dipendenti, progetti, assenzeIntere, festivita, assegnazioni] = await Promise.all([

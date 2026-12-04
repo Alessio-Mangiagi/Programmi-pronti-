@@ -47,6 +47,8 @@ const MENU: VoceMenu[] = [
   { a: '/impostazioni', etichetta: 'Impostazioni', icona: 'impostazioni', soloAdmin: true },
   // Giorno 34 (25/11/2026): chi ha fatto cosa e quando, solo amministratori.
   { a: '/registro', etichetta: 'Registro attività', icona: 'registro', soloAdmin: true },
+  // 04/12/2026: problemi comuni e messaggi d'errore spiegati, per tutti.
+  { a: '/aiuto', etichetta: 'Aiuto', icona: 'aiuto' },
 ];
 
 export function Layout() {

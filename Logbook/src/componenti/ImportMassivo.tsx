@@ -9,9 +9,14 @@
  * Excel riempie tutte le schede trovate). «Controlla» mostra gli errori riga per riga; «Salva» salva tutto
  * insieme solo se non ci sono errori. Le righe si disegnano solo quando sono visibili: regge 20.000 righe.
  *
- * API: /api/import-massivo/modello, /leggi, /anteprima, /conferma (server/rotte/import-massivo.ts).
+ * Dal 04/12/2026 anche «Controlla tutto il documento» e «Salva tutto il documento»: tutte le schede
+ * insieme, ognuna controllata con i dati delle precedenti anche se non ancora salvati; si salva tutto o niente.
+ *
+ * API: /api/import-massivo/modello, /leggi, /anteprima, /conferma, /documento/anteprima, /documento/conferma
+ * (server/rotte/import-massivo.ts).
  */
 import { useMemo, useRef, useState, type ClipboardEvent } from 'react';
+import { Link } from 'react-router-dom';
 import {
   COLONNE_MASSIVO, ETICHETTE_MASSIVO, MAX_RIGHE_MASSIVO, TIPI_MASSIVO, type EsitoMassivo, type EsitoRigaMassiva, type Suggerimenti, type TipoMassivo,
 } from '../../comune/import-massivo';
@@ -23,6 +28,7 @@ import { Icona } from './icone';
 import { Avviso, Etichetta, Pulsante } from './ui';
 
 type Esito = EsitoMassivo & { righeNonMostrate?: number };
+type EsitoDocumento = { esiti: Partial<Record<TipoMassivo, Esito>>; salvate: Partial<Record<TipoMassivo, number>>; avvisi: string[]; importabile: boolean; salvato: boolean };
 type Griglie = Record<TipoMassivo, string[][]>;
 
 const ALTEZZA_RIGA = 30;
@@ -41,7 +47,8 @@ export function ImportMassivo() {
   const [tipo, setTipo] = useState<TipoMassivo>('dipendenti');
   const [griglie, setGriglie] = useState<Griglie>(iniziali);
   const [esiti, setEsiti] = useState<Partial<Record<TipoMassivo, Esito>>>({});
-  const [lavoro, setLavoro] = useState<'controllo' | 'salvataggio' | 'lettura' | null>(null);
+  const [lavoro, setLavoro] = useState<'controllo' | 'salvataggio' | 'lettura' | 'documento' | 'salvaDocumento' | null>(null);
+  const [documento, setDocumento] = useState<EsitoDocumento | null>(null);
   const [messaggio, setMessaggio] = useState<{ tipo: 'errore' | 'successo' | 'info'; testo: string } | null>(null);
   const [soloErrori, setSoloErrori] = useState(false);
   const [scorrimento, setScorrimento] = useState(0);
@@ -70,6 +77,7 @@ export function ImportMassivo() {
   const cambia = (t: TipoMassivo, nuove: string[][]) => {
     setGriglie((g) => ({ ...g, [t]: nuove }));
     setEsiti((e) => ({ ...e, [t]: undefined }));
+    setDocumento(null);
   };
 
   const scriviCella = (riga: number, col: number, valore: string) => {
@@ -122,12 +130,58 @@ export function ImportMassivo() {
     }
   };
 
-  const corpo = () => {
-    // Le righe vuote in fondo non si mandano (quelle in mezzo sì: tengono i numeri di riga).
-    let fine = griglia.length;
-    while (fine > 0 && griglia[fine - 1].every((c) => !c.trim())) fine--;
-    return comeBlob({ tipo, righe: griglia.slice(0, fine) });
+  /** Le righe vuote in fondo non si mandano (quelle in mezzo sì: tengono i numeri di riga). */
+  const senzaVuoteInFondo = (righe: string[][]) => {
+    let fine = righe.length;
+    while (fine > 0 && righe[fine - 1].every((c) => !c.trim())) fine--;
+    return righe.slice(0, fine);
   };
+  const corpo = () => comeBlob({ tipo, righe: senzaVuoteInFondo(griglia) });
+  const corpoDocumento = () =>
+    comeBlob({ fogli: Object.fromEntries(TIPI_MASSIVO.map((t) => [t, senzaVuoteInFondo(griglie[t])]).filter(([, r]) => r.length)) });
+
+  const usaEsitoDocumento = (d: EsitoDocumento) => {
+    setDocumento(d);
+    setEsiti(d.esiti);
+    const conErrori = TIPI_MASSIVO.find((t) => d.esiti[t]?.riepilogo.conErrori);
+    if (conErrori) {
+      setTipo(conErrori);
+      setSoloErrori(true);
+    }
+  };
+
+  const controllaDocumento = async () => {
+    setLavoro('documento');
+    setMessaggio(null);
+    try {
+      usaEsitoDocumento(await api.file<EsitoDocumento>('/api/import-massivo/documento/anteprima', corpoDocumento()));
+    } catch (e) {
+      setMessaggio({ tipo: 'errore', testo: e instanceof Error ? e.message : String(e) });
+    } finally {
+      setLavoro(null);
+    }
+  };
+
+  const salvaDocumento = async () => {
+    setLavoro('salvaDocumento');
+    setMessaggio(null);
+    try {
+      const d = await api.file<EsitoDocumento>('/api/import-massivo/documento/conferma', corpoDocumento());
+      const parti = TIPI_MASSIVO.filter((t) => d.salvate[t]).map((t) => `${ETICHETTE_MASSIVO[t].toLowerCase()} ${d.salvate[t]!.toLocaleString('it-IT')}`);
+      setMessaggio({ tipo: 'successo', testo: `Documento salvato: ${parti.join(', ')}.` });
+      setGriglie(iniziali());
+      setEsiti({});
+      setDocumento(null);
+      ricaricaDipendenti();
+      ricaricaProgetti();
+    } catch (e) {
+      if (e instanceof ErroreApi && e.dati && typeof e.dati === 'object' && 'esiti' in e.dati) usaEsitoDocumento(e.dati as EsitoDocumento);
+      setMessaggio({ tipo: 'errore', testo: e instanceof Error ? e.message : String(e) });
+    } finally {
+      setLavoro(null);
+    }
+  };
+  const righeNelDocumento = TIPI_MASSIVO.reduce((n, t) => n + griglie[t].filter((r) => r.some((c) => c.trim())).length, 0);
 
   const controlla = async () => {
     setLavoro('controllo');
@@ -185,6 +239,7 @@ export function ImportMassivo() {
       <Avviso tipo="info" className="mb-3">
         Carica nell'ordine: <b>Dipendenti → Progetti → Assegnazioni → Assenze → Ore</b>. Ogni scheda usa le matricole e i codici delle precedenti, già salvati.
         Incolla le righe copiate da Excel in una cella (riempie da lì in giù), scrivile a mano o carica il modello. Dipendenti, progetti e assegnazioni già presenti si saltano, non si modificano.
+        Con un file che contiene tutto usa <b>Controlla tutto il documento</b>. Cosa significano gli errori: <Link to="/aiuto#import-massivo" className="font-medium underline">Aiuto</Link>.
       </Avviso>
 
       <div className="mb-3 flex flex-wrap items-center gap-2">
@@ -195,7 +250,35 @@ export function ImportMassivo() {
           <Icona nome="importa" dimensione={16} /> {lavoro === 'lettura' ? 'Lettura…' : 'Carica Excel'}
         </Pulsante>
         <input ref={inputFile} type="file" className="hidden" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={(e) => caricaExcel(e.target.files?.[0])} />
+        <div className="ml-auto flex flex-wrap gap-2">
+          <Pulsante onClick={controllaDocumento} disabled={lavoro !== null || righeNelDocumento === 0} title="Controlla tutte le schede insieme, ognuna con i dati delle precedenti">
+            {lavoro === 'documento' ? 'Controllo del documento…' : 'Controlla tutto il documento'}
+          </Pulsante>
+          <Pulsante variante="primario" onClick={salvaDocumento} disabled={lavoro !== null || !documento?.importabile} title="Salva tutte le schede insieme: tutto o niente">
+            {lavoro === 'salvaDocumento' ? 'Salvataggio…' : 'Salva tutto il documento'}
+          </Pulsante>
+        </div>
       </div>
+
+      {documento && (
+        <div className={`mb-3 rounded border px-3 py-2 text-sm ${documento.importabile ? 'border-[#a7d7b5] bg-[#e7f4ea]' : 'border-[#eba79f] bg-[#fbe4e1]'}`}>
+          <div className="mb-1 font-semibold">
+            {documento.importabile ? 'Documento controllato: si può salvare tutto insieme' : 'Il documento ha errori: correggi le schede in rosso e ricontrolla'}
+          </div>
+          <div className="flex flex-wrap gap-x-4 gap-y-1">
+            {TIPI_MASSIVO.filter((t) => documento.esiti[t]).map((t) => {
+              const r = documento.esiti[t]!.riepilogo;
+              return (
+                <span key={t}>
+                  <b>{ETICHETTE_MASSIVO[t]}</b>: {r.conErrori ? <span className="text-errore">{r.conErrori.toLocaleString('it-IT')} righe con errori</span> : `${(documento.salvate[t] ?? 0).toLocaleString('it-IT')} da salvare`}
+                  {r.presenti > 0 && `, ${r.presenti} già presenti`}
+                </span>
+              );
+            })}
+          </div>
+          {documento.avvisi.map((a) => <div key={a} className="mt-1 text-xs">{a}</div>)}
+        </div>
+      )}
 
       <div className="mb-3 flex flex-wrap gap-1 border-b border-gray-200" role="tablist">
         {TIPI_MASSIVO.map((t, i) => {

@@ -202,7 +202,7 @@ function ImportaOre() {
                       {lavoro === 'import' ? 'Import in corso…' : testoConferma(esito)}
                     </Pulsante>
                   ) : (
-                    <span className="font-medium text-errore">File rifiutato: correggi le righe in rosso e ricaricalo</span>
+                    <span className="font-medium text-errore">File rifiutato: correggi le righe in rosso e ricaricalo · <Link to="/aiuto#import" className="underline">cosa significano gli errori</Link></span>
                   )}
                 </div>
               </div>

@@ -41,11 +41,11 @@ const c = (chiave: string, titolo: string, alias: string[], larghezza: number, e
 
 export const COLONNE_MASSIVO: Record<TipoMassivo, ColonnaMassiva[]> = {
   dipendenti: [
-    c('matricola', 'Matricola', ['matr'], 9, 'IND-0120', 'Sigla del contratto e numero, oppure solo il numero (la sigla la mette Copilota)', { obbligatoria: true }),
+    c('matricola', 'Matricola', ['matr'], 11, 'IND-0120', 'Sigla del contratto e numero, oppure solo il numero (la sigla la mette Copilota)', { obbligatoria: true }),
     c('cognome', 'Cognome', [], 12, 'Verdi', '', { obbligatoria: true }),
     c('nome', 'Nome', [], 11, 'Anna', '', { obbligatoria: true }),
-    c('codiceFiscale', 'Codice fiscale', ['cf', 'codice fiscale'], 15, 'VRDNNA90A41H501X', 'Controllato come nella scheda', { obbligatoria: true }),
-    c('tipoContratto', 'Contratto', ['tipo contratto'], 13, 'Tempo indeterminato', 'Tempo indeterminato, Tempo determinato, Apprendistato, Somministrazione, Collaborazione, Tirocinio (o la sigla IND, DET…)', { obbligatoria: true, suggerimenti: 'contratti' }),
+    c('codiceFiscale', 'Codice fiscale', ['cf', 'codice fiscale'], 19, 'VRDNNA90A41H501X', 'Controllato come nella scheda', { obbligatoria: true }),
+    c('tipoContratto', 'Contratto', ['tipo contratto'], 19, 'Tempo indeterminato', 'Tempo indeterminato, Tempo determinato, Apprendistato, Somministrazione, Collaborazione, Tirocinio (o la sigla IND, DET…)', { obbligatoria: true, suggerimenti: 'contratti' }),
     c('oreSettimanali', 'Ore settimanali', ['ore sett', 'ore'], 8, '40', 'Da 1 a 60', { obbligatoria: true }),
     c('dataAssunzione', 'Assunzione', ['data assunzione', 'assunto il'], 12, '01/12/2026', 'gg/mm/aaaa', { obbligatoria: true }),
     c('dataCessazione', 'Cessazione', ['data cessazione'], 12, '', 'gg/mm/aaaa, vuota se in forza'),
@@ -70,11 +70,11 @@ export const COLONNE_MASSIVO: Record<TipoMassivo, ColonnaMassiva[]> = {
   ],
   assegnazioni: [
     c('codiceProgetto', 'Codice progetto', ['progetto', 'codice', 'commessa'], 12, 'PRG-120', 'Progetto già in Copilota', { obbligatoria: true, suggerimenti: 'progetti' }),
-    c('matricola', 'Matricola', ['matr'], 10, 'IND-0120', 'Dipendente già in Copilota', { obbligatoria: true, suggerimenti: 'matricole' }),
+    c('matricola', 'Matricola', ['matr'], 11, 'IND-0120', 'Dipendente già in Copilota', { obbligatoria: true, suggerimenti: 'matricole' }),
     c('caposquadra', 'Caposquadra', [], 8, 'no', 'sì / no (vuoto = no)', { suggerimenti: 'siNo' }),
   ],
   assenze: [
-    c('matricola', 'Matricola', ['matr'], 10, 'IND-0120', 'Dipendente già in Copilota', { obbligatoria: true, suggerimenti: 'matricole' }),
+    c('matricola', 'Matricola', ['matr'], 11, 'IND-0120', 'Dipendente già in Copilota', { obbligatoria: true, suggerimenti: 'matricole' }),
     c('tipo', 'Tipo', ['tipo assenza'], 9, 'Ferie', 'Ferie, Permesso, Malattia', { obbligatoria: true, suggerimenti: 'tipiAssenza' }),
     c('dataInizio', 'Dal', ['data inizio', 'inizio'], 12, '22/12/2026', 'gg/mm/aaaa', { obbligatoria: true }),
     c('dataFine', 'Al', ['data fine', 'fine'], 12, '24/12/2026', 'gg/mm/aaaa (il permesso vale un giorno: uguale a «Dal»)', { obbligatoria: true }),
@@ -83,7 +83,7 @@ export const COLONNE_MASSIVO: Record<TipoMassivo, ColonnaMassiva[]> = {
     c('noteHr', 'Note HR', ['note'], 16, '', ''),
   ],
   ore: [
-    c('matricola', 'Matricola', ['matr'], 10, 'IND-0120', 'Dipendente già in Copilota', { obbligatoria: true, suggerimenti: 'matricole' }),
+    c('matricola', 'Matricola', ['matr'], 11, 'IND-0120', 'Dipendente già in Copilota', { obbligatoria: true, suggerimenti: 'matricole' }),
     c('data', 'Data', ['giorno'], 12, '01/12/2026', 'gg/mm/aaaa', { obbligatoria: true }),
     c('oraInizio', 'Dalle', ['ora inizio', 'inizio'], 7, '08:00', 'HH:MM', { obbligatoria: true }),
     c('oraFine', 'Alle', ['ora fine', 'fine'], 7, '12:00', 'HH:MM', { obbligatoria: true }),

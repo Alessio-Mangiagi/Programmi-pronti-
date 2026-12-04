@@ -34,7 +34,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { DATA_MINIMA, formattaData, oggiIso } from '../../comune/date';
 import { centesimiDaEuro, euroDaCentesimi } from '../../comune/importi';
 import { normalizzaMatricola } from '../../comune/matricola';
-import { erroriPerCampo, ETICHETTE_CONTRATTO, schemaDipendente, TIPI_CONTRATTO } from '../../comune/schemi';
+import { DATA_MINIMA_ASSUNZIONE, erroriPerCampo, ETICHETTE_CONTRATTO, schemaDipendente, TIPI_CONTRATTO } from '../../comune/schemi';
 import { api, ErroreApi } from '../api';
 import { coloreProgetto } from '../colori';
 import { AttestatiDipendente, DocumentiDipendente } from '../componenti/DocumentiDipendente';
@@ -330,7 +330,7 @@ export function SchedaDipendente() {
                 </select>
               </Campo>
               <Campo etichetta="Data assunzione" obbligatorio errore={err('dataAssunzione')}>
-                <input type="date" min={DATA_MINIMA} className={classiInput(err('dataAssunzione'))} {...campo('dataAssunzione')} />
+                <input type="date" min={DATA_MINIMA_ASSUNZIONE} className={classiInput(err('dataAssunzione'))} {...campo('dataAssunzione')} />
               </Campo>
               <Campo etichetta="Ore contrattuali settimanali" obbligatorio errore={err('oreSettimanali')}>
                 <input type="number" min={1} max={60} step={0.5} className={classiInput(err('oreSettimanali'))} {...campo('oreSettimanali')} />

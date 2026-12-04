@@ -1362,3 +1362,27 @@ gli si dà il ruolo HR.
   del suo periodo di lavoro, quelle dopo la cessazione restano rifiutate); dalla scheda del progetto no.
   Simulazione del file dell'utente nell'ordine giusto: 25 dipendenti, 8 progetti, 57 assegnazioni, 201
   assenze e 20.000 ore, tutto senza errori. 354 test.
+
+### Assunzioni prima del 2020, controllo dell'intero documento, Aiuto (04/12/2026)
+
+Richiesta: «togli il limite sulla data di assunzione, abilita nell'import un controllo che valga per tutto
+il documento e scrivi il readme.md e il manuale da consultare nell'app in caso di problemi».
+
+- **Assunzione dal 1950** (`DATA_MINIMA_ASSUNZIONE` in `comune/schemi.ts`, scheda e import massivo); ore,
+  assenze, festività e progetti restano dal 2020. Test del Giorno 11 aggiornato.
+- **Documento intero** (`documentoMassivo`, rotte `/api/import-massivo/documento/anteprima|conferma`,
+  pulsanti «Controlla tutto il documento» e «Salva tutto il documento»): schede in ordine dentro un'unica
+  transazione, annullata alla fine del controllo o se c'è un errore. Le funzioni di controllo e salvataggio
+  accettano anche un client di transazione (`server/servizi/transazioni.ts`). Le ore identiche a fasce già
+  registrate ora sono «già presenti» (prima: «si sovrappone», e ricaricare lo stesso file bloccava tutto).
+- **Aiuto** (`src/pagine/Aiuto.tsx`, menu per tutti): problemi e messaggi spiegati, ricerca per parole,
+  sezioni per HR e per l'import massivo solo a chi le usa, collegamenti da Importa.
+- **README**: sezione «Risoluzione dei problemi», import massivo aggiornato, corretto «blocco dopo 5
+  tentativi» (sono 10). Guida: documento intero e pagina Aiuto.
+- File di prova generato per l'utente (`Downloads/Copilota - prova import massivo (dati inventati).xlsx`:
+  30 dipendenti, 8 progetti, 70 assegnazioni, 113 assenze, 16.634 fasce); l'utente l'ha caricato da solo
+  sul sito. Verifiche sul database online, solo in controllo con transazione annullata: il file risulta
+  tutto «già presente»; un mini-documento nuovo passa e il database resta invariato (anche su PostgreSQL
+  scrittura e annullamento funzionano). Prova dal browser: file caricato, documento controllato in 2,4 s,
+  salvato in 1,9 s; ricerca «mese chiuso» nell'Aiuto.
+

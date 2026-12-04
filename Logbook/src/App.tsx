@@ -19,6 +19,7 @@ import { Dipendenti } from './pagine/Dipendenti';
 import { Esporta } from './pagine/Esporta';
 import { Importa } from './pagine/Importa';
 import { Riepiloghi } from './pagine/Riepiloghi';
+import { Aiuto } from './pagine/Aiuto';
 import { Impostazioni } from './pagine/Impostazioni';
 import { Login } from './pagine/Login';
 import { PasswordProvvisoria } from './pagine/PasswordProvvisoria';
@@ -58,6 +59,8 @@ function Rotte() {
         <Route path="importa" element={<SoloAdmin><Importa /></SoloAdmin>} />
         <Route path="esporta" element={<SoloAdmin><Esporta /></SoloAdmin>} />
         <Route path="riepiloghi" element={<SoloAdmin><Riepiloghi /></SoloAdmin>} />
+        {/* 04/12/2026: manuale dei problemi comuni, per tutti. */}
+        <Route path="aiuto" element={<Aiuto />} />
         <Route path="impostazioni" element={<SoloAdmin><Impostazioni /></SoloAdmin>} />
         <Route path="registro" element={<SoloAdmin><Registro /></SoloAdmin>} />
         {/* Giorno 43: pagina del caposquadra (chi non lo è vede un avviso; il server rifiuta comunque). */}

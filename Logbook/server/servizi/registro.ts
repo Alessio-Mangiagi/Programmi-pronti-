@@ -60,6 +60,8 @@ const ETICHETTE: [string, RegExp, string][] = [
   ['POST', /^importa\/anteprima/, 'Import Excel: file controllato'],
   ['POST', /^importa\/conferma/, 'Import Excel: ore salvate (nuove, corrette, cancellate)'],
   ['POST', /^riepiloghi\/excel/, 'Riepiloghi: Excel scaricato'],
+  ['POST', /^import-massivo\/documento\/conferma/, 'Import massivo: documento intero salvato'],
+  ['POST', /^import-massivo\/documento\/anteprima/, 'Import massivo: documento intero controllato'],
   ['POST', /^import-massivo\/conferma/, 'Import massivo: dati salvati'],
   ['POST', /^import-massivo\/anteprima/, 'Import massivo: righe controllate'],
   ['POST', /^import-massivo\/leggi/, 'Import massivo: Excel letto'],

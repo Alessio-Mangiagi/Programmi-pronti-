@@ -10,6 +10,9 @@
  * - POST /anteprima  corpo = JSON { tipo, righe: string[][] } (inviato come byte, come i file, così vale
  *                    il limite di 10 MB e non quello di 1 MB dei moduli): controlla ogni riga
  * - POST /conferma   stesso corpo: ricontrolla e, senza errori, salva tutto in una transazione
+ * - POST /documento/anteprima  corpo = { fogli: { dipendenti?, progetti?, assegnazioni?, assenze?, ore? } }:
+ *                    controlla tutte le schede insieme, ognuna con i dati delle precedenti (04/12/2026)
+ * - POST /documento/conferma   stesso corpo: salva tutto il documento insieme, o niente
  */
 import express, { Router, type NextFunction, type Request, type Response } from 'express';
 import { z } from 'zod';
@@ -18,7 +21,7 @@ import { COLONNE_MASSIVO, MAX_RIGHE_MASSIVO, TIPI_MASSIVO, type EsitoMassivo } f
 import { ErroreHttp, richiestaNonValida, vietato } from '../errori';
 import { richiediAdmin } from '../middleware';
 import { caricaLibro, inviaExcel } from '../servizi/excel';
-import { analizzaMassivo, creaModelloMassivo, grigliaDaLibro, puoImportMassivo } from '../servizi/import-massivo';
+import { analizzaMassivo, creaModelloMassivo, documentoMassivo, grigliaDaLibro, puoImportMassivo, type EsitoDocumento } from '../servizi/import-massivo';
 
 /** Righe al massimo nella risposta dell'anteprima, oltre quelle con errori (limite di Vercel: 4,5 MB). */
 const MAX_RIGHE_RISPOSTA = 2000;
@@ -32,6 +35,24 @@ const schemaRichiesta = z
     if (r.righe.length > MAX_RIGHE_MASSIVO[r.tipo]) ctx.addIssue({ code: 'custom', path: ['righe'], message: `Troppe righe: massimo ${MAX_RIGHE_MASSIVO[r.tipo]}` });
     if (r.righe.some((riga) => riga.length > COLONNE_MASSIVO[r.tipo].length)) ctx.addIssue({ code: 'custom', path: ['righe'], message: 'Una riga ha più celle delle colonne' });
   });
+
+const griglia = z.array(z.array(z.string().max(500, 'Cella troppo lunga (massimo 500 caratteri)')).max(20));
+const schemaDocumento = z
+  .object({ fogli: z.object(Object.fromEntries(TIPI_MASSIVO.map((t) => [t, griglia.optional()])) as Record<(typeof TIPI_MASSIVO)[number], z.ZodOptional<typeof griglia>>) })
+  .superRefine((d, ctx) => {
+    for (const t of TIPI_MASSIVO) {
+      const righe = d.fogli[t];
+      if (!righe) continue;
+      if (righe.length > MAX_RIGHE_MASSIVO[t]) ctx.addIssue({ code: 'custom', path: ['fogli', t], message: `${t}: troppe righe, massimo ${MAX_RIGHE_MASSIVO[t]}` });
+      if (righe.some((r) => r.length > COLONNE_MASSIVO[t].length)) ctx.addIssue({ code: 'custom', path: ['fogli', t], message: `${t}: una riga ha più celle delle colonne` });
+    }
+  });
+
+/** Esito del documento per la risposta: ogni scheda con le righe tagliate come quelle singole. */
+const documentoPerRisposta = (d: EsitoDocumento) => ({
+  ...d,
+  esiti: Object.fromEntries(Object.entries(d.esiti).map(([t, e]) => [t, perRisposta(e!)])),
+});
 
 /** Righe dell'esito da mostrare: tutte quelle con errori, poi le altre fino al massimo. */
 function perRisposta(esito: EsitoMassivo) {
@@ -80,6 +101,29 @@ export function rotteImportMassivo(prisma: PrismaClient, oggi: () => string, aut
   router.post('/anteprima', corpo, async (req, res) => {
     const { tipo, righe } = richiesta(req.body);
     res.json(perRisposta((await analizzaMassivo(prisma, tipo, righe, oggi())).esito));
+  });
+
+  const documento = (b: unknown) => {
+    let json: unknown;
+    try {
+      json = JSON.parse(byte(b).toString('utf8'));
+    } catch {
+      throw richiestaNonValida('Dati non leggibili');
+    }
+    return schemaDocumento.parse(json).fogli;
+  };
+
+  router.post('/documento/anteprima', corpo, async (req, res) => {
+    res.json(documentoPerRisposta(await documentoMassivo(prisma, documento(req.body), oggi(), req.utente!.id, false)));
+  });
+
+  router.post('/documento/conferma', corpo, async (req, res) => {
+    const esito = await documentoMassivo(prisma, documento(req.body), oggi(), req.utente!.id, true);
+    if (!esito.salvato) {
+      res.status(400).json({ errore: esito.avvisi[0] ?? 'Ci sono errori nel documento: nessuna riga salvata', ...documentoPerRisposta(esito) });
+      return;
+    }
+    res.json(documentoPerRisposta(esito));
   });
 
   router.post('/conferma', corpo, async (req, res) => {
