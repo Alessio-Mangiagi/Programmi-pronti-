@@ -1420,3 +1420,11 @@ screenshot tutte le pagine di HR e del dipendente, su monitor e telefono. Corret
 - **Calendario**: nella vista mese i progetti di ogni giorno sono in ordine di codice, alla stessa altezza
   tutti i giorni (prima seguivano l'ordine delle fasce).
 
+### Riepiloghi da telefono (04/12/2026)
+
+- Le scelte (modello, viste, colonne, raggruppamenti, dipendenti, progetti) partono chiuse sotto i 640px,
+  con una riga che riassume cosa è scelto; prima erano circa 1.600 pixel da scorrere prima dei risultati.
+- A schermo la prima colonna delle tabelle (nomi) resta ferma scorrendo in orizzontale (`index.css`, solo
+  `@media screen`: la stampa non cambia); sul telefono i nomi vanno a capo, così la vista «per progetto»
+  sta nello schermo. Anche la legenda del calendario resta ferma.
+

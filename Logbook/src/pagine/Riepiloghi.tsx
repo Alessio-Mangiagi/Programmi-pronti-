@@ -216,7 +216,7 @@ function VistaCalendario({ dati, config, gruppi }: { dati: DatiRiepilogo; config
   };
   return (
     <>
-      <p className="mb-2 text-xs text-gray-500">Ore da lunedì a venerdì · <span className={`rounded px-1 ${CLASSI_ASSENZA.FERIE}`}>FE ferie</span> <span className={`rounded px-1 ${CLASSI_ASSENZA.MALATTIA}`}>MA malattia</span> <span className={`rounded px-1 ${CLASSI_ASSENZA.PERMESSO}`}>permesso</span> <span className="rounded bg-gray-100 px-1">festivo</span></p>
+      <p className="sticky left-0 mb-2 w-fit max-w-[calc(100vw-3rem)] text-xs text-gray-500">Ore da lunedì a venerdì · <span className={`rounded px-1 ${CLASSI_ASSENZA.FERIE}`}>FE ferie</span> <span className={`rounded px-1 ${CLASSI_ASSENZA.MALATTIA}`}>MA malattia</span> <span className={`rounded px-1 ${CLASSI_ASSENZA.PERMESSO}`}>permesso</span> <span className="rounded bg-gray-100 px-1">festivo</span></p>
       <table className="cifre w-full text-xs">
         <thead className="intestazione-tabella">
           <tr>
@@ -453,7 +453,8 @@ export function Riepiloghi() {
   const [errore, setErrore] = useState<string | null>(null);
   const [carica, setCarica] = useState(false);
   const [scarica, setScarica] = useState(false);
-  const [scelteAperte, setScelteAperte] = useState(true);
+  // 04/12/2026: sul telefono le scelte partono chiuse (erano 1.600 pixel da scorrere prima dei risultati).
+  const [scelteAperte, setScelteAperte] = useState(() => typeof window === 'undefined' || !window.matchMedia || window.matchMedia('(min-width: 640px)').matches);
   const { dati: dipendenti } = usaDati<Dipendente[]>('/api/dipendenti');
   const { dati: progetti } = usaDati<Progetto[]>('/api/progetti');
   const { dati: modelli, ricarica: ricaricaModelli } = usaDati<ModelloSalvato[]>('/api/riepiloghi/modelli');
@@ -533,9 +534,16 @@ export function Riepiloghi() {
                 </Pulsante>
               ))}
             </div>
-            <Pulsante variante="leggero" className="ml-auto" onClick={() => setScelteAperte(!scelteAperte)}>
-              {scelteAperte ? 'Nascondi le scelte' : 'Mostra le scelte'}
-            </Pulsante>
+            <div className="ml-auto flex flex-wrap items-center justify-end gap-x-2">
+              {!scelteAperte && (
+                <span className="text-xs text-gray-500">
+                  {config.viste.length} {config.viste.length === 1 ? 'vista' : 'viste'} · {dipendenteIds.length ? `${dipendenteIds.length} dipendenti` : 'tutti i dipendenti'} · {progettoIds.length ? `${progettoIds.length} progetti` : 'tutti i progetti'}
+                </span>
+              )}
+              <Pulsante variante="leggero" onClick={() => setScelteAperte(!scelteAperte)} aria-expanded={scelteAperte}>
+                {scelteAperte ? 'Nascondi le scelte' : 'Mostra le scelte'}
+              </Pulsante>
+            </div>
           </div>
         </div>
 

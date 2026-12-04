@@ -153,6 +153,36 @@ h3 {
   }
 }
 
+/*
+ * Riepiloghi a schermo (04/12/2026): scorrendo in orizzontale una tabella larga (calendario di un mese,
+ * dipendenti × progetti) la prima colonna con i nomi resta ferma. Sul telefono i nomi vanno a capo,
+ * così anche le ore della vista «per progetto» stanno nello schermo.
+ */
+@media screen {
+  .stampa-riepilogo table th:first-child,
+  .stampa-riepilogo table td:first-child {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    background-color: #fff;
+    box-shadow: inset -1px 0 0 var(--color-gray-200);
+  }
+  .stampa-riepilogo table thead th:first-child {
+    background-color: var(--color-fondo-alt);
+  }
+  .stampa-riepilogo table tr.bg-ghiaccio td:first-child {
+    background-color: var(--color-ghiaccio);
+    box-shadow: none;
+  }
+}
+@media screen and (max-width: 639px) {
+  .stampa-riepilogo table td:first-child {
+    white-space: normal;
+    min-width: 7.5rem;
+    max-width: 10rem;
+  }
+}
+
 /* Numeri allineati in colonna nelle tabelle dense (ore, totali, importi). */
 .cifre {
   font-variant-numeric: tabular-nums;
