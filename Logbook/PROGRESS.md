@@ -1386,3 +1386,20 @@ il documento e scrivi il readme.md e il manuale da consultare nell'app in caso d
   scrittura e annullamento funzionano). Prova dal browser: file caricato, documento controllato in 2,4 s,
   salvato in 1,9 s; ricerca «mese chiuso» nell'Aiuto.
 
+### Dashboard più facile da consultare (04/12/2026)
+
+Richiesta: «modifica estetica di UI/UX, la dashboard è difficile da consultare».
+
+- **Da fare** in cima (`src/pagine/Dashboard.tsx`): solo le voci con qualcosa dentro, in evidenza;
+  quelle a zero in una riga «In ordine»; riga verde se non c'è nulla. Prima: sei riquadri uguali,
+  anche a zero.
+- **Riepilogo del mese** in una fascia (ore, in linea, indietro, assenti oggi).
+- **Ore per dipendente**: prima chi ha giorni senza ore e chi è più indietro, stato a parole (soglie
+  95% e 75%), ricerca, filtro «Da sistemare», ordine, prime 10 righe e «Mostra tutti».
+- Colonna destra con gli elenchi da gestire (solo se pieni), prossimi giorni raggruppati per data,
+  ore per progetto a barre; avanzamento solo dei progetti che l'hanno dichiarato.
+- Vista del dipendente: le sue ore in grande con lo stato e le ore mancanti.
+- **Ore attese** (`server/rotte/dashboard.ts`): oggi conta solo se ha già ore. Prima contava sempre
+  e al mattino tutti risultavano indietro (barre gialle e rosse senza motivo). Test aggiornati.
+- Guida: testo e immagini della dashboard rifatti.
+

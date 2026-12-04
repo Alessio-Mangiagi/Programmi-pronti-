@@ -4,9 +4,9 @@
  *
  * Per ogni dipendente visibile (HR: tutti gli attivi; dipendente: sé stesso):
  * - ore lavorate dal primo del mese a oggi;
- * - ore attese a oggi = giorni lavorativi (da inizio mese o assunzione fino a oggi,
- *   esclusi i giorni di ferie/malattia approvate) × ore settimanali / 5, meno i permessi
- *   approvati;
+ * - ore attese = giorni lavorativi (da inizio mese o assunzione fino a ieri, esclusi i giorni di
+ *   ferie/malattia approvate) × ore settimanali / 5, meno i permessi approvati. Oggi conta solo se
+ *   ha già delle ore (04/12/2026: prima contava sempre, e al mattino tutti risultavano indietro);
  * - giorni senza ore: giorni lavorativi fino a IERI senza fasce né ferie/malattia (oggi
  *   non conta: la giornata può essere ancora in corso).
  * In più: richieste di assenza in attesa, assenze e festività dei prossimi 14 giorni, ore
@@ -114,12 +114,13 @@ export function rotteDashboard(prisma: PrismaClient, oggi: () => string) {
         .filter((a) => a.dipendenteId === d.id && a.tipo === 'PERMESSO' && a.dataInizio <= giorno)
         .reduce((s, a) => s + (a.minutiPermesso ?? 0), 0);
       const giorniConOre = new Set(fasce.filter((f) => f.dipendenteId === d.id).map((f) => f.data));
+      const giorniAttesi = lavorativiAOggi.filter((g) => g <= ieri || giorniConOre.has(g));
       return {
         id: d.id,
         nome: nome(d.id, d),
         oreSettimanali: d.oreSettimanali,
         minutiLavorati: totali.perDipendente[d.id] ?? 0,
-        minutiAttesi: Math.max(0, Math.round((lavorativiAOggi.length * d.oreSettimanali * 60) / 5) - permessi),
+        minutiAttesi: Math.max(0, Math.round((giorniAttesi.length * d.oreSettimanali * 60) / 5) - permessi),
         giorniSenzaOre: lavorativiAOggi.filter((g) => g <= ieri && !giorniConOre.has(g)),
       };
     });

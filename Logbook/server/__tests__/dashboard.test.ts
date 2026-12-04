@@ -48,13 +48,25 @@ describe('GET /api/dashboard', () => {
     expect(r.corpo.perDipendente.find((d: RigaDip) => d.id === mario.id).giorniSenzaOre).toEqual(['2026-11-18']);
   });
 
-  it('ore attese: giorni lavorativi a oggi × ore settimanali / 5 (part-time compreso)', async () => {
+  it('ore attese: giorni lavorativi fino a ieri (oggi se ha ore) × ore settimanali / 5 (part-time compreso)', async () => {
     const r = await admin.chiama('GET', '/api/dashboard');
     const ferrari = r.corpo.perDipendente.find((d: RigaDip) => d.nome === 'Ferrari Chiara');
-    // dal 2 al 23 novembre: 16 giorni lavorativi (l'1 è domenica e Ognissanti) × 30h/5 = 6h
-    expect(ferrari.minutiAttesi).toBe(16 * 6 * 60);
+    // dal 2 al 22 novembre: 15 giorni lavorativi (l'1 è domenica e Ognissanti) × 30h/5 = 6h; oggi (23)
+    // non ha ancora ore, quindi non conta.
+    expect(ferrari.minutiAttesi).toBe(15 * 6 * 60);
     const bianchi = r.corpo.perDipendente.find((d: RigaDip) => d.nome === 'Bianchi Giulia');
-    expect(bianchi.minutiAttesi).toBe(16 * 8 * 60);
+    expect(bianchi.minutiAttesi).toBe(15 * 8 * 60);
+  });
+
+  it('oggi entra nelle ore attese solo quando ha già delle ore (al mattino nessuno risulta indietro)', async () => {
+    const bianchi = await db.prisma.dipendente.findFirstOrThrow({ where: { cognome: 'Bianchi' } });
+    const progetto = await db.prisma.progetto.findFirstOrThrow({ where: { assegnazioni: { some: { dipendenteId: bianchi.id } } } });
+    const fascia = await db.prisma.registrazioneOraria.create({
+      data: { dipendenteId: bianchi.id, progettoId: progetto.id, data: OGGI_PROVA, oraInizio: '08:00', oraFine: '09:00' },
+    });
+    const r = await admin.chiama('GET', '/api/dashboard');
+    expect(r.corpo.perDipendente.find((d: RigaDip) => d.id === bianchi.id).minutiAttesi).toBe(16 * 8 * 60);
+    await db.prisma.registrazioneOraria.delete({ where: { id: fascia.id } });
   });
 
   it('il dipendente vede solo sé stesso e le proprie richieste', async () => {

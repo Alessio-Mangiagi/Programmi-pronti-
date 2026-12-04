@@ -78,9 +78,12 @@ qualcosa non torna, si manda una **segnalazione** a HR (vedi sotto).
 
 ![Dashboard del dipendente](img/12-dashboard-dipendente.png)
 
-Mostra le ore del mese (lavorate e attese in base al contratto), le richieste in attesa, i
-**giorni passati senza ore** (giorni lavorativi fino a ieri senza ore: il clic apre il
-giorno, da cui si può segnalare) e **Le mie segnalazioni**, con lo stato e la risposta di HR.
+In alto le **ore del mese**: lavorate su quelle attese in base al contratto, con una barra e lo
+stato a parole (**In linea**, **Indietro**, **Molto indietro**) e, se manca qualcosa, quante ore.
+Le ore attese contano i giorni lavorativi fino a ieri; oggi conta solo quando ha già delle ore.
+Sotto: i **giorni passati senza ore** (il clic apre il giorno, da cui si può segnalare), le ore
+per progetto; a destra le richieste in attesa, i **prossimi giorni** (assenze e festività
+raggruppate per data) e **Le mie segnalazioni**, con lo stato e la risposta di HR.
 
 ### Timbrare entrata e uscita
 
@@ -280,20 +283,34 @@ pagina del progetto con l'etichetta «dalla giornata». **Elimina** la toglie co
 
 ![Dashboard HR](img/02-dashboard-hr.png)
 
-In alto, i quattro riquadri dicono cosa richiede attenzione e diventano **gialli** quando
-c'è da intervenire:
+Dal 04/12/2026 la pagina si legge dall'alto in basso, dalla cosa più urgente.
 
-- **Richieste da approvare**: clic per andare alle assenze.
-- **Giorni senza ore**: dipendenti che non hanno registrato giorni lavorativi fino a ieri
-  (clic: si scende all'elenco).
-- **Ore del mese**: lavorate e attese, con l'avanzamento per dipendente e per progetto.
-- **Assenti oggi** (clic: tutte le assenze).
-- **Attestati da rinnovare**: scaduti o in scadenza entro 30 giorni; il pannello sotto li
-  elenca e il clic apre la scheda Attestati del dipendente.
-- **Segnalazioni aperte**: cosa i dipendenti segnalano sulle loro ore; il pannello sotto le
-  elenca e il clic apre quel giorno di quel dipendente.
-- **Documentazione da vedere** (compare solo se c'è): documenti di progetto rimessi «da
-  vedere»; il clic apre la pagina del progetto.
+**Da fare.** Compaiono solo le voci con qualcosa da fare, con il numero grande e il bordo giallo;
+il clic porta all'elenco giusto. Le voci a zero sono riassunte in una riga («In ordine: attestati ·
+documentazione»); se non c'è nulla, una riga verde dice **Tutto in ordine**. Le voci possibili:
+
+- **Richieste da approvare**: ferie, permessi e malattie da decidere.
+- **Giorni senza ore**: giorni lavorativi fino a ieri senza ore (clic: la tabella mostra solo chi
+  è da sistemare).
+- **Segnalazioni aperte**: cosa i dipendenti segnalano sulle loro ore.
+- **Attestati da rinnovare**: scaduti o in scadenza entro 30 giorni.
+- **Documentazione da vedere**: documenti di progetto rimessi «da vedere».
+
+**Riepilogo del mese**, in una fascia: ore lavorate su quelle attese, dipendenti **in linea**,
+**indietro** (clic: si vedono solo loro) e **assenti oggi**. Le ore attese contano i giorni
+lavorativi fino a ieri; oggi conta solo per chi ha già delle ore, così al mattino nessuno
+risulta indietro per la giornata appena cominciata.
+
+**Ore per dipendente.** In cima chi ha giorni senza ore e chi è più indietro; lo stato è scritto
+(**In linea** dal 95%, **Indietro** dal 75%, **Molto indietro** sotto). Si cerca per nome, si
+filtra su **Da sistemare** e si cambia l'ordine (per nome, per ore lavorate). Si vedono le prime
+10 righe: **Mostra tutti** apre l'elenco intero. Il nome apre il calendario del dipendente, il
+riquadro «giorni senza ore» il primo giorno mancante.
+
+**A destra**, solo se c'è qualcosa: richieste da approvare, giorni senza ore giorno per giorno,
+segnalazioni, attestati e documentazione; poi i **prossimi giorni** (assenze e festività
+raggruppate per data) e le **ore per progetto** con le barre dal più al meno impegnato. Più sotto,
+l'avanzamento dei progetti che l'hanno dichiarato.
 
 Ogni voce dei pannelli sotto porta al suo elemento:
 
