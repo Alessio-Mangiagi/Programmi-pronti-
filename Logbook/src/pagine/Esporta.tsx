@@ -111,13 +111,20 @@ export function Esporta() {
             <span>{riepilogo.fasce} fasce orarie</span>
             <span className="cifre text-lg font-semibold text-marchio">{formattaOre(riepilogo.minuti)} ore</span>
           </div>
-          <div className="flex flex-wrap gap-2">
-            {riepilogo.perDipendente.map((d) => (
-              <span key={d.id} className="cifre rounded border border-gray-200 px-2 py-0.5">
-                {d.nome}: <b>{formattaOre(d.minuti)}</b>
-              </span>
-            ))}
-          </div>
+          {/* 04/12/2026: le ore di ciascuno solo per i dipendenti scelti; con tutti (nessuna scelta) erano
+              settanta etichette accostate e il riepilogo diventava illeggibile. */}
+          {dipendenteIds.length === 0 ? (
+            <p className="text-xs text-gray-500">Scegli uno o più dipendenti qui sopra per vedere le ore di ciascuno.</p>
+          ) : (
+            <ul className="grid grid-cols-[repeat(auto-fill,minmax(15rem,1fr))] gap-x-6 border-t border-gray-100 pt-1">
+              {riepilogo.perDipendente.map((d) => (
+                <li key={d.id} className="flex items-baseline justify-between gap-3 border-b border-gray-100 py-1">
+                  <span className="min-w-0 truncate">{d.nome}</span>
+                  <b className="cifre shrink-0 text-testo-forte">{formattaOre(d.minuti)}</b>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       )}
 
