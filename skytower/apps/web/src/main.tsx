@@ -17,6 +17,7 @@ import { TasksPage } from "./pages/Tasks";
 import { DocumentPage } from "./pages/DocumentPage";
 import { OfficeEditorPage } from "./pages/OfficeEditorPage";
 import { IstanzaWorkflowPage } from "./pages/IstanzaWorkflow";
+import { CondivisoPage } from "./pages/Condiviso";
 import { Shell } from "./components/Shell";
 
 const theme = createTheme({
@@ -63,6 +64,8 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
               <Route path="/invito" element={<InvitationPage />} />
               <Route path="/password-dimenticata" element={<ForgotPasswordPage />} />
               <Route path="/reset-password" element={<ResetPasswordPage />} />
+              {/* link di una cartella condivisa: si apre senza account (ADR-60) */}
+              <Route path="/condiviso/:token" element={<CondivisoPage />} />
               <Route path="/" element={<Protected><ProjectsPage /></Protected>} />
               <Route path="/progetti/:projectId/*" element={<Protected><ProjectPage /></Protected>} />
               <Route path="/sicurezza" element={<Protected><SecurityPage /></Protected>} />

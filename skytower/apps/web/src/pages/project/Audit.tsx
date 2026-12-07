@@ -42,6 +42,12 @@ const EVENT_LABEL: Record<string, string> = {
   DISCUSSION_CREATED: "Discussione aperta", DISCUSSION_PARTICIPANTS_CHANGED: "Persone di una discussione cambiate",
   DISCUSSION_CLOSED: "Discussione chiusa", DISCUSSION_REOPENED: "Discussione riaperta", DISCUSSION_LEFT: "Uscita da una discussione",
   TEAM_TASK_CREATED: "Task assegnato", TEAM_TASK_UPDATED: "Task modificato", TEAM_TASK_DELETED: "Task eliminato",
+  // cartelle condivise con un link (ADR-60)
+  SHARE_FOLDER_CREATED: "Cartella condivisa con link creata", SHARE_FOLDER_DELETED: "Cartella condivisa eliminata",
+  SHARE_FOLDER_DOCUMENTS_ADDED: "Documenti aggiunti a una cartella condivisa", SHARE_FOLDER_DOCUMENT_REMOVED: "Documento tolto da una cartella condivisa",
+  SHARE_LINK_ENABLED: "Link di condivisione acceso", SHARE_LINK_DISABLED: "Link di condivisione spento", SHARE_LINK_REGENERATED: "Link di condivisione rigenerato", SHARE_LINK_SENT: "Link mandato per email",
+  SHARE_LINK_PASSWORD_SET: "Password del link impostata", SHARE_LINK_PASSWORD_REMOVED: "Password del link tolta", SHARE_LINK_PASSWORD_WRONG: "Password del link sbagliata",
+  SHARE_LINK_OPENED: "Link aperto (senza account)", SHARE_LINK_VIEW: "File guardato dal link", SHARE_LINK_DOWNLOAD: "Download dal link", SHARE_LINK_ZIP: "ZIP scaricato dal link",
   GRANT_CREATED: "Condivisione concessa", GRANT_REVOKED: "Condivisione revocata", CONTAINER_CREATED: "Cartella creata",
   CONTAINER_UPDATED: "Cartella modificata", MEMBER_ADDED: "Membro aggiunto", MEMBER_REMOVED: "Membro rimosso",
   ROLE_CREATED: "Ruolo creato", ROLE_UPDATED: "Ruolo modificato", ROLE_DELETED: "Ruolo eliminato",

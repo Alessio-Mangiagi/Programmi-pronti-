@@ -38,6 +38,8 @@ const RolesTab = lazy(() => import("./project/Roles").then((m) => ({ default: m.
 const NamingTab = lazy(() => import("./project/Naming").then((m) => ({ default: m.NamingTab })));
 const SuiteTab = lazy(() => import("./project/Suite").then((m) => ({ default: m.SuiteTab })));
 // Timbri da mettere sui PDF dal visualizzatore (ADR-56)
+// Cartelle condivise con un link, scaricabili senza account (ADR-60)
+const LinkCondivisiTab = lazy(() => import("./project/LinkCondivisi").then((m) => ({ default: m.LinkCondivisiTab })));
 const TimbriTab = lazy(() => import("./project/Timbri").then((m) => ({ default: m.TimbriTab })));
 const ModelPeopleTab = lazy(() => import("./project/ModelPeople").then((m) => ({ default: m.ModelPeopleTab })));
 
@@ -45,6 +47,7 @@ const TABS = [
   { path: "cartelle", label: "Cartelle" },
   { path: "documenti", label: "Aree CDE" },
   { path: "riservate", label: "Aree riservate" },
+  { path: "link", label: "Condivisi con link", operative: true },
   { path: "rfi", label: "RFI", operative: true },
   { path: "discussioni", label: "Discussioni", operative: true },
   { path: "task", label: "Task", operative: true },
@@ -143,6 +146,8 @@ export function ProjectPage() {
         <Route path="cartelle/:containerId" element={<FolderView project={project} />} />
         <Route path="documenti" element={<AreasTab project={project} />} />
         <Route path="riservate" element={<PrivateAreasTab project={project} />} />
+        <Route path="link" element={<LinkCondivisiTab project={project} />} />
+        <Route path="link/:shareId" element={<LinkCondivisiTab project={project} />} />
         <Route path="rfi" element={<RfisTab project={project} />} />
         <Route path="rfi/:rfiId" element={<RfisTab project={project} />} />
         <Route path="discussioni" element={<DiscussioniTab project={project} />} />

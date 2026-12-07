@@ -16,6 +16,7 @@ import FolderBimIcon from "../../components/FolderBimIcon";
 import FolderZipIcon from "@mui/icons-material/FolderZip";
 import GroupIcon from "@mui/icons-material/Group";
 import HistoryIcon from "@mui/icons-material/History";
+import LinkIcon from "@mui/icons-material/Link";
 import LockIcon from "@mui/icons-material/Lock";
 import SearchIcon from "@mui/icons-material/Search";
 import SendIcon from "@mui/icons-material/Send";
@@ -30,6 +31,7 @@ import { STATE_COLOR, STATE_LABEL } from "./Transitions";
 import { openDocument } from "../../openDocument";
 import { StartWorkflowDialog } from "../../components/StartWorkflowDialog";
 import { NewTransmittalDialog } from "./Transmittals";
+import { ShareDialog } from "./LinkCondivisi";
 
 // Colore per tipo informativo ISO 19650 (5° campo dell'identificativo): tavole, modelli, relazioni, ...
 const TYPE_COLOR: Record<string, string> = {
@@ -56,7 +58,7 @@ export function FolderView({ project }: { project: Project }) {
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
   const [openDoc, setOpenDoc] = useState<string | null>(null);
-  const [dialog, setDialog] = useState<"upload" | "folder" | "grant" | "shares" | "workflow" | "transmit" | null>(null);
+  const [dialog, setDialog] = useState<"upload" | "folder" | "grant" | "shares" | "workflow" | "transmit" | "link" | null>(null);
 
   useEffect(() => { const t = setTimeout(() => setSearch(q), 300); return () => clearTimeout(t); }, [q]);
   useEffect(() => { setSelected(null); setQ(""); }, [containerId]);
@@ -134,6 +136,12 @@ export function FolderView({ project }: { project: Project }) {
               Trasmetti
             </Button>
             <Button startIcon={<HistoryIcon />} disabled={!doc} onClick={() => setOpenDoc(doc!.id)}>Dettagli e cronologia</Button>
+            {/* link per scaricare senza account (ADR-60): il documento scelto o, senza scelta, tutti quelli della cartella */}
+            {!project.is_model && (
+              <Button startIcon={<LinkIcon />} disabled={items.length === 0} onClick={() => setDialog("link")}>
+                {doc ? "Condividi con un link" : `Condividi con un link (${items.length})`}
+              </Button>
+            )}
             <Divider orientation="vertical" flexItem sx={{ mx: 0.5 }} />
             <Button startIcon={<ShareIcon />} disabled={!can("ADMIN")} onClick={() => setDialog("grant")}>Condividi cartella</Button>
             <Button startIcon={<GroupIcon />} onClick={() => setDialog("shares")}>Accessi</Button>
@@ -226,6 +234,10 @@ export function FolderView({ project }: { project: Project }) {
                              label={`${doc.identifier} ${doc.current_revision}`} onClose={() => setDialog(null)} />
       )}
       {dialog === "transmit" && doc && <NewTransmittalDialog project={project} initial={[doc]} onClose={() => setDialog(null)} />}
+      {dialog === "link" && current && (
+        <ShareDialog project={project} documents={doc ? [doc] : items.filter((d) => !d.archived_at)}
+                     defaultName={doc ? doc.title : current.name} onClose={() => setDialog(null)} />
+      )}
       <DocumentDrawer projectId={project.id} documentId={openDoc} onClose={() => setOpenDoc(null)} />
     </Stack>
   );
