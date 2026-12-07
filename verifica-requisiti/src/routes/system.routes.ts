@@ -14,7 +14,7 @@ import { requireAuth } from '../middleware/auth';
 import { contaDocumenti } from '../models/archivio';
 import { documentiIndicizzati } from '../services/indice';
 import { documentiInCoda } from '../services/estrazione';
-import { statoMotori } from '../services/ocr';
+import { descrizioneOcr, statoMotori } from '../services/ocr';
 import { DATA_DIR, assicuraCartelle } from '../models/store';
 import { STATIC_DIR, appConfig } from './helpers';
 
@@ -86,6 +86,7 @@ router.get(
       timestamp: new Date().toISOString(),
       checks,
       motoreOcr: config.motoreOcr,
+      ocr: descrizioneOcr(motori),
       motori,
       documenti: contaDocumenti(),
       indicizzati: documentiIndicizzati(),
@@ -99,6 +100,7 @@ router.get(
   '/api/stato',
   requireAuth,
   asyncHandler(async (req: Request, res: Response) => {
+    const motori = await statoMotori();
     res.json({
       versione: VERSION,
       utente: req.cosedil?.nome || req.cosedil?.username || null,
@@ -109,7 +111,10 @@ router.get(
       indicizzati: documentiIndicizzati(),
       inCoda: documentiInCoda(),
       motoreOcr: config.motoreOcr,
-      motori: await statoMotori(),
+      // voce 21: la riga di stato mostra questa frase («PaddleOCR via OCR Documenti, ripiego Tesseract») e non il
+      // solo nome tecnico, così si vede anche il motore di riserva e se uno dei due manca
+      ocr: descrizioneOcr(motori),
+      motori,
     });
   })
 );

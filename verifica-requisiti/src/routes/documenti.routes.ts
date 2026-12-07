@@ -71,6 +71,8 @@ function sintesi(d: ReturnType<typeof trovaDocumento>) {
     stato: d.stato,
     scansione: d.scansione,
     motoreOcr: d.motoreOcr,
+    // perché il documento è stato letto con Tesseract invece che con PaddleOCR (solo se ha ripiegato)
+    notaOcr: d.notaOcr ?? null,
     pagine: d.pagine.length,
     etichette: d.etichette,
     caricatoDa: d.caricatoDa,

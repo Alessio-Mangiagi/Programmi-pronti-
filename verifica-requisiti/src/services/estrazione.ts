@@ -186,19 +186,25 @@ export async function elaboraDocumento(id: string): Promise<Documento | undefine
   }
 
   let motoreUsato: Documento['motoreOcr'];
+  let notaOcr: string | undefined;
   if (scansione) {
-    const esito = await leggiConOcr(doc.percorso, doc.mime);
+    // Le pagine contate da pdf.js (0 se non ha aperto il PDF) servono a PaddleOCR per accorgersi di un documento
+    // troppo lungo per OCR Documenti o tornato con pagine mancanti: in quei casi si ripiega su Tesseract.
+    const esito = await leggiConOcr(doc.percorso, doc.mime, undefined, { pagine: pagine.length || undefined });
     pagine = esito.pagine;
+    // Il motore che ha letto davvero (Tesseract se PaddleOCR ha ripiegato) e il perché del ripiego: restano nel
+    // record e si vedono nell'archivio. Una rielaborazione riuscita col motore scelto toglie la nota vecchia.
     motoreUsato = esito.motore;
+    notaOcr = esito.ripiego;
   }
 
   fine({ motore: scansione ? String(motoreUsato) : 'nativo' });
 
-  const aggiornato = salvaTesto(id, pagine, { scansione, motoreOcr: motoreUsato });
+  const aggiornato = salvaTesto(id, pagine, { scansione, motoreOcr: motoreUsato, notaOcr });
   if (aggiornato) indicizza(aggiornato);
   logger.info(
     `Estratto "${doc.nomeFile}": ${pagine.length} pagine, ${caratteri(pagine)} caratteri` +
-      (scansione ? ` (OCR ${motoreUsato})` : ' (testo nativo)')
+      (scansione ? ` (OCR ${motoreUsato}${notaOcr ? ', ripiego' : ''})` : ' (testo nativo)')
   );
   return aggiornato;
 }

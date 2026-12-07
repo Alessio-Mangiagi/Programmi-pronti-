@@ -42,7 +42,13 @@ La tabella si aggiorna da sola ogni 5 secondi finché c'è qualcosa in lavorazio
 La colonna **Origine** dice come è stato letto il testo:
 
 - **testo nativo**: PDF "nato al computer", letto direttamente, in un attimo;
-- **OCR tesseract**: scansione o fotografia, letta con l'OCR (qualche secondo per pagina).
+- **OCR PaddleOCR**: scansione o fotografia, letta dal programma **OCR Documenti**
+  della suite (circa un secondo e mezzo per pagina). Se OCR Documenti è spento si
+  accende da solo: la prima scansione aspetta una decina di secondi in più;
+- **OCR Tesseract (ripiego)**: OCR Documenti non era utilizzabile (non si è acceso,
+  ha dato errore, file TIFF o più di 200 pagine) e la scansione è stata letta con
+  Tesseract, più lento (qualche secondo per pagina) e meno preciso. Il motivo si legge
+  tenendo il mouse fermo sulla scritta. **Rielabora** la rilegge con PaddleOCR.
 
 Un PDF con pochissimo testo (meno di circa 200 caratteri) viene trattato come
 scansione e passa dall'OCR.

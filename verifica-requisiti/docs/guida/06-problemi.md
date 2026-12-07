@@ -9,6 +9,8 @@
 | *«Scegli almeno un file.»* | Premi prima il pulsante di scelta file. |
 | Un documento resta *in-coda* a lungo | Le scansioni si leggono una alla volta: con molti file ci vuole tempo. La riga di stato in alto dice quanti sono in coda. |
 | Stato **errore** | Leggi il motivo sotto lo stato e prova **Rielabora**. Se il PDF è protetto da password o danneggiato, procurane una copia pulita. |
+| L'origine dice **OCR Tesseract (ripiego)** | OCR Documenti non ha letto la scansione (il motivo compare tenendo il mouse sulla scritta). Il documento è comunque pronto; per una lettura migliore premi **Rielabora**: OCR Documenti si riaccende da solo. Se succede sempre, avvisa l'amministratore. |
+| La prima scansione resta *in-lavorazione* più del solito | OCR Documenti era spento e si sta accendendo da solo (una decina di secondi). Si rispegne da solo dopo 2 minuti senza lavoro. |
 | La casella per selezionare è grigia | Il documento non è ancora *pronto*. |
 | La ricerca non trova una parola che vedo nel file | Se il documento è una scansione, l'OCR può averla letta male: prova con un pezzo di parola o un'altra parola vicina. Se il problema riguarda tutti i documenti, premi **Indice** in alto a destra (ricostruisce l'indice di ricerca). |
 | Tutti i documenti escono **Da controllare** | La checklist ha un requisito *manuale*: vedi l'avvertenza nel [capitolo 4](04-verifiche.md). |

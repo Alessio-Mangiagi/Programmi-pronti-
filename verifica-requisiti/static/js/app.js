@@ -96,6 +96,13 @@ document.addEventListener('keydown', (ev) => {
   if (ev.key === 'Escape') chiudiSidebar();
 });
 
+// Nomi dei motori OCR per le persone (nel record restano quelli tecnici: tesseract, paddle, claude)
+const NOMI_OCR = { tesseract: 'Tesseract', paddle: 'PaddleOCR', claude: 'Claude' };
+function origineOcr(d) {
+  const nome = NOMI_OCR[d.motoreOcr] || d.motoreOcr || '';
+  return `OCR ${nome}${d.notaOcr ? ' (ripiego)' : ''}`.trim();
+}
+
 // ── Riga di stato nell'header ───────────────────────────────────────────────
 async function aggiornaStato() {
   try {
@@ -110,8 +117,12 @@ async function aggiornaStato() {
       const set = stato.checklist.find((x) => x.id === stato.checklistAttiva) || null;
       EditorChecklist.mostra(set, { modificabile: stato.modificaChecklist });
     }
+    // voce 21: il server manda già la frase giusta («PaddleOCR via OCR Documenti, ripiego Tesseract»); il calcolo
+    // dal solo nome resta per un server vecchio ancora acceso con l'interfaccia nuova
     const motore = s.motori.find((m) => m.attivo);
-    const ocr = `OCR ${s.motoreOcr}${motore && !motore.disponibile ? ' (non disponibile)' : ''}`;
+    const ocr = s.ocr
+      ? `OCR ${s.ocr}`
+      : `OCR ${s.motoreOcr}${motore && !motore.disponibile ? ' (non disponibile)' : ''}`;
     $('#header-info').textContent =
       `${s.utente || 'utente'} · ${s.documenti} documenti · ${s.inCoda} in coda · ${ocr} · v${s.versione}`;
   } catch (e) {
@@ -228,7 +239,11 @@ async function caricaDocumenti() {
     const tdPagine = el('td', d.pagine, 'numero');
     tr.appendChild(tdPagine);
 
-    tr.appendChild(el('td', d.scansione ? `OCR ${d.motoreOcr || ''}`.trim() : 'testo nativo'));
+    // Origine: il motore che ha letto davvero; «(ripiego)» se PaddleOCR non era utilizzabile e ha letto Tesseract,
+    // con il perché nel suggerimento al passaggio del mouse
+    const tdOrigine = el('td', d.scansione ? origineOcr(d) : 'testo nativo');
+    if (d.notaOcr) tdOrigine.title = d.notaOcr;
+    tr.appendChild(tdOrigine);
     tr.appendChild(el('td', d.etichette.join(', ')));
     tr.appendChild(el('td', quando(d.caricatoIl)));
 

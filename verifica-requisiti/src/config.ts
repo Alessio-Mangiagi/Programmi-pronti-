@@ -16,7 +16,11 @@ export interface AppConfig {
   serverMode: boolean;
   secureCookies: boolean;
   trustProxy: boolean;
-  /** Motore OCR usato per i documenti senza testo nativo. */
+  /**
+   * Motore OCR usato per i documenti senza testo nativo. Dal 01/12/2026 (voce 21) 'paddle': PaddleOCR di
+   * OCR Documenti, con ripiego automatico su Tesseract (services/ocr/index.ts). 'tesseract' = solo Tesseract,
+   * per un PC dove OCR Documenti non c'è. Si cambia in config.json o con la variabile MOTORE_OCR.
+   */
   motoreOcr: MotoreOcr;
   /** Sotto questi caratteri estratti da un PDF lo si considera una scansione. */
   sogliaTestoNativo: number;
@@ -30,7 +34,7 @@ const DEFAULTS: AppConfig = {
   serverMode: false,
   secureCookies: false,
   trustProxy: false,
-  motoreOcr: 'tesseract',
+  motoreOcr: 'paddle',
   sogliaTestoNativo: 200,
   maxDocumenti: 5000,
 };

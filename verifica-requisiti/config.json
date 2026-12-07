@@ -4,7 +4,7 @@
   "serverMode": false,
   "secureCookies": false,
   "trustProxy": false,
-  "motoreOcr": "tesseract",
+  "motoreOcr": "paddle",
   "sogliaTestoNativo": 200,
   "maxDocumenti": 5000
 }

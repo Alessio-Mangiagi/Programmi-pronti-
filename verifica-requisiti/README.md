@@ -45,14 +45,38 @@ upload  ->  archivio (data/archivio)  ->  estrazione testo  ->  indice + verific
   module 'canvas'`): sono innocui, riguardano il disegno delle pagine e qui si estrae
   solo testo.
 - **OCR** (`src/services/ocr/`): motori intercambiabili, si sceglie con `motoreOcr` in
-  `config.json`.
-  - `tesseract` — funzionante; per i PDF serve `pdftoppm` (poppler) nel PATH. Dal
+  `config.json` (o con la variabile `MOTORE_OCR`). Predefinito dal 01/12/2026: `paddle`.
+  - `paddle` — **PaddleOCR via OCR Documenti** (voce 21, `src/services/ocr/paddle.ts`): il file va
+    così com'è alla rotta di suite `POST /api/suite/ocr` di OCR Documenti (`shared/suite/CONTRATTI.md`
+    §13) con `suite_link.chiama`, dopo `suite_link.accendi('ocr')`, che accende OCR Documenti se è
+    spento (circa 10 s; si rispegne da solo 2 minuti dopo l'ultima richiesta). Qui non si installa
+    niente: PaddleOCR gira una volta sola, sulla scheda video, in OCR Documenti. Le pagine scansionate
+    portano la confidenza di OCR Documenti (media dei blocchi pesata sulla lunghezza); quelle con il
+    testo dentro il PDF restano senza, perché il loro testo è esatto e non devono alzare la media che
+    decide il «dubbio». Si chiede sempre il tetto di 200 pagine (senza, la rotta si ferma a 30).
+    **Ripiego automatico su Tesseract** (`leggiConOcr` in `src/services/ocr/index.ts`), per quel
+    documento soltanto, se: OCR Documenti non si accende, risponde con un errore (503 «OCR non
+    riuscito», 401, …), il file è un TIFF, il PDF ha più di 200 pagine o tornano meno pagine di quelle
+    contate da pdf.js. Una connessione che cade subito (visto appena acceso: ECONNRESET) si riprova una
+    volta. Il record del documento salva il motore che ha letto davvero (`motoreOcr`) e il perché del
+    ripiego (`notaOcr`): nell'archivio la colonna Origine dice «OCR Tesseract (ripiego)» con il motivo
+    al passaggio del mouse. `/api/stato` e `/status` hanno `ocr`, la frase della riga di stato
+    («PaddleOCR via OCR Documenti, ripiego Tesseract»; «(non installato)» se manca Tesseract).
+    Prova dal vivo del 01/12/2026, contratto scansionato di 16 pagine: 15 s con OCR Documenti spento
+    (10 s di accensione), 1,2-1,6 s per pagina nuova, confidenza 0,97-0,99 sulle pagine scritte;
+    Tesseract sullo stesso file 111 s, confidenza 0,84-0,88.
+    Limite: `fetch` di Node aspetta la risposta al massimo 300 s (undici, non configurabile senza
+    dipendenze) e OCR Documenti risponde a lettura finita, quindi un documento che chiede più di 5
+    minuti di OCR ripiega su Tesseract dopo quei 5 minuti persi. Con la scheda video vuol dire quasi
+    200 pagine nuove; se OCR Documenti gira sulla CPU (35-60 s a pagina, `ocr-documenti/avvia.bat`) già
+    oltre 5-8 pagine;
+  - `tesseract` — funzionante e motore di riserva; per i PDF serve `pdftoppm` (poppler) nel PATH. Dal
     27/11/2026 ogni pagina porta anche la sua **confidenza** (0-1, dal TSV di Tesseract:
     media delle parole pesata sulla lunghezza, `confidenzaDaTsv`). Sotto `CONFIDENZA_MINIMA`
     (0,6, in `regole.ts`) un requisito che non si trova su una scansione è «dubbio» e non
     «ko». Provato su pagine vere: contratto pulito 0,85, pagina stampata di traverso 0,24;
-  - `paddle` — segnaposto, da collegare al worker di `ocr-documenti`;
-  - `claude` — segnaposto, vision a pagamento: serve chiave API e tetto di spesa.
+  - `claude` — segnaposto, vision a pagamento: resta fuori per scelta dell'utente (01/12/2026: solo
+    PaddleOCR locale); l'adattatore non legge nulla.
 - **indice** (`src/services/indice.ts`): full-text in memoria, ricostruito all'avvio.
   Normalizzazione a lunghezza costante, così l'offset trovato punta al carattere giusto
   del testo originale e il riscontro si può mostrare com'era scritto.
@@ -145,7 +169,10 @@ data/verifiche.json   storico esiti
 
 ## Da fare (lo scheletro si ferma qui)
 
-- collegare PaddleOCR e/o Claude vision (i due adattatori segnaposto).
+- ~~collegare PaddleOCR~~ fatto il 01/12/2026 (voce 21): PaddleOCR via OCR Documenti, ripiego su
+  Tesseract (vedi «Come funziona», OCR).
+- Claude vision resta fuori per scelta dell'utente (solo OCR locale): `src/services/ocr/claude.ts` è uno
+  scheletro e non va attivato.
 
 ## Checklist: editor e permessi (01/12/2026, voce 23)
 
@@ -153,12 +180,13 @@ Editor a campi in `static/js/checklist.js` (scheda JSON per incollare/copiare). 
 creare, cambiare ed eliminare (`POST/PUT/DELETE /api/requisiti`) solo agli amministratori e agli username
 abilitati in `data/permessi.json`, che cambiano soltanto gli amministratori (`GET/PUT /api/permessi/checklist`,
 `src/models/permessi.ts`). Il token di servizio della suite non è mai abilitato. `POST /api/requisiti/prova`
-applica un requisito a un documento già letto senza salvare nulla. `/api/stato` ha `modificaChecklist`.
+applica un requisito a un documento già letto senza salvare nulla. `/api/stato` ha `modificaChecklist` (e, dalla voce 21, `ocr`).
 
 ## Test
 
-`npm test` (84 casi): motore delle regole, ricerca, import da Claude, fogli, firma, token della
-suite, confidenza delle pagine di Tesseract e, dal 27/11/2026, i **test di integrazione delle rotte**:
+`npm test` (100 casi): motore delle regole, ricerca, import da Claude, fogli, firma, token della
+suite, confidenza delle pagine di Tesseract, PaddleOCR via OCR Documenti e, dal 27/11/2026, i **test
+di integrazione delle rotte**:
 
 - `src/__tests__/rotte.test.ts`: l'app vera in ascolto su una porta libera, chiamata con
   `fetch` come fa la pagina. Checklist (crea, modifica, elimina, errori di compilazione),
@@ -178,3 +206,9 @@ finta e il testo «estratto» si scrive col modello.
   dentro (anche col motore in errore: documento pronto, firma non verificata; l'OCR è finto),
   regola `firma`; se c'è `shared\firma\.venv`, anche col motore vero sui file di prova di
   `test_firma.py fixture` (`.p7m`, `.tsd`, `.m7m`, `pades.pdf`, ente di prova, senza rete).
+- `src/__tests__/paddle.test.ts` (voce 21): adattatore `paddle` con un `suite_link` finto
+  (`impostaSuiteOcr`) e Tesseract finto: pagine native senza confidenza e scansionate con la loro, la
+  richiesta mandata (file, tipo, tetto di 200 pagine), seconda prova sulla connessione caduta, ripiego
+  su Tesseract quando OCR Documenti non si accende, risponde 503 o manca il modulo, errore che dice i due
+  motivi se manca anche Tesseract, frase della riga di stato e motore effettivo (`motoreOcr`, `notaOcr`)
+  salvato dall'estrazione, tolto alla rielaborazione riuscita.

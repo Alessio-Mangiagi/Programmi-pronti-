@@ -34,7 +34,10 @@ export interface Documento {
   stato: StatoDocumento;
   /** true = niente testo nativo, il testo arriva dall'OCR. */
   scansione: boolean;
+  /** Motore che ha letto davvero il documento (non quello scelto in config.json: può aver ripiegato). */
   motoreOcr?: MotoreOcr;
+  /** Solo se l'OCR ha ripiegato (PaddleOCR → Tesseract): con quale motore e perché, mostrato nell'archivio. */
+  notaOcr?: string;
   pagine: PaginaTesto[];
   /** Etichette libere per filtrare (commessa, fornitore, tipo documento). */
   etichette: string[];

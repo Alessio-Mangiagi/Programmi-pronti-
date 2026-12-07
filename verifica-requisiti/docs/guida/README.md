@@ -34,7 +34,9 @@ In alto ci sono cinque schede (le stesse si trovano in **☰ Menu**):
 | **Verifiche** | lanciare i controlli automatici e vederne gli esiti |
 
 In alto a destra c'è una riga di stato: utente, numero di documenti, quanti
-sono **in coda** per la lettura, motore OCR in uso e versione.
+sono **in coda** per la lettura, motore OCR in uso e versione. Di solito l'OCR è
+*«OCR PaddleOCR via OCR Documenti, ripiego Tesseract»*: le scansioni le legge OCR
+Documenti e, se non risponde, Tesseract.
 
 ## Capitoli
 

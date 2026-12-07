@@ -66,9 +66,11 @@ errore di lettura.
 Come lo decide il programma: per ogni pagina scansionata l'OCR dice anche quanto è
 sicuro di quello che ha letto. Se in media è sotto il 60%, un requisito obbligatorio
 che il programma non trova esce **Da controllare** e non **Non conforme**, con il
-motivo «Testo da OCR poco affidabile: da controllare a mano». Una pagina pulita sta
-di solito sopra l'80%; una pagina stampata di traverso o molto sbiadita scende sotto
-il 30%.
+motivo «Testo da OCR poco affidabile: da controllare a mano». Con PaddleOCR (il motore
+normale) una pagina scritta pulita sta intorno al 97-99%; con Tesseract (il ripiego)
+sopra l'80%; una pagina stampata di traverso o molto sbiadita scende sotto il 30%.
+Le pagine con il testo dentro il PDF non contano nella media: quello che c'è scritto
+lì è sicuro.
 
 ## 4.4 Il report Excel
 
