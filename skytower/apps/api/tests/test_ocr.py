@@ -89,9 +89,14 @@ def test_ri_ocr_dei_pdf_indicizzati_senza(client, api_app, api_world, as_user, m
         monkeypatch.setattr(textextract, "read_pages", lambda data, pages, config: {i: "fessura letta" for i in pages})
         for _ in range(20):                       # DB condiviso: anche file di altre esecuzioni, pochi per giro
             reocr_text(conn, storage, limit=100, ocr=ocr.OcrConfig("tesseract"))
-            left = {x["file_id"] for x in conn.execute("SELECT file_id FROM cde.text_ocr_pending(100)").fetchall()}
             conn.commit()
-            if fid not in left:
+            # fatto il NOSTRO file? Si guarda lui, non i primi 100 della coda: con più di 100 file in attesa davanti
+            # (es. quelli resi illeggibili da test che ricreano il bucket) non comparirebbe e il giro finirebbe prima
+            with psycopg.connect(urls.owner) as owner:
+                done = owner.execute("SELECT bool_and(t.ocr_at IS NOT NULL) FROM cde.revision_text t JOIN "
+                                     "cde.document_revisions r ON r.id = t.revision_id WHERE r.file_object_id = %s",
+                                     [fid]).fetchone()[0]
+            if done:
                 break
     with psycopg.connect(urls.owner, row_factory=dict_row) as owner:
         row = owner.execute("SELECT t.body, t.ocr_at FROM cde.revision_text t JOIN cde.document_revisions r "
