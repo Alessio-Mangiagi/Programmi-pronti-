@@ -1093,3 +1093,18 @@ tr.cf-current td { background: var(--blue-soft); }
 #view-moduli .check { display: block; margin-top: .8rem; }
 #view-moduli .check .hint { display: block; margin-left: 1.6rem; }
 #view-moduli .actions { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: 1rem; }
+/* riquadri di scelta del documento (posta, cartella, DMS): uno aperto alla volta sotto i pulsanti */
+.mo-scelta { margin-top: 1rem; }
+.mo-scelta-bar { display: flex; flex-wrap: wrap; gap: .75rem; align-items: flex-end; margin-bottom: .6rem; }
+.mo-scelta-bar .field { margin: 0; min-width: 220px; }
+.mo-scelta-bar .search { flex: 1 1 260px; }
+.mo-rel { word-break: break-all; }
+.mo-rel .muted { margin-right: .15rem; }
+/* percorso nel DMS: ogni livello e' un pulsante per tornare indietro */
+.mo-briciole { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem; margin-bottom: .6rem; font-size: .88rem; }
+.mo-briciole button { background: none; border: 0; padding: .2rem .35rem; border-radius: 4px; color: var(--blue-text); cursor: pointer; font: inherit; }
+.mo-briciole button:hover, .mo-briciole button:focus-visible { background: var(--blue-soft); outline: none; }
+.mo-briciole button[aria-current] { color: var(--text); font-weight: 600; cursor: default; background: none; }
+.mo-briciole .sep { color: var(--muted); }
+.mo-dms-nome { display: inline-flex; align-items: center; gap: .45rem; }
+.mo-dms-nome .ic { width: 15px; height: 15px; color: var(--blue-text); flex: none; }

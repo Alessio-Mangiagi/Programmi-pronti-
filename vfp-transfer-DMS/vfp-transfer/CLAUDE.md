@@ -65,7 +65,14 @@ Programma Python che trasferisce documenti da un altro DMS (esportato su disco) 
   ruolo `area:documenti` in `vfp_gui`, 01/12/2026): `/api/moduli/carica` legge il file a blocchi prima del limite JSON
   (`_moduli_carica`, temporanea in `MODULI_ARCHIVIO/.caricamenti` sempre cancellata), `/api/moduli/da-posta` accetta solo
   un riferimento `email/nome` ritrovato in `allegati_posta` (mai un percorso), `/api/moduli/file` dà PDF o documento.
-  Test `tests/test_moduli_pagina.py`. Definizioni in `moduli/*.json`
+  Origini cartella e DMS nella pagina dal 07/12/2026: `MODULI_CARTELLE` (in `SOLO_SVILUPPATORI`, `cartelle_documenti`
+  'Nome=percorso;...'), `/api/moduli/cartella` (`documenti_cartella`: piu' recenti prima, `cerca`, `SCANSIONE_MAX`) e
+  `/api/moduli/da-cartella` {n, rel} (`file_da_cartella`: niente assoluti/`..`/`:`/nascosti, resolve dentro la radice;
+  `file_in_cartella` non entra in symlink/junction); `/api/moduli/dms?cartella=` e `/api/moduli/da-dms` {doc}
+  (`dms_figli`/`dms_scarica` con `utente=sess["user"]` ed `email=_email_di(sess)` -> X-Suite-Utente/X-Suite-Email per
+  SkyTower, formato e MB controllati prima dello scarico, temporanea in `.caricamenti` cancellata). SkyTower non accetta
+  platform admin ne' utenti di altre organizzazioni: sul PC di sviluppo prova con `com.admin@com.example`. In UI `moApriScelta` (un riquadro alla volta), `moCompilaDa`, briciole `mo.dmsPercorso`.
+  Test `tests/test_moduli_pagina.py` (anche junction verso fuori e SkyTower finto di `test_estrai_dms`). Definizioni in `moduli/*.json`
   (`valida_modulo`, tipi in `TIPI`), lettura locale (`testo_documento`: pypdf, DOCX via zipfile, TXT) + regole
   (`compila_locale`: regex del campo, etichette `cerca`), poi Claude solo sui campi mancanti secondo `MODULI_AI`
   (no/conferma/auto, in `OTP_KEYS` perche' decide se il contenuto esce verso Anthropic). Ogni valore passa da
@@ -124,7 +131,7 @@ Programma Python che trasferisce documenti da un altro DMS (esportato su disco) 
   dopo N errori di fila, finestra `--orario`. Adattatore `SorgenteSeedDms` (login/logout/cartella/figli/versioni/scarica):
   un altro DMS = un'altra classe con gli stessi metodi. `SorgenteSkyTower` (`--tipo skytower`, `DMS_TIPO=skytower`,
   `moduli._dms` lo sceglie da solo): radice 1 = commesse con codice da `GET /suite/commesse`, cartella = commessa
-  (`_id_stabile("commessa:"+code)`), documenti pubblicati = voci (`_id_stabile("documento:"+id)`, una versione),
+  (`_id_stabile("commessa:"+code)`, nome `_nome`: codice + progetto senza ripetere il codice), documenti pubblicati = voci (`_id_stabile("documento:"+id)`, una versione),
   byte da `/suite/revisioni/<id>/file` incartati in `_RispostaByte`; errori `SkyTowerErrore(DmsErrore)`.
   `suite_cosedil.py` aggancia `shared/suite/suite_link.py` (token, registro commesse, `codice_commessa()`). Output: `file/<doc>/v<n>/<nome>`, `stato_estrazione.json`
   (SHA-256, ripresa), `report_estrazione.csv`, `manifest.csv` (valori con `csv_cell`; `items_from_manifest` applica `csv_plain`; colonna `sha256`: `Transfer.run`
@@ -157,7 +164,8 @@ Programma Python che trasferisce documenti da un altro DMS (esportato su disco) 
 - Da verificare alla prima prova reale: formato delle risposte delle liste (gestito in `_items`),
   dettagli dello scambio token, disponibilita' dello scope `offline_access`.
 - Moduli: pagina e API fatte (01/12/2026) sui moduli di esempio; in attesa delle maschere vere dall'utente (basta
-  aggiungere i file JSON in `moduli/`). Origini cartella e DMS non ancora nella pagina (ci sono in `moduli.py`).
+  aggiungere i file JSON in `moduli/`). Origini cartella e DMS nella pagina dal 07/12/2026, provate con cartelle
+  temporanee e SkyTower finto: da provare con la cartella vera delle scansioni e con SkyTower acceso.
 - Mezzi: format veri in `Programmi-pronti-\Contratti\Modelli Word\Mezzi\FORMAT CONTRATTUALI\<commessa>\` (fuori da
   git, = `MODELLI_SORGENTE` nel `.env` di sviluppo), 293 .doc + 8 .docx. Sostituzioni verificate sul nolo a freddo
   101-003 (16 aree su 21 dai dati); nolo a caldo e righe INPS/INAIL a puntini da provare/compilare a mano.

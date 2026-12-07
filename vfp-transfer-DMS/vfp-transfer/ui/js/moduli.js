@@ -4,13 +4,18 @@
 // il PC; Claude interviene solo sui campi mancanti e solo se MODULI_AI lo permette (con "conferma" serve la
 // spunta). L'utente rivede, salva la bozza o conferma: alla conferma nasce il PDF del modulo e i dati del fornitore
 // vanno nella sua anagrafica. Le maschere vere arriveranno come altri file JSON: la pagina le elenca da sola.
+// Origini del documento (07/12/2026 anche cartella e DMS): file caricato, allegato della posta, file di una cartella
+// di MODULI_CARTELLE (numero della cartella + percorso relativo), documento del DMS di origine (id, sola lettura).
+// Il server non accetta mai un percorso del disco dalla pagina: solo riferimenti che ha mostrato lui.
 'use strict';
 
 const mo = {
-  info: null,        // risposta di /api/moduli: moduli, ai, ai_chiave, recenti, estensioni, max_mb
+  info: null,        // risposta di /api/moduli: moduli, ai, ai_chiave, recenti, estensioni, max_mb, cartelle, dms
   aperto: null,      // {record, modulo, sezioni, esito?} del modulo compilato aperto
   dirty: false,
+  dmsPercorso: [],   // cartelle aperte nel DMS, dalla radice: [{id, nome}] (le briciole sopra l'elenco)
 };
+const MO_ORIGINI = { caricamento: 'File caricato', posta: 'Allegato della posta', cartella: 'Cartella', dms: 'DMS' };
 
 // da dove viene ogni valore: lo si dice accanto al campo, così chi controlla sa cosa ricontrollare
 const MO_FONTI = {
@@ -45,6 +50,18 @@ async function loadModuli() {
   $('#moAiHint').textContent = ai === 'auto'
     ? 'Impostazione «auto»: i campi che il PC non trova li completa Claude (il documento viene inviato ad Anthropic).'
     : 'Solo per i campi che il PC non trova, e solo con questa spunta: il documento viene inviato ad Anthropic.';
+  // origini facoltative: pulsante solo se configurate (MODULI_CARTELLE nel .env, DMS_TIPO e credenziali del DMS)
+  const cartelle = mo.info.cartelle || [];
+  $('#moCartellaBtn').hidden = !cartelle.length;
+  const selC = $('#moCartellaSel');
+  const sceltaC = selC.value;
+  selC.innerHTML = cartelle.map((c) => `<option value="${c.n}">${esc(c.nome)}</option>`).join('');
+  if (sceltaC && cartelle.some((c) => String(c.n) === sceltaC)) selC.value = sceltaC;
+  $('#moCartellaSelBox').hidden = cartelle.length < 2;   // una sola cartella: il selettore non serve
+  $('#moDmsBtn').hidden = !mo.info.dms;
+  $('#moDmsBtnTxt').textContent = mo.info.dms ? `Scegli da ${mo.info.dms}` : 'Scegli dal DMS';
+  if (!cartelle.length) $('#moCartellaBox').hidden = true;
+  if (!mo.info.dms) $('#moDmsBox').hidden = true;
   renderModuliRecenti();
 }
 
@@ -52,12 +69,11 @@ function renderModuliRecenti() {
   const righe = mo.info ? mo.info.recenti : [];
   $('#moRecentiEmpty').hidden = righe.length > 0;
   const stato = { bozza: ['b-warn', 'Bozza'], confermato: ['b-ok', 'Confermato'] };
-  const origine = { caricamento: 'File caricato', posta: 'Allegato della posta' };
   $('#moRecenti').innerHTML = righe.map((r) => {
     const [c, l] = stato[r.stato] || ['b-mute', r.stato];
     return `<tr>
       <td>${esc(fmtFull(r.creato))}</td><td>${esc(r.modulo_nome)}</td><td>${esc(r.nome_file || '')}</td>
-      <td>${esc(origine[r.origine] || r.origine || '')}</td><td>${esc(r.utente || '')}</td>
+      <td>${esc(MO_ORIGINI[r.origine] || r.origine || '')}</td><td>${esc(r.utente || '')}</td>
       <td>${r.stato === 'bozza' && r.mancanti ? (r.mancanti === 1 ? '1 campo' : `${fmtNum(r.mancanti)} campi`) : '—'}</td>
       <td><span class="badge ${c}">${esc(l)}</span></td>
       <td><button class="btn btn-ghost btn-sm" type="button" data-mo-apri="${esc(r.id)}">Apri</button></td></tr>`;
@@ -92,12 +108,30 @@ $('#moCarica').addEventListener('click', async () => {
   }
 });
 
+// un solo riquadro di scelta aperto alla volta (posta, cartella, DMS): ridurre la pagina a quello che serve
+function moApriScelta(id) {
+  $$('#moHome .mo-scelta').forEach((el) => { el.hidden = el.id !== id; });
+}
+
+// compila il modulo scelto da un documento indicato per riferimento (posta, cartella, DMS) e lo apre
+async function moCompilaDa(btn, url, rif) {
+  if (!$('#moModulo').value) { toast('Nessun modulo disponibile.', 'info'); return; }
+  setLoading(btn, true);
+  try {
+    apriModulo(await api(url, { method: 'POST', body: { modulo: $('#moModulo').value, ai: $('#moAi').checked, ...rif } }));
+  } catch (err) {
+    toast(`Lettura non riuscita: ${err.message}`, 'err', 8000);
+  } finally {
+    setLoading(btn, false);
+  }
+}
+
 $('#moPostaBtn').addEventListener('click', async () => {
   const btn = $('#moPostaBtn');
   setLoading(btn, true);
   try {
     const { allegati } = await api('/api/moduli/posta');
-    $('#moPostaBox').hidden = false;
+    moApriScelta('moPostaBox');
     $('#moPostaEmpty').hidden = allegati.length > 0;
     $('#moPosta').innerHTML = allegati.map((a) => `<tr><td>${esc(a.nome)}</td><td class="muted small mono">${esc(a.email)}</td>
       <td>${esc(fmtSize(a.byte))}</td><td><button class="btn btn-ghost btn-sm" type="button" data-mo-rif="${esc(a.rif)}">Compila</button></td></tr>`).join('');
@@ -108,17 +142,107 @@ $('#moPostaBtn').addEventListener('click', async () => {
   }
 });
 
-$('#moPosta').addEventListener('click', async (e) => {
+$('#moPosta').addEventListener('click', (e) => {
   const b = e.target.closest('[data-mo-rif]');
-  if (!b) return;
-  setLoading(b, true);
+  if (b) moCompilaDa(b, '/api/moduli/da-posta', { rif: b.dataset.moRif });
+});
+
+// ------------------------------------------------------------------ origine «cartella» (MODULI_CARTELLE)
+
+async function loadCartella() {
+  const n = $('#moCartellaSel').value || '0';
+  const cerca = $('#moCartellaCerca').value.trim();
   try {
-    apriModulo(await api('/api/moduli/da-posta', { method: 'POST', body: { modulo: $('#moModulo').value, rif: b.dataset.moRif, ai: $('#moAi').checked } }));
-  } catch (err) {
-    toast(`Lettura non riuscita: ${err.message}`, 'err', 8000);
-  } finally {
-    setLoading(b, false);
+    const d = await api(`/api/moduli/cartella?${new URLSearchParams({ n, cerca })}`);
+    $('#moCartellaEmpty').hidden = d.file.length > 0;
+    $('#moCartellaEmpty').textContent = cerca ? 'Nessun documento con questo nome.' : 'Nessun documento leggibile in questa cartella.';
+    // più recenti prima: le scansioni appena arrivate sono in cima; oltre il limite si cerca per nome
+    $('#moCartellaInfo').textContent = `${d.nome}: ${d.file.length === 1 ? '1 documento' : `${fmtNum(d.file.length)} documenti`}, i più recenti prima.`
+      + (d.troncato ? ' Ce ne sono altri: cerca per nome per trovarli.' : '');
+    $('#moCartella').innerHTML = d.file.map((f) => {
+      const i = f.rel.lastIndexOf('/');
+      const nome = i >= 0 ? `<span class="muted">${esc(f.rel.slice(0, i + 1))}</span>${esc(f.rel.slice(i + 1))}` : esc(f.rel);
+      return `<tr><td class="mo-rel">${nome}</td><td>${esc(fmtFull(f.modificato))}</td><td>${esc(fmtSize(f.byte))}</td>
+        <td><button class="btn btn-ghost btn-sm" type="button" data-mo-rel="${esc(f.rel)}">Compila</button></td></tr>`;
+    }).join('');
+  } catch (e) {
+    $('#moCartella').innerHTML = '';
+    $('#moCartellaEmpty').hidden = false;
+    $('#moCartellaEmpty').textContent = e.message;
+    $('#moCartellaInfo').textContent = '';
   }
+}
+
+$('#moCartellaBtn').addEventListener('click', async () => {
+  const btn = $('#moCartellaBtn');
+  moApriScelta('moCartellaBox');
+  setLoading(btn, true);
+  await loadCartella();
+  setLoading(btn, false);
+});
+$('#moCartellaSel').addEventListener('change', loadCartella);
+let moCercaTimer = null;   // la ricerca parte quando si smette di scrivere: niente giro della cartella a ogni tasto
+$('#moCartellaCerca').addEventListener('input', () => {
+  clearTimeout(moCercaTimer);
+  moCercaTimer = setTimeout(loadCartella, 350);
+});
+$('#moCartella').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-mo-rel]');
+  if (b) moCompilaDa(b, '/api/moduli/da-cartella', { n: Number($('#moCartellaSel').value || 0), rel: b.dataset.moRel });
+});
+
+// ------------------------------------------------------------------ origine «DMS» (SkyTower o SeedDMS, sola lettura)
+
+async function loadDms() {
+  const cartella = mo.dmsPercorso[mo.dmsPercorso.length - 1];
+  $('#moDmsBriciole').innerHTML = mo.dmsPercorso.map((c, i) => {
+    const ultima = i === mo.dmsPercorso.length - 1;
+    return `${i ? '<span class="sep">/</span>' : ''}<button type="button" data-mo-livello="${i}"${ultima ? ' aria-current="location"' : ''}>${esc(c.nome)}</button>`;
+  }).join('');
+  try {
+    const { voci } = await api(`/api/moduli/dms?cartella=${encodeURIComponent(cartella.id)}`);
+    $('#moDmsEmpty').hidden = voci.length > 0;
+    $('#moDmsEmpty').textContent = 'Cartella vuota.';
+    // prima le cartelle, poi i documenti (come in un esplora risorse)
+    voci.sort((a, b) => (a.tipo === b.tipo ? 0 : a.tipo === 'folder' ? -1 : 1));
+    $('#moDms').innerHTML = voci.map((v) => {
+      const cart = v.tipo === 'folder';
+      const azione = cart
+        ? `<button class="btn btn-ghost btn-sm" type="button" data-mo-dms-cartella="${v.id}" data-nome="${esc(v.nome)}">Apri</button>`
+        : `<button class="btn btn-ghost btn-sm" type="button" data-mo-dms-doc="${v.id}">Compila</button>`;
+      return `<tr><td><span class="mo-dms-nome">${icon(cart ? 'folder' : 'file')}${esc(v.nome)}</span></td>
+        <td class="muted small">${esc(v.descrizione || '')}</td><td>${azione}</td></tr>`;
+    }).join('');
+  } catch (e) {
+    $('#moDms').innerHTML = '';
+    $('#moDmsEmpty').hidden = false;
+    $('#moDmsEmpty').textContent = e.message;   // DMS spento, credenziali sbagliate, cartella non visibile
+  }
+}
+
+$('#moDmsBtn').addEventListener('click', async () => {
+  const btn = $('#moDmsBtn');
+  moApriScelta('moDmsBox');
+  if (!mo.dmsPercorso.length) mo.dmsPercorso = [{ id: 1, nome: mo.info.dms }];   // radice = 1
+  setLoading(btn, true);
+  await loadDms();
+  setLoading(btn, false);
+});
+$('#moDmsBriciole').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-mo-livello]');
+  if (!b || b.hasAttribute('aria-current')) return;
+  mo.dmsPercorso = mo.dmsPercorso.slice(0, Number(b.dataset.moLivello) + 1);
+  loadDms();
+});
+$('#moDms').addEventListener('click', (e) => {
+  const c = e.target.closest('[data-mo-dms-cartella]');
+  if (c) {
+    mo.dmsPercorso.push({ id: Number(c.dataset.moDmsCartella), nome: c.dataset.nome });
+    loadDms();
+    return;
+  }
+  const d = e.target.closest('[data-mo-dms-doc]');
+  if (d) moCompilaDa(d, '/api/moduli/da-dms', { doc: Number(d.dataset.moDmsDoc) });
 });
 
 // ------------------------------------------------------------------ modulo compilato aperto

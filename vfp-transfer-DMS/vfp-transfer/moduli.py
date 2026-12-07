@@ -24,7 +24,10 @@ in un documento; se diverso (es. un IBAN cambiato: tipico delle truffe) resta il
 alla conferma richiede una scelta esplicita (aggiorna_anagrafica), con lo storico delle modifiche.
 
 Origini dei documenti (SORGENTI): caricamento dalla pagina, allegati della posta, cartella, DMS; CPM e Alyante
-sono previsti ma da collegare (servono le loro API).
+sono previsti ma da collegare (servono le loro API). Cartella = una delle cartelle di MODULI_CARTELLE (nel .env,
+separate da ';', es. le scansioni dei DDT su una cartella di rete o l'output di estrai_dms.py): la pagina vede solo
+il nome e il percorso relativo, mai il percorso sul disco. DMS = DMS_TIPO (SkyTower della suite o SeedDMS con
+DMS_URL/USER/PASSWORD), sola lettura: si sfogliano le cartelle e si legge l'ultima versione del documento.
 
 Prova da riga di comando:
   python moduli.py --modulo esempio_ddt --file documento.pdf [--ai] [--salva]
@@ -559,8 +562,18 @@ def compila(s, modulo, path, usa_ai=False, chiedi=None, anagrafica=None):
 
 # --------------------------------------------------------------------------- origini dei documenti
 
-def file_in_cartella(root, max_file=500, profondita=6):
-    """File gestiti sotto root (cartella di rete, export, estrazione DMS)."""
+PROFONDITA_CARTELLA = 6   # sottocartelle esplorate sotto una cartella d'origine (le scansioni stanno in alto)
+SCANSIONE_MAX = 5000      # file guardati al massimo in una cartella d'origine: una cartella di rete enorme non blocca
+
+
+def _collegamento(p):
+    """True per symlink e junction di Windows (os.path.isjunction c'e' da Python 3.12)."""
+    return os.path.islink(p) or getattr(os.path, "isjunction", lambda _: False)(p)
+
+
+def file_in_cartella(root, max_file=500, profondita=PROFONDITA_CARTELLA):
+    """File gestiti sotto root (cartella di rete, export, estrazione DMS), in ordine di percorso.
+    Esclusi i file temporanei di Office (~$) e quelli o le cartelle nascosti (.)."""
     root = Path(root).resolve()
     if not root.is_dir():
         raise ModuloError(f"cartella non trovata: {root}")
@@ -569,14 +582,80 @@ def file_in_cartella(root, max_file=500, profondita=6):
         d = Path(dirpath)
         if len(d.relative_to(root).parts) >= profondita:
             dirnames[:] = []
-        dirnames[:] = sorted(n for n in dirnames if not n.startswith("."))
+        # niente cartelle nascoste ne' collegamenti (symlink, junction di Windows: os.walk le seguirebbe) che possono
+        # portare fuori dalla cartella d'origine; file_da_cartella rifiuta comunque quello che risolto ne esce
+        dirnames[:] = sorted(n for n in dirnames if not n.startswith(".") and not _collegamento(d / n))
         for n in sorted(filenames):
             p = d / n
             if p.suffix.lower() in ESTENSIONI and not n.startswith(("~$", ".")):
-                out.append({"file": str(p), "rel": p.relative_to(root).as_posix(), "byte": p.stat().st_size})
+                try:
+                    st = p.stat()
+                except OSError:  # cancellato mentre si guardava la cartella (cartelle di rete condivise)
+                    continue
+                out.append({"file": str(p), "rel": p.relative_to(root).as_posix(), "byte": st.st_size,
+                            "modificato": datetime.fromtimestamp(st.st_mtime).isoformat(timespec="seconds")})
                 if len(out) >= max_file:
                     return out
     return out
+
+
+def cartelle_documenti(s):
+    """Cartelle da cui la pagina Moduli puo' prendere un documento: [(nome, Path)] da MODULI_CARTELLE.
+    Formato: voci separate da ';', ognuna 'percorso' oppure 'Nome da mostrare=percorso' (percorsi relativi = dentro
+    la cartella del programma). Le decide chi installa nel .env (SOLO_SVILUPPATORI): la pagina non puo' cambiarle."""
+    out = []
+    for voce in (s.get("MODULI_CARTELLE") or "").split(";"):
+        voce = voce.strip()
+        if not voce:
+            continue
+        nome, sep, percorso = voce.partition("=")
+        if not sep or any(c in nome for c in "\\/:"):  # nessun nome davanti: il "=" fa parte del percorso
+            nome, percorso = "", voce
+        p = env_config.resolve_path(percorso.strip())
+        out.append((nome.strip() or p.name or str(p), p))
+    return out
+
+
+def _cartella_documenti(s, n):
+    """(nome, Path) della cartella numero n di MODULI_CARTELLE; il numero arriva dalla pagina."""
+    cartelle = cartelle_documenti(s)
+    try:
+        n = int(n)
+        if n < 0:
+            raise IndexError
+        return cartelle[n]
+    except (TypeError, ValueError, IndexError):
+        raise ModuloError("cartella dei documenti non configurata") from None
+
+
+def documenti_cartella(s, n, cerca="", max_file=300):
+    """File di una cartella di MODULI_CARTELLE per la pagina: piu' recenti prima, filtrati per nome o sottocartella.
+    {"nome", "file": [{"rel", "byte", "modificato"}], "troncato"}: troncato = ce ne sono altri (cercare per nome)."""
+    nome, root = _cartella_documenti(s, n)
+    tutti = file_in_cartella(root, max_file=SCANSIONE_MAX)
+    cerca = (cerca or "").strip().lower()
+    scelti = [f for f in tutti if cerca in f["rel"].lower()] if cerca else tutti
+    scelti.sort(key=lambda f: f["modificato"], reverse=True)
+    return {"nome": nome, "troncato": len(scelti) > max_file or len(tutti) >= SCANSIONE_MAX,
+            "file": [{k: f[k] for k in ("rel", "byte", "modificato")} for f in scelti[:max_file]]}
+
+
+def file_da_cartella(s, n, rel):
+    """(nome della cartella, Path, rel) del file scelto dalla pagina in una cartella di MODULI_CARTELLE.
+    rel arriva dal browser: rifiutati percorsi assoluti, unita' disco, '..', file nascosti o temporanei, e dopo aver
+    risolto i collegamenti (junction, symlink) il file deve stare ancora dentro la cartella. Stessi filtri dell'elenco,
+    cosi' si legge solo quello che la pagina poteva mostrare."""
+    nome, root = _cartella_documenti(s, n)
+    rel = str(rel or "").replace("\\", "/")
+    parti = [x for x in rel.split("/") if x]
+    if (not parti or rel.startswith("/") or ":" in rel or len(parti) > PROFONDITA_CARTELLA + 1
+            or any(x in (".", "..") or x.startswith((".", "~$")) for x in parti)):
+        raise ModuloError("file non valido")
+    base = root.resolve()
+    p = base.joinpath(*parti).resolve()
+    if not p.is_relative_to(base) or not p.is_file() or p.suffix.lower() not in ESTENSIONI:
+        raise ModuloError("file non trovato nella cartella (forse spostato o cancellato)")
+    return nome, p, "/".join(parti)
 
 
 def allegati_posta(s, max_file=500):
@@ -595,25 +674,42 @@ def allegati_posta(s, max_file=500):
     return out
 
 
-def _dms(s, utente=None):
+def dms_attivo(s):
+    """Nome del DMS di origine se e' configurato ("SkyTower", "SeedDMS"), altrimenti "": la pagina Moduli propone
+    l'origine DMS solo se c'e'. SkyTower non ha credenziali qui (token di servizio della suite)."""
+    if (s.get("DMS_TIPO") or "seeddms") == "skytower":
+        return "SkyTower"
+    return "SeedDMS" if s.get("DMS_URL") and s.get("DMS_USER") and s.get("DMS_PASSWORD") else ""
+
+
+def _dms(s, utente=None, email=None):
+    """(modulo estrai_dms, connessione da chiudere, sorgente) del DMS di origine, sempre in sola lettura.
+    utente/email = chi usa la pagina: SkyTower li riceve come X-Suite-Utente/X-Suite-Email e applica i permessi di
+    quella persona (se non e' un utente di SkyTower, quelli del suo utente tecnico CDE_SUITE_USER_EMAIL; vedi skytower
+    modules/suite.py); SeedDMS entra con l'utente tecnico di DMS_USER (meglio di sola lettura)."""
     import estrai_dms
     if (s.get("DMS_TIPO") or "seeddms") == "skytower":
         # SkyTower, il CDE della suite: nessuna credenziale, token di servizio di shared/suite
-        sorgente = estrai_dms.SorgenteSkyTower(utente=utente)
+        sorgente = estrai_dms.SorgenteSkyTower(utente=utente, email=email)
         return estrai_dms, sorgente, sorgente
     if not (s.get("DMS_URL") and s.get("DMS_USER") and s.get("DMS_PASSWORD")):
         raise ModuloError("DMS non configurato: indirizzo, utente e password nelle Impostazioni")
     http = estrai_dms.LetturaSicura(s["DMS_URL"])
     sorgente = estrai_dms.SorgenteSeedDms(http)
-    sorgente.login(s["DMS_USER"], s["DMS_PASSWORD"])
+    try:
+        sorgente.login(s["DMS_USER"], s["DMS_PASSWORD"])
+    except Exception:  # login rifiutato o DMS spento: la connessione aperta non deve restare appesa
+        http.close()
+        raise
     return estrai_dms, http, sorgente
 
 
-def dms_figli(s, folder_id=1):
-    """Contenuto di una cartella del DMS: [{"tipo", "id", "nome"}]."""
-    estrai_dms, http, sorgente = _dms(s)
+def dms_figli(s, folder_id=1, utente=None, email=None):
+    """Contenuto di una cartella del DMS: [{"tipo" folder|document, "id", "nome", "descrizione"}].
+    La radice e' 1 (SeedDMS: cartella principale; SkyTower: l'elenco delle commesse con codice)."""
+    estrai_dms, http, sorgente = _dms(s, utente, email)
     try:
-        return [{"tipo": t, "id": i, "nome": n} for t, i, n, _ in sorgente.figli(folder_id)]
+        return [{"tipo": t, "id": i, "nome": n, "descrizione": c} for t, i, n, c in sorgente.figli(folder_id)]
     except (estrai_dms.DmsErrore, estrai_dms.DmsSovraccarico) as e:
         raise ModuloError(f"DMS: {e}")
     finally:
@@ -621,14 +717,20 @@ def dms_figli(s, folder_id=1):
         http.close()
 
 
-def dms_scarica(s, doc_id, dest):
-    """Ultima versione di un documento del DMS in dest (stessi controlli di integrita' dell'estrazione)."""
-    estrai_dms, http, sorgente = _dms(s)
+def dms_scarica(s, doc_id, dest, utente=None, email=None):
+    """Ultima versione di un documento del DMS in dest (stessi controlli di integrita' dell'estrazione).
+    Formato e dimensione si controllano sui dati del DMS PRIMA di scaricare: un file da 2 GB o un .dwg non arriva
+    nemmeno sul disco. Restituisce il Path del file scaricato."""
+    estrai_dms, http, sorgente = _dms(s, utente, email)
     try:
         versioni = sorgente.versioni(doc_id)
         if not versioni:
             raise ModuloError("documento senza versioni nel DMS")
         v = versioni[-1]
+        if Path(v["nome_file"] or "").suffix.lower() not in ESTENSIONI:
+            raise ModuloError(f"{v['nome_file']}: formato non gestito (ammessi {', '.join(sorted(ESTENSIONI))})")
+        if (v.get("byte") or 0) > MAX_MB * 1024 * 1024:
+            raise ModuloError(f"{v['nome_file']}: piu' di {MAX_MB} MB")
         voce = estrai_dms.Voce((), int(doc_id), v["nome_file"], "", v["versione"], v["commento"], v["nome_file"],
                                v["byte"], v["data"])
         rel, _, _ = estrai_dms.Estrazione(sorgente, dest).scarica(voce)

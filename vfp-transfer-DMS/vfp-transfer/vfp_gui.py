@@ -904,6 +904,8 @@ def api_modelli_controlla(sess):
 # della posta automatica compila una maschera moduli/<id>.json, prima sul PC e poi con Claude solo se MODULI_AI lo
 # permette; l'utente rivede, salva la bozza o conferma (PDF del modulo + anagrafica del fornitore). Le maschere vere
 # si aggiungono come file JSON in MODULI_DIR e la pagina le elenca da sola: finche' non arrivano restano gli esempi.
+# Dal 07/12/2026 anche le origini «cartella» (MODULI_CARTELLE: numero della cartella + percorso relativo, mai un
+# percorso del disco) e «DMS» (DMS_TIPO, sola lettura, con l'identita' di chi usa la pagina per SkyTower).
 
 def _moduli_ctx():
     s = env_config.load_settings()
@@ -927,7 +929,10 @@ def api_moduli():
     s, arch = _moduli_ctx()
     return {"moduli": [_modulo_pubblico(m) for m in moduli.elenco_moduli(s).values()],
             "sorgenti": moduli.SORGENTI, "ai": moduli.modalita_ai(s), "ai_chiave": bool(s.get("ANTHROPIC_API_KEY")),
-            "recenti": arch.elenco(100), "estensioni": sorted(moduli.ESTENSIONI), "max_mb": moduli.MAX_MB}
+            "recenti": arch.elenco(100), "estensioni": sorted(moduli.ESTENSIONI), "max_mb": moduli.MAX_MB,
+            # origini facoltative: la pagina mostra i pulsanti solo se configurate (cartelle: solo nome e numero)
+            "cartelle": [{"n": i, "nome": nome} for i, (nome, _) in enumerate(moduli.cartelle_documenti(s))],
+            "dms": moduli.dms_attivo(s)}
 
 
 def api_moduli_record(query):
@@ -969,6 +974,60 @@ def api_moduli_da_posta(body, sess):
         raise ValueError("allegato della posta non trovato (forse spostato o cancellato)")
     return _moduli_compila(s, arch, str(body.get("modulo") or ""), Path(voce["file"]),
                            {"tipo": "posta", "email": voce["email"]}, bool(body.get("ai")), sess)
+
+
+def api_moduli_cartella(query):
+    """GET /api/moduli/cartella?n=<numero>&cerca=<testo>: file di una cartella di MODULI_CARTELLE, piu' recenti
+    prima, con il solo percorso relativo (rel) che la pagina rimanda indietro per compilare."""
+    s, _ = _moduli_ctx()
+    return moduli.documenti_cartella(s, _q(query, "n") or "0", _q(query, "cerca"))
+
+
+def api_moduli_da_cartella(body, sess):
+    """POST /api/moduli/da-cartella {modulo, n, rel, ai}: compila dal file scelto. Il file resta dov'e' (sola
+    lettura): il record ne tiene una copia con lo SHA-256, come per gli altri documenti."""
+    s, arch = _moduli_ctx()
+    nome, path, rel = moduli.file_da_cartella(s, body.get("n"), body.get("rel"))
+    return _moduli_compila(s, arch, str(body.get("modulo") or ""), path,
+                           {"tipo": "cartella", "cartella": nome, "rif": rel}, bool(body.get("ai")), sess)
+
+
+def _id_dms(valore, cosa):
+    """Gli id del DMS sono interi (SeedDMS e id stabili di SkyTower): altro dalla pagina = errore leggibile."""
+    valore = str(valore if valore is not None else "").strip()
+    if not re.fullmatch(r"[1-9]\d{0,9}", valore):
+        raise ValueError(f"{cosa} del DMS non valido")
+    return int(valore)
+
+
+def _email_di(sess):
+    """Email del profilo di chi usa la pagina (per chi entra dal Portale la decide il Portale), o None: SkyTower la
+    cerca prima dello username per trovare la stessa persona fra i suoi utenti."""
+    return (auth.get_user(sess["user"]) or {}).get("email") or None
+
+
+def api_moduli_dms(query, sess):
+    """GET /api/moduli/dms?cartella=<id>: cartelle e documenti di una cartella del DMS (radice = 1)."""
+    s, _ = _moduli_ctx()
+    return {"dms": moduli.dms_attivo(s),
+            "voci": moduli.dms_figli(s, _id_dms(_q(query, "cartella") or "1", "cartella"), utente=sess["user"],
+                                     email=_email_di(sess))}
+
+
+def api_moduli_da_dms(body, sess):
+    """POST /api/moduli/da-dms {modulo, doc, ai}: ultima versione del documento del DMS in una cartella temporanea
+    dell'archivio dei moduli (come i caricamenti), compilazione, temporanea cancellata sempre."""
+    import shutil
+    s, arch = _moduli_ctx()
+    doc = _id_dms(body.get("doc"), "documento")
+    tmp = arch.base / ".caricamenti" / secrets.token_hex(8)
+    try:
+        tmp.mkdir(parents=True)
+        path = moduli.dms_scarica(s, doc, tmp, utente=sess["user"], email=_email_di(sess))
+        return _moduli_compila(s, arch, str(body.get("modulo") or ""), path,
+                               {"tipo": "dms", "dms": moduli.dms_attivo(s), "doc": doc}, bool(body.get("ai")), sess)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
 
 
 def api_moduli_salva(body, sess):
@@ -1256,6 +1315,8 @@ class Handler(BaseHTTPRequestHandler):
             "/api/moduli": ("area:documenti", lambda: api_moduli()),
             "/api/moduli/record": ("area:documenti", lambda: api_moduli_record(q)),
             "/api/moduli/posta": ("area:documenti", lambda: api_moduli_posta()),
+            "/api/moduli/cartella": ("area:documenti", lambda: api_moduli_cartella(q)),
+            "/api/moduli/dms": ("area:documenti", lambda: api_moduli_dms(q, sess)),
             "/api/mezzi": ("area:mezzi", lambda: api_mezzi()),
             "/api/mezzi/pratica": ("area:mezzi", lambda: api_mezzi_pratica(q)),
             "/api/mezzi/fornitore": ("area:mezzi", lambda: api_mezzi_fornitore(q)),
@@ -1429,6 +1490,8 @@ class Handler(BaseHTTPRequestHandler):
             "/api/modelli/compila": ("admin", lambda: api_modelli_compila(body, sess)),
             "/api/modelli/controlla": ("admin", lambda: api_modelli_controlla(sess)),
             "/api/moduli/da-posta": ("area:documenti", lambda: api_moduli_da_posta(body, sess)),
+            "/api/moduli/da-cartella": ("area:documenti", lambda: api_moduli_da_cartella(body, sess)),
+            "/api/moduli/da-dms": ("area:documenti", lambda: api_moduli_da_dms(body, sess)),
             "/api/moduli/salva": ("area:documenti", lambda: api_moduli_salva(body, sess)),
             "/api/mezzi/salva": ("area:mezzi", lambda: api_mezzi_salva(body, sess)),
             "/api/mezzi/contratto/anteprima": ("area:mezzi", lambda: api_mezzi_anteprima(body)),

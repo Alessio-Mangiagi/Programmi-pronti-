@@ -934,14 +934,45 @@
         <div class="actions">
           <button class="btn btn-primary" id="moCarica" type="button"><svg class="ic"><use href="#i-file"/></svg>Leggi e compila</button>
           <button class="btn btn-secondary" id="moPostaBtn" type="button"><svg class="ic"><use href="#i-mail"/></svg>Scegli un allegato della posta</button>
+          <!-- origini facoltative (07/12/2026): visibili solo se MODULI_CARTELLE o il DMS di origine sono configurati -->
+          <button class="btn btn-secondary" id="moCartellaBtn" type="button" hidden><svg class="ic"><use href="#i-folder"/></svg>Scegli da una cartella</button>
+          <button class="btn btn-secondary" id="moDmsBtn" type="button" hidden><svg class="ic"><use href="#i-folder"/></svg><span id="moDmsBtnTxt">Scegli dal DMS</span></button>
         </div>
-        <div id="moPostaBox" hidden>
+        <!-- un solo riquadro di scelta aperto alla volta (moApriScelta in moduli.js) -->
+        <div id="moPostaBox" class="mo-scelta" hidden>
           <div class="table-wrap table-scroll">
             <table class="data">
               <thead><tr><th>Allegato</th><th>Email</th><th>Dimensione</th><th></th></tr></thead>
               <tbody id="moPosta"></tbody>
             </table>
             <div class="empty small" id="moPostaEmpty" hidden>Nessun allegato salvato dalla posta automatica.</div>
+          </div>
+        </div>
+        <div id="moCartellaBox" class="mo-scelta" hidden>
+          <div class="mo-scelta-bar">
+            <div class="field" id="moCartellaSelBox">
+              <label for="moCartellaSel">Cartella</label>
+              <select id="moCartellaSel"></select>
+            </div>
+            <label class="search"><svg class="ic"><use href="#i-search"/></svg><input type="search" id="moCartellaCerca" placeholder="Cerca per nome del file o sottocartella"></label>
+          </div>
+          <p class="hint" id="moCartellaInfo"></p>
+          <div class="table-wrap table-scroll">
+            <table class="data">
+              <thead><tr><th>File</th><th>Modificato</th><th>Dimensione</th><th></th></tr></thead>
+              <tbody id="moCartella"></tbody>
+            </table>
+            <div class="empty small" id="moCartellaEmpty" hidden>Nessun documento leggibile in questa cartella.</div>
+          </div>
+        </div>
+        <div id="moDmsBox" class="mo-scelta" hidden>
+          <nav class="mo-briciole" id="moDmsBriciole" aria-label="Percorso nel DMS"></nav>
+          <div class="table-wrap table-scroll">
+            <table class="data">
+              <thead><tr><th>Nome</th><th>Descrizione</th><th></th></tr></thead>
+              <tbody id="moDms"></tbody>
+            </table>
+            <div class="empty small" id="moDmsEmpty" hidden>Cartella vuota.</div>
           </div>
         </div>
       </article>

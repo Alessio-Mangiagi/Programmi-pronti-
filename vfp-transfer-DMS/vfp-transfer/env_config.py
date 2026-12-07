@@ -95,6 +95,9 @@ DEFAULTS = {
     "MODULI_AI": "conferma",
     "MODULI_DIR": "moduli",
     "MODULI_ARCHIVIO": "moduli_compilati",
+    # cartelle da cui la pagina Moduli prende i documenti (origine «cartella»), separate da ';', ognuna "percorso" o
+    # "Nome=percorso" (es. Scansioni DDT=\\server\scansioni\ddt); vuoto = origine non proposta. Solo dal .env
+    "MODULI_CARTELLE": "",
     # ---- modelli Word protetti (es. trasporti): cartella condivisa in sola lettura -> copie interne compilate
     "MODELLI_SORGENTE": "",
     "MODELLI_LAVORO": "modelli_compilati",
@@ -160,7 +163,8 @@ SECRET_BINDINGS = {
     **{f"{g}_PASSWORD": tuple(f"{g}_{k}" for k in ("SERVER", "DATABASE", "USER", "AUTH", "DRIVER")) for g in ("CPM", "ALYANTE")},
 }
 # impostazioni che si cambiano solo scrivendo nel .env (sviluppatori): l'interfaccia non le mostra e le rifiuta
-SOLO_SVILUPPATORI = {"MODELLI_SORGENTE", "MODELLI_LAVORO", "CONFRONTO_DIR", "CONFRONTO_PYTHON"}
+# (MODULI_CARTELLE: chi la cambiasse dall'interfaccia potrebbe far leggere agli utenti dei Moduli una cartella qualsiasi)
+SOLO_SVILUPPATORI = {"MODELLI_SORGENTE", "MODELLI_LAVORO", "CONFRONTO_DIR", "CONFRONTO_PYTHON", "MODULI_CARTELLE"}
 # credenziali e identificativi delle API: stanno nella cassaforte cifrata, mai nel .env in chiaro
 VAULT_KEYS = SECRET_KEYS | {"VFP_CLIENT_ID", "GRAPH_TENANT_ID", "GRAPH_CLIENT_ID", "IMAP_USER", "PEC_USER", "SMTP_USER",
                             "DMS_USER", "SQL_USER", "CPM_USER", "ALYANTE_USER"}

@@ -258,6 +258,19 @@ class OriginiTest(Base):
             (self.dir / n).write_bytes(b"x")
         self.assertEqual([f["rel"] for f in moduli.file_in_cartella(self.dir / "a")], ["uno.pdf", "b/due.docx"])
 
+    def test_cartelle_documenti_da_impostazioni(self):
+        """MODULI_CARTELLE: 'Nome=percorso' o solo il percorso (anche con ':' e '\\' di Windows), voci vuote ignorate,
+        percorsi relativi dentro la cartella del programma."""
+        s = {"MODULI_CARTELLE": rf"Scansioni DDT={self.dir}\scan; ;C:\estrazione=1\file;relativa"}
+        c = moduli.cartelle_documenti(s)
+        self.assertEqual([n for n, _ in c], ["Scansioni DDT", "file", "relativa"])
+        self.assertEqual(c[0][1], self.dir / "scan")
+        self.assertEqual(c[1][1], Path(r"C:\estrazione=1\file"))   # il '=' fa parte del percorso
+        self.assertEqual(c[2][1], moduli.env_config.BASE_DIR / "relativa")
+        self.assertEqual(moduli.cartelle_documenti({}), [])
+        with self.assertRaisesRegex(moduli.ModuloError, "non configurata"):
+            moduli.file_da_cartella(s, 7, "x.pdf")
+
     def test_cpm_e_alyante_previsti(self):
         self.assertEqual(moduli.SORGENTI["cpm"]["stato"], "da_collegare")
         self.assertEqual(moduli.SORGENTI["alyante"]["stato"], "da_collegare")

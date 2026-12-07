@@ -458,9 +458,11 @@ nomi con caratteri speciali, un file da 12 MB); scrive nel DMS e per questo funz
 
 Da un documento che non è una lettera (DDT, verbale, certificato, fattura...) il programma compila una maschera, la
 fa rivedere all'utente e salva il **PDF del modulo compilato**. Pagina **Moduli** (area Documenti, guida cap. 10):
-documento caricato dal browser o allegato della posta automatica, bozza, conferma con il PDF. Rotte
-`/api/moduli`, `/api/moduli/record`, `/api/moduli/posta`, `/api/moduli/carica` (corpo = il file), `/api/moduli/da-posta`
-(allegato per riferimento, mai per percorso), `/api/moduli/salva`, `/api/moduli/file` (ruolo `area:documenti`).
+documento caricato dal browser, allegato della posta automatica, file di una cartella configurata o documento del
+DMS di origine, bozza, conferma con il PDF. Rotte `/api/moduli`, `/api/moduli/record`, `/api/moduli/posta`,
+`/api/moduli/carica` (corpo = il file), `/api/moduli/da-posta` (allegato per riferimento, mai per percorso),
+`/api/moduli/cartella` + `/api/moduli/da-cartella` (numero della cartella + percorso relativo), `/api/moduli/dms` +
+`/api/moduli/da-dms` (id del DMS), `/api/moduli/salva`, `/api/moduli/file` (tutte con ruolo `area:documenti`).
 Le maschere vere si aggiungono come file `moduli/<id>.json`: la pagina le elenca da sola. Prova anche da riga di
 comando:
 ```
@@ -479,6 +481,15 @@ python moduli.py --modulo esempio_ddt --file D:\documenti\ddt.pdf --ai     (comp
 - **Origini dei documenti**: file caricato, allegati della posta, una cartella (anche un'estrazione dal DMS), il DMS
   direttamente via API (`DMS_URL`, `DMS_USER`, `DMS_PASSWORD`, in sola lettura). CPM e Alyante sono previsti: per
   collegarli servono la documentazione e le credenziali delle loro API.
+  - **Cartelle**: `MODULI_CARTELLE` nel `.env` (solo lì, non dalle Impostazioni), voci separate da `;`, ognuna
+    `percorso` oppure `Nome da mostrare=percorso`, per esempio
+    `MODULI_CARTELLE=Scansioni DDT=\\server\scansioni\ddt;Estrazione DMS=C:\estrazione\file`. La pagina mostra il
+    nome e i file dentro (fino a 6 sottocartelle, i più recenti prima, con la ricerca per nome), mai il percorso sul
+    disco; scarta file nascosti, temporanei di Office, formati non gestiti e collegamenti che portano fuori. I file
+    non vengono mai modificati: il modulo ne tiene una copia con lo SHA-256.
+  - **DMS**: con `DMS_TIPO=skytower` si sfogliano le commesse di SkyTower con i permessi di chi usa la pagina; con
+    SeedDMS le cartelle dalla radice (id 1) con l'utente tecnico di `DMS_USER`. Si legge l'ultima versione;
+    formato e dimensione si controllano prima di scaricare. Senza DMS configurato il pulsante non c'è.
 
 **Dati del fornitore.** I campi con ambito `fornitore` (ragione sociale, IBAN del conto dedicato, persone delegate...)
 valgono solo per quel fornitore, riconosciuto dalla partita IVA: alla prima conferma vanno nella sua **anagrafica**
