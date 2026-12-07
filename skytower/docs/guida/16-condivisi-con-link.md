@@ -103,3 +103,23 @@ In breve (procedura completa in `skytower/infra/link-pubblico/README.md`):
 3. Riavviare SkyTower. Da quel momento «Copia link» dà l'indirizzo pubblico e l'avviso «solo in ufficio» sparisce.
 
 I clienti e i fornitori **non vanno inseriti a sistema**: niente account, niente invito, basta il link.
+
+## 16.6 Ricevere file da clienti e fornitori
+
+Il contrario: un link con cui clienti e fornitori ti **mandano** documenti (POS, DURC, computi, tavole) senza account.
+
+1. Nella scheda **Condivisi con link** scegli **Ricevere file**, poi **Nuova richiesta di file**.
+2. Scrivi un nome (es. *Documenti di sicurezza dell'impresa Rossi*), se vuoi delle istruzioni (*Mandate POS e DURC in
+   PDF*), scegli la **cartella** dove finiranno i file accettati e la scadenza. **Crea il link** e mandalo.
+3. Chi apre il link scrive nome e azienda, trascina i file e preme **Manda**. Vanno PDF, documenti Office, disegni,
+   modelli, immagini e archivi ZIP, fino a 100 MB a file. I programmi e le pagine web vengono rifiutati, e ogni file
+   passa dall'antivirus: se è infetto non arriva.
+4. Ti arriva un avviso. Nella richiesta trovi i file **Da vedere**, con chi li ha mandati, l'email e la nota. Puoi
+   **Scaricarli** per guardarli, poi:
+   - **Accetta**: scegli titolo, cartella e tipo di documento, e il file entra nel CDE come documento **in lavorazione**,
+     con il nome secondo la regola della commessa. Nella descrizione resta chi l'ha mandato;
+   - **Scarta**: non entra nel CDE.
+
+Finché non li accetti, i file ricevuti **non compaiono nelle cartelle**: li vedete solo tu e il Project Admin.
+Anche qui ci sono **Link attivo**, scadenza, **Nuovo link**, l'avviso (acceso di serie) ed **Elimina richiesta**: i
+documenti già accettati restano nel CDE.

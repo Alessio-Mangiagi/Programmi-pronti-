@@ -21,7 +21,9 @@ per dare documenti a clienti e fornitori **senza inserirli a sistema** (niente a
 - `docker-compose.yml` già pronto: `LINK_PUBBLICO` nel `.env`, header IP preimpostato a `cf-connecting-ip`;
 - test: `tests/test_api_shares.py::test_link_da_fuori_ufficio`, e2e `link-condivisi.spec.ts`;
 - in più (migrazione 0049): password facoltativa sul link, avviso a chi condivide quando qualcuno apre o scarica,
-  invio del link per email dal programma (servono le variabili SMTP, `CDE_MAILER=smtp`, perché le email partano davvero).
+  invio del link per email dal programma (servono le variabili SMTP, `CDE_MAILER=smtp`, perché le email partano davvero);
+- in più (migrazione 0050, ADR-61): link per **ricevere** file da clienti e fornitori (`/ricevi/<segreto>`), già
+  previsto nelle regole del tunnel. Da Internet il caricamento è al massimo 100 MB a file (tetto di Cloudflare gratuito).
 
 **Manca (da fare sul server, quando c'è il dominio)**: l'utente **non ha ancora un dominio** su Cloudflare. Finché
 manca, i link funzionano solo nella rete dell'ufficio. Passi rimasti, in ordine:
@@ -81,8 +83,10 @@ cloudflared tunnel route dns skytower-link file.esempio.it
 
 ## Sicurezza
 
-- Da Internet arrivano al server solo tre tipi di richiesta, filtrati da Cloudflare prima del server: la pagina
-  `/condiviso/<segreto>`, i file statici `/assets/…` e l'API del link `/api/public/share/<segreto>…`.
+- Da Internet arrivano al server solo le richieste dei link, filtrate da Cloudflare prima del server: le pagine
+  `/condiviso/<segreto>` (scaricare) e `/ricevi/<segreto>` (mandare file), i file statici `/assets/…` e le API dei
+  link `/api/public/share/<segreto>…` e `/api/public/request/<segreto>…`. I file mandati da fuori passano
+  dall'antivirus all'arrivo e restano in una casella separata finché qualcuno non li accetta nel CDE.
 - Il segreto del link è di 256 bit. In più ci sono il limite di 120 richieste al minuto per IP, la scadenza e lo
   spegnimento del link, e il registro di ogni apertura e download.
 - `CDE_SHARE_CLIENT_IP_HEADER` vale solo sulle rotte del link. Dalla rete interna qualcuno potrebbe scriverci un IP
@@ -96,7 +100,7 @@ solo gli stessi tre percorsi:
 
 ```
 file.esempio.it {
-	@link path_regexp ^/(condiviso/[A-Za-z0-9_-]{43}|assets/[A-Za-z0-9._-]+|api/public/share/[A-Za-z0-9_-]{43}(/zip|/files/[0-9a-f-]{36})?)$
+	@link path_regexp ^/(condiviso/[A-Za-z0-9_-]{43}|ricevi/[A-Za-z0-9_-]{43}|assets/[A-Za-z0-9._-]+|api/public/share/[A-Za-z0-9_-]{43}(/zip|/files/[0-9a-f-]{36}|/unlock)?|api/public/request/[A-Za-z0-9_-]{43}(/files)?)$
 	handle @link {
 		reverse_proxy 127.0.0.1:5195 {
 			header_up X-Forwarded-For {remote_host}

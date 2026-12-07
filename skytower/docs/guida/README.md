@@ -38,7 +38,7 @@ con gli utenti di prova (Com Admin, Com Im, Des Lead, Sub1 User…).
 13. [Appendice per l'amministratore di sistema](13-appendice-amministratore-di-sistema.md)
 14. [Modelli di commessa](14-modelli-di-commessa.md) — salvare una commessa come modello, aprire commesse nuove da lì, il file di sicurezza
 15. [Discussioni e task](15-discussioni-e-task.md) — conversazioni fra persone invitate, task con la bacheca, riepilogo del mattino per chi assegna
-16. [Condivisi con link](16-condivisi-con-link.md) — cartelle di collegamenti con un link per scaricare senza account
+16. [Condivisi con link](16-condivisi-con-link.md) — cartelle di collegamenti con un link per scaricare senza account, e link per ricevere file da clienti e fornitori
 
 ## Come si entra, in breve
 

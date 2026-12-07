@@ -1495,3 +1495,62 @@ disattivato, chi vede e chi cambia, documenti invisibili e aree riservate), rott
 Da fuori ufficio: `test_link_da_fuori_ufficio` (indirizzo pubblico, IP vero dall'header del tunnel, limite per IP).
 Migrazione 0049: `test_link_con_password`, `test_tentativi_di_password_limitati`, `test_avviso_a_chi_condivide`,
 `test_link_mandato_per_email`; e2e «link con password e mandato per email».
+
+## ADR-61 — Ricevere file da clienti e fornitori con un link, senza account
+
+**Contesto.** Il 07/12/2026, dopo le cartelle condivise (ADR-60), l'utente sceglie come passo successivo «Ricevere
+file»: il contrario del link per scaricare. Clienti e fornitori devono poter **mandare** documenti (POS, DURC,
+computi, tavole di officina) senza essere inseriti a sistema.
+
+**Decisione.**
+- **Richiesta di file** (migrazione 0050, `modules/file_requests.py`): `cde.file_requests` appartiene a una
+  commessa e a chi la crea, e indica la **cartella** dove finiranno i file accettati (serve WRITE lì, mai un'area
+  riservata). Ha link (segreto di 256 bit, impronta e cifratura KMS come ADR-60), scadenza, spegnimento, link nuovo,
+  avviso. Visibilità come le cartelle condivise: chi l'ha creata e il Project Admin, che può solo spegnerla o
+  eliminarla.
+- **Pagina pubblica** `/ricevi/<segreto>`: chi carica scrive nome e azienda (obbligatori), email e nota
+  (facoltative), trascina i file. L'API pubblica `/public/request/{token}/files` riceve il file come **corpo della
+  richiesta** (come il caricamento dalla suite: nessuna dipendenza multipart). Il nome del file è ripulito da
+  percorsi e caratteri di controllo.
+- **Controlli all'arrivo, prima di salvare**:
+  - formati ammessi: documenti, disegni, modelli, immagini, archivi (lista `ALLOWED_EXT`; mai eseguibili, script,
+    HTML o SVG);
+  - dimensione fino a `CDE_FILE_REQUEST_MAX_BYTES` (100 MB, anche nel limite del corpo in `main.py`; è il tetto di
+    Cloudflare gratuito);
+  - **antivirus subito**, con lo stesso scanner del worker: un file infetto non viene salvato
+    (`FILE_REQUEST_INFECTED` nel registro);
+  - 60 file all'ora per IP, 500 file per link;
+  - il link agisce con i permessi di chi l'ha creato: se non può più scrivere nella cartella, 410.
+- **Casella «Ricevuti» fuori dal CDE**: i file puliti stanno nell'archivio sotto `inbox/<commessa>/<richiesta>/` e in
+  `cde.file_request_uploads` (chi, email, nota, nome, dimensione, impronta, IP, ora). Nessuno li vede nelle cartelle
+  finché non vengono decisi. Chi gestisce la richiesta li può scaricare per guardarli.
+- **Accetta**: il file diventa un **documento WIP** della cartella scelta (default quella della richiesta), a nome
+  di chi accetta e con il naming della commessa, come i documenti dalla suite: rinomina automatica se attiva,
+  altrimenti il primo progressivo libero. Il tipo informativo viene dal formato (DWG → DR, IFC → M3, Excel → SH,
+  altrimenti RP) o lo si sceglie. Nella descrizione e negli attributi c'è chi l'ha mandato e quando. Il file nuovo
+  ripassa dalla verifica di sempre (impronta e antivirus del worker). **Scarta**: resta nell'elenco come scartato.
+- **Avviso** `FILE_REQUEST_RECEIVED` a chi ha creato la richiesta (uno finché non lo legge), sezione «Link
+  condivisi» del riepilogo. Registro: `FILE_REQUEST_CREATED`, `…_RECEIVED`, `…_INFECTED`, `…_ACCEPTED`,
+  `…_REJECTED`, `…_FILE_DOWNLOADED`, `…_ENABLED`, `…_DISABLED`, `…_REGENERATED`, `…_DELETED`.
+- **Dove si vede**: scheda «Condivisi con link», interruttore «Mandare file / Ricevere file»
+  (`/progetti/:id/link/ricevi`). Il tunnel (`infra/link-pubblico/`) lascia passare anche `/ricevi/<segreto>` e
+  `/api/public/request/<segreto>[/files]`.
+
+**Alternative scartate.**
+- Far caricare direttamente nella cartella del CDE: un file di uno sconosciuto comparirebbe subito ai colleghi,
+  senza che nessuno l'abbia guardato.
+- URL firmati di MinIO per il caricamento: da fuori ufficio l'archivio non si raggiunge, e l'antivirus prima di
+  salvare non si potrebbe fare.
+- Password sul link di caricamento: il segreto del link basta per mandare (non per leggere), e un passaggio in
+  più complica la vita a chi deve mandare. Si può aggiungere come per ADR-60.
+
+**Conseguenze.**
+- Chiunque abbia il link può mandare file finché il link vale: i limiti per IP e per link e la casella separata
+  contengono l'abuso.
+- I file scartati o non accettati restano nell'archivio (Object Lock) fino alla pulizia: non sono nel CDE e non si
+  vedono.
+- Oltre 100 MB per file serve dividerli o comprimerli.
+
+Test: `tests/test_api_file_requests.py` (ricevere, guardare, accettare con naming e verifica, scartare, avviso,
+antivirus, formati, dimensione, nome ed email, link spento / nuovo / scaduto, utente disattivato, aree riservate,
+limite per IP), e2e `ricevere-file.spec.ts`; scenario U62.
