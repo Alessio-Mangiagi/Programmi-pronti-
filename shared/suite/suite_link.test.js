@@ -157,3 +157,32 @@ test('accendi: app spenta lanciata una volta sola, poi risponde; app fuori elenc
     srv.close();
   }
 });
+
+test('chiama con timeout lungo (oltre i 300 s di fetch): stessa risposta ed errori, via http.request', async () => {
+  const srv = http.createServer((req, res) => {
+    const pezzi = [];
+    req.on('data', (c) => pezzi.push(c));
+    req.on('end', () => {
+      if (req.url.startsWith('/errore')) { res.writeHead(415, { 'Content-Type': 'application/json' }); res.end('{"error":"formato"}'); return; }
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ byte: Buffer.concat(pezzi).length, nome: req.headers['x-suite-nome-file'] }));
+    });
+  });
+  await new Promise((ok) => srv.listen(0, '127.0.0.1', ok));
+  process.env.SUITE_URL_OCR = `http://127.0.0.1:${srv.address().port}`;
+  try {
+    const r = await suite.chiama('ocr', 'POST', '/api/suite/ocr', { corpoFile: { dati: Buffer.alloc(1234), tipo: 'application/pdf', nome: 'a b.pdf' }, timeout: 600000 });
+    assert.deepStrictEqual(r, { byte: 1234, nome: 'a%20b.pdf' });
+    await assert.rejects(suite.chiama('ocr', 'POST', '/errore', { dati: { x: 1 }, timeout: 600000 }), (e) => e.stato === 415 && /formato/.test(e.message));
+  } finally {
+    delete process.env.SUITE_URL_OCR;
+    srv.close();
+  }
+  // app spenta: stesso 503 di fetch
+  process.env.SUITE_URL_OCR = 'http://127.0.0.1:1';
+  try {
+    await assert.rejects(suite.chiama('ocr', 'GET', '/x', { timeout: 600000 }), (e) => e.stato === 503);
+  } finally {
+    delete process.env.SUITE_URL_OCR;
+  }
+});

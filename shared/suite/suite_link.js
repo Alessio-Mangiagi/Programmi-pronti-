@@ -193,6 +193,34 @@ function messaggioErrore(app, codice, testo) {
  *  - timeout:   ms (default 10000)
  * Lancia SuiteError con lo stato HTTP; 503 se l'app non risponde.
  */
+// fetch di Node (undici) smette di aspettare le intestazioni della risposta dopo 300 s (headersTimeout), anche con
+// un AbortSignal più lungo: misurato il 01/12/2026, cade a 306 s. Le chiamate che possono durare di più (OCR di un
+// PDF lungo, /api/suite/ocr) passano da http.request, che aspetta quanto dice `timeout`.
+const OLTRE_FETCH_MS = 290000;
+
+/** Come fetch, ma con http/https di Node e un solo timeout totale. Rende {status, ok, tipo, corpo: Buffer}. */
+function richiestaLunga(url, { method, headers, body, timeout }) {
+  return new Promise((risolvi, rifiuta) => {
+    const u = new URL(url);
+    const modulo = u.protocol === 'https:' ? require('https') : require('http');
+    const dati = body === undefined ? null : Buffer.isBuffer(body) ? body : Buffer.from(String(body));
+    const h = { ...headers };
+    if (dati) h['Content-Length'] = String(dati.length);
+    const req = modulo.request(u, { method, headers: h }, (res) => {
+      const pezzi = [];
+      res.on('data', (c) => pezzi.push(c));
+      res.on('end', () => risolvi({ status: res.statusCode, ok: res.statusCode >= 200 && res.statusCode < 300,
+        tipo: String(res.headers['content-type'] || ''), corpo: Buffer.concat(pezzi) }));
+      res.on('error', rifiuta);
+    });
+    const timer = setTimeout(() => req.destroy(Object.assign(new Error('timeout'), { code: 'TimeoutError' })), timeout);
+    req.on('error', (e) => { clearTimeout(timer); rifiuta(e); });
+    req.on('close', () => clearTimeout(timer));
+    if (dati) req.write(dati);
+    req.end();
+  });
+}
+
 async function chiama(app, metodo, percorso, { dati, parametri, utente, nome, email, corpoFile, grezzo = false, timeout = 10000 } = {}) {
   if (!APP[app]) throw new SuiteError(app, 500, `App sconosciuta: ${app}`);
   let url = urlApi(app) + percorso;
@@ -212,18 +240,24 @@ async function chiama(app, metodo, percorso, { dati, parametri, utente, nome, em
     body = JSON.stringify(dati);
     headers['Content-Type'] = 'application/json';
   }
-  let res;
+  let status, ok, tipo, buf;
   try {
-    res = await fetch(url, { method: metodo.toUpperCase(), headers, body, signal: AbortSignal.timeout(timeout) });
+    if (timeout > OLTRE_FETCH_MS) {
+      ({ status, ok, tipo, corpo: buf } = await richiestaLunga(url, { method: metodo.toUpperCase(), headers, body, timeout }));
+    } else {
+      const res = await fetch(url, { method: metodo.toUpperCase(), headers, body, signal: AbortSignal.timeout(timeout) });
+      ({ status, ok } = res);
+      tipo = res.headers.get('content-type') || '';
+      buf = Buffer.from(await res.arrayBuffer());
+    }
   } catch (e) {
-    const motivo = e && (e.cause && e.cause.code || e.name || e.message);
+    const motivo = e && (e.cause && e.cause.code || e.code || e.name || e.message);
     throw new SuiteError(app, 503, `${NOMI[app]} non raggiungibile (${motivo}): è spenta? Aprila dal portale.`);
   }
-  if (!res.ok) {
-    throw new SuiteError(app, res.status, messaggioErrore(app, res.status, await res.text().catch(() => '')));
+  if (!ok) {
+    throw new SuiteError(app, status, messaggioErrore(app, status, buf.toString('utf8')));
   }
-  const buf = Buffer.from(await res.arrayBuffer());
-  if (grezzo) return { dati: buf, tipo: res.headers.get('content-type') || '' };
+  if (grezzo) return { dati: buf, tipo };
   if (!buf.length) return null;
   try { return JSON.parse(buf.toString('utf8')); } catch { throw new SuiteError(app, 502, `${NOMI[app]}: risposta non in JSON`); }
 }
