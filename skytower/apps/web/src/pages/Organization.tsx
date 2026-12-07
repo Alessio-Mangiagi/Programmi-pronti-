@@ -9,7 +9,7 @@ import { Link as RouterLink, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, MenuItem, Paper, Stack,
-  Switch, Table, TableBody, TableCell, TableHead, TableRow, TextField, Typography,
+  Switch, Table, TableBody, TableCell, TableHead, TableRow, TextField, Tooltip, Typography,
 } from "@mui/material";
 import { api, ApiError } from "../api";
 import { useAuth } from "../auth";
@@ -166,11 +166,16 @@ function OrgDetails({ orgId, meId }: { orgId: string; meId: string }) {
                   <TableCell sx={{ whiteSpace: "nowrap" }}>
                     {/* ADR-58: l'admin lo dà e lo toglie solo il proprietario della suite; per chi entra dal portale lo
                         decide il portale (l'interruttore resta spento e lo dice) */}
-                    <Switch size="small" checked={u.is_org_admin}
-                            disabled={self || patchUser.isPending || lastAdmin || !proprietario || !!u.dal_portale}
-                            title={u.dal_portale ? "Lo decide il Portale della suite" : !proprietario ? SOLO_PROPRIETARIO : undefined}
-                            inputProps={{ "aria-label": `Amministratore: ${u.first_name} ${u.last_name}` }}
-                            onChange={(e) => patchUser.mutate({ id: u.id, is_org_admin: e.target.checked })} />
+                    {/* il motivo va su un contenitore: l'interruttore spento non riceve il mouse (pointer-events: none),
+                        quindi un title messo sull'interruttore non compariva mai (pre-collaudo U59, 07/12/2026) */}
+                    <Tooltip describeChild title={u.dal_portale ? "Lo decide il Portale della suite" : !proprietario ? SOLO_PROPRIETARIO : ""}>
+                      <span>
+                        <Switch size="small" checked={u.is_org_admin}
+                                disabled={self || patchUser.isPending || lastAdmin || !proprietario || !!u.dal_portale}
+                                inputProps={{ "aria-label": `Amministratore: ${u.first_name} ${u.last_name}` }}
+                                onChange={(e) => patchUser.mutate({ id: u.id, is_org_admin: e.target.checked })} />
+                      </span>
+                    </Tooltip>
                     {u.dal_portale && <Chip size="small" variant="outlined" label="dal portale" sx={{ ml: 0.5 }} />}
                   </TableCell>
                   <TableCell align="right" sx={{ whiteSpace: "nowrap" }}>
@@ -407,8 +412,24 @@ const SEC_LABEL: Record<string, string> = {
   USER_CREATED_PORTALE: "Utente creato dal Portale", PROFILO_DAL_PORTALE: "Nome o email aggiornati dal Portale",
   ORG_ADMIN_DAL_PORTALE: "Amministratore dato dal Portale", ORG_ADMIN_TOLTO_DAL_PORTALE: "Amministratore tolto dal Portale",
   PROFILO_PORTALE_NON_VERIFICATO: "Portale spento: accesso non verificato",
+  // chiamate delle altre app col token della suite (ADR-47): l'app e l'utente dichiarato si leggono nella riga
+  SUITE_CALL: "Chiamata da un'app della suite",
 };
 const ALERT = new Set(["LOGIN_LOCKED", "TOKEN_REUSE", "MFA_RESET_BY_ADMIN", "SSO_FAIL", "LOGIN_PORTALE_RIFIUTATO"]);
+const testo = (v: unknown) => (typeof v === "string" && v ? v : null);
+
+/** Etichetta dell'evento; per le chiamate della suite anche l'app che ha chiamato e, se rifiutata, l'avviso. */
+function EventoSicurezza({ e }: { e: SecEvent }) {
+  const rifiutata = e.event_type === "SUITE_CALL" && e.details.esito === "rifiutata";
+  const label = rifiutata ? "Chiamata da un'app della suite rifiutata" : SEC_LABEL[e.event_type] ?? e.event_type;
+  const app = e.event_type === "SUITE_CALL" ? testo(e.details.app) ?? "app non dichiarata" : null;
+  return (
+    <>
+      {ALERT.has(e.event_type) || rifiutata ? <Chip size="small" color="warning" label={label} /> : label}
+      {app && <Typography variant="caption" color="text.secondary" display="block">da {app}{testo(e.details.path) ? ` · ${e.details.path}` : ""}</Typography>}
+    </>
+  );
+}
 
 function SecurityLog({ orgId }: { orgId: string }) {
   const [type, setType] = useState("");
@@ -442,10 +463,9 @@ function SecurityLog({ orgId }: { orgId: string }) {
           {events.map((e) => (
             <TableRow key={e.id}>
               <TableCell sx={{ whiteSpace: "nowrap" }}>{new Date(e.occurred_at).toLocaleString("it-IT", { dateStyle: "short", timeStyle: "short" })}</TableCell>
-              <TableCell>
-                {ALERT.has(e.event_type) ? <Chip size="small" color="warning" label={SEC_LABEL[e.event_type]} /> : (SEC_LABEL[e.event_type] ?? e.event_type)}
-              </TableCell>
-              <TableCell>{e.user_name ?? (typeof e.details.email === "string" ? e.details.email : "—")}</TableCell>
+              <TableCell><EventoSicurezza e={e} /></TableCell>
+              {/* senza utente SkyTower (chiamata della suite rifiutata): l'utente che l'app aveva dichiarato */}
+              <TableCell>{e.user_name ?? testo(e.details.email) ?? testo(e.details.utente) ?? "—"}</TableCell>
               <TableCell>{e.ip ?? "—"}</TableCell>
             </TableRow>
           ))}

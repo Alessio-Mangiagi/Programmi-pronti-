@@ -34,14 +34,30 @@ async function parse(res: Response) {
   return body;
 }
 
+let motivoPortale: string | null = null;
+
+/** Perché il portale non ha fatto entrare (es. platform admin: "entra con password e secondo fattore"): la pagina di
+ *  accesso lo mostra una volta. Solo i rifiuti (403); "nessuna sessione del portale" (401) non è un messaggio. */
+export function motivoIngressoPortale(): string | null {
+  const m = motivoPortale;
+  motivoPortale = null;
+  return m;
+}
+
 /**
  * Login automatico dal portale della suite Cosedil: se il browser ha il cookie `sid` del portale (stesso host o
  * stesso dominio), l'API lo verifica col portale, crea l'utente se manca e apre la sessione. false = niente portale
- * (o serve il secondo fattore): si passa al login di sempre.
+ * (o serve il secondo fattore): si passa al login di sempre; se il portale ha rifiutato, il motivo resta per la pagina
+ * di accesso (motivoIngressoPortale).
  */
 export async function sessioneDalPortale(): Promise<boolean> {
   try {
     const res = await fetch("/api/auth/portale", { method: "POST", credentials: "same-origin" });
+    if (res.status === 403) {
+      // pre-collaudo U49 (07/12/2026): prima il rifiuto si perdeva e si vedeva solo il login, senza sapere perché
+      motivoPortale = (await res.json().catch(() => null))?.error?.message ?? null;
+      return false;
+    }
     if (!res.ok) return false;
     const body = await res.json();
     if (!body?.access_token) return false;

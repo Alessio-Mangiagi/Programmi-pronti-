@@ -90,9 +90,12 @@ function NuovaDiscussione({ project, onClose }: { project: Project; onClose: () 
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
   const [invitati, setInvitati] = useState<string[]>([]);
+  // documenti allegati già al primo messaggio (l'API li accettava, il dialog no: pre-collaudo U60, 07/12/2026)
+  const [allegati, setAllegati] = useState<DocOption[]>([]);
   const create = useMutation({
     mutationFn: () => api<DiscussionDetail>(`/projects/${project.id}/discussions`, {
-      method: "POST", json: { title, body, participant_ids: invitati },
+      method: "POST", json: { title, body, participant_ids: invitati,
+                              revision_ids: allegati.map((a) => a.current_revision_id).filter(Boolean) },
     }),
     onSuccess: (d) => {
       qc.invalidateQueries({ queryKey: ["discussions", project.id] });
@@ -114,6 +117,7 @@ function NuovaDiscussione({ project, onClose }: { project: Project; onClose: () 
                         renderInput={(p) => <TextField {...p} label="Persone invitate"
                                                        helperText="La discussione la vedono solo loro e tu" />} />
           <TextField label="Primo messaggio" multiline minRows={4} value={body} onChange={(e) => setBody(e.target.value)} />
+          <AllegaDocumenti project={project} value={allegati} onChange={setAllegati} />
         </Stack>
       </DialogContent>
       <DialogActions>

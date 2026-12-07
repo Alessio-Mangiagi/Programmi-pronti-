@@ -2,7 +2,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import { Link as RouterLink, Navigate, useNavigate } from "react-router-dom";
 import { Alert, Box, Button, Link, Stack, TextField, Typography } from "@mui/material";
-import { api, ApiError, setAccessToken } from "../api";
+import { api, ApiError, motivoIngressoPortale, setAccessToken } from "../api";
 import { useAuth } from "../auth";
 import { AuthCard, RecoveryCodes } from "../components/AuthCard";
 import { createCredential, getAssertion, webauthnError, webauthnSupported } from "../webauthn";
@@ -37,7 +37,7 @@ type Step =
   | { kind: "codes"; codes: string[]; accessToken: string };
 
 export function LoginPage() {
-  const { authenticated } = useAuth();
+  const { authenticated, ready } = useAuth();
   const navigate = useNavigate();
   const [step, setStep] = useState<Step>({ kind: "credentials" });
   const [email, setEmail] = useState("");
@@ -45,6 +45,11 @@ export function LoginPage() {
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // perché l'ingresso dal portale è stato rifiutato (es. platform admin): si legge quando il tentativo è finito
+  const [avvisoPortale, setAvvisoPortale] = useState<string | null>(null);
+  useEffect(() => {
+    if (ready) setAvvisoPortale((m) => m ?? motivoIngressoPortale());
+  }, [ready]);
 
   useEffect(() => {
     const h = new URLSearchParams(window.location.hash.slice(1));
@@ -241,6 +246,7 @@ export function LoginPage() {
     <AuthCard title="Accedi" subtitle="Common Data Environment di commessa">
       <Box component="form" onSubmit={submitCredentials}>
         <Stack spacing={2}>
+          {avvisoPortale && <Alert severity="info">{avvisoPortale}</Alert>}
           {error && <Alert severity="error">{error}</Alert>}
           <TextField label="Email" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required autoFocus />
           <TextField label="Password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />

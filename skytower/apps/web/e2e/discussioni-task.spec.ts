@@ -1,13 +1,14 @@
 // "><(((º> sabusabu <º)))><"
 // Discussioni e task (ADR-59) dal browser, con tre persone come tre sessioni separate:
-// - Des Lead apre una discussione e invita Com Dl e Sub1 User; il Project Admin (Com Admin) non la vede;
+// - Des Lead apre una discussione con una pianta allegata e invita Com Dl e Sub1 User; il Project Admin (Com Admin) non
+//   la vede;
 // - Com Dl risponde; Des Lead crea un task dal suo messaggio, assegnato a Com Dl, con priorità, scadenza e sotto-task;
 // - Com Dl trascina la scheda nella bacheca da "Da fare" a "In corso", spunta un sotto-task, commenta e la chiude
 //   come "Fatto"; Des Lead riceve subito l'avviso "completato" e vede la storia nella scheda.
 // Con CDE_SCREENSHOT_DIR il test salva lì le schermate per la guida utente (altrimenti nessuna).
 import { join } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { apiAs, loginUi, projectAndFolder } from "./helpers";
+import { apiAs, loginUi, projectAndFolder, uploadPdf } from "./helpers";
 
 const SHOTS = process.env.CDE_SCREENSHOT_DIR;
 async function shot(target: Page | Locator, name: string) {
@@ -19,11 +20,13 @@ async function shot(target: Page | Locator, name: string) {
 test("discussione fra invitati, task dal messaggio e bacheca", async ({ page, browser, baseURL }) => {
   test.setTimeout(150_000);
   const lead = await apiAs(baseURL, "des.lead@des.example");
-  const { projectId } = await projectAndFolder(lead, () => true);
+  const { projectId, folderId } = await projectAndFolder(lead, (n) => n === "Tavole architettoniche");
   const titolo = `Nodo trave-pilastro asse C e2e ${Date.now() % 100000}`;
 
-  // 1. Des Lead apre la discussione e invita due persone di altre organizzazioni
+  // 1. Des Lead apre la discussione e invita due persone di altre organizzazioni, con la pianta già allegata
   await loginUi(page, "des.lead@des.example");
+  const pianta = await uploadPdf(page, lead, projectId, folderId, "PRJ01-DES-ZZ-00-DR-A-0863.pdf", "Pianta nodo asse C e2e",
+                                 ["Pianta nodo asse C"]);
   await page.goto(`/progetti/${projectId}/discussioni`);
   await page.getByRole("button", { name: "Nuova discussione" }).click();
   const nuova = page.getByRole("dialog", { name: "Nuova discussione" });
@@ -33,9 +36,14 @@ test("discussione fra invitati, task dal messaggio e bacheca", async ({ page, br
   await nuova.getByLabel("Persone invitate").click();
   await page.getByRole("option", { name: "Sub1 User (SUB1)" }).click();
   await nuova.getByLabel("Primo messaggio").fill("Al nodo dell'asse C la trave interferisce con la canalina: come procediamo?");
+  // documento allegato già al primo messaggio (pre-collaudo U60 del 07/12/2026: il dialog non lo permetteva)
+  await nuova.getByLabel("Documenti da allegare").fill("Pianta nodo asse C");
+  await page.getByRole("option", { name: new RegExp(pianta.identifier) }).click();
   await shot(nuova, "15-nuova-discussione.png");
   await nuova.getByRole("button", { name: "Avvia la discussione" }).click();
   await expect(page.getByRole("heading", { name: titolo })).toBeVisible();
+  await expect(page.getByRole("article", { name: "Messaggio di Des Lead" }).getByRole("link", { name: new RegExp(pianta.identifier) }))
+    .toBeVisible();
   await expect(page.getByLabel("Persone nella discussione").getByText("Com Dl · COM")).toBeVisible();
 
   // il Project Admin non è invitato: per lui la discussione non esiste

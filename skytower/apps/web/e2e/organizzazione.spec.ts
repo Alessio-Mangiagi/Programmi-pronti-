@@ -62,6 +62,13 @@ test("l'admin gestisce gli utenti della propria organizzazione", async ({ page, 
   // l'admin non può togliersi il ruolo da solo
   const self = users.getByRole("row", { name: /des\.admin@des\.example/ });
   await expect(self.getByRole("checkbox")).toBeDisabled();
+
+  // né darlo a un collega: solo il proprietario della suite (ADR-58). L'interruttore spento dice perché al passaggio
+  // del mouse (pre-collaudo U59 del 07/12/2026: il motivo stava sull'interruttore, che spento non riceve il mouse)
+  const lead = users.getByRole("row", { name: /des\.lead@des\.example/ });
+  await expect(lead.getByRole("checkbox")).toBeDisabled();
+  await lead.locator(".MuiSwitch-root").hover();
+  await expect(page.getByRole("tooltip")).toHaveText("Solo il proprietario della suite gestisce gli amministratori");
 });
 
 test("il platform admin crea un'organizzazione", async ({ page }) => {
