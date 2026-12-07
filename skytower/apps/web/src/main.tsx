@@ -18,6 +18,7 @@ import { DocumentPage } from "./pages/DocumentPage";
 import { OfficeEditorPage } from "./pages/OfficeEditorPage";
 import { IstanzaWorkflowPage } from "./pages/IstanzaWorkflow";
 import { CondivisoPage } from "./pages/Condiviso";
+import { RiceviPage } from "./pages/Ricevi";
 import { Shell } from "./components/Shell";
 
 const theme = createTheme({
@@ -66,6 +67,8 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
               <Route path="/reset-password" element={<ResetPasswordPage />} />
               {/* link di una cartella condivisa: si apre senza account (ADR-60) */}
               <Route path="/condiviso/:token" element={<CondivisoPage />} />
+              {/* link per mandare file senza account (ADR-61) */}
+              <Route path="/ricevi/:token" element={<RiceviPage />} />
               <Route path="/" element={<Protected><ProjectsPage /></Protected>} />
               <Route path="/progetti/:projectId/*" element={<Protected><ProjectPage /></Protected>} />
               <Route path="/sicurezza" element={<Protected><SecurityPage /></Protected>} />

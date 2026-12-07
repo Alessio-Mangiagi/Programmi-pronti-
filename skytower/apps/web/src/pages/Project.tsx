@@ -147,6 +147,8 @@ export function ProjectPage() {
         <Route path="documenti" element={<AreasTab project={project} />} />
         <Route path="riservate" element={<PrivateAreasTab project={project} />} />
         <Route path="link" element={<LinkCondivisiTab project={project} />} />
+        <Route path="link/ricevi" element={<LinkCondivisiTab project={project} />} />
+        <Route path="link/ricevi/:requestId" element={<LinkCondivisiTab project={project} />} />
         <Route path="link/:shareId" element={<LinkCondivisiTab project={project} />} />
         <Route path="rfi" element={<RfisTab project={project} />} />
         <Route path="rfi/:rfiId" element={<RfisTab project={project} />} />

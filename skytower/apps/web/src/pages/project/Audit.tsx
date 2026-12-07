@@ -48,6 +48,12 @@ const EVENT_LABEL: Record<string, string> = {
   SHARE_LINK_ENABLED: "Link di condivisione acceso", SHARE_LINK_DISABLED: "Link di condivisione spento", SHARE_LINK_REGENERATED: "Link di condivisione rigenerato", SHARE_LINK_SENT: "Link mandato per email",
   SHARE_LINK_PASSWORD_SET: "Password del link impostata", SHARE_LINK_PASSWORD_REMOVED: "Password del link tolta", SHARE_LINK_PASSWORD_WRONG: "Password del link sbagliata",
   SHARE_LINK_OPENED: "Link aperto (senza account)", SHARE_LINK_VIEW: "File guardato dal link", SHARE_LINK_DOWNLOAD: "Download dal link", SHARE_LINK_ZIP: "ZIP scaricato dal link",
+  // richieste di file con un link (ADR-61)
+  FILE_REQUEST_CREATED: "Richiesta di file creata", FILE_REQUEST_DELETED: "Richiesta di file eliminata",
+  FILE_REQUEST_ENABLED: "Link per ricevere file acceso", FILE_REQUEST_DISABLED: "Link per ricevere file spento",
+  FILE_REQUEST_REGENERATED: "Link per ricevere file rigenerato", FILE_REQUEST_RECEIVED: "File ricevuto dal link",
+  FILE_REQUEST_INFECTED: "File dal link respinto dall'antivirus", FILE_REQUEST_ACCEPTED: "File ricevuto accettato nel CDE",
+  FILE_REQUEST_REJECTED: "File ricevuto scartato", FILE_REQUEST_FILE_DOWNLOADED: "File ricevuto scaricato",
   GRANT_CREATED: "Condivisione concessa", GRANT_REVOKED: "Condivisione revocata", CONTAINER_CREATED: "Cartella creata",
   CONTAINER_UPDATED: "Cartella modificata", MEMBER_ADDED: "Membro aggiunto", MEMBER_REMOVED: "Membro rimosso",
   ROLE_CREATED: "Ruolo creato", ROLE_UPDATED: "Ruolo modificato", ROLE_DELETED: "Ruolo eliminato",

@@ -27,7 +27,7 @@ test("pagine della commessa e personali", async ({ page, baseURL }) => {
   const found: string[] = [];
   for (const path of ["/", "/compiti", "/sicurezza", `/progetti/${projectId}/cartelle/${folderId}`, `/progetti/${projectId}/rfi`,
                       `/progetti/${projectId}/transmittal`, `/progetti/${projectId}/naming`, `/progetti/${projectId}/cruscotto`,
-                      `/progetti/${projectId}/registro`, `/progetti/${projectId}/link`]) {
+                      `/progetti/${projectId}/registro`, `/progetti/${projectId}/link`, `/progetti/${projectId}/link/ricevi`]) {
     await page.goto(path);
     await page.waitForLoadState("networkidle");
     found.push(...await violations(page, path));

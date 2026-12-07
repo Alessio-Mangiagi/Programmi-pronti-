@@ -4,12 +4,12 @@
 // condivisa o pubblicata di ogni documento. Qui: elenco, dettaglio (link, scadenza, file) e il dialogo
 // "Condividi con un link" usato anche dalla vista Cartelle.
 import { useEffect, useState } from "react";
-import { Link as RouterLink, useNavigate, useParams } from "react-router-dom";
+import { Link as RouterLink, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Alert, Autocomplete, Box, Breadcrumbs, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel,
   IconButton, InputAdornment, Link, MenuItem, Paper, Radio, RadioGroup, Stack, Switch, Table, TableBody, TableCell,
-  TableHead, TableRow, TextField, Tooltip, Typography,
+  TableHead, TableRow, TextField, ToggleButton, ToggleButtonGroup, Tooltip, Typography,
 } from "@mui/material";
 import AddIcon from "@mui/icons-material/Add";
 import AutorenewIcon from "@mui/icons-material/Autorenew";
@@ -23,6 +23,7 @@ import MailOutlineIcon from "@mui/icons-material/MailOutline";
 import OpenInNewIcon from "@mui/icons-material/OpenInNew";
 import { api, ApiError, Project } from "../../api";
 import { formatBytes, type DocumentRow } from "./Documents";
+import { RequestDetail, RequestList } from "./RicevereFile";
 
 export interface ShareFile {
   document_id: string;
@@ -101,10 +102,12 @@ function expiryBody(choice: string) {
   return { expires_at: d.toISOString() };
 }
 
-export function CopyLink({ f, size = "medium" }: { f: { token: string | null; public_base?: string | null }; size?: "small" | "medium" }) {
+export function CopyLink({ f, url, size = "medium" }: {
+  f: { token: string | null; public_base?: string | null }; url?: string; size?: "small" | "medium";
+}) {
   const [done, setDone] = useState(false);
   const copy = async () => {
-    await navigator.clipboard.writeText(shareUrl(f)).catch(() => undefined);
+    await navigator.clipboard.writeText(url ?? shareUrl(f)).catch(() => undefined);
     setDone(true);
     setTimeout(() => setDone(false), 2000);
   };
@@ -115,9 +118,24 @@ export function CopyLink({ f, size = "medium" }: { f: { token: string | null; pu
   );
 }
 
+/** Scheda «Condivisi con link»: mandare file (cartelle condivise, ADR-60) o riceverli (richieste di file, ADR-61). */
 export function LinkCondivisiTab({ project }: { project: Project }) {
-  const { shareId } = useParams();
-  return shareId ? <ShareDetail project={project} id={shareId} /> : <ShareList project={project} />;
+  const { shareId, requestId } = useParams();
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
+  if (requestId) return <RequestDetail project={project} id={requestId} />;
+  if (shareId) return <ShareDetail project={project} id={shareId} />;
+  const receiving = pathname.includes("/link/ricevi");
+  return (
+    <Stack spacing={2}>
+      <ToggleButtonGroup size="small" exclusive value={receiving ? "ricevi" : "manda"} aria-label="Mandare o ricevere file"
+                         onChange={(_, v) => v && navigate(`/progetti/${project.id}/link${v === "ricevi" ? "/ricevi" : ""}`)}>
+        <ToggleButton value="manda">Mandare file</ToggleButton>
+        <ToggleButton value="ricevi">Ricevere file</ToggleButton>
+      </ToggleButtonGroup>
+      {receiving ? <RequestList project={project} /> : <ShareList project={project} />}
+    </Stack>
+  );
 }
 
 function ShareList({ project }: { project: Project }) {
