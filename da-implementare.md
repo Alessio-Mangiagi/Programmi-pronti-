@@ -24,6 +24,10 @@ non sono qui: restano nel foglio.
 - Il 07/12/2026 sera, fuori elenco (resto della 63): pagina Moduli di VFP Transfer anche da una cartella configurata e
   dal DMS di origine. Foglio: 66 attività aperte (la prova con la cartella vera entra nella voce delle maschere vere),
   suite al 94,5%, fine stimata 03/03/2027.
+- Il 07/12/2026 notte, risposte «1 … 2abc 3a» e «1a 2b 3a 4a»: posta e cartelle delle commesse, zip di Confronto,
+  strumenti del Lettore DDT, pre-collaudo SkyTower U49-U60, utente tecnico di SkyTower. Foglio: 72 attività aperte
+  (6 nuove: passi dell'IT per la posta, prova dall'esterno, DMARC, account tecnico di SkyTower sul server, due scelte
+  su SkyTower), suite al 94,6%, fine stimata 04/03/2027.
 
 Stato: `[ ]` da fare, `[x]` fatto, `[-]` escluso o rimandato.
 
@@ -121,6 +125,8 @@ Stato: `[ ]` da fare, `[x]` fatto, `[-]` escluso o rimandato.
 | 07/12/2026 | Verifica Requisiti, PaddleOCR (21) | Risposta 2a: solo PaddleOCR, ripiego Tesseract. b6f8e27; jest 100; 16 pagine in 15 s (Tesseract 111 s) |
 | 07/12/2026 | Ponte Trimble, PCQ scansionati (54) | 17d8ecb; 90 test; PCQ reso scansione 6/6 controlli e 78/78 campi anche girato o storto di 1°. Risposta 4a: i PCQ veri li dà l'utente (voce nuova nel foglio) |
 | 01/12/2026 | Ponte Trimble, WSDL Field View (55) | Saltata dall'utente (5c): nel repository non c'è il WSDL |
+| 07/12/2026 | Posta e cartelle delle commesse (risposte 1a 2b 3a 4a) | Ogni commessa ha un indirizzo dell'azienda (`<codice>@documenti.cosedilspa.com`, proposto dal portale, modificabile) e una cartella condivisa in rete; il ricevitore di VFP Transfer porta gli allegati nella cartella con controlli SPF/DKIM/DMARC, antivirus e quarantena; la pagina Moduli propone le cartelle; l'installatore crea e condivide la cartella. 462ef82, 40bacd9, c7f16e4, a53f58f, 3a446f2, ee51bc9. Da attivare quando l'IT mette MX e porta 25 |
+| 07/12/2026 | Confronto, Lettore DDT, SkyTower (risposte 2abc, 3a) | Zip autonomo rifatto (2e7f41d); ESLint 10 e Vite 8, TypeScript 7 non ancora (8306a93, cf496c4); pre-collaudo U49-U60 con 5 difetti corretti e 2 scelte aperte (ef6c3c2, 5b5219e, d9c569f); utente tecnico di SkyTower in sviluppo (25b8fd8) |
 | 07/12/2026 | VFP Transfer, pagina Moduli: origini cartella e DMS (resto della 63) | «Scegli da una cartella» (MODULI_CARTELLE, solo nel .env; la pagina non manda mai un percorso del disco) e «Scegli da SkyTower» (permessi di chi usa la pagina, email inclusa). 1faf66a, b66c4da, 4767307; 244 test; provata dal vivo su SkyTower acceso in sola lettura. Da provare con la cartella vera delle scansioni (voce 193) |
 
 Gli aggiornamenti delle librerie sono stati applicati sul ramo di lavoro `feat/estrazione-dms`, non unendo le
