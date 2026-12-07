@@ -22,7 +22,12 @@ import { eBustaFirmata, nomeSenzaP7m } from './firmaDigitale';
 import { codiceDaCartella } from './commessaSessione';
 
 interface SuiteLink {
-  chiama(app: string, metodo: string, percorso: string, opzioni?: Record<string, unknown>): Promise<any>;
+  chiama(
+    app: string,
+    metodo: string,
+    percorso: string,
+    opzioni?: Record<string, unknown>
+  ): Promise<any>;
   trovaCommessa(codice: string): { code: string; nome: string } | null;
   normalizzaCommessa(codice: string): string;
 }
@@ -61,7 +66,11 @@ export function attivo(): boolean {
 
 /** Tipo documento ISO 19650 (2 lettere) con cui SkyTower nomina i DDT. */
 export function tipoDocumento(): string {
-  return (String(process.env.DDT_SKYTOWER_TIPO || 'RP').trim().toUpperCase() || 'RP').slice(0, 2);
+  return (
+    String(process.env.DDT_SKYTOWER_TIPO || 'RP')
+      .trim()
+      .toUpperCase() || 'RP'
+  ).slice(0, 2);
 }
 
 /**
@@ -85,7 +94,9 @@ export function descriviDdt(parsed: unknown, commessaId: string, exportName: str
   const fornitori = Array.from(new Set(righe.map((r) => r.fornitore).filter(Boolean)));
   const date = Array.from(new Set(righe.map((r) => r.dataIso).filter(Boolean))).sort();
   const base = exportName.replace(/\.json$/i, '');
-  const titolo = (numeri.length ? `DDT ${numeri.join(', ')}` : base) + (fornitori.length ? ` - ${fornitori.slice(0, 3).join(', ')}` : '');
+  const titolo =
+    (numeri.length ? `DDT ${numeri.join(', ')}` : base) +
+    (fornitori.length ? ` - ${fornitori.slice(0, 3).join(', ')}` : '');
   return {
     titolo: titolo.slice(0, 200),
     descrizione: `Documento di trasporto elaborato dal Lettore DDT (${base}).`.slice(0, 4000),
@@ -109,7 +120,9 @@ export async function inviaDdtASkyTower(o: InvioDdt): Promise<boolean> {
   if (!attivo()) return false;
   const codice = codiceCommessaPer(o.utente, o.commessaId);
   if (!codice) {
-    logger.info(`SkyTower: ${o.exportName} non inviato, nessun codice commessa per "${o.commessaId}" (impostalo sull'utente ${o.utente} o nel registro della suite)`);
+    logger.info(
+      `SkyTower: ${o.exportName} non inviato, nessun codice commessa per "${o.commessaId}" (impostalo sull'utente ${o.utente} o nel registro della suite)`
+    );
     return false;
   }
   if (!o.pdfPath || !fs.existsSync(o.pdfPath)) {
@@ -127,15 +140,26 @@ export async function inviaDdtASkyTower(o: InvioDdt): Promise<boolean> {
   const firmato = eBustaFirmata(pdf, o.pdfPath);
   const invia = (dati: Buffer, tipo: string, nome: string) =>
     suite.chiama('skytower', 'POST', `/suite/commesse/${encodeURIComponent(codice)}/documenti`, {
-      parametri: { title: d.titolo, description: d.descrizione, tipo: tipoDocumento(), attributes: JSON.stringify(d.attributes) },
+      parametri: {
+        title: d.titolo,
+        description: d.descrizione,
+        tipo: tipoDocumento(),
+        attributes: JSON.stringify(d.attributes),
+      },
       corpoFile: { dati, tipo, nome },
       utente: o.utente,
       email: o.email,
       timeout: 60000,
     });
   try {
-    const r = await invia(pdf, firmato ? 'application/pkcs7-mime' : 'application/pdf', nomeInviato(o.pdfPath, firmato));
-    logger.info(`SkyTower: ${o.exportName} archiviato nella commessa ${codice} come ${(r && r.identifier) || 'documento'}${firmato ? ' (busta firmata)' : ''}`);
+    const r = await invia(
+      pdf,
+      firmato ? 'application/pkcs7-mime' : 'application/pdf',
+      nomeInviato(o.pdfPath, firmato)
+    );
+    logger.info(
+      `SkyTower: ${o.exportName} archiviato nella commessa ${codice} come ${(r && r.identifier) || 'documento'}${firmato ? ' (busta firmata)' : ''}`
+    );
     return true;
   } catch (e) {
     const err = e as { stato?: number; messaggio?: string; message?: string };
@@ -146,16 +170,26 @@ export async function inviaDdtASkyTower(o: InvioDdt): Promise<boolean> {
       try {
         // "DDT.pdf.p7m.tsd" → "DDT.pdf": il nome del documento contenuto, qualunque sia la busta
         const nome = nomeSenzaP7m(nomeInviato(o.pdfPath, true));
-        const r = await invia(fs.readFileSync(o.pdfEstrattoPath), 'application/pdf', nome.toLowerCase().endsWith('.pdf') ? nome : `${nome}.pdf`);
-        logger.info(`SkyTower: ${o.exportName} archiviato nella commessa ${codice} come ${(r && r.identifier) || 'documento'} (PDF estratto: busta firmata rifiutata, ${err.stato})`);
+        const r = await invia(
+          fs.readFileSync(o.pdfEstrattoPath),
+          'application/pdf',
+          nome.toLowerCase().endsWith('.pdf') ? nome : `${nome}.pdf`
+        );
+        logger.info(
+          `SkyTower: ${o.exportName} archiviato nella commessa ${codice} come ${(r && r.identifier) || 'documento'} (PDF estratto: busta firmata rifiutata, ${err.stato})`
+        );
         return true;
       } catch (e2) {
         const err2 = e2 as { stato?: number; messaggio?: string; message?: string };
-        logger.warn(`SkyTower: ${o.exportName} non archiviato nemmeno come PDF estratto (${err2.stato || '?'}): ${err2.messaggio || err2.message}`);
+        logger.warn(
+          `SkyTower: ${o.exportName} non archiviato nemmeno come PDF estratto (${err2.stato || '?'}): ${err2.messaggio || err2.message}`
+        );
         return false;
       }
     }
-    logger.warn(`SkyTower: ${o.exportName} non archiviato (${err.stato || '?'}): ${err.messaggio || err.message}`);
+    logger.warn(
+      `SkyTower: ${o.exportName} non archiviato (${err.stato || '?'}): ${err.messaggio || err.message}`
+    );
     return false;
   }
 }
@@ -195,7 +229,9 @@ interface VoceInviata {
 
 function leggiInviati(commessaId: string): Record<string, VoceInviata> {
   try {
-    const d = JSON.parse(fs.readFileSync(path.join(commessaDataDir(commessaId), FILE_INVIATI), 'utf8'));
+    const d = JSON.parse(
+      fs.readFileSync(path.join(commessaDataDir(commessaId), FILE_INVIATI), 'utf8')
+    );
     return d && typeof d === 'object' && !Array.isArray(d) ? d : {};
   } catch {
     return {};
@@ -219,14 +255,18 @@ export async function inviaExcelASkyTower(o: InvioExcel): Promise<boolean> {
   if (!attivo()) return false;
   const codice = codiceCommessaPer(o.utente, o.commessaId);
   if (!codice) {
-    logger.info(`SkyTower: Excel di ${o.exportName} non inviato, nessun codice commessa per "${o.commessaId}"`);
+    logger.info(
+      `SkyTower: Excel di ${o.exportName} non inviato, nessun codice commessa per "${o.commessaId}"`
+    );
     return false;
   }
   let dati: Buffer;
   try {
     dati = Buffer.isBuffer(o.excel) ? o.excel : fs.readFileSync(o.excel);
   } catch (e) {
-    logger.info(`SkyTower: Excel di ${o.exportName} non inviato, file illeggibile: ${(e as Error).message}`);
+    logger.info(
+      `SkyTower: Excel di ${o.exportName} non inviato, file illeggibile: ${(e as Error).message}`
+    );
     return false;
   }
   if (!dati.length) return false;
@@ -234,42 +274,59 @@ export async function inviaExcelASkyTower(o: InvioExcel): Promise<boolean> {
   const impronta = improntaDati(o.parsed, dati);
   const prima = leggiInviati(o.commessaId)[chiave];
   if (prima && prima.impronta === impronta) {
-    logger.info(`SkyTower: Excel di ${o.exportName} già archiviato (${prima.identifier || 'stesso contenuto'}), non lo rimando`);
+    logger.info(
+      `SkyTower: Excel di ${o.exportName} già archiviato (${prima.identifier || 'stesso contenuto'}), non lo rimando`
+    );
     return true;
   }
   const d = o.parsed !== undefined ? descriviDdt(o.parsed, o.commessaId, o.exportName) : null;
   const base = o.exportName.replace(/\.json$/i, '');
   const titolo = `${d ? d.titolo : base} (Excel)`.slice(0, 200);
-  const attributi: Record<string, unknown> = { ...(d ? d.attributes : { origine: 'ddt', export: o.exportName }), formato: 'xlsx' };
+  const attributi: Record<string, unknown> = {
+    ...(d ? d.attributes : { origine: 'ddt', export: o.exportName }),
+    formato: 'xlsx',
+  };
   if (prima?.identifier) attributi.sostituisce = prima.identifier;
   try {
-    const r = await suite.chiama('skytower', 'POST', `/suite/commesse/${encodeURIComponent(codice)}/documenti`, {
-      parametri: {
-        title: titolo,
-        description: `Excel della conversione del Lettore DDT (${base}).`.slice(0, 4000),
-        tipo: tipoDocumento(),
-        attributes: JSON.stringify(attributi),
-      },
-      corpoFile: {
-        dati,
-        tipo: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-        nome: /\.xlsx$/i.test(o.nomeFile) ? o.nomeFile : `${o.nomeFile}.xlsx`,
-      },
-      utente: o.utente,
-      email: o.email,
-      timeout: 60000,
-    });
+    const r = await suite.chiama(
+      'skytower',
+      'POST',
+      `/suite/commesse/${encodeURIComponent(codice)}/documenti`,
+      {
+        parametri: {
+          title: titolo,
+          description: `Excel della conversione del Lettore DDT (${base}).`.slice(0, 4000),
+          tipo: tipoDocumento(),
+          attributes: JSON.stringify(attributi),
+        },
+        corpoFile: {
+          dati,
+          tipo: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          nome: /\.xlsx$/i.test(o.nomeFile) ? o.nomeFile : `${o.nomeFile}.xlsx`,
+        },
+        utente: o.utente,
+        email: o.email,
+        timeout: 60000,
+      }
+    );
     const identifier = (r && r.identifier) || '';
-    logger.info(`SkyTower: Excel di ${o.exportName} archiviato nella commessa ${codice} come ${identifier || 'documento'}`);
+    logger.info(
+      `SkyTower: Excel di ${o.exportName} archiviato nella commessa ${codice} come ${identifier || 'documento'}`
+    );
     // Registro degli invii riletto subito prima di scrivere: due invii vicini della stessa commessa
     // (conversione automatica di più file) non si cancellano a vicenda la voce.
     const inviati = leggiInviati(o.commessaId);
     inviati[chiave] = { impronta, identifier, il: new Date().toISOString() };
-    await writeFileAtomicSerial(path.join(commessaDataDir(o.commessaId), FILE_INVIATI), JSON.stringify(inviati, null, 1));
+    await writeFileAtomicSerial(
+      path.join(commessaDataDir(o.commessaId), FILE_INVIATI),
+      JSON.stringify(inviati, null, 1)
+    );
     return true;
   } catch (e) {
     const err = e as { stato?: number; messaggio?: string; message?: string };
-    logger.warn(`SkyTower: Excel di ${o.exportName} non archiviato (${err.stato || '?'}): ${err.messaggio || err.message}`);
+    logger.warn(
+      `SkyTower: Excel di ${o.exportName} non archiviato (${err.stato || '?'}): ${err.messaggio || err.message}`
+    );
     return false;
   }
 }

@@ -9,9 +9,31 @@
  */
 import type { NextFunction, Request, Response } from 'express';
 
-const UTENTI: Record<string, { id: string; username: string; commessaId: string; displayName: string; isAdmin?: boolean; disabled?: boolean }> = {
-  'a.mangiagi': { id: 'u1', username: 'A.Mangiagi', commessaId: 'default', displayName: 'Alessio', isAdmin: true },
-  'f.leotta': { id: 'u2', username: 'f.leotta', commessaId: 'c-101-003', displayName: 'Francesca', disabled: true },
+const UTENTI: Record<
+  string,
+  {
+    id: string;
+    username: string;
+    commessaId: string;
+    displayName: string;
+    isAdmin?: boolean;
+    disabled?: boolean;
+  }
+> = {
+  'a.mangiagi': {
+    id: 'u1',
+    username: 'A.Mangiagi',
+    commessaId: 'default',
+    displayName: 'Alessio',
+    isAdmin: true,
+  },
+  'f.leotta': {
+    id: 'u2',
+    username: 'f.leotta',
+    commessaId: 'c-101-003',
+    displayName: 'Francesca',
+    disabled: true,
+  },
 };
 const creati: string[] = [];
 jest.mock('../models/users', () => ({
@@ -19,7 +41,14 @@ jest.mock('../models/users', () => ({
   // account creato dal portale al primo ingresso (un solo login, 09/11/2026)
   creaAccountDalPortale: (username: string, nome: string) => {
     creati.push(username);
-    const u = { id: `nuovo-${username}`, username, commessaId: '', displayName: nome || username, isAdmin: false, creatoDalPortale: true };
+    const u = {
+      id: `nuovo-${username}`,
+      username,
+      commessaId: '',
+      displayName: nome || username,
+      isAdmin: false,
+      creatoDalPortale: true,
+    };
     UTENTI[username.toLowerCase()] = u;
     return u;
   },
@@ -29,7 +58,10 @@ jest.mock('../models/activityLog', () => ({ logActivity: (...a: unknown[]) => at
 
 import { ingressoDalPortale } from '../middleware/auth';
 
-type Sessione = Record<string, unknown> & { regenerate: (cb: (err?: Error) => void) => void; rigenerata?: number };
+type Sessione = Record<string, unknown> & {
+  regenerate: (cb: (err?: Error) => void) => void;
+  rigenerata?: number;
+};
 
 function richiesta(portale: string | null, sessione: Record<string, unknown> = {}, app = 'ddt') {
   const s: Sessione = {
@@ -42,7 +74,9 @@ function richiesta(portale: string | null, sessione: Record<string, unknown> = {
     },
   };
   const req = {
-    cosedil: portale ? { username: portale, nome: null, ruolo: 'utente', email: null, admin: false, app } : undefined,
+    cosedil: portale
+      ? { username: portale, nome: null, ruolo: 'utente', email: null, admin: false, app }
+      : undefined,
     session: s,
     headers: {},
     socket: { remoteAddress: '10.0.0.4' },
@@ -60,14 +94,26 @@ function passa(req: Request): Promise<void> {
 
 describe('ingressoDalPortale', () => {
   const prima = process.env.COSEDIL_SSO;
-  beforeAll(() => { process.env.COSEDIL_SSO = 'on'; });
-  afterAll(() => { process.env.COSEDIL_SSO = prima; });
-  beforeEach(() => { attivita.length = 0; });
+  beforeAll(() => {
+    process.env.COSEDIL_SSO = 'on';
+  });
+  afterAll(() => {
+    process.env.COSEDIL_SSO = prima;
+  });
+  beforeEach(() => {
+    attivita.length = 0;
+  });
 
   it('account DDT con lo stesso username del portale: entra senza login', async () => {
     const { req, s } = richiesta('a.mangiagi');
     await passa(req);
-    expect(s).toMatchObject({ userId: 'u1', username: 'A.Mangiagi', commessaId: 'default', isAdmin: true, portaleUtente: 'a.mangiagi' });
+    expect(s).toMatchObject({
+      userId: 'u1',
+      username: 'A.Mangiagi',
+      commessaId: 'default',
+      isAdmin: true,
+      portaleUtente: 'a.mangiagi',
+    });
     expect(s.rigenerata).toBe(1);
     expect(attivita[0][0]).toBe('login_success');
   });
@@ -76,12 +122,21 @@ describe('ingressoDalPortale', () => {
     const { req, s } = richiesta('g.ferrante');
     await passa(req);
     expect(creati).toContain('g.ferrante');
-    expect(s).toMatchObject({ userId: 'nuovo-g.ferrante', username: 'g.ferrante', commessaId: '', isAdmin: false, portaleUtente: 'g.ferrante' });
+    expect(s).toMatchObject({
+      userId: 'nuovo-g.ferrante',
+      username: 'g.ferrante',
+      commessaId: '',
+      isAdmin: false,
+      portaleUtente: 'g.ferrante',
+    });
     expect(attivita.map((a) => a[0])).toEqual(['user_created', 'login_success']);
   });
 
   it('abilitato solo al Magazzino o account disabilitato: nessuna sessione DDT, nessun account nuovo', async () => {
-    for (const [chi, app] of [['s.grasso', 'magazzino'], ['f.leotta', 'ddt']]) {
+    for (const [chi, app] of [
+      ['s.grasso', 'magazzino'],
+      ['f.leotta', 'ddt'],
+    ]) {
       const { req, s } = richiesta(chi, {}, app);
       await passa(req);
       expect(s.userId).toBeUndefined();
@@ -92,31 +147,48 @@ describe('ingressoDalPortale', () => {
   });
 
   it('sessione "solo Magazzino" di un altro sullo stesso browser: si chiude (porta la sua commessa)', async () => {
-    const { req, s } = richiesta('s.grasso', { portaleUtente: 'p.altro', commessaId: '101-003', commessaScelta: true }, 'magazzino');
+    const { req, s } = richiesta(
+      's.grasso',
+      { portaleUtente: 'p.altro', commessaId: '101-003', commessaScelta: true },
+      'magazzino'
+    );
     await passa(req);
     expect(s.rigenerata).toBe(1);
     expect(s.commessaScelta).toBeUndefined();
     expect(s.portaleUtente).toBe('s.grasso');
   });
 
-  it('login a mano sull\'account della commessa: resta, finché nel portale c\'è la stessa persona', async () => {
-    const { req, s } = richiesta('a.mangiagi', { userId: 'cantiere', username: 'cantiere-101', commessaId: 'c-101', portaleUtente: 'a.mangiagi' });
+  it("login a mano sull'account della commessa: resta, finché nel portale c'è la stessa persona", async () => {
+    const { req, s } = richiesta('a.mangiagi', {
+      userId: 'cantiere',
+      username: 'cantiere-101',
+      commessaId: 'c-101',
+      portaleUtente: 'a.mangiagi',
+    });
     await passa(req);
     expect(s.userId).toBe('cantiere');
     expect(s.rigenerata).toBeUndefined();
   });
 
-  it('nel portale cambia persona sullo stesso browser: la sessione DDT dell\'altro si chiude', async () => {
+  it("nel portale cambia persona sullo stesso browser: la sessione DDT dell'altro si chiude", async () => {
     // la nuova persona è abilitata solo al Magazzino: niente sessione DDT al posto di quella chiusa
-    const { req, s } = richiesta('s.grasso', { userId: 'u1', username: 'A.Mangiagi', commessaId: 'default', portaleUtente: 'a.mangiagi' }, 'magazzino');
+    const { req, s } = richiesta(
+      's.grasso',
+      { userId: 'u1', username: 'A.Mangiagi', commessaId: 'default', portaleUtente: 'a.mangiagi' },
+      'magazzino'
+    );
     await passa(req);
     expect(s.rigenerata).toBe(1);
     expect(s.userId).toBeUndefined();
     expect(s.portaleUtente).toBe('s.grasso');
   });
 
-  it('sessione aperta prima della regola: si lega a chi c\'è adesso nel portale', async () => {
-    const { req, s } = richiesta('a.mangiagi', { userId: 'cantiere', username: 'cantiere-101', commessaId: 'c-101' });
+  it("sessione aperta prima della regola: si lega a chi c'è adesso nel portale", async () => {
+    const { req, s } = richiesta('a.mangiagi', {
+      userId: 'cantiere',
+      username: 'cantiere-101',
+      commessaId: 'c-101',
+    });
     await passa(req);
     expect(s.userId).toBe('cantiere');
     expect(s.portaleUtente).toBe('a.mangiagi');

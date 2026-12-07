@@ -1,3 +1,4 @@
+// "><(((º> sabusabu <º)))><"
 // jobs.ts — Lavori di conversione batch avviati dalla pagina web.
 //
 // Un job avvolge una singola esecuzione del motore (batch/engine.ts) e ne
@@ -599,9 +600,11 @@ export function createJob(input: CreateJobInput): BatchJob {
     }
     job.files = [
       ...plan.files.map((pdfName): JobFile => ({ pdfName, status: 'in-attesa' })),
-      ...plan.skipped.map(
-        (s): JobFile => ({ pdfName: s.pdfName, status: 'saltato', reason: s.reason })
-      ),
+      ...plan.skipped.map((s): JobFile => ({
+        pdfName: s.pdfName,
+        status: 'saltato',
+        reason: s.reason,
+      })),
     ];
     job.progress.total = plan.files.length;
   } catch (e) {

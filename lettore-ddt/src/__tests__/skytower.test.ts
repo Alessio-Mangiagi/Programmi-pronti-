@@ -11,11 +11,19 @@ const trovaCommessa = jest.fn();
 jest.mock('../../../shared/suite/suite_link.js', () => ({
   chiama: (...a: unknown[]) => chiama(...a),
   trovaCommessa: (c: string) => trovaCommessa(c),
-  normalizzaCommessa: (c: string) => String(c || '').replace(/\s+/g, '').toUpperCase(),
+  normalizzaCommessa: (c: string) =>
+    String(c || '')
+      .replace(/\s+/g, '')
+      .toUpperCase(),
 }));
 
 import { createUser, deleteUser } from '../models/users';
-import { codiceCommessaPer, descriviDdt, inviaDdtASkyTower, tipoDocumento } from '../services/skytower';
+import {
+  codiceCommessaPer,
+  descriviDdt,
+  inviaDdtASkyTower,
+  tipoDocumento,
+} from '../services/skytower';
 
 const parsed = {
   sheets: [
@@ -72,7 +80,13 @@ test('codice commessa: campo utente, poi registro, altrimenti niente', () => {
 test('descriviDdt: titolo con numeri e fornitore, attributi', () => {
   const d = descriviDdt(parsed, 'demo-augusta', 'ddt_1021.json');
   expect(d.titolo).toBe('DDT 1021, 1022 - Calcestruzzi Sud');
-  expect(d.attributes).toMatchObject({ origine: 'ddt', ddt: ['1021', '1022'], fornitori: ['Calcestruzzi Sud'], righe: 2, data_prima: '2026-11-03' });
+  expect(d.attributes).toMatchObject({
+    origine: 'ddt',
+    ddt: ['1021', '1022'],
+    fornitori: ['Calcestruzzi Sud'],
+    righe: 2,
+    data_prima: '2026-11-03',
+  });
   expect(tipoDocumento()).toBe('RP');
   process.env.DDT_SKYTOWER_TIPO = 'ddt';
   expect(tipoDocumento()).toBe('DD');
@@ -81,11 +95,21 @@ test('descriviDdt: titolo con numeri e fornitore, attributi', () => {
 test('invio: chiamata a SkyTower con file nel corpo e metadati in query', async () => {
   const u = utente('101-003 SEDE');
   chiama.mockResolvedValue({ identifier: 'PRJ-COS-ZZ-ZZ-RP-Z-0007' });
-  const ok = await inviaDdtASkyTower({ commessaId: 'demo-augusta', utente: u, pdfPath: pdf, parsed, exportName: 'ddt_1021.json' });
+  const ok = await inviaDdtASkyTower({
+    commessaId: 'demo-augusta',
+    utente: u,
+    pdfPath: pdf,
+    parsed,
+    exportName: 'ddt_1021.json',
+  });
   expect(ok).toBe(true);
   expect(chiama).toHaveBeenCalledTimes(1);
   const [app, metodo, percorso, opz] = chiama.mock.calls[0] as [string, string, string, any];
-  expect([app, metodo, percorso]).toEqual(['skytower', 'POST', '/suite/commesse/101-003%20SEDE/documenti']);
+  expect([app, metodo, percorso]).toEqual([
+    'skytower',
+    'POST',
+    '/suite/commesse/101-003%20SEDE/documenti',
+  ]);
   expect(opz.parametri.tipo).toBe('RP');
   expect(opz.parametri.title).toBe('DDT 1021, 1022 - Calcestruzzi Sud');
   expect(JSON.parse(opz.parametri.attributes).origine).toBe('ddt');
@@ -97,15 +121,51 @@ test('invio: chiamata a SkyTower con file nel corpo e metadati in query', async 
 test('invio: niente chiamata senza codice, senza PDF o se spento; errori di SkyTower non escono', async () => {
   const u = utente('101-003');
   trovaCommessa.mockReturnValue(null);
-  expect(await inviaDdtASkyTower({ commessaId: 'demo-augusta', utente: 'nessuno', pdfPath: pdf, parsed, exportName: 'a.json' })).toBe(false);
-  expect(await inviaDdtASkyTower({ commessaId: 'demo-augusta', utente: u, pdfPath: path.join(tmp, 'manca.pdf'), parsed, exportName: 'a.json' })).toBe(false);
-  expect(await inviaDdtASkyTower({ commessaId: 'demo-augusta', utente: u, parsed, exportName: 'a.json' })).toBe(false);
+  expect(
+    await inviaDdtASkyTower({
+      commessaId: 'demo-augusta',
+      utente: 'nessuno',
+      pdfPath: pdf,
+      parsed,
+      exportName: 'a.json',
+    })
+  ).toBe(false);
+  expect(
+    await inviaDdtASkyTower({
+      commessaId: 'demo-augusta',
+      utente: u,
+      pdfPath: path.join(tmp, 'manca.pdf'),
+      parsed,
+      exportName: 'a.json',
+    })
+  ).toBe(false);
+  expect(
+    await inviaDdtASkyTower({ commessaId: 'demo-augusta', utente: u, parsed, exportName: 'a.json' })
+  ).toBe(false);
   process.env.DDT_SKYTOWER = '0';
-  expect(await inviaDdtASkyTower({ commessaId: 'demo-augusta', utente: u, pdfPath: pdf, parsed, exportName: 'a.json' })).toBe(false);
+  expect(
+    await inviaDdtASkyTower({
+      commessaId: 'demo-augusta',
+      utente: u,
+      pdfPath: pdf,
+      parsed,
+      exportName: 'a.json',
+    })
+  ).toBe(false);
   expect(chiama).not.toHaveBeenCalled();
   delete process.env.DDT_SKYTOWER;
-  chiama.mockRejectedValue(Object.assign(new Error('giù'), { stato: 503, messaggio: 'SkyTower non raggiungibile' }));
-  expect(await inviaDdtASkyTower({ commessaId: 'demo-augusta', utente: u, pdfPath: pdf, parsed, exportName: 'a.json' })).toBe(false);
+  chiama.mockRejectedValue(
+    Object.assign(new Error('giù'), { stato: 503, messaggio: 'SkyTower non raggiungibile' })
+  );
+  expect(
+    await inviaDdtASkyTower({
+      commessaId: 'demo-augusta',
+      utente: u,
+      pdfPath: pdf,
+      parsed,
+      exportName: 'a.json',
+    })
+  ).toBe(false);
 });
 
 // DDT firmato digitalmente (.p7m, 06/11/2026): va la busta originale; se SkyTower la rifiuta (4xx) si
@@ -118,7 +178,16 @@ test('invio di un DDT firmato: busta .p7m, poi PDF estratto se SkyTower la rifiu
   fs.writeFileSync(estratto, '%PDF-1.4 estratto');
 
   chiama.mockResolvedValueOnce({ identifier: 'PRJ-0008' });
-  expect(await inviaDdtASkyTower({ commessaId: 'demo-augusta', utente: u, pdfPath: busta, pdfEstrattoPath: estratto, parsed, exportName: 'b.json' })).toBe(true);
+  expect(
+    await inviaDdtASkyTower({
+      commessaId: 'demo-augusta',
+      utente: u,
+      pdfPath: busta,
+      pdfEstrattoPath: estratto,
+      parsed,
+      exportName: 'b.json',
+    })
+  ).toBe(true);
   let opz = chiama.mock.calls[0][3] as any;
   expect(opz.corpoFile.nome).toBe('ddt firmato.pdf.p7m');
   expect(opz.corpoFile.tipo).toBe('application/pkcs7-mime');
@@ -126,9 +195,20 @@ test('invio di un DDT firmato: busta .p7m, poi PDF estratto se SkyTower la rifiu
 
   chiama.mockReset();
   chiama
-    .mockRejectedValueOnce(Object.assign(new Error('no'), { stato: 422, messaggio: 'estensione non ammessa' }))
+    .mockRejectedValueOnce(
+      Object.assign(new Error('no'), { stato: 422, messaggio: 'estensione non ammessa' })
+    )
     .mockResolvedValueOnce({ identifier: 'PRJ-0009' });
-  expect(await inviaDdtASkyTower({ commessaId: 'demo-augusta', utente: u, pdfPath: busta, pdfEstrattoPath: estratto, parsed, exportName: 'b.json' })).toBe(true);
+  expect(
+    await inviaDdtASkyTower({
+      commessaId: 'demo-augusta',
+      utente: u,
+      pdfPath: busta,
+      pdfEstrattoPath: estratto,
+      parsed,
+      exportName: 'b.json',
+    })
+  ).toBe(true);
   expect(chiama).toHaveBeenCalledTimes(2);
   opz = chiama.mock.calls[1][3] as any;
   expect(opz.corpoFile.nome).toBe('ddt firmato.pdf');
@@ -136,8 +216,19 @@ test('invio di un DDT firmato: busta .p7m, poi PDF estratto se SkyTower la rifiu
   expect(opz.corpoFile.dati.toString()).toContain('%PDF');
 
   chiama.mockReset();
-  chiama.mockRejectedValue(Object.assign(new Error('giù'), { stato: 503, messaggio: 'non raggiungibile' }));
-  expect(await inviaDdtASkyTower({ commessaId: 'demo-augusta', utente: u, pdfPath: busta, pdfEstrattoPath: estratto, parsed, exportName: 'b.json' })).toBe(false);
+  chiama.mockRejectedValue(
+    Object.assign(new Error('giù'), { stato: 503, messaggio: 'non raggiungibile' })
+  );
+  expect(
+    await inviaDdtASkyTower({
+      commessaId: 'demo-augusta',
+      utente: u,
+      pdfPath: busta,
+      pdfEstrattoPath: estratto,
+      parsed,
+      exportName: 'b.json',
+    })
+  ).toBe(false);
   expect(chiama).toHaveBeenCalledTimes(1);
 });
 
@@ -148,12 +239,25 @@ test('invio di buste .tsd e .m7m col loro nome; PDF firmato dentro come PDF', as
   const u = utente('101-003');
   const estratto = path.join(tmp, 'estratto.pdf');
   fs.writeFileSync(estratto, '%PDF-1.4 estratto');
-  for (const nome of ['ddt firmato.pdf.p7m.tsd', 'ddt firmato.pdf.m7m', '0123456789abcdef0123456789abcdef.tsd']) {
+  for (const nome of [
+    'ddt firmato.pdf.p7m.tsd',
+    'ddt firmato.pdf.m7m',
+    '0123456789abcdef0123456789abcdef.tsd',
+  ]) {
     const busta = path.join(tmp, nome);
     fs.writeFileSync(busta, 'busta finta');
     chiama.mockReset();
     chiama.mockResolvedValueOnce({ identifier: 'PRJ-0010' });
-    expect(await inviaDdtASkyTower({ commessaId: 'demo-augusta', utente: u, pdfPath: busta, pdfEstrattoPath: estratto, parsed, exportName: 'c.json' })).toBe(true);
+    expect(
+      await inviaDdtASkyTower({
+        commessaId: 'demo-augusta',
+        utente: u,
+        pdfPath: busta,
+        pdfEstrattoPath: estratto,
+        parsed,
+        exportName: 'c.json',
+      })
+    ).toBe(true);
     const opz = chiama.mock.calls[0][3] as any;
     expect(opz.corpoFile.nome).toBe(nome);
     expect(opz.corpoFile.tipo).toBe('application/pkcs7-mime');
@@ -162,18 +266,40 @@ test('invio di buste .tsd e .m7m col loro nome; PDF firmato dentro come PDF', as
   // busta rifiutata: il PDF estratto col nome del documento, senza .p7m.tsd
   chiama.mockReset();
   chiama
-    .mockRejectedValueOnce(Object.assign(new Error('no'), { stato: 422, messaggio: 'estensione non ammessa' }))
+    .mockRejectedValueOnce(
+      Object.assign(new Error('no'), { stato: 422, messaggio: 'estensione non ammessa' })
+    )
     .mockResolvedValueOnce({ identifier: 'PRJ-0011' });
   const tsd = path.join(tmp, 'ddt firmato.pdf.p7m.tsd');
-  expect(await inviaDdtASkyTower({ commessaId: 'demo-augusta', utente: u, pdfPath: tsd, pdfEstrattoPath: estratto, parsed, exportName: 'c.json' })).toBe(true);
+  expect(
+    await inviaDdtASkyTower({
+      commessaId: 'demo-augusta',
+      utente: u,
+      pdfPath: tsd,
+      pdfEstrattoPath: estratto,
+      parsed,
+      exportName: 'c.json',
+    })
+  ).toBe(true);
   expect((chiama.mock.calls[1][3] as any).corpoFile.nome).toBe('ddt firmato.pdf');
 
   // PDF firmato dentro (PAdES): non è una busta, va come application/pdf col suo nome
   const pades = path.join(tmp, 'ddt pades.pdf');
-  fs.writeFileSync(pades, '%PDF-1.7\n1 0 obj << /Type /Sig /ByteRange [0 10 20 30] >> endobj\n%%EOF\n');
+  fs.writeFileSync(
+    pades,
+    '%PDF-1.7\n1 0 obj << /Type /Sig /ByteRange [0 10 20 30] >> endobj\n%%EOF\n'
+  );
   chiama.mockReset();
   chiama.mockResolvedValueOnce({ identifier: 'PRJ-0012' });
-  expect(await inviaDdtASkyTower({ commessaId: 'demo-augusta', utente: u, pdfPath: pades, parsed, exportName: 'd.json' })).toBe(true);
+  expect(
+    await inviaDdtASkyTower({
+      commessaId: 'demo-augusta',
+      utente: u,
+      pdfPath: pades,
+      parsed,
+      exportName: 'd.json',
+    })
+  ).toBe(true);
   const opz = chiama.mock.calls[0][3] as any;
   expect(opz.corpoFile.nome).toBe('ddt pades.pdf');
   expect(opz.corpoFile.tipo).toBe('application/pdf');

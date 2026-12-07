@@ -72,37 +72,68 @@ import { config as _cfg } from '../config';
 
 describe('identità del portale obbligatoria (gate attivo)', () => {
   const vecchio = process.env.COSEDIL_SSO;
-  beforeAll(() => { process.env.COSEDIL_SSO = 'on'; });
-  afterAll(() => { process.env.COSEDIL_SSO = vecchio; });
+  beforeAll(() => {
+    process.env.COSEDIL_SSO = 'on';
+  });
+  afterAll(() => {
+    process.env.COSEDIL_SSO = vecchio;
+  });
   const risposta = () => {
-    const r = { statusCode: 0, status(c: number) { r.statusCode = c; return r; }, json() { return r; } };
+    const r = {
+      statusCode: 0,
+      status(c: number) {
+        r.statusCode = c;
+        return r;
+      },
+      json() {
+        return r;
+      },
+    };
     return r;
   };
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const req = (sessione: any, cosedil?: any) => ({ session: sessione, cosedil }) as any;
 
   it('sessione DDT senza identità del portale → 401', () => {
-    const res = risposta(); const next = jest.fn();
+    const res = risposta();
+    const next = jest.fn();
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     _requireAuth(req({ userId: 'u', commessaId: 'c' }), res as any, next);
-    expect(res.statusCode).toBe(401); expect(next).not.toHaveBeenCalled();
+    expect(res.statusCode).toBe(401);
+    expect(next).not.toHaveBeenCalled();
   });
   it('sessione DDT + portale → passa', () => {
-    const res = risposta(); const next = jest.fn();
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    _requireAuth(req({ userId: 'u', commessaId: 'c' }, { username: 'm', admin: false }), res as any, next);
+    const res = risposta();
+    const next = jest.fn();
+    _requireAuth(
+      req({ userId: 'u', commessaId: 'c' }, { username: 'm', admin: false }),
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      res as any,
+      next
+    );
     expect(next).toHaveBeenCalled();
   });
   it('admin DDT ma non admin nel portale → 403', () => {
-    const res = risposta(); const next = jest.fn();
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    _requireAdmin(req({ userId: 'u', isAdmin: true }, { username: 'm', admin: false }), res as any, next);
-    expect(res.statusCode).toBe(403); expect(next).not.toHaveBeenCalled();
+    const res = risposta();
+    const next = jest.fn();
+    _requireAdmin(
+      req({ userId: 'u', isAdmin: true }, { username: 'm', admin: false }),
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      res as any,
+      next
+    );
+    expect(res.statusCode).toBe(403);
+    expect(next).not.toHaveBeenCalled();
   });
   it('admin DDT e admin nel portale → passa', () => {
-    const res = risposta(); const next = jest.fn();
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    _requireAdmin(req({ userId: 'u', isAdmin: true }, { username: 'm', admin: true }), res as any, next);
+    const res = risposta();
+    const next = jest.fn();
+    _requireAdmin(
+      req({ userId: 'u', isAdmin: true }, { username: 'm', admin: true }),
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      res as any,
+      next
+    );
     expect(next).toHaveBeenCalled();
   });
   it('admin effettivo per il web (/auth/me): stessa regola di requireAdmin, e il perché', () => {
