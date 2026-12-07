@@ -21,6 +21,9 @@ non sono qui: restano nel foglio.
   29/03/2027.
 - Il 07/12/2026 riportato nel foglio il giro del 01/12 (122, 23, 63, 19, 21, 54 fatte, 55 saltata, OCR comune
   nuovo e fatto): 66 attività aperte, suite al 94,4%, fine stimata 03/03/2027.
+- Il 07/12/2026 sera, fuori elenco (resto della 63): pagina Moduli di VFP Transfer anche da una cartella configurata e
+  dal DMS di origine. Foglio: 66 attività aperte (la prova con la cartella vera entra nella voce delle maschere vere),
+  suite al 94,5%, fine stimata 03/03/2027.
 
 Stato: `[ ]` da fare, `[x]` fatto, `[-]` escluso o rimandato.
 
@@ -118,6 +121,7 @@ Stato: `[ ]` da fare, `[x]` fatto, `[-]` escluso o rimandato.
 | 07/12/2026 | Verifica Requisiti, PaddleOCR (21) | Risposta 2a: solo PaddleOCR, ripiego Tesseract. b6f8e27; jest 100; 16 pagine in 15 s (Tesseract 111 s) |
 | 07/12/2026 | Ponte Trimble, PCQ scansionati (54) | 17d8ecb; 90 test; PCQ reso scansione 6/6 controlli e 78/78 campi anche girato o storto di 1°. Risposta 4a: i PCQ veri li dà l'utente (voce nuova nel foglio) |
 | 01/12/2026 | Ponte Trimble, WSDL Field View (55) | Saltata dall'utente (5c): nel repository non c'è il WSDL |
+| 07/12/2026 | VFP Transfer, pagina Moduli: origini cartella e DMS (resto della 63) | «Scegli da una cartella» (MODULI_CARTELLE, solo nel .env; la pagina non manda mai un percorso del disco) e «Scegli da SkyTower» (permessi di chi usa la pagina, email inclusa). 1faf66a, b66c4da, 4767307; 244 test; provata dal vivo su SkyTower acceso in sola lettura. Da provare con la cartella vera delle scansioni (voce 193) |
 
 Gli aggiornamenti delle librerie sono stati applicati sul ramo di lavoro `feat/estrazione-dms`, non unendo le
 PR di Dependabot su `main`: le PR si chiuderanno da sole quando il ramo arriverà su `main`. Restano fuori le
