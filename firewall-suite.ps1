@@ -7,6 +7,9 @@
 #   ... -Rete 192.168.1.0/24                    (limita a una sottorete precisa)
 #   ... -ReteAdmin 192.168.1.50                 (plancia admin solo da quel PC)
 #   ... -Rimuovi                                (toglie tutte le regole della suite)
+#   ... -PostaCommesse                          (apre anche la porta 25 DA INTERNET per il ricevitore di posta
+#                                                delle commesse di VFP Transfer, CONTRATTI par. 14: solo dopo il
+#                                                record MX di documenti.cosedilspa.com e l'inoltro sul router)
 #
 # Default "LocalSubnet": la sottorete della scheda di rete del server, senza
 # doverla conoscere. Profili Dominio e Privato: su una rete "Pubblica" (un hotspot,
@@ -22,7 +25,8 @@
 param(
     [string]$Rete = 'LocalSubnet',
     [string]$ReteAdmin = '',
-    [switch]$Rimuovi
+    [switch]$Rimuovi,
+    [switch]$PostaCommesse
 )
 
 $ErrorActionPreference = 'Stop'
@@ -34,6 +38,7 @@ if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administra
     $argomenti = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"", '-Rete', $Rete)
     if ($ReteAdmin) { $argomenti += @('-ReteAdmin', $ReteAdmin) }
     if ($Rimuovi) { $argomenti += '-Rimuovi' }
+    if ($PostaCommesse) { $argomenti += '-PostaCommesse' }
     Start-Process powershell.exe -Verb RunAs -ArgumentList $argomenti
     exit
 }
@@ -80,6 +85,20 @@ foreach ($p in $porte) {
         -RemoteAddress $da `
         -Profile Domain, Private | Out-Null
     Write-Host ("  aperta {0,-5} {1,-20} da {2}" -f $p.Porta, $p.Nome, $da)
+}
+
+# Posta delle commesse: l'unica porta aperta a tutta Internet, perche' i server di posta dei mittenti arrivano da
+# ovunque. Il ricevitore (vfp-transfer\ricevitore_posta.py) accetta solo gli indirizzi delle commesse, non inoltra
+# niente e non ha login; si attiva con POSTA_DOCUMENTI_ATTIVA=true nel .env di VFP Transfer.
+if ($PostaCommesse) {
+    New-NetFirewallRule `
+        -DisplayName 'Suite Cosedil - Posta delle commesse (25)' `
+        -Group $Gruppo `
+        -Direction Inbound -Action Allow -Protocol TCP `
+        -LocalPort 25 `
+        -RemoteAddress Any `
+        -Profile Domain, Private | Out-Null
+    Write-Host '  aperta 25    Posta delle commesse da Internet (ricevitore di VFP Transfer)'
 }
 
 Write-Host ''

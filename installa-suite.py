@@ -407,6 +407,21 @@ def installa_credenziali(d: Path) -> str:
     run(f'"{bat}"', cwd=ROOT)
     return "account admin installato negli store di portale, agente e DDT"
 
+def installa_documenti(d: Path) -> str:
+    """Cartella dei documenti delle commesse (shared/suite/CONTRATTI.md par. 14), creata all'installazione e condivisa in
+    rete per lo scambio interno: dentro, una cartella per commessa (la crea il portale), dove arriva anche la posta di
+    <codice>@documenti.cosedilspa.com. Stessa regola di suite_link.cartella_documenti(): SUITE_DOCUMENTI_DIR,
+    altrimenti "Documenti commesse" nella radice della suite. La condivisione la fa condividi-documenti.ps1 (chiede
+    i permessi di amministratore)."""
+    cartella = Path(os.environ.get("SUITE_DOCUMENTI_DIR") or ROOT / "Documenti commesse")
+    if not DRY:
+        cartella.mkdir(parents=True, exist_ok=True)
+    script = ROOT / "condividi-documenti.ps1"
+    if not script.exists():
+        raise RuntimeError("condividi-documenti.ps1 non trovato nella radice della suite")
+    run(f'powershell -NoProfile -ExecutionPolicy Bypass -File "{script}" -Cartella "{cartella}" -SenzaPausa', cwd=ROOT)
+    return f"cartella {cartella} condivisa come \\\\{os.environ.get('COMPUTERNAME', 'server')}\\Documenti commesse"
+
 APPS = [
     # (id, nome a menu, cartella, funzione)
     ("portale",     "Portale - accesso e avvio della suite (porta 8080)",        "portale",             installa_portale),
@@ -423,6 +438,7 @@ APPS = [
     ("logbook",     "Copilota - ore, presenze e assenze dei dipendenti (porta 5210)", "Logbook",           installa_logbook),
     ("auguri",      "Auguri - compleanni su WhatsApp (porta 3000)",              "auguri",              installa_auguri),
     ("trimble",     "Ponte Trimble - PDF verso Trimble (porta 3011)",            "ponte-trimble",       installa_trimble),
+    ("documenti",   "Documenti delle commesse - cartella condivisa in rete",      ".",                   installa_documenti),
     ("credenziali", "Credenziali admin (account unico in tutta la suite)",       ".",                   installa_credenziali),
 ]
 
@@ -500,6 +516,11 @@ def main() -> int:
     if "ddt" in scelte and "magazzino" not in scelte:
         say("DDT e Magazzino: installo anche il Magazzino Operativo, che il Lettore DDT avvia da solo.")
         scelte.append("magazzino")
+    # Documenti delle commesse (07/12/2026, CONTRATTI par. 14): il portale crea le cartelle delle commesse dentro la
+    # cartella condivisa, che quindi nasce quando si installa il portale (scelta dell'utente: "creata quando si installa").
+    if "portale" in scelte and "documenti" not in scelte:
+        say("Portale: preparo anche la cartella condivisa dei documenti delle commesse.")
+        scelte.append("documenti")
     # ordine consigliato = ordine del registro APPS (credenziali per ultime)
     scelte = [i for i in ids if i in scelte]
     esiti: list[tuple[str, bool, str]] = []
