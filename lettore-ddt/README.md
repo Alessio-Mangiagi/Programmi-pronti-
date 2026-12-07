@@ -136,7 +136,7 @@ lettore-ddt/
 ├── activity_log.json          # Log accessi e gestione account
 ├── config.json                # Configurazione runtime (host, hosting, limiti)
 ├── avvia.vbs / avvia.bat      # Avvio app
-└── package.json / tsconfig.json / vite.config.js / jest.config.js
+└── package.json / tsconfig.json / vite.config.mjs / eslint.config.mjs / jest.config.js
 ```
 
 ---
