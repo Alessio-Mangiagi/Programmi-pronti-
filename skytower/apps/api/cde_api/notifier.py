@@ -29,6 +29,8 @@ SECTIONS = [
     ({"TRANSMITTAL_RECEIVED", "TRANSMITTAL_ACKNOWLEDGED"}, {"it": "Transmittal", "en": "Transmittals"}),
     ({"DOCUMENT_FOLLOWED"}, {"it": "Documenti che segui", "en": "Documents you follow"}),
     ({"ACCESS_REQUESTED"}, {"it": "Richieste di accesso", "en": "Access requests"}),
+    # cartelle condivise con un link (0049, ADR-60): qualcuno ha aperto o scaricato dal link
+    ({"SHARE_LINK_USED"}, {"it": "Link condivisi", "en": "Shared links"}),
 ]
 OTHER = {"it": "Altro", "en": "Other"}
 

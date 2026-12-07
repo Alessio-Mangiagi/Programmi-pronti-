@@ -124,6 +124,13 @@ class Settings(BaseSettings):
     firma_rete: bool = True
     firma_max_bytes: int = 200 * 1024 ** 2
     public_api_prefix: str = "/api"     # percorso con cui il browser raggiunge l'API (proxy Vite, CloudFront)
+    # Cartelle condivise con un link (ADR-60). share_public_url = indirizzo da cui chi è FUORI dall'ufficio apre i
+    # link (es. https://file.esempio.it, il nome pubblicato dal tunnel): "Copia link" lo usa al posto
+    # dell'indirizzo interno. Vuoto = il link è quello con cui si usa SkyTower (vale solo dove quello si raggiunge).
+    share_public_url: str | None = None
+    # Header con l'IP vero di chi apre il link quando passa da un tunnel (Cloudflare: "cf-connecting-ip"): serve
+    # al limite di richieste e al registro. Vale solo sulle rotte del link, che dal tunnel sono le uniche esposte.
+    share_client_ip_header: str | None = None
     # Modifica di Word/Excel/PowerPoint con OnlyOffice Docs (ADR-37). Senza URL la funzione è spenta.
     onlyoffice_url: str | None = None              # Document Server come lo raggiunge il browser
     onlyoffice_internal_url: str | None = None     # come lo raggiunge l'API (file salvati); default onlyoffice_url

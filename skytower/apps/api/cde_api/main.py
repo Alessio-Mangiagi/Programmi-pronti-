@@ -38,6 +38,7 @@ from .modules import (
     reports,
     rfis,
     sessions,
+    shares,
     sso,
     stamps,
     states,
@@ -152,8 +153,10 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
                    naming_profiles, office, suite, portale, workflow_library,   # libreria workflow (ADR-50)
                    project_models,                                               # modelli di commessa (ADR-52)
                    stamps,                                                       # timbri sui PDF (ADR-56)
-                   discussions, team_tasks):                                     # discussioni e task (ADR-59)
+                   discussions, team_tasks,                                      # discussioni e task (ADR-59)
+                   shares):                                                      # cartelle condivise con un link (ADR-60)
         app.include_router(module.router)
     app.include_router(passkeys.login_router)
     app.include_router(suite.revisioni)
+    app.include_router(shares.public)                  # pagina del link, senza account (ADR-60)
     return app

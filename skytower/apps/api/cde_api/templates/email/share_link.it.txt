@@ -1,0 +1,16 @@
+{# "><(((º> sabusabu <º)))>< #}Buongiorno,
+
+{{ sender }} ({{ organization }}) ti ha mandato dei documenti della commessa {{ project_code }} — {{ project_name }}.
+
+«{{ folder }}»{% if files %} · {{ files }} file{% endif %}
+{% if message %}
+{{ message }}
+{% endif %}
+Guarda e scarica i documenti qui, senza registrarti:
+{{ url }}
+{% if expires %}
+Il link vale fino al {{ expires }}.{% endif %}{% if password %}
+Per aprirlo serve una password: te la comunica {{ sender }} a parte.{% endif %}
+
+--
+Email mandata da SkyTower (CDE ISO 19650) per conto di {{ sender }}. Se non aspettavi questi documenti puoi ignorarla.

@@ -120,6 +120,15 @@ class TokenService:
         p = self._decode(token, OFFICE)
         return uuid.UUID(p["sub"]), uuid.UUID(p["rev"])
 
+    def issue_share_pass(self, folder_id: uuid.UUID, password_version: str, ttl: int) -> str:
+        """Permesso di aprire un link con password (ADR-60): vale per quella cartella e per quella password
+        (``pv`` = impronta dell'hash: cambiarla o toglierla invalida i permessi già dati)."""
+        return self._encode({"typ": SHARE_PASS, "sub": str(folder_id), "pv": password_version}, ttl)
+
+    def share_pass(self, token: str) -> tuple[uuid.UUID, str]:
+        p = self._decode(token, SHARE_PASS)
+        return uuid.UUID(p["sub"]), str(p.get("pv") or "")
+
     def decode_export(self, token: str) -> dict:
         """Verifica la firma di un export (G49): RS256 con la chiave del server, ``typ`` export, nessuna
         scadenza né audience. Solleva ``jwt.PyJWTError`` se la firma non regge o non è un export."""
@@ -145,6 +154,7 @@ DOWNLOAD = "download"
 # StrictMode): fino a 10 usi, tutti dallo stesso IP del primo.
 DOWNLOAD_MAX_USES_ATTACHMENT = 1
 DOWNLOAD_MAX_USES_INLINE = 10
+SHARE_PASS = "share_pass"    # permesso di 12 ore su un link con password (ADR-60), in un cookie del solo link
 OFFICE = "office"            # ticket per il Document Server di OnlyOffice: vale solo su /office/files (M1)
 
 
