@@ -21,7 +21,7 @@ import ZoomOutIcon from "@mui/icons-material/ZoomOut";
 import FitScreenIcon from "@mui/icons-material/FitScreen";
 import { api, ApiError, Member, Project, Role } from "../../api";
 import { GrafoWorkflow, Selezione } from "./GrafoWorkflow";
-import { primaCasellaLibera, spostaDiUna, zoomAdatto } from "./griglia";
+import { ZOOM_MINIMO, primaCasellaLibera, spostaDiUna, zoomAdatto } from "./griglia";
 import {
   Arco, Assegnatario, Colore, DESCRIZIONE_TIPO, Definizione, ErroreGrafo, Esito, Modello, NOME_COLORE, NOME_TIPO,
   Nodo, Oggetto, TipoAssegnatario, TipoNodo, codiceDaEtichetta, comeGrafo, controlliRapidi, definizioneVuota, erroriLeggibili, esitiDi,
@@ -103,6 +103,11 @@ export function EditorWorkflow({ project, libreria, base, nuovo, solaLettura, az
   }, [def, code, name, subject, modifica, radice]);
 
   const errori = useMemo(() => (erroriApi ? erroriLeggibili(def, erroriApi) : controlliRapidi(def)), [erroriApi, def]);
+  /** Nome del nodo dell'errore, da mostrare sotto il messaggio quando il messaggio non lo contiene già. */
+  const nomeNelMessaggio = (e: ErroreGrafo) => {
+    const n = e.node ? def.nodes.find((x) => x.id === e.node) : undefined;
+    return n && !e.message.includes(`«${n.name}»`) ? n.name : undefined;
+  };
   const conErrori = useMemo(() => ({
     nodi: new Set(errori.map((e) => e.node).filter((x): x is string => !!x)),
     archi: new Set(errori.map((e) => indiceArco(def, e.edge)).filter((x): x is number => x !== null)),
@@ -178,7 +183,14 @@ export function EditorWorkflow({ project, libreria, base, nuovo, solaLettura, az
       eliminaNodo(id);
     }
   };
-  const adatta = () => foglio && setZoom(zoomAdatto(def, larghezzaUtile(), modifica ? { col: 2, row: 2 } : undefined));
+  // «Adatta alla finestra»: entrano tutte le colonne con dei nodi nello spazio fra tavolozza e pannello Proprietà
+  // (le due colonne vuote per trascinare restano a destra, si raggiungono scorrendo), anche sotto il 55%
+  const adatta = () => {
+    if (!foglio) return;
+    setZoom(zoomAdatto(def, larghezzaUtile(), undefined, ZOOM_MINIMO));
+    // il foglio scorre nel riquadro di GrafoWorkflow (genitore dell'svg): si torna all'inizio, dove sta lo schema
+    foglio.querySelector("svg")?.parentElement?.scrollTo({ left: 0 });
+  };
 
   const valido = /^[A-Z][A-Z0-9_]{1,40}$/.test(code) && name.trim().length >= 2 && errori.length === 0;
   const selNodo = sel?.tipo === "nodo" ? nodo(sel.id) : undefined;
@@ -214,7 +226,7 @@ export function EditorWorkflow({ project, libreria, base, nuovo, solaLettura, az
             </Stack>
           )}
           <Stack direction="row">
-            <Tooltip title="Riduci"><IconButton onClick={() => setZoom((z) => Math.max(0.35, z - 0.1))} aria-label="Riduci"><ZoomOutIcon /></IconButton></Tooltip>
+            <Tooltip title="Riduci"><IconButton onClick={() => setZoom((z) => Math.max(ZOOM_MINIMO, z - 0.1))} aria-label="Riduci"><ZoomOutIcon /></IconButton></Tooltip>
             <Tooltip title="Ingrandisci"><IconButton onClick={() => setZoom((z) => Math.min(1.6, z + 0.1))} aria-label="Ingrandisci"><ZoomInIcon /></IconButton></Tooltip>
             <Tooltip title="Adatta alla finestra"><IconButton onClick={adatta} aria-label="Adatta alla finestra"><FitScreenIcon /></IconButton></Tooltip>
           </Stack>
@@ -282,7 +294,10 @@ export function EditorWorkflow({ project, libreria, base, nuovo, solaLettura, az
                     if (e.node) setSel({ tipo: "nodo", id: e.node });
                     else if (ia !== null) setSel({ tipo: "arco", indice: ia });
                   }}>
-                    <ListItemText primaryTypographyProps={{ variant: "body2", color: "error.main" }} primary={e.message} />
+                    {/* il nodo sotto il messaggio, se il messaggio non lo nomina già: «L'esito «Approvato» non porta da
+                        nessuna parte» può valere per più decisioni */}
+                    <ListItemText primaryTypographyProps={{ variant: "body2", color: "error.main" }} primary={e.message}
+                                  secondary={nomeNelMessaggio(e)} />
                   </ListItemButton>
                 ))}
               </List>
@@ -429,7 +444,7 @@ function PannelloNodo({ n, def, modifica, roles, persone, soloRuoli, aggiorna, s
     return (
       <Stack spacing={0.75}>
         <Stack direction="row" gap={0.5} flexWrap="wrap">
-          {verso.length === 0 && <Typography variant="caption" color="error.main">Non porta a nessun nodo</Typography>}
+          {verso.length === 0 && <Typography variant="caption" color="error.main">Non porta da nessuna parte</Typography>}
           {verso.map((to) => (
             <Chip key={to} size="small" label={`→ ${nomeDi(to)}`} onDelete={modifica ? () => scollega(outcome, to) : undefined} />
           ))}

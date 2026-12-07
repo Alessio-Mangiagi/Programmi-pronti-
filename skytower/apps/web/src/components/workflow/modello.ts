@@ -257,11 +257,13 @@ export function controlliRapidi(d: Definizione): ErroreGrafo[] {
     caselle.set(k, n.id);
     if (haEsiti(n.type)) {
       for (const e of esitiDi(n)) {
+        // stessa frase della validazione dell'API (workflow_graph.py): prima il browser diceva «non porta a nessun
+        // nodo» e l'API «non porta da nessuna parte» (pre-collaudo U50 del 07/12/2026); il nodo è evidenziato a parte
         if (!d.edges.some((a) => a.from === n.id && a.outcome === e.code))
-          err.push({ node: n.id, message: `«${n.name}»: l'esito «${e.label}» non porta a nessun nodo` });
+          err.push({ node: n.id, message: `L'esito «${e.label}» non porta da nessuna parte` });
       }
     } else if (n.type !== "end" && !d.edges.some((a) => a.from === n.id)) {
-      err.push({ node: n.id, message: `«${n.name}» non porta a nessun nodo` });
+      err.push({ node: n.id, message: `«${n.name}» non porta da nessuna parte` });
     }
   }
   if (d.nodes.filter((n) => n.type === "start").length !== 1) err.push({ message: "Serve esattamente un nodo Inizio" });

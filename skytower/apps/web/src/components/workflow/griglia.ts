@@ -272,11 +272,16 @@ export function disponi(def: Definizione, extra = { col: 0, row: 0 }): Disposizi
   };
 }
 
-/** Zoom con cui il foglio entra nella larghezza disponibile, mai sotto il 55% (sotto il testo delle schede non si
- *  legge più: meglio scorrere) e mai sopra il 100%. */
-export function zoomAdatto(def: Definizione, larghezza: number, extra = { col: 0, row: 0 }): number {
+/** Zoom più piccolo dei pulsanti «Riduci» e di «Adatta alla finestra»: lo schema intero, anche se il testo è minuto. */
+export const ZOOM_MINIMO = 0.2;
+
+/** Zoom con cui il foglio entra nella larghezza disponibile, mai sopra il 100%. All'apertura mai sotto il 55%
+ *  (sotto il testo delle schede non si legge più: meglio scorrere); col pulsante «Adatta alla finestra» la persona
+ *  chiede di vedere tutto, quindi si scende fino a ZOOM_MINIMO (pre-collaudo U50 del 07/12/2026: col 55% fisso
+ *  l'ultima colonna restava fuori, accanto al pannello Proprietà). */
+export function zoomAdatto(def: Definizione, larghezza: number, extra = { col: 0, row: 0 }, minimo = 0.55): number {
   const w = disponi(def, extra).width;
-  return Math.max(0.55, Math.min(1, (larghezza - 4) / w));
+  return Math.max(minimo, Math.min(1, (larghezza - 4) / w));
 }
 
 /** Toglie i punti allineati e i doppioni, così il tracciato SVG ha solo gli angoli veri. */

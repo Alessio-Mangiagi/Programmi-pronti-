@@ -5,7 +5,8 @@
 //   nodo col trascinamento e uno con la tastiera, si salva quando la validazione dell'API non segnala errori;
 // - dalla scheda Processi si avvia il processo e si apre la vista finale;
 // - dalla posta "Compiti" si sceglie l'esito "Approvato" (pulsante dell'esito libero del nodo);
-// - nella vista finale la verifica è verde (fatta), i due controlli gialli (in corso), la fine grigia.
+// - nella vista finale la verifica è verde (fatta), i due controlli gialli (in corso), la fine grigia;
+// - con uno schema largo «Adatta alla finestra» mostra tutte le colonne accanto al pannello Proprietà.
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { apiAs, loginUi, projectAndFolder } from "./helpers";
 
@@ -49,6 +50,11 @@ test("workflow a grafo: disegno con ramo parallelo e ritorno, processo, compito,
   // ramo parallelo: "Approvato" della verifica porta ai due controlli (non più alla fine)
   await nodo(page, /^Decisione: Verifica tecnica/).click();
   await pannello.getByRole("button", { name: "→ Concluso" }).locator("svg").click();
+  // esito scollegato: la stessa frase del controllo nel browser e della validazione dell'API (pre-collaudo U50)
+  // (le tre decisioni hanno ognuna un «Approvato» scollegato: sotto il messaggio c'è il nome del nodo)
+  await expect(editor.getByRole("list", { name: "Errori di validazione" }).getByRole("button")
+    .filter({ hasText: "L'esito «Approvato» non porta da nessuna parte" }).filter({ hasText: "Verifica tecnica" })).toHaveCount(1);
+  await expect(nodo(page, /^Decisione: Verifica tecnica, con errori/)).toBeVisible();
   for (const nome of ["Controllo A", "Controllo B"]) {
     await pannello.getByLabel("Collega a…").first().click();
     await page.getByRole("option", { name: nome, exact: true }).click();
@@ -116,4 +122,44 @@ test("workflow a grafo: disegno con ramo parallelo e ritorno, processo, compito,
   await nodo(page, /^Decisione: Verifica tecnica/).click();
   const dettaglio = page.getByRole("complementary", { name: "Dettaglio del nodo" });
   await expect(dettaglio.getByText("Approvato").first()).toBeVisible();
+});
+
+// «Adatta alla finestra» (pre-collaudo U50 del 07/12/2026): con uno schema largo tutte le colonne con dei nodi entrano
+// nello spazio fra la tavolozza e il pannello Proprietà aperto; prima lo zoom non scendeva sotto il 55% e l'ultima
+// colonna restava fuori.
+test("workflow a grafo: «Adatta alla finestra» mostra tutte le colonne accanto al pannello Proprietà", async ({ page, baseURL }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const admin = await apiAs(baseURL, "com.admin@com.example");
+  const { projectId } = await projectAndFolder(admin, () => true);
+  const suffix = String(Date.now() % 100_000);
+  // catena di 9 colonne: avvio, 7 decisioni, fine
+  const ok = { code: "OK", label: "Approvato", color: "green" };
+  const passi = Array.from({ length: 7 }, (_, i) => ({ id: `d${i}`, type: "decision", name: `Passo ${i + 1}`, quorum: "ANY",
+    cell: { col: i + 1, row: 0 }, assignees: [{ type: "role", code: "PROJECT_ADMIN" }], outcomes: [ok] }));
+  const nodes = [{ id: "s", type: "start", name: "Avvio", cell: { col: 0, row: 0 } }, ...passi,
+                 { id: "fine", type: "end", name: "Ultima colonna", result: "OK", cell: { col: 8, row: 0 } }];
+  const ids = nodes.map((n) => n.id);
+  const edges = ids.slice(0, -1).map((id, i) => (i === 0 ? { from: id, to: ids[i + 1] } : { from: id, outcome: "OK", to: ids[i + 1] }));
+  const r = await admin.post(`/api/projects/${projectId}/workflow-templates`, { data: {
+    code: `E2E_LARGO_${suffix}`, name: `Schema largo ${suffix}`, subject: "PROCESS", definition: { version: 2, nodes, edges } } });
+  expect(r.ok()).toBeTruthy();
+
+  await loginUi(page, "com.admin@com.example");
+  await page.goto(`/progetti/${projectId}/workflow`);
+  await page.locator(".MuiPaper-root").filter({ hasText: `Schema largo ${suffix}` }).last()
+    .getByRole("button", { name: "Apri", exact: true }).click();
+  const editor = page.getByRole("dialog").last();
+  await editor.getByRole("button", { name: "Nuova versione" }).click();
+  await nodo(page, /^Decisione: Passo 7/).click();
+  await expect(editor.getByRole("complementary", { name: "Proprietà" }).getByLabel("Nome")).toHaveValue("Passo 7");
+  await editor.getByRole("button", { name: "Adatta alla finestra" }).click();
+  // l'ultima scheda è dentro la parte visibile del riquadro che scorre (non sotto il pannello Proprietà)
+  const foglio = editor.getByRole("group", { name: /Schema del workflow/ });
+  const riquadro = (await foglio.evaluate((s) => {
+    const r = s.parentElement!.getBoundingClientRect();
+    return { left: r.left, right: r.right };
+  }));
+  const ultima = (await nodo(page, /^Fine: Ultima colonna/).boundingBox())!;
+  expect(ultima.x).toBeGreaterThanOrEqual(riquadro.left);
+  expect(ultima.x + ultima.width).toBeLessThanOrEqual(riquadro.right);
 });

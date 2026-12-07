@@ -108,7 +108,21 @@ test("una definizione a lista di passi si legge come grafo; controlli rapidi", (
   const vuota = definizioneVuota();
   assert.deepEqual(controlliRapidi(vuota), []);
   vuota.edges = vuota.edges.filter((e) => e.outcome !== "RESPINTO");
-  assert.match(controlliRapidi(vuota)[0].message, /Respinto/);
+  // stessa frase della validazione dell'API (U50): «L'esito … non porta da nessuna parte», sul nodo dell'esito
+  assert.deepEqual(controlliRapidi(vuota)[0], { node: "decisione_1", message: "L'esito «Respinto» non porta da nessuna parte" });
+});
+
+test("«Adatta alla finestra»: tutte le colonne nella larghezza data, anche sotto il 55%; all'apertura resta il 55%", async () => {
+  const { zoomAdatto, ZOOM_MINIMO } = await import("../src/components/workflow/griglia.ts");
+  const def = schemaRda();
+  const w = disponi(def).width;
+  const spazio = Math.round(w * 0.4);                            // spazio fra tavolozza e pannello Proprietà
+  const z = zoomAdatto(def, spazio, undefined, ZOOM_MINIMO);
+  assert.ok(z < 0.55 && z >= ZOOM_MINIMO, `zoom ${z}`);
+  assert.ok(w * z <= spazio - 4 + 0.01, `foglio ${w * z} px in ${spazio}`);
+  assert.equal(zoomAdatto(def, spazio), 0.55);                       // apertura: leggibile, si scorre
+  assert.equal(zoomAdatto(def, 50_000, undefined, ZOOM_MINIMO), 1);   // mai oltre il 100%
+  assert.equal(zoomAdatto(def, 100, undefined, ZOOM_MINIMO), ZOOM_MINIMO);
 });
 
 test("vista finale: stato dei nodi da giri e archi percorsi", async () => {

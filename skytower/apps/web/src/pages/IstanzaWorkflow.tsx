@@ -19,7 +19,7 @@ import ZoomInIcon from "@mui/icons-material/ZoomIn";
 import ZoomOutIcon from "@mui/icons-material/ZoomOut";
 import { api, ApiError } from "../api";
 import { COLORE_ESITO, COLORE_RITORNO, GrafoWorkflow, Selezione } from "../components/workflow/GrafoWorkflow";
-import { zoomAdatto } from "../components/workflow/griglia";
+import { ZOOM_MINIMO, zoomAdatto } from "../components/workflow/griglia";
 import {
   Istanza, NOME_TIPO, comeGrafo, esitiDi, percorsiDaIstanza, ritorniDaIstanza, statiDaIstanza,
 } from "../components/workflow/modello";
@@ -120,11 +120,11 @@ export function VistaIstanza({ ist, hoCompito, compitoId, chiarimento }: {
         </>}
         <Typography variant="caption" color="text.secondary">Il segno di spunta indica l'esito scelto.</Typography>
         <Box flexGrow={1} />
-        <Tooltip title="Riduci"><IconButton aria-label="Riduci" onClick={() => setZoom((z) => Math.max(0.35, z - 0.1))}><ZoomOutIcon /></IconButton></Tooltip>
+        <Tooltip title="Riduci"><IconButton aria-label="Riduci" onClick={() => setZoom((z) => Math.max(ZOOM_MINIMO, z - 0.1))}><ZoomOutIcon /></IconButton></Tooltip>
         <Tooltip title="Ingrandisci"><IconButton aria-label="Ingrandisci" onClick={() => setZoom((z) => Math.min(1.6, z + 0.1))}><ZoomInIcon /></IconButton></Tooltip>
         <Tooltip title="Adatta alla finestra">
           <IconButton aria-label="Adatta alla finestra"
-                      onClick={() => contenitore.current && setZoom(zoomAdatto(def, contenitore.current.clientWidth))}>
+                      onClick={() => contenitore.current && setZoom(zoomAdatto(def, contenitore.current.clientWidth, undefined, ZOOM_MINIMO))}>
             <FitScreenIcon />
           </IconButton>
         </Tooltip>
