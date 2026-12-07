@@ -73,8 +73,13 @@ if errorlevel 1 goto errore
 
 echo [4/4] Zip da inviare...
 if exist "%ZIP%" del /q "%ZIP%"
-powershell -NoProfile -ExecutionPolicy Bypass -Command "Compress-Archive -LiteralPath '%CARTELLA%' -DestinationPath '%ZIP%' -CompressionLevel Optimal"
+REM Subito dopo PyInstaller l'antivirus tiene aperti per qualche secondo i file appena creati (visto il 07/12 su
+REM _internal\base_library.zip: "accesso negato"): si riprova fino a 5 volte a 10 secondi di distanza.
+REM ErrorActionPreference=Stop: un errore di Compress-Archive deve uscire con 1, altrimenti PowerShell esce con 0 e
+REM la build diceva "Fatto" senza zip. Dopo l'ultimo tentativo fallito lo zip a meta' si cancella: non deve sembrare buono.
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; for ($i = 1; $i -le 5; $i++) { try { if (Test-Path -LiteralPath '%ZIP%') { Remove-Item -LiteralPath '%ZIP%' }; Compress-Archive -LiteralPath '%CARTELLA%' -DestinationPath '%ZIP%' -CompressionLevel Optimal; exit 0 } catch { Write-Host ('Zip, tentativo ' + $i + ' non riuscito: ' + $_.Exception.Message); Start-Sleep -Seconds 10 } }; if (Test-Path -LiteralPath '%ZIP%') { Remove-Item -LiteralPath '%ZIP%' }; exit 1"
 if errorlevel 1 goto errore
+if not exist "%ZIP%" goto errore
 
 echo.
 echo Fatto. Da inviare: "%ZIP%"
