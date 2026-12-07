@@ -63,7 +63,9 @@ interface Derivative {
 interface Link { url: string; filename: string; content_type: string | null; watermark?: boolean; derivative?: Derivative | null;
                  firma?: FirmaInfo | null }
 
-const ZOOMS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3];
+// 40%: una tavola A3 orizzontale entra intera accanto al pannello annotazioni su un tablet in verticale (820 px), e
+// una A1 su uno schermo da 1400 px (pre-collaudo del 07/12/2026, U23); prima l'adattamento si fermava al 50%
+const ZOOMS = [0.4, 0.5, 0.75, 1, 1.25, 1.5, 2, 3];
 
 
 export function FileViewer({ documentId, revisionId: initialRevision, taskId, initialSearch, onClose, onDetails }: {
@@ -340,8 +342,9 @@ export function FileViewer({ documentId, revisionId: initialRevision, taskId, in
                         onSaved={(id) => { setEditing(false); setRevisionId(id); }} />
           ) : isPdf && !browserPdf ? (
             <Suspense fallback={<CircularProgress sx={{ color: "#fff", m: "auto" }} />}>
+              {/* per difetto, non per arrotondamento: con 0,405 → 0,41 la tavola usciva di qualche pixel e si scorreva */}
               <PdfView key={link.url} url={link.url} onLoadError={onPdfError}
-                       onFit={(z) => setZoom(Math.min(1.5, Math.max(ZOOMS[0], Math.round(z * 100) / 100)))} compareUrl={compareId ? compareLink?.url ?? null : null} zoom={zoom} focusPage={focusPage} onPages={setPages} overlay={layer}
+                       onFit={(z) => setZoom(Math.min(1.5, Math.max(ZOOMS[0], Math.floor(z * 100) / 100)))} compareUrl={compareId ? compareLink?.url ?? null : null} zoom={zoom} focusPage={focusPage} onPages={setPages} overlay={layer}
                        search={search} activeMatch={activeMatch} onMatches={setMatchCount} />
             </Suspense>
           ) : isCad ? (
@@ -413,9 +416,10 @@ export function FileViewer({ documentId, revisionId: initialRevision, taskId, in
             <Box component="iframe" src={link.url} title={doc?.title ?? "Documento"} sx={{ border: 0, width: "100%", flexGrow: 1, alignSelf: "stretch", bgcolor: "#fff" }} />
           ))}
         </Box>
-        {/* sotto i 900 px (tablet in verticale, U23) il pannello si stringe per lasciare spazio alla tavola */}
+        {/* sotto i 900 px (tablet in verticale, U23) il pannello si stringe per lasciare spazio alla tavola: 280 px
+            (prima 300) bastano perché una A3 orizzontale al 40% entri intera accanto al pannello */}
         {panel && revisionId && (
-          <Box width={{ xs: "100%", sm: 300, md: 360 }} flexShrink={0} borderLeft={1} borderColor="divider" bgcolor="background.paper"
+          <Box width={{ xs: "100%", sm: 280, md: 360 }} flexShrink={0} borderLeft={1} borderColor="divider" bgcolor="background.paper"
                position={{ xs: "absolute", sm: "static" }} top={{ xs: 64 }} bottom={0} right={0} zIndex={1}>
             {stamping && doc ? (
               <TimbraPanel projectId={doc.project_id} documentId={documentId} revisionId={revisionId} piazzamenti={piazzamenti}

@@ -114,7 +114,9 @@ export default function PdfView({ url, compareUrl, zoom, focusPage, onPages, onF
   useEffect(() => {
     if (!base || fitted.current || !container.current) return;
     fitted.current = true;
-    onFit?.((container.current.clientWidth - 48) / base.w);
+    // larghezza della finestra che scorre (il genitore): la colonna ora si allarga con le pagine (minWidth max-content)
+    const finestra = container.current.closest<HTMLElement>("[data-pdf-scroll]") ?? container.current.parentElement ?? container.current;
+    onFit?.((finestra.clientWidth - 48) / base.w);
   });
 
   useEffect(() => {
@@ -130,7 +132,12 @@ export default function PdfView({ url, compareUrl, zoom, focusPage, onPages, onF
   // "safe center": una pagina più larga dello spazio (zoom alto, tablet con pannello aperto) resta
   // raggiungibile con lo scroll invece di finire tagliata a sinistra (U23)
   return (
-    <Box ref={container} sx={{ py: 2, display: "flex", flexDirection: "column", alignItems: "safe center", gap: 2 }}>
+    // margine a destra e a sinistra della pagina (i 48 px che toglie onFit): un timbro messo sul bordo della tavola ha
+    // la maniglia e la «x» un po' fuori dalla pagina, e senza margine finivano sotto il pannello «Timbra il documento»
+    // anche scorrendo tutto a destra (pre-collaudo U58 del 07/12/2026). minWidth max-content: una pagina più larga
+    // della finestra allarga la colonna, così lo scorrimento comprende anche il margine di destra
+    <Box ref={container} sx={{ py: 2, px: 3, minWidth: "max-content", display: "flex", flexDirection: "column",
+                               alignItems: "safe center", gap: 2 }}>
       {cmpError && <Alert severity="warning">Revisione di confronto non leggibile: {cmpError}</Alert>}
       {comparing && (
         <Alert severity="info" icon={false} sx={{ py: 0 }}>

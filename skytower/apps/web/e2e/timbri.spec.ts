@@ -3,10 +3,12 @@
 // come in Timbri per VFP, anteprima a scacchi), poi nel visualizzatore "Timbra" lo si mette sulla pagina, lo si
 // sposta e si salva: nasce la revisione P01.02 in WIP con il timbro e la didascalia "Timbrato da …", e il registro
 // attività del Project Admin ha l'evento REVISION_STAMPED con chi, quale timbro e da quale revisione.
+// Su una A1 orizzontale un timbro al bordo destro ha maniglia e «x» raggiungibili (secondo test).
 // Con CDE_SCREENSHOT_DIR il test salva lì le schermate per la guida utente (altrimenti nessuna).
 import { join } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { apiAs, loginUi, openInTab, projectAndFolder, uploadPdf } from "./helpers";
+import { apiAs, loginUi, openInTab, projectAndFolder, uploadFile, uploadPdf } from "./helpers";
+import { textPdf } from "./pdf";
 
 const SHOTS = process.env.CDE_SCREENSHOT_DIR;
 async function shot(target: Page | Locator, name: string) {
@@ -112,4 +114,56 @@ test("timbro creato dalla libreria, messo sul PDF e salvato come nuova revisione
   expect(ev.details.from_code).toBe("P01.01");
   expect(ev.details.stamps.map((s: { name: string }) => s.name)).toEqual(["Approvato Des Lead"]);
   expect(ev.details.caption).toMatch(/^Timbrato da Des Lead il \d{2}\/\d{2}\/\d{4} \d{2}:\d{2}$/);
+});
+
+// Tavola A1 orizzontale (pre-collaudo U58 del 07/12/2026): un timbro messo sul bordo destro della pagina, con la vista
+// scorsa tutta a destra, ha la maniglia e la «x» nella parte visibile (prima finivano sotto il pannello «Timbra il
+// documento»: la colonna delle pagine non aveva margine a destra) e si ridimensiona.
+test("timbro sul bordo destro di una A1: maniglia e «x» raggiungibili", async ({ page, baseURL }) => {
+  test.setTimeout(120_000);
+  const des = await apiAs(baseURL, "des.lead@des.example");
+  const { projectId, folderId } = await projectAndFolder(des, (n) => n === "Tavole architettoniche");
+  await loginUi(page, "des.lead@des.example");
+  // un timbro personale per questo test (la libreria non ha altro di garantito)
+  await page.goto(`/progetti/${projectId}/timbri`);
+  await page.getByRole("button", { name: "Nuovo timbro" }).click();
+  const dialog = page.getByRole("dialog", { name: "Nuovo timbro" });
+  await dialog.getByLabel("Immagine del timbro").setInputFiles({ name: "visto-a1.png", mimeType: "image/png",
+                                                                  buffer: await immagineTimbro(page) });
+  await dialog.getByLabel("Nome").fill("Visto A1");
+  await dialog.getByRole("button", { name: "Crea il timbro" }).click();
+  await expect(dialog).toBeHidden();
+  const doc = await uploadFile(page, des, projectId, folderId, { name: "PRJ01-DES-ZZ-00-DR-A-0857.pdf", mimeType: "application/pdf",
+                               buffer: textPdf(["Planimetria generale A1"], [2384, 1684]) }, "Planimetria A1 da timbrare e2e");
+  await page.goto(`/documenti/${doc.id}`);
+  const pagina = page.locator('[data-page="1"]');
+  await expect(pagina.locator("canvas")).toBeVisible({ timeout: 15_000 });
+  await page.getByRole("button", { name: "Timbra", exact: true }).click();
+  await page.getByRole("region", { name: "Timbra il documento" }).getByRole("option", { name: /Visto A1/ }).click();
+  const vista = page.getByRole("region", { name: "Contenuto del documento" });
+  await vista.evaluate((s) => { s.scrollLeft = s.scrollWidth; });
+  const box = (await pagina.boundingBox())!;
+  const area = (await vista.boundingBox())!;
+  await page.mouse.click(Math.min(box.x + box.width, area.x + area.width) - 3, area.y + 200);
+  const timbro = page.getByRole("img", { name: "Timbro Visto A1 sulla pagina 1" });
+  await expect(timbro).toBeVisible();
+  // il centro della maniglia e della «x» sono proprio loro (non il pannello né il bordo del riquadro)
+  for (const nome of ["Ridimensiona il timbro Visto A1", "Togli il timbro Visto A1"]) {
+    const el = page.getByLabel(nome).first();
+    const b = (await el.boundingBox())!;
+    expect(b.x + b.width).toBeLessThanOrEqual(area.x + area.width);
+    expect(await el.evaluate((e) => {
+      const r = e.getBoundingClientRect();
+      const sotto = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return !!sotto && (sotto === e || e.contains(sotto));
+    })).toBe(true);
+  }
+  // a filo del bordo il timbro si stringe trascinando la maniglia verso sinistra
+  const prima = (await timbro.boundingBox())!.width;
+  const m = (await page.getByLabel("Ridimensiona il timbro Visto A1").boundingBox())!;
+  await page.mouse.move(m.x + m.width / 2, m.y + m.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(m.x + m.width / 2 - 50, m.y + m.height / 2, { steps: 6 });
+  await page.mouse.up();
+  expect((await timbro.boundingBox())!.width).toBeLessThan(prima - 20);
 });
