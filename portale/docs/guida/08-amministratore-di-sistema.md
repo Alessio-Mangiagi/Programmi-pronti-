@@ -53,15 +53,25 @@ Tutto in `data\` dentro la cartella del Portale (o nella cartella indicata da `D
 
 Fuori dalla cartella del Portale, nella cartella `shared\suite` della suite:
 
-- `commesse.json`: il registro delle commesse della suite (pagina *Commesse*);
+- `commesse.json`: il registro delle commesse della suite (pagina *Commesse*), con l'indirizzo
+  email e la cartella dei documenti di ogni commessa;
 - `.token`: la chiave con cui i programmi si parlano fra loro. **Segreta.**
+
+**Documenti delle commesse.** La cartella base è `Documenti commesse` nella cartella della suite
+(oppure quella indicata da `SUITE_DOCUMENTI_DIR`, uguale per tutti i programmi). Il Portale ci
+crea una cartella per ogni commessa attiva o sospesa quando si salva la pagina *Commesse*; gli
+allegati delle email agli indirizzi delle commesse (dominio `SUITE_DOMINIO_DOCUMENTI`, di serie
+`documenti.cosedilspa.com`) li salva lì il ricevitore di posta di VFP Transfer. La cartella base
+va condivisa in rete per i colleghi; le cartelle che un amministratore sceglie fuori da lì vanno
+condivise a parte.
 
 ## Backup
 
 Copiare regolarmente:
 
 1. la cartella `data\` del Portale;
-2. `shared\suite\commesse.json`.
+2. `shared\suite\commesse.json`;
+3. la cartella base dei documenti delle commesse (e le cartelle scelte fuori da lì).
 
 Il Portale non va fermato per la copia. Per ripristinare: fermare il Portale, rimettere i
 file, riavviare.

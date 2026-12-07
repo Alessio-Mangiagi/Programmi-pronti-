@@ -23,7 +23,8 @@ Scadenzario e gli altri strumenti senza dover rifare l'accesso in ognuno.
 4. [Utenti e abilitazioni](04-utenti.md): creare utenti, scegliere i programmi visibili
    (anche tutti insieme nella pagina *Abilitazioni*), password, disattivazione, importazione da Excel,
    ruolo e nome, il proprietario della suite che gestisce gli amministratori
-5. [Le commesse della suite](05-commesse.md): l'elenco unico dei codici commessa
+5. [Le commesse della suite](05-commesse.md): l'elenco unico dei codici commessa, con
+   l'indirizzo email e la cartella dove arrivano i documenti di ogni commessa
 6. [Registro accessi e avvisi](06-registro-e-avvisi.md): chi ha fatto cosa e cosa segnalano
    i programmi
 
