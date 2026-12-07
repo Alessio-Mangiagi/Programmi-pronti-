@@ -6,6 +6,7 @@ import { expect, test } from "@playwright/test";
 import { apiAs, loginUi, projectAndFolder, uploadPdf } from "./helpers";
 
 test("link creato dalla cartella e scaricato senza account", async ({ page, browser, baseURL }) => {
+  test.setTimeout(150_000);          // caricamento, pagina pubblica, scheda e Aree CDE in un solo percorso
   const des = await apiAs(baseURL, "des.lead@des.example");
   const { projectId, folderId } = await projectAndFolder(des, (n) => n === "Tavole architettoniche");
   await loginUi(page, "des.lead@des.example");
@@ -54,6 +55,17 @@ test("link creato dalla cartella e scaricato senza account", async ({ page, brow
   const off = await (await browser.newContext()).newPage();
   await off.goto(url);
   await expect(off.getByText("Link disattivato da chi l'ha condiviso")).toBeVisible();
+
+  // anche dalle Aree CDE, con più documenti scelti: in una cartella condivisa che c'è già
+  await page.goto(`/progetti/${projectId}/documenti`);
+  await page.getByRole("tab", { name: "Condiviso", exact: true }).click();
+  await page.getByPlaceholder("Cerca", { exact: true }).fill("0785");
+  await page.getByLabel("Seleziona PRJ01-DES-ZZ-ZZ-RP-S-0785").check();
+  await page.getByRole("button", { name: "Condividi con un link (1)" }).click();
+  const share = page.getByRole("dialog", { name: "Condividi con un link" });
+  await share.getByLabel(/In «Per l'impresa e2e»/).check();
+  await share.getByRole("button", { name: "Aggiungi e mostra il link" }).click();
+  await expect(page.getByRole("dialog", { name: "Link pronto" })).toBeVisible();
 });
 
 test("link con password e mandato per email", async ({ page, browser, baseURL }) => {

@@ -7,9 +7,11 @@ import {
   Alert, Box, Button, Checkbox, Chip, FormControlLabel, InputAdornment, Paper, Stack, Tab, Table, TableBody, TableCell, TableHead, TableRow,
   Tabs, TextField, Typography,
 } from "@mui/material";
+import LinkIcon from "@mui/icons-material/Link";
 import SearchIcon from "@mui/icons-material/Search";
 import { api, apiDownload, ApiError, Project } from "../../api";
 import { DocumentDrawer, DocumentRow, formatBytes } from "./Documents";
+import { ShareDialog } from "./LinkCondivisi";
 import { ACTION_LABEL, CdeState, STATE_COLOR, STATE_LABEL, TransitionDialog, useTransitionRules } from "./Transitions";
 
 const AREAS: CdeState[] = ["WIP", "SHARED", "PUBLISHED", "ARCHIVED"];
@@ -33,6 +35,7 @@ export function AreasTab({ project }: { project: Project }) {
     if (!id && params.has("doc")) setParams((p) => { p.delete("doc"); return p; }, { replace: true });
   };
   const [action, setAction] = useState<CdeState | null>(null);
+  const [sharing, setSharing] = useState(false);
   const { data: rules = [] } = useTransitionRules(project.id);
 
   useEffect(() => {
@@ -74,6 +77,12 @@ export function AreasTab({ project }: { project: Project }) {
         <Button variant="outlined" size="small" disabled={zipIds.length === 0 || zip.isPending} onClick={() => zip.mutate()}>
           Scarica ZIP {zipIds.length > 0 ? `(${zipIds.length})` : ""}
         </Button>
+        {/* link per clienti e fornitori senza account (ADR-60): dal link escono solo condivisi e pubblicati */}
+        {area !== "ARCHIVED" && !project.is_model && (
+          <Button variant="outlined" size="small" startIcon={<LinkIcon />} disabled={chosen.length === 0} onClick={() => setSharing(true)}>
+            Condividi con un link {chosen.length > 0 ? `(${chosen.length})` : ""}
+          </Button>
+        )}
         {targets.map((t) => (
           <Button key={t} variant="contained" size="small" disabled={chosen.length === 0} onClick={() => setAction(t)}>
             {ACTION_LABEL[t]} {chosen.length > 0 ? `(${chosen.length})` : ""}
@@ -124,6 +133,9 @@ export function AreasTab({ project }: { project: Project }) {
         <TransitionDialog projectId={project.id} from={area} to={action}
                           revisions={chosen.map((d) => ({ id: d.current_revision_id!, label: `${d.identifier} ${d.current_revision}` }))}
                           onClose={() => { setAction(null); setSelected(new Set()); }} />
+      )}
+      {sharing && (
+        <ShareDialog project={project} documents={chosen} onClose={() => { setSharing(false); setSelected(new Set()); }} />
       )}
       <DocumentDrawer projectId={project.id} documentId={openDoc} onClose={() => setOpenDoc(null)} />
     </Paper>

@@ -26,6 +26,11 @@ Tre cose da sapere:
 5. Premi **Crea il link**, poi **Copia link** e incollalo in un'email o in un messaggio, oppure **Manda per email**
    per mandarlo direttamente dal programma.
 
+Si condivide anche da altri due punti:
+
+- **Aree CDE**: spunta più documenti (anche di cartelle diverse) e premi **Condividi con un link (n)**;
+- **scheda del documento** (il pannello a destra con revisioni e cronologia): pulsante **Link**.
+
 Se un documento è ancora in lavorazione il programma te lo dice: resta collegato e diventa scaricabile quando lo
 condividi o lo pubblichi.
 

@@ -12,6 +12,7 @@ import SearchIcon from "@mui/icons-material/Search";
 import CloseIcon from "@mui/icons-material/Close";
 import NotificationsActiveIcon from "@mui/icons-material/NotificationsActive";
 import NotificationsNoneIcon from "@mui/icons-material/NotificationsNone";
+import LinkIcon from "@mui/icons-material/Link";
 import { api, ApiError, Container, Project } from "../../api";
 import { abortUpload, uploadFile } from "../../upload";
 import { ACTION_LABEL, CdeState, STATE_COLOR, STATE_LABEL, TransitionDialog, useTransitionRules } from "./Transitions";
@@ -22,6 +23,7 @@ import { choosableFields, FieldValueInput, useFolderNaming } from "./Naming";
 import { SuiteDocumento } from "./SuiteDocumento";
 import { ModelDocumentToggle } from "../../components/ProjectModels";
 import { FirmaChip, type FirmaRapporto } from "../../components/FirmaDigitale";
+import { ShareDialog } from "./LinkCondivisi";
 
 export interface DocumentRow {
   id: string;
@@ -440,6 +442,7 @@ export function DocumentDrawer({ projectId, documentId, onClose }: { projectId: 
     onSuccess: () => qc.invalidateQueries({ queryKey: ["document", documentId] }),
   });
   const [starting, setStarting] = useState(false);
+  const [sharing, setSharing] = useState(false);
   const running = workflows.find((w) => w.status === "RUNNING");
 
   const canDownload = (r: Revision) =>
@@ -466,6 +469,10 @@ export function DocumentDrawer({ projectId, documentId, onClose }: { projectId: 
                       disabled={follow.isPending} aria-pressed={doc.following}
                       startIcon={doc.following ? <NotificationsActiveIcon /> : <NotificationsNoneIcon />}
                       onClick={() => follow.mutate(!doc.following)}>{doc.following ? "Seguito" : "Segui"}</Button>
+            </Tooltip>
+            <Tooltip title="Condividi con un link: clienti e fornitori lo scaricano senza account">
+              <Button size="small" variant="outlined" startIcon={<LinkIcon />} disabled={!!doc.archived_at}
+                      onClick={() => setSharing(true)}>Link</Button>
             </Tooltip>
             <Button variant="contained" size="small" onClick={() => documentId && openDocument(documentId)}>Apri</Button>
           </Stack>
@@ -550,6 +557,7 @@ export function DocumentDrawer({ projectId, documentId, onClose }: { projectId: 
                           revisions={[{ id: action.revision.id, label: `${doc?.identifier} ${action.revision.revision_code}` }]}
                           onClose={() => setAction(null)} />
       )}
+      {sharing && doc && <ShareDialog project={{ id: projectId }} documents={[doc]} defaultName={doc.title} onClose={() => setSharing(false)} />}
     </Drawer>
   );
 }

@@ -412,7 +412,7 @@ function ShareDetail({ project, id }: { project: Project; id: string }) {
  * Cartelle) parte con quelli.
  */
 export function ShareDialog({ project, documents, folderId, defaultName = "", onClose }: {
-  project: Project; documents: DocumentRow[]; folderId?: string; defaultName?: string; onClose: () => void;
+  project: Pick<Project, "id">; documents: DocumentRow[]; folderId?: string; defaultName?: string; onClose: () => void;
 }) {
   const qc = useQueryClient();
   const [docs, setDocs] = useState<DocumentRow[]>(documents);
