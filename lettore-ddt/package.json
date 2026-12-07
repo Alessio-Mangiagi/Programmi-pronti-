@@ -19,7 +19,7 @@
     "test:coverage": "jest --coverage",
     "lint": "eslint --no-error-on-unmatched-pattern \"src/**/*.ts\" \"src/**/*.tsx\" \"static/js/**/*.jsx\"",
     "lint:fix": "eslint --no-error-on-unmatched-pattern \"src/**/*.ts\" \"src/**/*.tsx\" \"static/js/**/*.jsx\" --fix",
-    "format": "prettier --write src/**/*.ts src/**/*.tsx static/js/**/*.jsx",
+    "format": "prettier --write --no-error-on-unmatched-pattern \"src/**/*.ts\" \"src/**/*.tsx\" \"static/js/**/*.jsx\"",
     "type-check": "tsc --noEmit"
   },
   "pkg": {
