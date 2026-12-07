@@ -50,7 +50,8 @@ async function loadModuli() {
   $('#moAiHint').textContent = ai === 'auto'
     ? 'Impostazione «auto»: i campi che il PC non trova li completa Claude (il documento viene inviato ad Anthropic).'
     : 'Solo per i campi che il PC non trova, e solo con questa spunta: il documento viene inviato ad Anthropic.';
-  // origini facoltative: pulsante solo se configurate (MODULI_CARTELLE nel .env, DMS_TIPO e credenziali del DMS)
+  // origini facoltative: pulsante solo se configurate (MODULI_CARTELLE nel .env o cartelle delle commesse del
+  // registro della suite; DMS_TIPO e credenziali del DMS)
   const cartelle = mo.info.cartelle || [];
   $('#moCartellaBtn').hidden = !cartelle.length;
   const selC = $('#moCartellaSel');
@@ -63,6 +64,30 @@ async function loadModuli() {
   if (!cartelle.length) $('#moCartellaBox').hidden = true;
   if (!mo.info.dms) $('#moDmsBox').hidden = true;
   renderModuliRecenti();
+  if (isAdmin()) loadPostaCommesse();
+}
+
+// ------------------------------------------------------------------ posta delle commesse (solo admin)
+// Ricevitore di <codice>@documenti.cosedilspa.com (ricevitore_posta.py): gli allegati finiscono nelle cartelle delle
+// commesse, che qui sopra compaiono come origine «cartella». La scheda serve all'admin per vedere cosa e' arrivato e
+// cosa e' finito in quarantena (allegato pericoloso, mittente falsificato, antivirus), con il motivo.
+async function loadPostaCommesse() {
+  let d;
+  try { d = await api('/api/posta-commesse'); } catch { return; }
+  const box = $('#moPostaCommesse');
+  box.hidden = !d.attiva && !d.registro.length;   // ricevitore mai acceso: la scheda non serve
+  if (box.hidden) return;
+  $('#moPcStato').textContent = d.attivo
+    ? `Ricevitore attivo sulla porta ${d.porta}: indirizzi <codice>@${d.dominio}.`
+    : `Ricevitore spento${d.errore ? `: ${d.errore}` : ''}. Le email gia' ricevute restano qui sotto.`;
+  $('#moPcEmpty').hidden = d.registro.length > 0;
+  const esiti = { consegnata: ['b-ok', 'Consegnata'], quarantena: ['b-err', 'Quarantena'] };
+  $('#moPc').innerHTML = d.registro.map((r) => {
+    const [c, l] = esiti[r.esito] || ['b-mute', r.esito];
+    return `<tr><td>${esc(fmtFull(r.data))}</td><td class="mono small">${esc(r.mittente)}</td><td>${esc(r.commesse || r.destinatari)}</td>
+      <td>${esc(r.oggetto)}</td><td>${esc(r.allegati)}</td>
+      <td><span class="badge ${c}" title="${esc(r.motivo)}">${esc(l)}</span>${r.motivo ? `<div class="hint">${esc(r.motivo)}</div>` : ''}</td></tr>`;
+  }).join('');
 }
 
 function renderModuliRecenti() {
@@ -188,7 +213,8 @@ $('#moCartellaCerca').addEventListener('input', () => {
 });
 $('#moCartella').addEventListener('click', (e) => {
   const b = e.target.closest('[data-mo-rel]');
-  if (b) moCompilaDa(b, '/api/moduli/da-cartella', { n: Number($('#moCartellaSel').value || 0), rel: b.dataset.moRel });
+  // n = chiave della cartella ("0", "1"... per MODULI_CARTELLE, "c:<codice>" per le cartelle delle commesse)
+  if (b) moCompilaDa(b, '/api/moduli/da-cartella', { n: $('#moCartellaSel').value || '0', rel: b.dataset.moRel });
 });
 
 // ------------------------------------------------------------------ origine «DMS» (SkyTower o SeedDMS, sola lettura)

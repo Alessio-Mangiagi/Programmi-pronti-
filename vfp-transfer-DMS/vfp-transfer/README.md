@@ -506,6 +506,47 @@ Un modulo è un file `moduli/<id>.json` (vedi `moduli/esempio_ddt.json`): nome, 
 cercare, regex facoltativa) e, se c'è, il PDF compilabile da riempire (`pdf` + `pdf_campo` per ogni campo). Senza PDF
 compilabile il programma genera una scheda PDF con tutti i campi.
 
+## Posta delle commesse (ricevitore di posta)
+
+Ogni commessa del registro della suite ha un indirizzo dell'azienda, proposto dal portale alla creazione della
+commessa e modificabile: per esempio `101-003@documenti.cosedilspa.com`. Chi scrive a quell'indirizzo (fornitori,
+enti, colleghi) fa finire gli allegati nella **cartella dei documenti della commessa** sul server della suite
+(`Documenti commesse\101-003\Posta\<data ora> - <mittente>\`, con il messaggio originale `messaggio.eml`), che i
+colleghi vedono anche dalla rete. La pagina **Moduli** propone quelle cartelle come origine «cartella». Regole comuni
+della suite in `shared/suite/CONTRATTI.md` §14; codice in `ricevitore_posta.py`.
+
+Nessuna casella presso un fornitore: la posta del sottodominio `documenti.cosedilspa.com` arriva direttamente al
+server, dove VFP Transfer la riceve (solo ricezione: niente inoltro, niente login).
+
+**Cosa fa il ricevitore**
+- accetta solo gli indirizzi delle commesse non chiuse del registro (gli altri sono rifiutati subito);
+- controlla il mittente come farebbe un provider: SPF, DKIM e DMARC, calcolati da lui. Un mittente falsificato (SPF
+  che dice «non è un mio server», oppure DMARC che chiede di rifiutare) va in **quarantena**;
+- scarta gli allegati con estensioni non ammesse (`MAIL_ALLOWED_EXT`); un allegato pericoloso (`.exe`, `.js`...)
+  manda tutta l'email in quarantena; con `MAIL_ANTIVIRUS` passa gli allegati a Windows Defender (se Defender non
+  risponde le email restano in coda, mai consegnate senza controllo);
+- limita dimensione (`MAIL_MAX_MB`), destinatari (20) e messaggi all'ora per IP (`POSTA_DOCUMENTI_MAX_ORA`);
+- coda, quarantena e `registro.csv` stanno in `POSTA_DOCUMENTI_CODA` (cartella del programma), **fuori** dalla
+  cartella condivisa. Ogni quarantena manda un avviso al portale; l'admin vede le ultime email (consegnate o in
+  quarantena, con il motivo) nella pagina Moduli, scheda «Posta delle commesse».
+
+**Cosa deve fare l'IT (una volta sola)**
+1. IP pubblico fisso per il server della suite e un nome, es. `suite.cosedilspa.com` (record A).
+2. Nel pannello DNS del dominio `cosedilspa.com`: record **MX** di `documenti.cosedilspa.com` verso
+   `suite.cosedilspa.com` (priorità 10). La posta di `@cosedilspa.com` non cambia.
+3. Sul router: porta **25** TCP inoltrata al server; su Windows la apre `firewall-suite.ps1` (regola «Suite Cosedil -
+   Posta delle commesse»).
+4. Certificato per `documenti.cosedilspa.com` (o per il nome del server) in `POSTA_DOCUMENTI_TLS_CERT` /
+   `_TLS_KEY`: senza, la posta arriva lo stesso ma in chiaro.
+5. Consigliato: DMARC di `cosedilspa.com` almeno `p=quarantine` (oggi `p=none`): così anche un falso
+   «@cosedilspa.com» mandato da un server qualunque finisce in quarantena.
+6. Nel `.env`: `POSTA_DOCUMENTI_ATTIVA=true`, poi riavviare VFP Transfer. Prova: un'email a un indirizzo di commessa
+   dall'esterno (es. da un cellulare) deve comparire nella cartella della commessa entro un minuto.
+
+Il server deve restare acceso: se è spento, i server dei mittenti riprovano per qualche giorno (la posta non si perde
+subito). Dipendenze in `requirements.txt` (aiosmtpd, dnspython, pyspf, dkimpy, tutte in puro Python): servono solo
+con il ricevitore attivo. Test: `tests/test_ricevitore_posta.py` (ricevitore vero su una porta libera, smtplib).
+
 ## Archivio SQL in sola lettura (Alyante, data lake)
 
 `sorgente_sql.py` legge i documenti direttamente da un database SQL Server (es. quello di Alyante o un data lake con

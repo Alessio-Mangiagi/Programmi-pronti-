@@ -1,2 +1,9 @@
+# "><(((º> sabusabu <º)))><"
 requests>=2.31
 pypdf>=6.0  # testo dei PDF e compilazione dei moduli PDF (moduli.py), puro Python, licenza BSD
+# ricevitore di posta dei documenti delle commesse (ricevitore_posta.py), tutte in puro Python: servono solo con
+# POSTA_DOCUMENTI_ATTIVA=true (il programma parte anche senza)
+aiosmtpd>=1.4.6  # protocollo SMTP (smtpd e' stato tolto dalla libreria standard in Python 3.12), licenza Apache 2.0
+dnspython>=2.9  # interrogazioni DNS per SPF, DKIM e DMARC, licenza ISC
+pyspf>=2.0.14  # controllo SPF del server che consegna, licenza PSF
+dkimpy>=1.1.8  # verifica delle firme DKIM, licenza BSD

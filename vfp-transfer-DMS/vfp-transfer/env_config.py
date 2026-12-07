@@ -101,6 +101,16 @@ DEFAULTS = {
     # ---- modelli Word protetti (es. trasporti): cartella condivisa in sola lettura -> copie interne compilate
     "MODELLI_SORGENTE": "",
     "MODELLI_LAVORO": "modelli_compilati",
+    # ---- ricevitore di posta dei documenti delle commesse (ricevitore_posta.py, CONTRATTI §14 della suite):
+    # <codice>@documenti.cosedilspa.com -> cartella della commessa. Si attiva solo dopo che l'IT ha messo il record
+    # MX del sottodominio e aperto la porta 25 verso il server. Solo dal .env (SOLO_SVILUPPATORI)
+    "POSTA_DOCUMENTI_ATTIVA": "false",
+    "POSTA_DOCUMENTI_PORTA": "25",
+    "POSTA_DOCUMENTI_BIND": "0.0.0.0",
+    "POSTA_DOCUMENTI_TLS_CERT": "",          # certificato e chiave per STARTTLS (vuoti = posta in chiaro)
+    "POSTA_DOCUMENTI_TLS_KEY": "",
+    "POSTA_DOCUMENTI_CODA": "posta_documenti",   # coda, quarantena e registro: fuori dalla cartella condivisa
+    "POSTA_DOCUMENTI_MAX_ORA": "200",        # messaggi all'ora per IP mittente, oltre si risponde 421
     # ---- DMS di origine (sola lettura, vedi estrai_dms.py): seeddms (URL/utente/password) o skytower (la suite)
     "DMS_TIPO": "seeddms",
     "DMS_URL": "",
@@ -164,7 +174,10 @@ SECRET_BINDINGS = {
 }
 # impostazioni che si cambiano solo scrivendo nel .env (sviluppatori): l'interfaccia non le mostra e le rifiuta
 # (MODULI_CARTELLE: chi la cambiasse dall'interfaccia potrebbe far leggere agli utenti dei Moduli una cartella qualsiasi)
-SOLO_SVILUPPATORI = {"MODELLI_SORGENTE", "MODELLI_LAVORO", "CONFRONTO_DIR", "CONFRONTO_PYTHON", "MODULI_CARTELLE"}
+# (POSTA_DOCUMENTI_*: aprono la porta 25 del server a Internet e decidono dove finisce la posta: solo chi installa)
+SOLO_SVILUPPATORI = {"MODELLI_SORGENTE", "MODELLI_LAVORO", "CONFRONTO_DIR", "CONFRONTO_PYTHON", "MODULI_CARTELLE",
+                     "POSTA_DOCUMENTI_ATTIVA", "POSTA_DOCUMENTI_PORTA", "POSTA_DOCUMENTI_BIND", "POSTA_DOCUMENTI_TLS_CERT",
+                     "POSTA_DOCUMENTI_TLS_KEY", "POSTA_DOCUMENTI_CODA", "POSTA_DOCUMENTI_MAX_ORA"}
 # credenziali e identificativi delle API: stanno nella cassaforte cifrata, mai nel .env in chiaro
 VAULT_KEYS = SECRET_KEYS | {"VFP_CLIENT_ID", "GRAPH_TENANT_ID", "GRAPH_CLIENT_ID", "IMAP_USER", "PEC_USER", "SMTP_USER",
                             "DMS_USER", "SQL_USER", "CPM_USER", "ALYANTE_USER"}

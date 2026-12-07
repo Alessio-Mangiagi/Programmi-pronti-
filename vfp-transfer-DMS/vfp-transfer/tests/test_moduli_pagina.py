@@ -43,8 +43,21 @@ class ModuliPaginaTest(unittest.TestCase):
         _winapi.CreateJunction(str(d), str(scan / "collegamento"))
         cls.settings = dict(env_config.DEFAULTS, MAIL_ARCHIVE_DIR=str(d / "arch"), MODULI_ARCHIVIO=str(d / "archivio"),
                             MODULI_DIR=str(ROOT / "moduli"), MODULI_AI="conferma", ANTHROPIC_API_KEY="",
-                            MODULI_CARTELLE=f"Scansioni DDT={scan}")
+                            MODULI_CARTELLE=f"Scansioni DDT={scan}", POSTA_DOCUMENTI_CODA=str(d / "coda"))
+        # registro delle commesse della suite temporaneo (mai shared/suite/commesse.json): la 101-003 ha la cartella dei
+        # documenti con una email gia' smistata (CONTRATTI §14), la C-9 e' chiusa, la Z-1 non ha ancora la cartella
+        import suite_cosedil
+        posta = d / "documenti" / "101-003" / "Posta" / "2026-12-07 10.00 - fornitore@esempio.it"
+        posta.mkdir(parents=True)
+        (posta / "ddt 470.txt").write_text(DDT.replace("458/2026", "470/2026"), encoding="utf-8")
+        (d / "documenti" / "C-9").mkdir()
+        registro = d / "commesse.json"
+        registro.write_text(json.dumps({"commesse": [
+            {"code": "101-003", "nome": "Sede Acireale"}, {"code": "C-9", "nome": "Chiusa", "stato": "chiusa"},
+            {"code": "Z-1", "nome": "Senza cartella"}]}), encoding="utf-8")
         cls.patches = [
+            mock.patch.object(suite_cosedil.suite_link, "FILE_COMMESSE", registro),
+            mock.patch.dict("os.environ", {"SUITE_DOCUMENTI_DIR": str(d / "documenti")}),
             mock.patch.object(env_config, "load_settings", lambda *a, **k: dict(cls.settings)),
             mock.patch.object(auth, "session", lambda token: {
                 "ok": {"user": "prova", "role": "admin", "area": "documenti"},
@@ -101,12 +114,18 @@ class ModuliPaginaTest(unittest.TestCase):
         self.assertEqual(d["ai"], "conferma")
         self.assertFalse(d["ai_chiave"])                                   # senza chiave l'AI non si propone
         self.assertTrue(all("pdf" not in m for m in d["moduli"]))          # niente nomi di file del server
-        self.assertEqual(d["cartelle"], [{"n": 0, "nome": "Scansioni DDT"}])  # nome e numero, mai il percorso
+        # nome e chiave, mai il percorso; dopo MODULI_CARTELLE le cartelle delle commesse non chiuse che esistono
+        self.assertEqual(d["cartelle"], [{"n": "0", "nome": "Scansioni DDT"}, {"n": "c:101-003", "nome": "101-003 Sede Acireale"}])
         self.assertEqual(d["dms"], "")                                     # SeedDMS senza credenziali: niente DMS
         for rotta in ("/api/moduli/cartella?n=0", "/api/moduli/dms"):
             self.assertEqual(self.call(rotta, cookie="mz")[0], 403)
         for rotta in ("/api/moduli/da-cartella", "/api/moduli/da-dms"):
             self.assertEqual(self.call(rotta, {"modulo": "esempio_ddt"}, cookie="mz")[0], 403)
+        # posta delle commesse: solo admin; ricevitore spento e registro vuoto
+        self.assertEqual(self.call("/api/posta-commesse")[0], 403)
+        code, p = self.json("/api/posta-commesse", cookie="ok")
+        self.assertEqual((code, p["attiva"], p["attivo"], p["registro"]), (200, False, False, []))
+        self.assertEqual(p["dominio"], "documenti.cosedilspa.com")
         self.assertEqual(self.call("/api/moduli", cookie="mz")[0], 403)    # area mezzi: niente moduli
         self.assertEqual(self.call("/api/moduli/carica?modulo=esempio_ddt&nome=x.txt", grezzo=b"x", cookie="mz")[0], 403)
         self.assertEqual(self.call("/api/moduli/carica?modulo=esempio_ddt&nome=x.txt", grezzo=b"x", ui=False)[0], 403)
@@ -171,6 +190,17 @@ class ModuliPaginaTest(unittest.TestCase):
                          {"tipo": "cartella", "cartella": "Scansioni DDT", "rif": "2026/ddt2.txt", "nome_file": "ddt2.txt"})
         self.assertEqual(d["record"]["valori"]["numero"]["valore"], "458/2026")
         self.assertEqual(Path(self.tmp.name, "scansioni", "2026", "ddt2.txt").read_text(encoding="utf-8"), DDT)  # intatto
+
+    def test_cartella_della_commessa(self):
+        """La posta smistata dal ricevitore (Posta/<data> - <mittente>/) si compila dalla cartella della commessa."""
+        code, d = self.json("/api/moduli/cartella?n=c:101-003")
+        self.assertEqual(code, 200, d)
+        self.assertEqual([f["rel"] for f in d["file"]], ["Posta/2026-12-07 10.00 - fornitore@esempio.it/ddt 470.txt"])
+        code, d = self.json("/api/moduli/da-cartella", {"modulo": "esempio_ddt", "n": "c:101-003", "rel": "Posta/2026-12-07 10.00 - fornitore@esempio.it/ddt 470.txt"})
+        self.assertEqual(code, 200, d)
+        self.assertEqual((d["record"]["origine"]["cartella"], d["record"]["valori"]["numero"]["valore"]), ("101-003 Sede Acireale", "470/2026"))
+        for chiusa in ("c:C-9", "c:Z-1", "c:../101-003"):                    # chiusa, senza cartella, inventata
+            self.assertEqual(self.call(f"/api/moduli/cartella?n={chiusa}")[0], 400)
 
     def test_cartella_non_esce_dalla_cartella(self):
         d = Path(self.tmp.name)

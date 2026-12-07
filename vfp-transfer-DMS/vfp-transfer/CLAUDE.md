@@ -85,6 +85,18 @@ Programma Python che trasferisce documenti da un altro DMS (esportato su disco) 
   il registrato con il letto (avviso "ATTENZIONE", difesa dalle truffe sul cambio IBAN); `Archivio.salva(conferma=True)`
   registra, e cambiare un dato registrato richiede `aggiorna_anagrafica=True` (storico). `sezioni` con testo fisso e
   segnaposto `{id_campo}` (`testo_sezione`, `blocchi_scheda`), es. Art. 1 tracciabilita' (L. 136/2010).
+- Posta delle commesse (07/12/2026, CONTRATTI §14 della suite): `ricevitore_posta.py`. `avvia(s)` da `vfp_gui.main`
+  solo con `POSTA_DOCUMENTI_ATTIVA` (tutte le `POSTA_DOCUMENTI_*` in `SOLO_SVILUPPATORI`): aiosmtpd `Controller` (bind
+  "0.0.0.0" -> hostname "" per aiosmtpd), `Gestore.handle_RCPT` accetta solo `suite_link.commessa_per_email` (dominio
+  `dominio_documenti()`), `consenti()` freno per IP, `accoda()` scrive `arrivo/<id>.eml` + `.json` (json per ultimo)
+  con `Authentication-Results` calcolata da `autentica()` (pyspf, dkimpy, DMARC con `politica_dmarc` e
+  `dominio_organizzativo`; parole lette da `vfp_mail.auth_failed`). `Smistatore.giro()` (thread ogni 15 s):
+  `vfp_mail.extract_attachments`/`_filters`, `_controlla` (come `screen` senza mittenti autorizzati, scelta 4a),
+  `scan_folder` in `lavoro/` (AntivirusUnavailable = resta in coda), consegna in
+  `cartella_commessa(c)/Posta/<AAAA-MM-GG HH.MM> - <mittente>/` + `messaggio.eml`, altrimenti `quarantena/<id>/` +
+  `motivo.txt` + avviso al portale; `registro.csv` (`csv_cell`). Coda fuori dalla cartella condivisa. Pagina:
+  scheda admin «Posta delle commesse» in Moduli (`/api/posta-commesse`); la pagina Moduli propone anche le cartelle
+  delle commesse (`moduli.origini_cartella`, chiavi "0".. e "c:<codice>"). Test `tests/test_ricevitore_posta.py`.
 - Modelli .doc: `modelli_doc.py` legge il .doc (OLE/FIB/piece table, aree da PlcfBkfProt/PlcfBklProt in
   FibRgFcLcb2003, aree accavallate unite), LibreOffice converte, `trova_aree` ritrova ogni area per contesto+testo
   (solo se univoca), `metti_aree` rimette permStart/permEnd dividendo i run, `proteggi`; rifiuto se testo del corpo

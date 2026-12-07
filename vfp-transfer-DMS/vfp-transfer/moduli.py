@@ -616,20 +616,39 @@ def cartelle_documenti(s):
     return out
 
 
-def _cartella_documenti(s, n):
-    """(nome, Path) della cartella numero n di MODULI_CARTELLE; il numero arriva dalla pagina."""
-    cartelle = cartelle_documenti(s)
+def origini_cartella(s):
+    """Cartelle che la pagina Moduli propone come origine: [{"chiave", "nome", "percorso"}].
+    Prima quelle di MODULI_CARTELLE (chiave "0", "1"...), poi le cartelle dei documenti delle commesse non chiuse del
+    registro della suite che esistono gia' (chiave "c:<codice>"; CONTRATTI §14: ci arriva la posta di
+    <codice>@documenti.cosedilspa.com e ci salvano i colleghi dalla rete). La chiave e' stabile: un registro che
+    cambia fra l'elenco e la compilazione non fa leggere un'altra cartella."""
+    out = [{"chiave": str(i), "nome": nome, "percorso": p} for i, (nome, p) in enumerate(cartelle_documenti(s))]
     try:
-        n = int(n)
-        if n < 0:
-            raise IndexError
-        return cartelle[n]
-    except (TypeError, ValueError, IndexError):
-        raise ModuloError("cartella dei documenti non configurata") from None
+        import suite_cosedil
+        sl = suite_cosedil.suite_link
+        for c in sl.commesse():
+            p = sl.cartella_commessa(c)
+            if c.get("stato") != "chiusa" and p.is_dir():
+                nome = c.get("nome") or ""
+                out.append({"chiave": f"c:{c['code']}", "percorso": p,
+                            "nome": nome if nome.startswith(c["code"]) else f"{c['code']} {nome}".strip()})
+    except Exception:          # copia del programma fuori dalla suite: restano le cartelle del .env
+        log.debug("Cartelle delle commesse non lette", exc_info=True)
+    return out
+
+
+def _cartella_documenti(s, n):
+    """(nome, Path) dell'origine «cartella» con quella chiave (vedi origini_cartella); la chiave arriva dalla pagina."""
+    chiave = str(n if n is not None else "").strip()
+    for o in origini_cartella(s):
+        if o["chiave"] == chiave:
+            return o["nome"], o["percorso"]
+    raise ModuloError("cartella dei documenti non configurata")
 
 
 def documenti_cartella(s, n, cerca="", max_file=300):
-    """File di una cartella di MODULI_CARTELLE per la pagina: piu' recenti prima, filtrati per nome o sottocartella.
+    """File di un'origine «cartella» (chiave n, vedi origini_cartella) per la pagina: piu' recenti prima, filtrati per
+    nome o sottocartella (la posta arrivata sta in Posta/<data> - <mittente>/).
     {"nome", "file": [{"rel", "byte", "modificato"}], "troncato"}: troncato = ce ne sono altri (cercare per nome)."""
     nome, root = _cartella_documenti(s, n)
     tutti = file_in_cartella(root, max_file=SCANSIONE_MAX)
@@ -641,7 +660,7 @@ def documenti_cartella(s, n, cerca="", max_file=300):
 
 
 def file_da_cartella(s, n, rel):
-    """(nome della cartella, Path, rel) del file scelto dalla pagina in una cartella di MODULI_CARTELLE.
+    """(nome della cartella, Path, rel) del file scelto dalla pagina in un'origine «cartella» (chiave n).
     rel arriva dal browser: rifiutati percorsi assoluti, unita' disco, '..', file nascosti o temporanei, e dopo aver
     risolto i collegamenti (junction, symlink) il file deve stare ancora dentro la cartella. Stessi filtri dell'elenco,
     cosi' si legge solo quello che la pagina poteva mostrare."""

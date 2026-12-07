@@ -84,6 +84,7 @@ import moduli
 import modelli_protetti
 import ponte
 import report_excel
+import ricevitore_posta
 import vfp_mail
 import vfp_transfer as vt
 
@@ -930,14 +931,24 @@ def api_moduli():
     return {"moduli": [_modulo_pubblico(m) for m in moduli.elenco_moduli(s).values()],
             "sorgenti": moduli.SORGENTI, "ai": moduli.modalita_ai(s), "ai_chiave": bool(s.get("ANTHROPIC_API_KEY")),
             "recenti": arch.elenco(100), "estensioni": sorted(moduli.ESTENSIONI), "max_mb": moduli.MAX_MB,
-            # origini facoltative: la pagina mostra i pulsanti solo se configurate (cartelle: solo nome e numero)
-            "cartelle": [{"n": i, "nome": nome} for i, (nome, _) in enumerate(moduli.cartelle_documenti(s))],
+            # origini facoltative: la pagina mostra i pulsanti solo se configurate (cartelle: solo nome e chiave,
+            # "0", "1"... per MODULI_CARTELLE, "c:<codice>" per le cartelle delle commesse; mai il percorso)
+            "cartelle": [{"n": o["chiave"], "nome": o["nome"]} for o in moduli.origini_cartella(s)],
             "dms": moduli.dms_attivo(s)}
 
 
 def api_moduli_record(query):
     s, arch = _moduli_ctx()
     return _modulo_record(s, arch.leggi(_q(query, "id")))
+
+
+def api_posta_commesse():
+    """GET /api/posta-commesse (solo admin): stato del ricevitore di posta delle commesse (ricevitore_posta.py) e
+    ultime email ricevute, consegnate o in quarantena, dal suo registro.csv."""
+    s = env_config.load_settings()
+    import suite_cosedil
+    return {"attiva": env_config.as_bool(s.get("POSTA_DOCUMENTI_ATTIVA")), **ricevitore_posta.stato(),
+            "dominio": suite_cosedil.suite_link.dominio_documenti(), "registro": ricevitore_posta.leggi_registro(s, 100)}
 
 
 def _rif_posta(a):
@@ -1317,6 +1328,7 @@ class Handler(BaseHTTPRequestHandler):
             "/api/moduli/posta": ("area:documenti", lambda: api_moduli_posta()),
             "/api/moduli/cartella": ("area:documenti", lambda: api_moduli_cartella(q)),
             "/api/moduli/dms": ("area:documenti", lambda: api_moduli_dms(q, sess)),
+            "/api/posta-commesse": ("admin", lambda: api_posta_commesse()),
             "/api/mezzi": ("area:mezzi", lambda: api_mezzi()),
             "/api/mezzi/pratica": ("area:mezzi", lambda: api_mezzi_pratica(q)),
             "/api/mezzi/fornitore": ("area:mezzi", lambda: api_mezzi_fornitore(q)),
@@ -1897,6 +1909,9 @@ def main():
     MAIL = vfp_mail.MailWatcher(tokens_for, TRANSFER_LOCK, STATE_PATH, REPORT_PATH, MAIL_STATE_PATH, MAIL_LOG_PATH)
     MAIL.start()
     api_posta.WATCHER = MAIL
+    # posta dei documenti delle commesse (CONTRATTI §14): solo con POSTA_DOCUMENTI_ATTIVA=true; un errore (porta 25
+    # occupata, certificato) finisce nel log e negli avvisi del portale, il programma parte lo stesso
+    ricevitore_posta.avvia(settings)
     threading.Thread(target=_watchdog, name="sorveglianza", daemon=True).start()
     threading.Thread(target=_controllo_modelli, name="controllo-modelli", daemon=True).start()
     threading.Thread(target=_avvia_confronto, name="motore-confronto", daemon=True).start()

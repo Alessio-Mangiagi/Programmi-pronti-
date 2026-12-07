@@ -977,6 +977,18 @@
         </div>
       </article>
 
+      <!-- posta delle commesse (ricevitore_posta.py, solo admin): stato del ricevitore e ultime email, /api/posta-commesse -->
+      <article class="card" id="moPostaCommesse" data-admin hidden>
+        <div class="card-head"><div><h2>Posta delle commesse</h2><p class="muted small" id="moPcStato"></p></div></div>
+        <div class="table-wrap table-scroll">
+          <table class="data">
+            <thead><tr><th>Ricevuta</th><th>Mittente</th><th>Commesse</th><th>Oggetto</th><th>Allegati</th><th>Esito</th></tr></thead>
+            <tbody id="moPc"></tbody>
+          </table>
+          <div class="empty small" id="moPcEmpty" hidden>Nessuna email ricevuta ancora.</div>
+        </div>
+      </article>
+
       <article class="card">
         <div class="card-head"><div><h2>Moduli compilati</h2><p class="muted small">Dal più recente. Le bozze si riaprono e si completano; quelli confermati hanno il PDF.</p></div></div>
         <div class="table-wrap table-scroll">
