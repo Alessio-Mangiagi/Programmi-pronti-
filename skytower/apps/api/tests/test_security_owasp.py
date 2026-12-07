@@ -33,7 +33,7 @@ from cde_api.tooling.demo_seed import DEMO_PASSWORD
 
 # Rotte raggiungibili senza access token (per progetto: autenticazione, salute, chiavi pubbliche, link delle
 # cartelle condivise, ADR-60: lì vale il segreto del link, provato in test_api_shares.py).
-PUBLIC = re.compile(r"^/(auth/|health$|\.well-known/|docs|openapi\.json|invitations/|public/share/)")
+PUBLIC = re.compile(r"^/(auth/|health$|\.well-known/|docs|openapi\.json|invitations/|public/share/|public/request/)")
 # Path parametrici non UUID: valori plausibili per arrivare fino al controllo di autorizzazione.
 PARAM_VALUES = {"kind": "documents", "token": "x" * 43}
 STACK_MARKERS = ("Traceback", "File \"", "psycopg", "sqlalchemy", "site-packages")

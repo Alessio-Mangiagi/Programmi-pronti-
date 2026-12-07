@@ -131,6 +131,9 @@ class Settings(BaseSettings):
     # Header con l'IP vero di chi apre il link quando passa da un tunnel (Cloudflare: "cf-connecting-ip"): serve
     # al limite di richieste e al registro. Vale solo sulle rotte del link, che dal tunnel sono le uniche esposte.
     share_client_ip_header: str | None = None
+    # Ricevere file con un link (ADR-61): dimensione massima di un file mandato da chi non ha un account. 100 MB è
+    # anche il tetto di una richiesta sul piano gratuito di Cloudflare (il tunnel dei link).
+    file_request_max_bytes: int = 100 * 1024 ** 2
     # Modifica di Word/Excel/PowerPoint con OnlyOffice Docs (ADR-37). Senza URL la funzione è spenta.
     onlyoffice_url: str | None = None              # Document Server come lo raggiunge il browser
     onlyoffice_internal_url: str | None = None     # come lo raggiunge l'API (file salvati); default onlyoffice_url

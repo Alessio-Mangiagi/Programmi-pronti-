@@ -24,6 +24,7 @@ from .modules import (
     containers,
     dashboard,
     discussions,
+    file_requests,
     documents,
     markups,
     me,
@@ -82,6 +83,7 @@ def build_services(settings: Settings) -> Services:
 
 _SUITE_UPLOAD = re.compile(r"^/suite/commesse/[^/]+/documenti$")
 _MODEL_IMPORT = re.compile(r"^/organizations/[^/]+/project-models/import$")   # file .cdemodello (ADR-52)
+_FILE_REQUEST = re.compile(r"^/public/request/[^/]+/files$")                 # file da chi non ha un account (ADR-61)
 
 
 def create_app(settings: Settings | None = None, services: Services | None = None) -> FastAPI:
@@ -122,8 +124,9 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
         if dichiarato and dichiarato.isdigit():
             suite = request.method == "POST" and _SUITE_UPLOAD.match(request.url.path)
             modello = request.method == "POST" and _MODEL_IMPORT.match(request.url.path)
+            ricevuto = request.method == "POST" and _FILE_REQUEST.match(request.url.path)
             limite = (settings.suite_upload_max_bytes if suite else settings.model_file_max_bytes if modello
-                      else settings.request_max_bytes)
+                      else settings.file_request_max_bytes if ricevuto else settings.request_max_bytes)
             if int(dichiarato) > limite:
                 return JSONResponse({"error": {"code": "too_large",
                                                "message": f"Richiesta oltre {limite // 1024 ** 2} MB"}}, status_code=413)
@@ -154,9 +157,11 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
                    project_models,                                               # modelli di commessa (ADR-52)
                    stamps,                                                       # timbri sui PDF (ADR-56)
                    discussions, team_tasks,                                      # discussioni e task (ADR-59)
-                   shares):                                                      # cartelle condivise con un link (ADR-60)
+                   shares,                                                       # cartelle condivise con un link (ADR-60)
+                   file_requests):                                               # ricevere file con un link (ADR-61)
         app.include_router(module.router)
     app.include_router(passkeys.login_router)
     app.include_router(suite.revisioni)
     app.include_router(shares.public)                  # pagina del link, senza account (ADR-60)
+    app.include_router(file_requests.public)           # link per mandare file, senza account (ADR-61)
     return app
