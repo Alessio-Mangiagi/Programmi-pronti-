@@ -16,8 +16,36 @@ con «(esempio)» nel nome.
 2. Scegli il **Documento**: PDF, Word (.docx), testo o foto, fino a 25 MB.
 3. Premi **Leggi e compila**.
 
+Il documento può venire anche dalla posta, da una cartella o dal DMS (qui sotto): lo stesso modulo scelto in
+**Modulo** e la stessa spunta di Claude valgono per tutti. Nell'elenco **Moduli compilati** la colonna **Origine** dice
+da dove veniva il documento.
+
 In alternativa premi **Scegli un allegato della posta**: compaiono gli allegati salvati dalla posta automatica,
 dal più recente. Premi **Compila** sulla riga giusta.
+
+### Da una cartella
+
+Se l'amministratore ha indicato una o più cartelle (per esempio quella dove arrivano le scansioni dei DDT), c'è il
+pulsante **Scegli da una cartella**. Compaiono i documenti della cartella, **dal più recente**, anche quelli nelle
+sottocartelle. Se le cartelle sono più di una, scegli quella giusta in **Cartella**. Con la casella di ricerca trovi un
+file per nome o per sottocartella. Premi **Compila** sulla riga giusta.
+
+![Scegli da una cartella: i documenti della cartella delle scansioni, dal più recente](img/45-moduli-cartella.png)
+
+Il file nella cartella non viene mai modificato né spostato: il modulo ne tiene una copia (la scarichi con
+**Documento letto**).
+
+### Dal DMS (SkyTower)
+
+Se il programma è collegato a un DMS, c'è il pulsante **Scegli da SkyTower** (o dal nome del vostro DMS). Si parte
+dall'elenco delle **commesse**: premi **Apri** per entrare in una commessa, poi **Compila** sul documento. Il percorso
+in alto (per esempio «SkyTower / 101-003 - Sede Acireale») serve a tornare indietro: premi un nome per risalire.
+
+![Scegli da SkyTower: i documenti pubblicati della commessa 101-003](img/46-moduli-dms.png)
+
+Si legge l'**ultima revisione pubblicata** del documento, in sola lettura: in SkyTower non cambia niente. Vedi solo
+le commesse e i documenti che puoi vedere anche in SkyTower. Disegni CAD e altri formati che il programma non legge
+danno l'avviso «formato non gestito».
 
 **Prima legge il PC**: il testo del documento e le etichette del modulo («DDT n.», «Data documento», «Partita
 IVA»…). Se il documento è una scansione o una foto, il PC non ne legge il testo e i campi restano da scrivere.
@@ -59,3 +87,7 @@ pagamenti), sotto i campi le vedi con i dati di adesso, come finiranno nel PDF.
 
 Gli amministratori e gli utenti dell'area Documenti. L'uso di Claude (no / conferma / auto) lo decide
 l'amministratore nelle Impostazioni, con il codice di conferma via email.
+
+Le cartelle da cui scegliere i documenti le imposta chi installa il programma, nel file `.env` (voce
+`MODULI_CARTELLE`, vedi il README del programma): dalla pagina non si possono cambiare. Il DMS è quello delle
+impostazioni del DMS di origine.
