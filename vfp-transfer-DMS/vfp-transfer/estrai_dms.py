@@ -264,14 +264,16 @@ class SorgenteSkyTower:
     SkyTower (CDE della suite) letto con le rotte /suite e il token di servizio di shared/suite.
     Radice (id 1) = le commesse con codice; ogni commessa e' una cartella (id stabile dal codice); i documenti
     pubblicati sono le voci (id stabile dall'id SkyTower), una versione = l'ultima revisione.
-    Nessun login: chi chiama e' l'utente del portale (X-Suite-Utente), se noto.
+    Nessun login: chi chiama e' l'utente del portale (X-Suite-Utente) e, se nota, la sua email (X-Suite-Email): SkyTower
+    cerca prima l'email, poi username@dominio, poi il suo utente tecnico, e applica i permessi di chi trova.
     """
     RADICE = 1
 
-    def __init__(self, utente=None, area="PUBLISHED", limite=200):
+    def __init__(self, utente=None, area="PUBLISHED", limite=200, email=None):
         import suite_cosedil
         self.suite = suite_cosedil
         self.utente = utente
+        self.email = email or None
         self.area = area
         self.limite = limite
         self.richieste = 0
@@ -282,7 +284,7 @@ class SorgenteSkyTower:
         self.richieste += 1
         try:
             return self.suite.suite_link.chiama("skytower", "GET", percorso, parametri=parametri, utente=self.utente,
-                                                grezzo=grezzo, timeout=120)
+                                                email=self.email, grezzo=grezzo, timeout=120)
         except self.suite.suite_link.SuiteError as e:
             raise SkyTowerErrore(f"SkyTower: {e.messaggio}", e.stato) from None
 
@@ -304,6 +306,13 @@ class SorgenteSkyTower:
                     self._commesse[_id_stabile("commessa:" + code)] = {"code": code, "name": p.get("name") or ""}
         return self._commesse
 
+    @staticmethod
+    def _nome(c):
+        """Nome della cartella di una commessa: codice + nome del progetto, senza ripetere il codice quando il nome del
+        progetto comincia gia' con lui (es. "101-003 - Sede Acireale", non "101-003 101-003 - Sede Acireale")."""
+        nome = (c["name"] or "").strip()
+        return nome if nome.startswith(c["code"]) else f"{c['code']} {nome}".strip()
+
     def cartella(self, folder_id):
         folder_id = int(folder_id)
         if folder_id == self.RADICE:
@@ -311,7 +320,7 @@ class SorgenteSkyTower:
         c = self.commesse().get(folder_id)
         if not c:
             raise SkyTowerErrore(f"SkyTower: cartella {folder_id} non trovata", 404)
-        return {"id": folder_id, "name": f"{c['code']} {c['name']}".strip()}
+        return {"id": folder_id, "name": self._nome(c)}
 
     def _documenti_di(self, folder_id):
         c = self.commesse()[folder_id]
@@ -333,7 +342,7 @@ class SorgenteSkyTower:
         """[(tipo 'folder'|'document', id, nome, commento)]"""
         folder_id = int(folder_id)
         if folder_id == self.RADICE:
-            return [("folder", fid, f"{c['code']} {c['name']}".strip(), "")
+            return [("folder", fid, self._nome(c), "")
                     for fid, c in sorted(self.commesse().items(), key=lambda x: x[1]["code"])]
         if folder_id not in self.commesse():
             raise SkyTowerErrore(f"SkyTower: cartella {folder_id} non trovata", 404)

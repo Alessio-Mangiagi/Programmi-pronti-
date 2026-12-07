@@ -334,6 +334,10 @@ class SkyTowerTest(unittest.TestCase):
         sorgente2._commesse = {77: {"code": "C 01", "name": "X"}}
         self.assertEqual(sorgente2.figli(77), [])
         self.assertEqual(self.finto.chiamate[-1][2], "/suite/commesse/C%2001/documenti")
+        # nome del progetto che comincia gia' con il codice (demo della suite): il codice non si ripete
+        sorgente2._commesse = {77: {"code": "101-003", "name": "101-003 - Sede Acireale"}, 78: {"code": "C 02", "name": ""}}
+        self.assertEqual([c[2] for c in sorgente2.figli(1)], ["101-003 - Sede Acireale", "C 02"])
+        self.assertEqual(sorgente2.cartella(77)["name"], "101-003 - Sede Acireale")
 
     def test_documento_diretto_e_errori(self):
         import moduli
