@@ -1398,3 +1398,100 @@ messaggio specifico, modifica dei messaggi, task ricorrenti, copia di discussion
 invitati, non letti e un solo avviso per raffica, persone, chiusura e uscita, permessi del task e storia, valori non
 validi, task da un messaggio, scadenze, riepilogo solo a chi assegna con finestra e doppioni, inglese, da fare del
 portale), e2e `discussioni-task.spec.ts` (tre persone, trascinamento nella bacheca) e `a11y.spec.ts`; scenario U60.
+
+## ADR-60 — Cartelle condivise con un link: collegamenti ai documenti, scaricabili senza account
+
+**Contesto.** Il 07/12/2026 l'utente chiede che "il sistema deve essere semplice da usare. Bisogna creare delle
+cartelle dove i file vengono solo linkati per essere condivisi tramite link e scaricabili senza dover entrare nel
+programma". Fino ad allora per dare un file a chi non ha un account c'erano solo lo ZIP scaricato e mandato a mano o
+il transmittal, che però va a organizzazioni e persone della commessa.
+
+**Decisione.**
+- **Cartella condivisa** (migrazione 0048, `modules/shares.py`): `cde.share_folders` (nome, messaggio facoltativo per
+  chi apre il link, chi l'ha creata, link, scadenza, contatore dei download) e `cde.share_folder_items` (cartella,
+  documento). Contiene solo **collegamenti a documenti**, nessuna copia: togliere un documento o eliminare la cartella
+  non tocca il documento.
+- **Il collegamento è al documento, non a una revisione**: il link dà l'**ultima revisione SHARED o PUBLISHED**. Una
+  revisione nuova, quando viene condivisa o pubblicata, arriva da sola a chi ha il link. Il **WIP non esce mai** dal
+  link (ISO 19650: resta al gruppo di lavoro). Un documento solo in WIP si collega lo stesso e diventa scaricabile
+  quando è condiviso. Esclusi anche gli archiviati e tutto quello che sta in un'**area riservata** (ADR-27).
+- **Il link** è un segreto casuale di 256 bit (`secrets.token_urlsafe(32)`), nell'indirizzo `/condiviso/<segreto>`.
+  Nel database c'è l'impronta SHA-256 (per trovarlo) e il segreto **cifrato con la KMS** (perché chi l'ha creato
+  possa ricopiarlo quando vuole). Ha una scadenza facoltativa (7 / 30 / 90 / 365 giorni o nessuna, al massimo un anno
+  se c'è), si spegne e si riaccende, si **rigenera** (il vecchio smette subito di funzionare).
+- **Il link agisce a nome di chi ha creato la cartella.** La pagina pubblica (`/public/share/{token}`, file
+  `/files/{document_id}`, tutto `/zip`) trova la cartella con `cde.share_link_resolve` (SECURITY DEFINER: chi apre
+  il link non ha un utente). Poi apre una transazione **con l'utente di chi l'ha creata** e la RLS di sempre, e
+  ricontrolla ogni file con `_downloadable` (permesso DOWNLOAD, antivirus, impronta). Utente disattivato, uscito dalla
+  commessa o senza più il permesso = il link non dà più nulla (410) o non dà più quei file.
+- **Filigrana**: nei PDF negli stati scelti dal Project Admin (ADR-23) vale anche dal link. Il piè di pagina dice
+  «Scaricato dal link "<cartella>" di <chi l'ha creata> - <organizzazione> - data - IP». Una busta `.p7m` si scarica
+  integra, oppure il PDF contenuto timbrato se c'è la filigrana (ADR-55). Lo ZIP riusa il codice del download multiplo
+  (`bundles.zip_chunks`, con `elenco.csv` e impronte).
+- **Chi fa cosa**: crea una cartella condivisa chi ha DOWNLOAD nella commessa. Chi l'ha creata vede il link, cambia
+  nome, messaggio, scadenza e file, rigenera. Il **Project Admin** vede tutte le cartelle della commessa (senza il
+  link). Può spegnere un link o eliminare una cartella, ma non riaccenderlo, non cambiarne i file e non ricopiarlo. I
+  colleghi non vedono le cartelle degli altri. Tutto è in RLS (`cde.share_folder_visible`, `cde.share_folder_mine`).
+- **Da fuori dall'ufficio** (richiesta del 07/12/2026: "devono essere consultabili da utenti fuori dall'ufficio,
+  per dare documenti a clienti e fornitori senza inserirli a sistema"):
+  - i file del link passano **sempre dall'API** in streaming, mai con un rimando agli URL firmati di MinIO: da fuori
+    serve un solo indirizzo pubblico, e l'archivio resta interno;
+  - `CDE_SHARE_PUBLIC_URL` è l'indirizzo pubblico dei link: «Copia link» usa quello. Senza, il programma avvisa
+    che il link vale solo in ufficio;
+  - si pubblica **solo la pagina del link** con un Cloudflare Tunnel che lascia passare tre percorsi
+    (`/condiviso/<segreto>`, `/assets/…`, `/api/public/share/<segreto>…`) e risponde 404 a tutto il resto
+    (`infra/link-pubblico/`). Login, commesse e resto dell'API non sono raggiungibili da Internet;
+  - `CDE_SHARE_CLIENT_IP_HEADER` (`cf-connecting-ip`) dà l'IP vero di chi apre il link, per il limite di richieste
+    e il registro: dietro il tunnel sarebbero tutti `127.0.0.1`. Vale solo sulle rotte del link;
+  - **«Guarda»**: PDF (con il visualizzatore PDF.js dell'app, a tutto schermo, anche sul telefono) e immagini si
+    aprono nel browser senza scaricarli (`?view=true`, `inline`, evento `SHARE_LINK_VIEW`). Altri formati, e mai
+    HTML o SVG, solo in download.
+- **Password, avvisi, invio per email** (migrazione 0049):
+  - **password facoltativa** sul link (argon2). `POST /public/share/{token}/unlock` con la password giusta dà un
+    cookie `cde_share` HttpOnly, SameSite strict, valido 12 ore e solo sul percorso di quel link. Dentro c'è un
+    permesso firmato (`typ share_pass`) legato alla cartella e alla versione della password: cambiarla o toglierla
+    invalida i permessi già dati;
+  - tentativi di password: 10 al minuto per IP e 50 all'ora per link. Ogni errore va nel registro
+    (`SHARE_LINK_PASSWORD_WRONG`). Password la mette, cambia o toglie solo chi ha creato la cartella;
+  - **avviso** `SHARE_LINK_USED` a chi ha creato la cartella quando qualcuno guarda o scarica (non quando apre solo la
+    pagina): nel programma e per email con le preferenze di sempre, sezione «Link condivisi» del riepilogo. Uno solo
+    finché non lo legge (`cde.notify_once`). Si spegne per cartella (`notify_on_access`). `cde.share_link_notify`
+    avvisa solo se chi chiama è chi ha creato la cartella, cioè la transazione del link;
+  - **invio per email** dal programma (`POST /share-folders/{id}/send`): fino a 20 indirizzi qualsiasi (clienti e
+    fornitori non sono utenti), messaggio facoltativo, 20 invii all'ora per persona, solo con il link attivo. Il
+    testo è il modello `share_link.it.txt`, con l'indirizzo pubblico se c'è. **La password non va mai
+    nell'email**, che dice di chiederla a parte. Gli invii restano in `cde.share_folder_sends` e nella scheda
+    («Mandato per email»), e nel registro (`SHARE_LINK_SENT`, con il numero dei destinatari).
+- **Limiti**: 120 richieste al minuto per IP sulle rotte pubbliche (pagina, file, ZIP), 500 documenti per cartella,
+  200 cartelle per persona e commessa, ZIP entro `zip_max_bytes`.
+- **Registro attività**: `SHARE_FOLDER_CREATED`, `SHARE_FOLDER_DOCUMENTS_ADDED`, `SHARE_FOLDER_DOCUMENT_REMOVED`,
+  `SHARE_FOLDER_DELETED`, `SHARE_LINK_ENABLED` / `DISABLED` / `REGENERATED`. Poi **ogni apertura e download dal link**
+  (`SHARE_LINK_OPENED`, `SHARE_LINK_VIEW`, `SHARE_LINK_DOWNLOAD`, `SHARE_LINK_ZIP`) con IP, browser e la persona a cui nome agisce il
+  link. Chi ha creato la cartella vede quanti file sono stati scaricati e quando l'ultima volta.
+- **Dove si vede**: scheda «Condivisi con link» della commessa (non nei modelli). Nelle Cartelle c'è il pulsante
+  «Condividi con un link»: con un documento scelto condivide quello, senza scelta tutti i documenti della cartella.
+  Il dialogo crea una cartella nuova (nome e scadenza) o aggiunge a una esistente, e alla fine mostra il link con
+  «Copia link». La pagina pubblica è una sola schermata, adatta anche al telefono: nome, messaggio, chi condivide,
+  scadenza, «Scarica» per ogni file e «Scarica tutto (ZIP)».
+
+**Alternative scartate.** Copiare i file nella cartella: due copie da tenere allineate, e una revisione nuova non
+arriverebbe a chi ha il link (l'utente chiede che siano "solo linkati"). Collegare una revisione precisa: più
+controllo, ma chi ha il link resterebbe con una versione vecchia senza saperlo; si può aggiungere come opzione.
+Condividere anche il WIP: contro la ISO 19650 e il modello di visibilità del CDE. Link senza account ma con password:
+un passaggio in più per chi riceve, contro la richiesta di semplicità; si può aggiungere come opzione. Segreto
+salvato solo come impronta (link visibile una volta sola): più sicuro se il database venisse letto, ma chi l'ha creato
+non potrebbe ricopiarlo; con la cifratura KMS serve anche la chiave del server.
+
+**Conseguenze.** Chiunque abbia il link scarica finché il link vale: chi lo crea ne è responsabile, e il registro
+dice chi ha scaricato e da quale IP. Perché il link si apra da fuori serve il tunnel (`infra/link-pubblico/README.md`:
+account Cloudflare con un dominio, `cloudflared` sul server, le due variabili). Senza, il link vale solo dove si
+raggiunge SkyTower. I file passano dall'API: per file molto grandi è un po' più lento del download diretto da MinIO,
+ma non tiene il file in memoria (blocchi da 1 MB), tranne i PDF con la filigrana. Non gestiti per ora: cartelle condivise nei modelli di commessa,
+collegamento a una revisione precisa invece che all'ultima, condivisione dei documenti in WIP (contro la ISO 19650).
+Il link per chi è fuori dall'ufficio aspetta il dominio su Cloudflare (stato in `infra/link-pubblico/README.md`). Migrazione 0048. Test: `tests/test_api_shares.py` (pagina e download anonimi, solo SHARED/PUBLISHED, revisione
+nuova che arriva da sola, filigrana, spento / rigenerato / scaduto, link non validi e limite di richieste, utente
+disattivato, chi vede e chi cambia, documenti invisibili e aree riservate), rotte pubbliche in
+`test_security_owasp.py`; e2e `link-condivisi.spec.ts` (anche «Guarda» con il PDF e l'avviso «solo in ufficio»); scenario U61.
+Da fuori ufficio: `test_link_da_fuori_ufficio` (indirizzo pubblico, IP vero dall'header del tunnel, limite per IP).
+Migrazione 0049: `test_link_con_password`, `test_tentativi_di_password_limitati`, `test_avviso_a_chi_condivide`,
+`test_link_mandato_per_email`; e2e «link con password e mandato per email».

@@ -1,0 +1,34 @@
+# "><(((º> sabusabu <º)))><"
+# Cloudflare Tunnel per i LINK delle cartelle condivise di SkyTower (ADR-60): clienti e fornitori aprono il link da
+# Internet, ma da fuori si raggiunge SOLO la pagina del link. Login, commesse, API e archivio dei file restano
+# nella rete dell'ufficio: ogni altro percorso risponde 404 da Cloudflare, senza arrivare al server.
+#
+# Copiare in C:\Users\<utente>\.cloudflared\config.yml (o in C:\Windows\System32\config\systemprofile\.cloudflared\
+# se cloudflared gira come servizio), sostituire NOME-TUNNEL, ID-TUNNEL e file.esempio.it. Procedura in README.md.
+#
+# 127.0.0.1:5195 = SkyTower sul server, sia con avvia.bat (vite preview) sia con Docker (container "web").
+
+tunnel: ID-TUNNEL
+credentials-file: C:\Users\UTENTE\.cloudflared\ID-TUNNEL.json
+
+ingress:
+  # pagina del link: /condiviso/<segreto di 43 caratteri>
+  - hostname: file.esempio.it
+    path: ^/condiviso/[A-Za-z0-9_-]{43}$
+    service: http://127.0.0.1:5195
+    originRequest:
+      httpHostHeader: localhost
+  # file statici della pagina (JavaScript, stili, visualizzatore PDF)
+  - hostname: file.esempio.it
+    path: ^/assets/[A-Za-z0-9._-]+$
+    service: http://127.0.0.1:5195
+    originRequest:
+      httpHostHeader: localhost
+  # API del link: elenco, file, ZIP (nient'altro dell'API)
+  - hostname: file.esempio.it
+    path: ^/api/public/share/[A-Za-z0-9_-]{43}(/zip|/files/[0-9a-f-]{36})?$
+    service: http://127.0.0.1:5195
+    originRequest:
+      httpHostHeader: localhost
+  # tutto il resto: 404
+  - service: http_status:404

@@ -56,6 +56,10 @@ x-api-base: &api-base
     # dalla 8100, riservata alla LAN del server (firewall-suite.ps1).
     CDE_CLIENT_IP_HEADER: x-forwarded-for
     CDE_PUBLIC_API_PREFIX: /api
+    # Link delle cartelle condivise da Internet (ADR-60, infra/link-pubblico): indirizzo pubblicato dal tunnel e IP
+    # vero di chi apre il link (Cloudflare lo mette in CF-Connecting-IP). Vuoto = link solo nella rete dell'ufficio.
+    CDE_SHARE_PUBLIC_URL: ${LINK_PUBBLICO:-}
+    CDE_SHARE_CLIENT_IP_HEADER: ${LINK_IP_HEADER:-cf-connecting-ip}
     # Email: "smtp" con le variabili CDE_SMTP_* del .env (ADR-46); "console" = solo nel log dell'API
     CDE_MAILER: ${CDE_MAILER:-console}
     CDE_SCANNER: clamd

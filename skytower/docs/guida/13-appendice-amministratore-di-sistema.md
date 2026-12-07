@@ -57,3 +57,10 @@ Verifica Requisiti) dialogano con SkyTower tramite il token di servizio della su
 Le commesse dimostrative si caricano con il comando `cde demo-contenuti`; il processo RdA della Galleria Fortolese
 con `cde workflow-rda --progetto GALFOR` (con `--in-libreria` ne copia il modello nella libreria dell'organizzazione,
 con `--rimuovi` lo toglie). Gli utenti demo hanno indirizzi `*.example` e una password comune comunicata a parte.
+
+## 13.6 Link delle cartelle condivise da Internet
+
+Le cartelle condivise (capitolo 16) danno a clienti e fornitori un link senza account. Per aprirlo da fuori
+dall'ufficio si pubblica **solo la pagina del link** con un Cloudflare Tunnel e si impostano `CDE_SHARE_PUBLIC_URL` e
+`CDE_SHARE_CLIENT_IP_HEADER`. Procedura, prova e alternativa senza Cloudflare in `skytower/infra/link-pubblico/README.md`.
+Per chiudere tutti i link verso l'esterno basta fermare il servizio `cloudflared`.
