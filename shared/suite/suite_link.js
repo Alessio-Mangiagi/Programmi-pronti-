@@ -343,6 +343,10 @@ function pulisciCommessa(c) {
     cliente: String(c.cliente || '').trim().slice(0, 200),
     indirizzo: String(c.indirizzo || c.address || '').trim().slice(0, 300),
     note: String(c.note || '').trim().slice(0, 500),
+    // documenti della commessa (CONTRATTI §14): indirizzo email che li riceve e cartella dove finiscono.
+    // Qui solo ripuliti, mai rifiutati (leggere il registro non deve fallire): li valida il portale al salvataggio.
+    email: String(c.email || '').trim().toLowerCase().slice(0, 254),
+    cartella: String(c.cartella || '').trim().slice(0, 400),
   };
 }
 
@@ -387,10 +391,81 @@ function trovaCommessa(codice, opts) {
   return commesse(opts).find((c) => normalizzaCommessa(c.code) === k) || null;
 }
 
+// ----------------------------------------------------------------------------- documenti delle commesse
+// CONTRATTI §14 (07/12/2026). Ogni commessa ha una cartella dei documenti sul server della suite (condivisa in rete
+// dall'installatore, per lo scambio interno) e un indirizzo email che la alimenta: chi scrive a
+// 101-003@documenti.cosedilspa.com, dall'esterno o dall'azienda, fa finire gli allegati nella cartella della 101-003.
+// La posta la riceve il ricevitore di VFP Transfer (ricevitore_posta.py). Stesse regole di suite_link.py: tenerle uguali.
+// RADICE_SUITE (shared/suite -> shared -> radice con portale/, shared/...) e' dichiarata sopra, con accendi()
+const DOMINIO_DOCUMENTI_PREDEFINITO = 'documenti.cosedilspa.com';
+const LOCALE_EMAIL = /^[a-z0-9](?:[a-z0-9._-]{0,62}[a-z0-9])?$/;
+const VIETATI_WINDOWS = /[<>:"/\\|?*\x00-\x1f]/g;
+const RISERVATI_WINDOWS = new Set(['con', 'prn', 'aux', 'nul',
+  ...Array.from({ length: 10 }, (_, i) => `com${i}`), ...Array.from({ length: 10 }, (_, i) => `lpt${i}`)]);
+
+/** Cartella base dei documenti delle commesse: SUITE_DOCUMENTI_DIR, altrimenti «Documenti commesse» nella radice. */
+function cartellaDocumenti() {
+  const v = String(process.env.SUITE_DOCUMENTI_DIR || '').trim();
+  return v ? path.resolve(v) : path.join(RADICE_SUITE, 'Documenti commesse');
+}
+
+/** Dominio degli indirizzi delle commesse (record MX verso il server della suite, impostato dall'IT). */
+function dominioDocumenti() {
+  return String(process.env.SUITE_DOMINIO_DOCUMENTI || DOMINIO_DOCUMENTI_PREDEFINITO).trim().replace(/^\.+|\.+$/g, '').toLowerCase();
+}
+
+/** Nome di cartella valido su Windows ricavato dal codice commessa ("101/003" -> "101-003"). */
+function nomeCartellaCommessa(codice) {
+  const nome = String(codice || '').replace(VIETATI_WINDOWS, '-').replace(/^[ .]+|[ .]+$/g, '').slice(0, 80) || 'commessa';
+  return RISERVATI_WINDOWS.has(nome.split('.')[0].toLowerCase()) ? `_${nome}` : nome;
+}
+
+/** Indirizzo proposto alla creazione della commessa: codice in minuscolo, altri caratteri -> '-'. */
+function emailProposta(codice) {
+  const locale = String(codice || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
+    .slice(0, 64).replace(/-+$/, '') || 'commessa';
+  return `${locale}@${dominioDocumenti()}`;
+}
+
+/** Indirizzo scritto dall'admin: '' se vuoto, minuscolo e completo se valido (basta la parte prima della @);
+ *  altrimenti Error con il motivo. Solo il dominio dei documenti: altri indirizzi non arriverebbero al ricevitore. */
+function normalizzaEmailDocumenti(valore) {
+  let v = String(valore || '').trim().toLowerCase();
+  if (!v) return '';
+  if (!v.includes('@')) v = `${v}@${dominioDocumenti()}`;
+  const i = v.lastIndexOf('@');
+  const locale = v.slice(0, i);
+  if (v.slice(i + 1) !== dominioDocumenti()) throw new Error(`l'indirizzo deve finire con @${dominioDocumenti()}`);
+  if (!LOCALE_EMAIL.test(locale) || locale.includes('..')) {
+    throw new Error(`indirizzo non valido: ${v} (lettere minuscole, cifre, punto, trattino e _)`);
+  }
+  return v;
+}
+
+/** Indirizzo effettivo di una commessa del registro: quello scelto, altrimenti quello proposto. */
+function emailCommessa(c) {
+  return String((c && c.email) || '').trim().toLowerCase() || emailProposta(c && c.code);
+}
+
+/** Cartella effettiva dei documenti: quella scelta dall'admin del portale, altrimenti <cartellaDocumenti()>/<codice>. */
+function cartellaCommessa(c) {
+  const scelta = String((c && c.cartella) || '').trim();
+  return scelta || path.join(cartellaDocumenti(), nomeCartellaCommessa(c && c.code));
+}
+
+/** La commessa non chiusa che riceve a quell'indirizzo (confronto senza maiuscole), o null. */
+function commessaPerEmail(indirizzo, { lista, ...opts } = {}) {
+  const a = String(indirizzo || '').trim().toLowerCase();
+  if (!a) return null;
+  return (lista || commesse(opts)).find((c) => c.stato !== 'chiusa' && emailCommessa(c) === a) || null;
+}
+
 module.exports = {
   NOMI, APP, SALUTE, HEADER_TOKEN, HEADER_UTENTE, HEADER_NOME, HEADER_EMAIL, HEADER_NOME_FILE,
   FILE_TOKEN, FILE_COMMESSE, STATI_COMMESSA,
   urlApi, urlPubblico, conHostRichiesta, hostDaRichiesta, token, verifica, normalizzaCommessa, SuiteError, intestazioni, chiama, raggiungibile,
   accendi, AVVIABILI, envPulito,
   commesse, salvaCommesse, trovaCommessa,
+  RADICE_SUITE, DOMINIO_DOCUMENTI_PREDEFINITO, cartellaDocumenti, dominioDocumenti, nomeCartellaCommessa,
+  emailProposta, normalizzaEmailDocumenti, emailCommessa, cartellaCommessa, commessaPerEmail,
 };

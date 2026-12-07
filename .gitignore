@@ -31,6 +31,8 @@ desktop.ini
 # versionare. Restano sul disco di chi li usa; nessun codice li legge.
 # (ocr-documenti/Elenchi/ invece resta: l'app la legge all'avvio.)
 /Contratti/
+# documenti delle commesse arrivati per email o salvati dai colleghi (CONTRATTI §14): sul server, mai in git
+/Documenti commesse/
 lettore-ddt/Registro_FIR*.xlsx
 ocr-documenti/LT*.pdf
 

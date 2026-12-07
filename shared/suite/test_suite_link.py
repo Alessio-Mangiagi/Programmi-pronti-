@@ -191,12 +191,45 @@ def test_registro_commesse_salva_unisce_trova(registro_tmp):
         {"code": "X-1", "stato": "boh"},                            # stato sconosciuto → attiva
     ])
     assert [c["code"] for c in out] == ["101-003", "C-2026-014", "X-1"]
-    assert out[0] == {"code": "101-003", "nome": "Porto di Augusta", "stato": "attiva", "cliente": "Autorità portuale", "indirizzo": "", "note": ""}
+    assert out[0] == {"code": "101-003", "nome": "Porto di Augusta", "stato": "attiva", "cliente": "Autorità portuale",
+                      "indirizzo": "", "note": "", "email": "", "cartella": ""}
     assert out[2]["stato"] == "attiva"
     assert registro_tmp.exists() and json.loads(registro_tmp.read_text(encoding="utf-8"))["fonte"] == "manuale"
     assert [c["code"] for c in suite_link.commesse(solo_attive=True)] == ["101-003", "X-1"]
     assert suite_link.trova_commessa(" c-2026-014 ")["nome"] == "Scuola Messina"
     assert suite_link.trova_commessa("999") is None and suite_link.trova_commessa("") is None
+
+
+def test_documenti_delle_commesse(registro_tmp, tmp_path, monkeypatch):
+    """CONTRATTI §14: stesse regole di suite_link.js (cartelle, indirizzi proposti, validazione, ricerca)."""
+    monkeypatch.delenv("SUITE_DOCUMENTI_DIR", raising=False)
+    monkeypatch.delenv("SUITE_DOMINIO_DOCUMENTI", raising=False)
+    assert suite_link.cartella_documenti() == Path(suite_link.__file__).resolve().parent.parent.parent / "Documenti commesse"
+    assert suite_link.nome_cartella_commessa("101/003") == "101-003"
+    assert suite_link.nome_cartella_commessa(" CON ") == "_CON"                     # nome riservato di Windows
+    assert suite_link.email_proposta("C-2024 015") == "c-2024-015@documenti.cosedilspa.com"
+    assert suite_link.email_proposta("///") == "commessa@documenti.cosedilspa.com"
+    assert suite_link.normalizza_email_documenti(" Cantiere.Acireale ") == "cantiere.acireale@documenti.cosedilspa.com"
+    assert suite_link.normalizza_email_documenti("") == ""
+    with pytest.raises(ValueError, match="deve finire con @documenti.cosedilspa.com"):
+        suite_link.normalizza_email_documenti("x@gmail.com")
+    for sbagliato in ("-x", "a..b", "a b", "à", "x" * 65):
+        with pytest.raises(ValueError, match="non valido"):
+            suite_link.normalizza_email_documenti(sbagliato)
+    monkeypatch.setenv("SUITE_DOCUMENTI_DIR", str(tmp_path / "doc"))
+    monkeypatch.setenv("SUITE_DOMINIO_DOCUMENTI", "Doc.Azienda.it.")
+    lista = suite_link.salva_commesse([
+        {"code": "101-003", "email": "SEDE@doc.azienda.it"},
+        {"code": "C 7", "cartella": r"D:\Cantieri\C7"},
+        {"code": "Z-9", "stato": "chiusa"},
+    ])
+    assert lista[0]["email"] == "sede@doc.azienda.it"                               # ripulito, non validato
+    assert suite_link.cartella_commessa(lista[0]) == tmp_path / "doc" / "101-003"
+    assert suite_link.cartella_commessa(lista[1]) == Path(r"D:\Cantieri\C7")          # scelta dall'admin
+    assert suite_link.email_commessa(lista[1]) == "c-7@doc.azienda.it"              # vuota: quella proposta
+    assert suite_link.commessa_per_email("Sede@Doc.Azienda.it")["code"] == "101-003"
+    assert suite_link.commessa_per_email("c-7@doc.azienda.it", lista)["code"] == "C 7"
+    assert suite_link.commessa_per_email("z-9@doc.azienda.it") is None              # commessa chiusa: niente posta
 
 
 def test_registro_assente_o_rotto(registro_tmp):

@@ -66,11 +66,43 @@ test('registro commesse: salva, unisce doppioni, rilegge, trova', () => {
     { code: '', nome: 'senza codice' },
   ], { file: FILE_COMMESSE });
   assert.strictEqual(out.length, 2);
-  assert.deepStrictEqual(out[0], { code: '101-003', nome: 'Porto di Augusta', stato: 'attiva', cliente: 'Autorità portuale', indirizzo: '', note: '' });
+  assert.deepStrictEqual(out[0], { code: '101-003', nome: 'Porto di Augusta', stato: 'attiva', cliente: 'Autorità portuale', indirizzo: '', note: '', email: '', cartella: '' });
   assert.strictEqual(suite.commesse({ file: FILE_COMMESSE, soloAttive: true }).length, 1);
   assert.strictEqual(suite.trovaCommessa(' c-2026-014 ', { file: FILE_COMMESSE }).nome, 'Scuola Messina');
   assert.strictEqual(suite.trovaCommessa('999', { file: FILE_COMMESSE }), null);
   assert.deepStrictEqual(suite.commesse({ file: path.join(tmp, 'manca.json') }), []);
+});
+
+test('documenti delle commesse (CONTRATTI §14): cartelle, indirizzi proposti, validazione, ricerca', () => {
+  delete process.env.SUITE_DOCUMENTI_DIR;
+  delete process.env.SUITE_DOMINIO_DOCUMENTI;
+  assert.strictEqual(suite.cartellaDocumenti(), path.join(path.resolve(__dirname, '..', '..'), 'Documenti commesse'));
+  assert.strictEqual(suite.nomeCartellaCommessa('101/003'), '101-003');
+  assert.strictEqual(suite.nomeCartellaCommessa(' CON '), '_CON');                    // nome riservato di Windows
+  assert.strictEqual(suite.emailProposta('C-2024 015'), 'c-2024-015@documenti.cosedilspa.com');
+  assert.strictEqual(suite.emailProposta('///'), 'commessa@documenti.cosedilspa.com');
+  assert.strictEqual(suite.normalizzaEmailDocumenti(' Cantiere.Acireale '), 'cantiere.acireale@documenti.cosedilspa.com');
+  assert.strictEqual(suite.normalizzaEmailDocumenti(''), '');
+  assert.throws(() => suite.normalizzaEmailDocumenti('x@gmail.com'), /deve finire con @documenti\.cosedilspa\.com/);
+  for (const sbagliato of ['-x', 'a..b', 'a b', 'à', 'x'.repeat(65)]) {
+    assert.throws(() => suite.normalizzaEmailDocumenti(sbagliato), /non valido/, sbagliato);
+  }
+  process.env.SUITE_DOCUMENTI_DIR = path.join(tmp, 'doc');
+  process.env.SUITE_DOMINIO_DOCUMENTI = 'Doc.Azienda.it.';
+  const lista = suite.salvaCommesse([
+    { code: '101-003', email: 'SEDE@doc.azienda.it' },
+    { code: 'C 7', cartella: 'D:\\Cantieri\\C7' },
+    { code: 'Z-9', stato: 'chiusa' },
+  ], { file: FILE_COMMESSE });
+  assert.strictEqual(lista[0].email, 'sede@doc.azienda.it');                         // ripulito, non validato
+  assert.strictEqual(suite.cartellaCommessa(lista[0]), path.join(tmp, 'doc', '101-003'));
+  assert.strictEqual(suite.cartellaCommessa(lista[1]), 'D:\\Cantieri\\C7');           // scelta dall'admin
+  assert.strictEqual(suite.emailCommessa(lista[1]), 'c-7@doc.azienda.it');           // vuota: quella proposta
+  assert.strictEqual(suite.commessaPerEmail('Sede@Doc.Azienda.it', { file: FILE_COMMESSE }).code, '101-003');
+  assert.strictEqual(suite.commessaPerEmail('c-7@doc.azienda.it', { lista }).code, 'C 7');
+  assert.strictEqual(suite.commessaPerEmail('z-9@doc.azienda.it', { lista }), null);  // commessa chiusa: niente posta
+  delete process.env.SUITE_DOCUMENTI_DIR;
+  delete process.env.SUITE_DOMINIO_DOCUMENTI;
 });
 
 test('chiama: header, query, JSON, file nel corpo, errori', async () => {

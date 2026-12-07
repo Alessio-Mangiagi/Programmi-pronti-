@@ -108,7 +108,8 @@ restano valide come riserva.
 ## 3. Registro unico delle commesse
 
 `shared/suite/commesse.json` (fuori da git), letto con `suite_link.commesse()` /
-`commesse()`: lista di `{code, nome, stato: attiva|sospesa|chiusa, cliente, indirizzo, note}`.
+`commesse()`: lista di `{code, nome, stato: attiva|sospesa|chiusa, cliente, indirizzo, note, email, cartella}`
+(`email` e `cartella` dal 07/12/2026: documenti della commessa, §14).
 Lo scrive solo il portale (`salva_commesse`): pagina *Commesse* degli admin,
 `PUT /api/commesse`, `POST /api/commesse/importa` (unione di quello che le app
 sanno già: `/suite/commesse` di InCampo, SkyTower, Magazzino, più CPM/Alyante via
@@ -406,6 +407,33 @@ Requisiti, Ponte Trimble e Scadenzario gli mandano i documenti invece di avere o
   lanciando il suo `avvia.vbs` come il portale (senza browser, `PORTALE_APRE_BROWSER=1`, solo variabili di
   sistema e `SUITE_TOKEN`), e aspetta che risponda (default 120 s). Solo le app in `AVVIABILI`. OCR Documenti
   si rispegne da solo 2 minuti dopo l'ultima richiesta (watchdog), salvo `OCR_WATCHDOG=0`.
+
+## 14. Documenti delle commesse: cartella e indirizzo email (07/12/2026)
+
+Scelte dell'utente (07/12, «1a 2b 3a 4a» e «3a 4a»): ogni commessa ha una **cartella dei documenti** sul server della
+suite, condivisa in rete per lo scambio interno, e un **indirizzo email** che la alimenta. Chi scrive all'indirizzo,
+da fuori o dall'azienda, fa finire gli allegati nella cartella. Gli indirizzi sono dell'azienda: sottodominio
+`documenti.cosedilspa.com` con il record MX verso il server della suite, nessuna casella presso un fornitore.
+
+* **Registro** (§3): `email` = indirizzo che riceve (minuscolo, solo nel dominio dei documenti), `cartella` =
+  percorso assoluto scelto dall'admin del portale; vuota = `<cartella base>\<codice>`. Il portale propone
+  l'indirizzo alla creazione (`email_proposta`: codice in minuscolo, altri caratteri → `-`), l'admin lo può
+  cambiare (`normalizza_email_documenti`); indirizzi doppi rifiutati.
+* **Funzioni** (stesse regole in `suite_link.py` e `suite_link.js`): `cartella_documenti()` / `cartellaDocumenti()`
+  = `SUITE_DOCUMENTI_DIR`, altrimenti `Documenti commesse` nella radice della suite; `dominio_documenti()` =
+  `SUITE_DOMINIO_DOCUMENTI`, altrimenti `documenti.cosedilspa.com`; `nome_cartella_commessa(codice)`;
+  `email_commessa(c)` e `cartella_commessa(c)` = valori effettivi (scelti o predefiniti);
+  `commessa_per_email(indirizzo)` = la commessa **non chiusa** che riceve a quell'indirizzo.
+* **Chi fa cosa**: il portale (pagina Commesse, solo admin) salva indirizzo e cartella e crea la cartella; il
+  **ricevitore di posta** di VFP Transfer (`ricevitore_posta.py`, porta 25 sul server) accetta solo indirizzi del
+  registro di commesse non chiuse, controlla mittente (SPF/DKIM/DMARC calcolati da lui), dimensione, allegati
+  pericolosi e antivirus, e salva gli allegati in `<cartella della commessa>\Posta\<data> - <mittente>\` con il
+  messaggio originale (`messaggio.eml`); quello che non passa va in quarantena. La pagina Moduli di VFP Transfer
+  propone le cartelle delle commesse come origine «cartella» (voce 63). L'installatore crea la cartella base e la
+  condivide in rete.
+* Le librerie del ricevitore (aiosmtpd, dnspython, pyspf, dkimpy, tutte in puro Python) sono dipendenze di VFP
+  Transfer, non della suite: la libreria standard non ha più un server SMTP (tolto in Python 3.12) né DNS e RSA per
+  SPF/DKIM, e un protocollo esposto a Internet non si riscrive a mano.
 
 ## Regole per tutti
 

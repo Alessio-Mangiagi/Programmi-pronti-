@@ -160,6 +160,10 @@ def _pulisci_commessa(c):
         "cliente": str(c.get("cliente") or "").strip()[:200],
         "indirizzo": str(c.get("indirizzo") or c.get("address") or "").strip()[:300],
         "note": str(c.get("note") or "").strip()[:500],
+        # documenti della commessa (CONTRATTI §14): indirizzo email che li riceve e cartella dove finiscono.
+        # Qui solo ripuliti, mai rifiutati (leggere il registro non deve fallire): li valida il portale al salvataggio.
+        "email": str(c.get("email") or "").strip().lower()[:254],
+        "cartella": str(c.get("cartella") or "").strip()[:400],
     }
 
 
@@ -210,6 +214,84 @@ def trova_commessa(codice):
         return None
     for c in commesse():
         if normalizza_commessa(c["code"]) == k:
+            return c
+    return None
+
+
+# ----------------------------------------------------------------------------- documenti delle commesse
+# CONTRATTI §14 (07/12/2026). Ogni commessa ha una cartella dei documenti sul server della suite (condivisa in rete
+# dall'installatore, per lo scambio interno) e un indirizzo email che la alimenta: chi scrive a
+# 101-003@documenti.cosedilspa.com, dall'esterno o dall'azienda, fa finire gli allegati nella cartella della 101-003.
+# La posta la riceve il ricevitore di VFP Transfer (ricevitore_posta.py) sul sottodominio dell'azienda: nessuna
+# casella presso un fornitore. Le stesse regole sono in suite_link.js: tenerle uguali.
+RADICE_SUITE = Path(__file__).resolve().parent.parent.parent   # shared/suite -> shared -> radice (portale/, shared/...)
+DOMINIO_DOCUMENTI_PREDEFINITO = "documenti.cosedilspa.com"
+_LOCALE_EMAIL = re.compile(r"[a-z0-9](?:[a-z0-9._-]{0,62}[a-z0-9])?")
+_VIETATI_WINDOWS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+_RISERVATI_WINDOWS = {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(10)), *(f"lpt{i}" for i in range(10))}
+
+
+def cartella_documenti():
+    """Cartella base dei documenti delle commesse: SUITE_DOCUMENTI_DIR, altrimenti «Documenti commesse» nella radice
+    della suite (accanto a portale/ e shared/; sul server la crea e la condivide l'installatore)."""
+    v = (os.environ.get("SUITE_DOCUMENTI_DIR") or "").strip()
+    return Path(v) if v else RADICE_SUITE / "Documenti commesse"
+
+
+def dominio_documenti():
+    """Dominio degli indirizzi delle commesse: SUITE_DOMINIO_DOCUMENTI, altrimenti documenti.cosedilspa.com
+    (sottodominio con il record MX verso il server della suite, impostato dall'IT)."""
+    return (os.environ.get("SUITE_DOMINIO_DOCUMENTI") or DOMINIO_DOCUMENTI_PREDEFINITO).strip().strip(".").lower()
+
+
+def nome_cartella_commessa(codice):
+    """Nome di cartella valido su Windows ricavato dal codice commessa ("101/003" -> "101-003")."""
+    nome = _VIETATI_WINDOWS.sub("-", str(codice or "")).strip(" .")[:80] or "commessa"
+    return "_" + nome if nome.split(".")[0].lower() in _RISERVATI_WINDOWS else nome
+
+
+def email_proposta(codice):
+    """Indirizzo proposto alla creazione della commessa: codice in minuscolo, altri caratteri -> '-'."""
+    locale = re.sub(r"[^a-z0-9]+", "-", str(codice or "").lower()).strip("-")[:64].strip("-") or "commessa"
+    return f"{locale}@{dominio_documenti()}"
+
+
+def normalizza_email_documenti(valore):
+    """Indirizzo dei documenti scritto dall'admin: '' se vuoto, minuscolo e completo se valido (basta anche la parte
+    prima della @), ValueError con il motivo altrimenti. Solo il dominio dei documenti: altri indirizzi non
+    arriverebbero mai al ricevitore della suite."""
+    v = str(valore or "").strip().lower()
+    if not v:
+        return ""
+    if "@" not in v:
+        v = f"{v}@{dominio_documenti()}"
+    locale, _, dominio = v.rpartition("@")
+    if dominio != dominio_documenti():
+        raise ValueError(f"l'indirizzo deve finire con @{dominio_documenti()}")
+    if not _LOCALE_EMAIL.fullmatch(locale) or ".." in locale:
+        raise ValueError(f"indirizzo non valido: {v} (lettere minuscole, cifre, punto, trattino e _)")
+    return v
+
+
+def email_commessa(c):
+    """Indirizzo effettivo di una commessa del registro: quello scelto, altrimenti quello proposto."""
+    return (c.get("email") or "").strip().lower() or email_proposta(c.get("code"))
+
+
+def cartella_commessa(c):
+    """Cartella effettiva dei documenti di una commessa del registro: quella scelta dall'admin del portale, altrimenti
+    <cartella_documenti()>/<codice>."""
+    scelta = str(c.get("cartella") or "").strip()
+    return Path(scelta) if scelta else cartella_documenti() / nome_cartella_commessa(c.get("code"))
+
+
+def commessa_per_email(indirizzo, lista=None):
+    """La commessa non chiusa che riceve a quell'indirizzo (confronto senza maiuscole), o None."""
+    a = str(indirizzo or "").strip().lower()
+    if not a:
+        return None
+    for c in commesse() if lista is None else lista:
+        if c.get("stato") != "chiusa" and email_commessa(c) == a:
             return c
     return None
 
