@@ -238,3 +238,14 @@ def test_accendi_lancia_una_volta_e_aspetta(monkeypatch):
         assert suite_link.accendi("analista", attesa=0.1, lancia=lancia) is False
     finally:
         srv.shutdown()
+
+
+def test_env_pulito(monkeypatch):
+    """Solo variabili di sistema e un Path con System32 davanti: niente PORT o COSEDIL_SSO di chi chiama."""
+    monkeypatch.setenv("PORT", "5180")
+    monkeypatch.setenv("COSEDIL_SSO", "off")
+    env = suite_link._env_pulito()
+    assert "PORT" not in env and "COSEDIL_SSO" not in env
+    assert env["PORTALE_APRE_BROWSER"] == "1"
+    assert [k for k in env if k.upper() == "PATH"] == ["Path"]
+    assert env["Path"].lower().split(";")[0].endswith("system32")

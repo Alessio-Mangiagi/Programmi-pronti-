@@ -280,7 +280,7 @@ const AVVIABILI = { ocr: 'ocr-documenti' };
 const RADICE_SUITE = path.resolve(__dirname, '..', '..');
 // variabili che passano al processo acceso: quelle di sistema e il token della suite. NON quelle dell'app
 // che chiama (PORT, HOST, NODE_ENV, COSEDIL_SSO=off…): accenderebbero l'altra app in modo sbagliato
-const ENV_DI_SISTEMA = ['SystemRoot', 'SYSTEMROOT', 'windir', 'WINDIR', 'PATH', 'Path', 'PATHEXT', 'TEMP', 'TMP',
+const ENV_DI_SISTEMA = ['SystemRoot', 'windir', 'PATHEXT', 'TEMP', 'TMP',
   'USERPROFILE', 'USERNAME', 'USERDOMAIN', 'HOMEDRIVE', 'HOMEPATH', 'LOCALAPPDATA', 'APPDATA', 'ProgramData',
   'ProgramFiles', 'ProgramFiles(x86)', 'ProgramW6432', 'CommonProgramFiles', 'COMPUTERNAME', 'ComSpec',
   'SystemDrive', 'NUMBER_OF_PROCESSORS', 'PROCESSOR_ARCHITECTURE', 'OS', 'SUITE_TOKEN'];
@@ -289,6 +289,11 @@ const accensioni = new Map();
 function envPulito() {
   const env = { PORTALE_APRE_BROWSER: '1' };
   for (const k of ENV_DI_SISTEMA) if (process.env[k] !== undefined) env[k] = process.env[k];
+  // un solo Path (su Windows PATH e Path sono la stessa variabile: copiati tutti e due finivano doppi) e System32
+  // davanti: chi chiama da Git Bash ha /usr/bin prima, e avvia.bat trovava il `timeout` di Git invece di quello
+  // di Windows («invalid time interval '/t'», segnalato il 07/12/2026)
+  const sistema = process.env.SystemRoot || 'C:\\Windows';
+  env.Path = [`${sistema}\\System32`, sistema, process.env.PATH || process.env.Path || ''].filter(Boolean).join(';');
   return env;
 }
 
@@ -386,6 +391,6 @@ module.exports = {
   NOMI, APP, SALUTE, HEADER_TOKEN, HEADER_UTENTE, HEADER_NOME, HEADER_EMAIL, HEADER_NOME_FILE,
   FILE_TOKEN, FILE_COMMESSE, STATI_COMMESSA,
   urlApi, urlPubblico, conHostRichiesta, hostDaRichiesta, token, verifica, normalizzaCommessa, SuiteError, intestazioni, chiama, raggiungibile,
-  accendi, AVVIABILI,
+  accendi, AVVIABILI, envPulito,
   commesse, salvaCommesse, trovaCommessa,
 };

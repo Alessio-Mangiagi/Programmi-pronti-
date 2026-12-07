@@ -392,11 +392,21 @@ def raggiungibile(app, timeout=2):
 AVVIABILI = {"ocr": "ocr-documenti"}
 _RADICE_SUITE = Path(__file__).resolve().parent.parent.parent
 # variabili passate al processo acceso: quelle di sistema e il token, NON quelle dell'app che chiama
-_ENV_DI_SISTEMA = ("SystemRoot", "SYSTEMROOT", "windir", "WINDIR", "PATH", "Path", "PATHEXT", "TEMP", "TMP",
+_ENV_DI_SISTEMA = ("SystemRoot", "windir", "PATHEXT", "TEMP", "TMP",
                    "USERPROFILE", "USERNAME", "USERDOMAIN", "HOMEDRIVE", "HOMEPATH", "LOCALAPPDATA", "APPDATA",
                    "ProgramData", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "CommonProgramFiles",
                    "COMPUTERNAME", "ComSpec", "SystemDrive", "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE", "OS",
                    "SUITE_TOKEN")
+
+
+def _env_pulito():
+    """Variabili per l'app accesa: quelle di sistema, il token, niente browser; un solo Path con System32 davanti
+    (da Git Bash /usr/bin veniva prima e avvia.bat prendeva il `timeout` di Git, 07/12/2026)."""
+    env = {k: os.environ[k] for k in _ENV_DI_SISTEMA if k in os.environ}
+    sistema = os.environ.get("SystemRoot", r"C:\Windows")
+    env["Path"] = ";".join(x for x in (sistema + r"\System32", sistema, os.environ.get("PATH", "")) if x)
+    env["PORTALE_APRE_BROWSER"] = "1"
+    return env
 
 
 def accendi(app, attesa=120, ogni=2, lancia=None):
@@ -413,9 +423,7 @@ def accendi(app, attesa=120, ogni=2, lancia=None):
         if not vbs.is_file():
             return False
         import subprocess
-        env = {k: os.environ[k] for k in _ENV_DI_SISTEMA if k in os.environ}
-        env["PORTALE_APRE_BROWSER"] = "1"
-        subprocess.Popen(["wscript.exe", str(vbs)], cwd=str(vbs.parent), env=env, stdin=subprocess.DEVNULL,
+        subprocess.Popen(["wscript.exe", str(vbs)], cwd=str(vbs.parent), env=_env_pulito(), stdin=subprocess.DEVNULL,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                          creationflags=0x00000008 | 0x08000000)          # DETACHED_PROCESS | CREATE_NO_WINDOW
     else:

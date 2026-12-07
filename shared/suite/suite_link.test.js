@@ -186,3 +186,21 @@ test('chiama con timeout lungo (oltre i 300 s di fetch): stessa risposta ed erro
     delete process.env.SUITE_URL_OCR;
   }
 });
+
+test('envPulito: un solo Path con System32 davanti, niente variabili dell\'app che chiama', () => {
+  const vecchio = { PORT: process.env.PORT, COSEDIL_SSO: process.env.COSEDIL_SSO };
+  process.env.PORT = '5185';
+  process.env.COSEDIL_SSO = 'off';
+  try {
+    const env = suite.envPulito();
+    assert.strictEqual(env.PORT, undefined);
+    assert.strictEqual(env.COSEDIL_SSO, undefined);
+    assert.strictEqual(env.PORTALE_APRE_BROWSER, '1');
+    assert.strictEqual(Object.keys(env).filter((k) => k.toUpperCase() === 'PATH').length, 1);
+    assert.match(env.Path, /System32;/i);
+    assert.ok(env.Path.toLowerCase().indexOf('system32') < 30);
+  } finally {
+    for (const [k, v] of Object.entries(vecchio)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+  }
+});
+
