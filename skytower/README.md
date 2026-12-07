@@ -193,10 +193,11 @@ protette dal token di servizio di `shared/suite` (header `X-Suite-Token`), non d
 | `GET /suite/da-fare` | cosa aspetta l'utente del portale: approvazioni assegnate (compiti aperti, con «Chiarimento: …» e «Modifiche richieste: …» per i ritorni di ADR-51/54, link diretto al compito) e notifiche non lette, nel formato della home del portale |
 
 Ogni chiamata gira come un utente SkyTower, perché RLS e permessi sono per utente:
-quello con l'email dell'utente del portale (`X-Suite-Email`, poi `X-Suite-Utente` anche
-come parte prima della `@`) se esiste, altrimenti l'utente tecnico `CDE_SUITE_USER_EMAIL`,
-altrimenti il primo platform admin (che vede solo i progetti di cui è membro). Chi non
-vede il progetto riceve 404. Regole comuni a tutte le app in `shared/suite/CONTRATTI.md`.
+quello con l'email dell'utente del portale (`X-Suite-Email`, poi `X-Suite-Utente` come email
+se ha la `@`, altrimenti `<username>@CDE_SUITE_EMAIL_DOMINIO`) se esiste, altrimenti l'utente
+tecnico `CDE_SUITE_USER_EMAIL`, altrimenti 403. Ognuno vale solo se è attivo, dell'organizzazione
+della suite e non platform admin (ADR-47). Chi non vede il progetto riceve 404. Regole comuni a
+tutte le app in `shared/suite/CONTRATTI.md`.
 
 ### Login automatico dal portale
 
@@ -227,6 +228,7 @@ dell'organizzazione della suite e `PROJECT_ADMIN` di tutti i suoi progetti attiv
 
 | Variabile | Default | Effetto |
 |---|---|---|
+| `CDE_SUITE_USER_EMAIL` | nessuno (in sviluppo `avvia.bat` mette `com.im@com.example`, Information Manager della demo) | utente tecnico per le chiamate delle altre app quando l'utente del portale non ha un account SkyTower; deve stare nell'organizzazione della suite. Sul server: un account dedicato |
 | `CDE_SUITE_ORG_ID` | organizzazione di `CDE_SUITE_USER_EMAIL`, altrimenti del primo platform admin | dove nascono gli utenti creati dal portale |
 | `CDE_SUITE_RUOLO_PORTALE` | `DESIGNER` | ruolo di sistema sui progetti con commessa per gli utenti del portale (mai `PROJECT_ADMIN`) |
 | `CDE_SUITE_EMAIL_DOMINIO` | `cosedilspa.com` | email di ripiego `<username>@<dominio>` quando il portale non la dà |

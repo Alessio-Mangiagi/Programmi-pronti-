@@ -58,6 +58,13 @@ REM SKYTOWER_RESET=1: database ricreato da zero (l'S3 emulato e' in memoria, i
 REM file non sopravvivono al riavvio: cosi' non restano documenti senza file).
 set "DEV_ARGS="
 if defined SKYTOWER_RESET set "DEV_ARGS=--reset"
+REM Utente tecnico della suite (apps\api\cde_api\modules\suite.py): le chiamate delle altre app (VFP Transfer,
+REM InCampo, Magazzino) per un utente del portale che non ha un account SkyTower girano a nome suo e con i suoi
+REM permessi, invece di rispondere 403. In sviluppo e' l'Information Manager della demo, che sta nell'organizzazione
+REM COM, la stessa della suite: la variabile decide anche l'organizzazione della suite quando manca CDE_SUITE_ORG_ID
+REM (modules\portale.py), quindi un utente di un'altra organizzazione la sposterebbe. Sul server: un account dedicato.
+REM Gli e2e non passano da qui: li' resta vuota e una chiamata per un utente sconosciuto risponde 403 (U49).
+if not defined CDE_SUITE_USER_EMAIL set "CDE_SUITE_USER_EMAIL=com.im@com.example"
 echo Avvio API su http://127.0.0.1:8100 ...
 start "" /b "%CDE%" dev %DEV_ARGS%
 
