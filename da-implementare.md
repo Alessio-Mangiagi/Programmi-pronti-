@@ -19,6 +19,8 @@ non sono qui: restano nel foglio.
 - Il 30/11/2026 riportate anche quelle del 27 e del 30/11 (166, 24, 22, 32, 167, 33, la 10 rimandata
   come «Bloccato») più il riavvio di InCampo (145): 69 attività aperte, suite al 93,3%, fine stimata
   29/03/2027.
+- Il 07/12/2026 riportato nel foglio il giro del 01/12 (122, 23, 63, 19, 21, 54 fatte, 55 saltata, OCR comune
+  nuovo e fatto): 66 attività aperte, suite al 94,4%, fine stimata 03/03/2027.
 
 Stato: `[ ]` da fare, `[x]` fatto, `[-]` escluso o rimandato.
 
@@ -70,17 +72,18 @@ Stato: `[ ]` da fare, `[x]` fatto, `[-]` escluso o rimandato.
 
 | Stato | Programma | Cosa | Aspetta |
 |---|---|---|---|
-| [ ] | Scadenzario | OCR degli attestati per precompilare le scadenze (19) | — |
-| [ ] | Verifica Requisiti | Collegare PaddleOCR e/o Claude vision (21) | — |
-| [ ] | Verifica Requisiti | Editor a campi per le checklist, oggi JSON a mano (23) | — |
-| [ ] | Ponte Trimble | Ponte verso OCR Documenti per i PDF scansionati (54) | — |
-| [ ] | Ponte Trimble | Operazioni del WSDL Field View oltre `AddForm` (55) | — |
-| [ ] | Codice condiviso | Firma digitale: firme staccate `.p7s`, buste `.tsd`/`.m7m`, verifica PAdES (122) | — |
-| [ ] | VFP Transfer | Pagina «Moduli» con le sue API in `vfp_gui.py` (63) | maschere vere |
+| [x] | Scadenzario | OCR degli attestati per precompilare le scadenze (19) | — |
+| [x] | Verifica Requisiti | Collegare PaddleOCR e/o Claude vision (21) | solo PaddleOCR (scelta 2a) |
+| [x] | Verifica Requisiti | Editor a campi per le checklist, oggi JSON a mano (23) | — |
+| [x] | Ponte Trimble | Ponte verso OCR Documenti per i PDF scansionati (54) | prova sui PCQ veri: voce nuova |
+| [-] | Ponte Trimble | Operazioni del WSDL Field View oltre `AddForm` (55) | saltata (5c): manca il WSDL |
+| [x] | Codice condiviso | Firma digitale: firme staccate `.p7s`, buste `.tsd`/`.m7m`, verifica PAdES (122) | — |
+| [x] | VFP Transfer | Pagina «Moduli» con le sue API in `vfp_gui.py` (63) | sui moduli di esempio (6a) |
 
 ## In sintesi
 
-- Fattibili subito, senza aspettare nessuno: 26 attività, circa 26 giorni di lavoro (al 26/11 sera ne sono chiuse 12, il 27/11 la 166, la 24, la 22, la 32 e la 167, rimandata la 10, il 30/11 la 33: restano 7).
+- Fattibili subito, senza aspettare nessuno: 26 attività, circa 26 giorni di lavoro (al 26/11 sera ne sono chiuse 12, il 27/11 la 166, la 24, la 22, la 32 e la 167, rimandata la 10, il 30/11 la 33, il
+  01/12 la 122, la 23, la 63, la 19, la 21 e la 54, saltata la 55: non ne restano).
 - Ferme in attesa di server, credenziali esterne o decisioni: 10.
 - Escluse: le 2 di Auguri.
 
@@ -107,6 +110,14 @@ Stato: `[ ]` da fare, `[x]` fatto, `[-]` escluso o rimandato.
 | 27/11/2026 | OCR Documenti, modelli PP-OCRv5 server (167) | Per la pagina intera no: il riconoscitore grande legge peggio l'italiano, il rilevamento grande costa 31 s a pagina. Entrato il riconoscitore grande per le sole celle dei numeri che non tornano, più la somma P.U. lavori + P.U. oneri: voci esatte 809 → 823/948, Q+P 828 → 842, senza tempo in più. Misurato e non collegato: rilevamento grande sulle 11 pagine retinate di Progetto, banco 844/948 ma ~6 minuti in più su quel contratto (da decidere). 300 test |
 | 30/11/2026 | OCR Documenti, seconda passata col rilevamento grande (seguito della 167) | Scelta 1a dell'utente: le pagine con voci i cui conti non tornano si rileggono intere con PP-OCRv5_server_det (`PADDLE_DET_SECONDA=0` la spegne). I 31 s a pagina del 27/11 erano la scheda video piena (Ollama appesi, chiusi col permesso dell'utente): ~1 s a pagina. Banco 823 → 846/948 voci esatte, Q+P 842 → 867, nessun contratto peggiora. Commit 23437b8, 318ca7b |
 | 30/11/2026 | InCampo, notifiche in-app e riepilogo via email (33) | Scelte 1a 2a 3a 4a: campanella nel sito (non lette, ultime 30, clic che apre, «Segna tutte come lette»); email a scelta di ognuno nelle «Preferenze email»: subito, riepilogo alle 7 lun-ven solo se c'è qualcosa (default: non lette + task aperti e scaduti), niente; SMTP cifrato sulla 465 per Aruba; stati del task in italiano nelle email («Task risolto»). 399 test, e2e 16/16. I test non accendono più il worker vero sul database del .env |
+| 01/12/2026 | Codice condiviso, firma digitale (122) | Scelte dichiarate: .p7s col documento, .tsd/.m7m come i .p7m, PAdES; fatto SENZA pyHanko (il .venv della firma si crea solo se manca: una libreria nuova avrebbe rotto i PC installati). Motore 8d6e48d, c42255b; SkyTower 7d87296 (migrazione 0048, .p7s abbinato nello stesso contenitore); agganciato in VR, OCR, DDT, Confronto, Ponte. Tre contratti veri «valida» in 1-2 s |
+| 01/12/2026 | Verifica Requisiti, editor delle checklist (23) | Risposta 3: modifica solo agli abilitati, li decidono gli admin (data/permessi.json). Editor a campi, «Prova sul documento», scheda JSON. 808e9af, c055253; jest 84 |
+| 01/12/2026 | VFP Transfer, pagina «Moduli» (63) | Risposta 6a: sui moduli di esempio; allegati della posta solo per riferimento. 46bc96a, 784926a; 240 test |
+| 01/12/2026 | OCR comune (scelta 1a) | Rotta /api/suite/ocr in OCR Documenti e suite_link.accendi() (8938e39, 94749ed, 6238079, 5c2dd81): un solo PaddleOCR per tutta la suite, acceso da solo quando serve |
+| 01/12/2026 | Scadenzario, attestati (19) | pdftotext → OCR Documenti → Tesseract, niente AI; 085081f; pytest 76; provato con PDF e foto |
+| 07/12/2026 | Verifica Requisiti, PaddleOCR (21) | Risposta 2a: solo PaddleOCR, ripiego Tesseract. b6f8e27; jest 100; 16 pagine in 15 s (Tesseract 111 s) |
+| 07/12/2026 | Ponte Trimble, PCQ scansionati (54) | 17d8ecb; 90 test; PCQ reso scansione 6/6 controlli e 78/78 campi anche girato o storto di 1°. Risposta 4a: i PCQ veri li dà l'utente (voce nuova nel foglio) |
+| 01/12/2026 | Ponte Trimble, WSDL Field View (55) | Saltata dall'utente (5c): nel repository non c'è il WSDL |
 
 Gli aggiornamenti delle librerie sono stati applicati sul ramo di lavoro `feat/estrazione-dms`, non unendo le
 PR di Dependabot su `main`: le PR si chiuderanno da sole quando il ramo arriverà su `main`. Restano fuori le
