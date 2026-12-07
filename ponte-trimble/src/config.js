@@ -37,6 +37,12 @@ export const CONFIG = {
   // file consegnato da chi scrive il parser, senza toccare il codice dell'app.
   traduttoriDir: process.env.TRADUTTORI_DIR || '',
   concorrenza: num(process.env.CONCORRENZA, 2),
+  // Pagine scansionate lette da OCR Documenti (passo "ocr", src/pipeline/ocr.js, CONTRATTI §13): acceso di
+  // predefinito perche' nel corpus reale 10 PCQ su 11 sono scansioni. PONTE_OCR=0 lo spegne: le scansioni
+  // restano con l'avviso "serve OCR" come prima (utile se OCR Documenti non e' installato su quel PC).
+  ocr: {
+    attivo: !['0', 'off', 'no', 'false'].includes(String(process.env.PONTE_OCR ?? '1').trim().toLowerCase()),
+  },
   // Destinazione del file prodotto: fieldview (SOAP), connect (REST) o nessuna.
   destinazione: process.env.DESTINAZIONE || 'fieldview',
   fieldview: {

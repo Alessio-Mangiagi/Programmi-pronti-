@@ -3,11 +3,13 @@
 import fsp from 'node:fs/promises';
 // "><(((º> sabusabu <º)))><"
 import { estrai } from './estrai.js';
+import { leggiScansioni } from './ocr.js';
 import { traduci } from './traduci.js';
 import { rendi, nomeArtefatto } from './rendi.js';
 import * as archivio from '../archivio.js';
 import { apriBusta, ePdfFirmato, verificaPdfFirmato } from '../firma.js';
 import { log } from '../log.js';
+import { CONFIG } from '../config.js';
 
 export async function eseguiPipeline(id) {
   const lavoro = await archivio.leggi(id);
@@ -47,20 +49,26 @@ export async function eseguiPipeline(id) {
       if (avviso) avvisiFirma.push(avviso);
     }
 
+    let pdf = null;
     const estratto = await passo('estrazione', async () => {
-      const pdf = await fsp.readFile(archivio.fileDi(id, 'origine.pdf'));
+      pdf = await fsp.readFile(archivio.fileDi(id, 'origine.pdf'));
       const e = await estrai(pdf, lavoro.opzioni);
       await archivio.scriviArtefatto(id, 'estratto.json', JSON.stringify(e, null, 2));
       // Con quante pagine si ha a che fare e quante sono scansioni: e' la
       // risposta a "perche' zero righe?", e la UI la mostra in colonna.
+      // Dal 01/12/2026 (voce 54) senzaTesto conta le pagine segnate come scansione da estrai() (meno di 40
+      // caratteri), cioe' proprio quelle che il passo "ocr" manda a OCR Documenti.
       await archivio.aggiorna(id, {
         origine: {
           pagine: e.meta.pagine,
-          senzaTesto: e.pagine.filter((p) => !p.righe.length).length,
+          senzaTesto: e.pagine.filter((p) => p.scansione).length,
         },
       });
       return e;
     });
+
+    // Pagine scansionate: le legge OCR Documenti (passo "ocr", solo se ce ne sono). Non ferma mai il lavoro.
+    if (estratto.pagine.some((p) => p.scansione)) await passoOcr(id, pdf, estratto, nomePdf, lavoro.opzioni);
 
     const tradotto = await passo('traduzione', () => traduci(lavoro.traduttore, estratto, lavoro.opzioni));
 
@@ -102,6 +110,37 @@ export async function eseguiPipeline(id) {
     await archivio.aggiorna(id, { stato: 'errore', errore: e.message });
     throw e;
   }
+}
+
+/**
+ * Passo "ocr" (voce 54, 01/12/2026): le pagine scansionate le legge OCR Documenti (src/pipeline/ocr.js) e
+ * l'estratto passa al traduttore come se il PDF avesse il testo. Come la firma dentro il PDF, non ferma mai il
+ * lavoro: OCR spento con PONTE_OCR=0 = nessun passo, solo l'avviso; OCR Documenti che non si accende o sbaglia =
+ * passo "avviso", le pagine restano senza righe con l'avviso "serve OCR" di prima più il perché.
+ * In origine.ocr resta cosa è stato letto (pagine, confidenza media) per il bollino «letto con OCR» della pagina.
+ */
+async function passoOcr(id, pdf, estratto, nome, opzioni = {}) {
+  const t0 = Date.now();
+  const segna = CONFIG.ocr.attivo;
+  if (segna) await archivio.segnaPasso(id, 'ocr', { stato: 'in_corso', iniziato: new Date().toISOString() });
+  let ocr;
+  try {
+    ocr = await leggiScansioni(pdf, estratto, { nome, tolleranzaRiga: opzioni?.tolleranzaRiga });
+  } catch (e) {
+    // errore nostro (conversione dei blocchi): la pagina resta com'era, il lavoro va avanti
+    ocr = { stato: 'errore', richieste: estratto.pagine.filter((p) => p.scansione).map((p) => p.numero), pagine: [],
+      conf: null, avviso: 'OCR delle pagine scansionate non riuscito: ' + e.message };
+    estratto.avvisi.push(ocr.avviso);
+  }
+  // l'estratto da guardare per capire una traduzione è quello che ha visto il traduttore, OCR compreso
+  await archivio.scriviArtefatto(id, 'estratto.json', JSON.stringify(estratto, null, 2));
+  await archivio.aggiorna(id, (l) => ({
+    origine: { ...l.origine, ocr: { stato: ocr.stato, pagine: ocr.pagine, richieste: ocr.richieste, conf: ocr.conf, avviso: ocr.avviso } },
+  }));
+  const ok = ocr.stato === 'letto';
+  if (segna) await archivio.segnaPasso(id, 'ocr', { stato: ok ? 'ok' : 'avviso', ms: Date.now() - t0, errore: ok ? null : ocr.avviso });
+  if (ok) log.info(`lavoro ${id}: pagin${ocr.pagine.length === 1 ? 'a' : 'e'} ${ocr.pagine.join(', ')} lett${ocr.pagine.length === 1 ? 'a' : 'e'} con OCR Documenti`, { conf: ocr.conf, ms: Date.now() - t0 });
+  else log.avviso(`lavoro ${id}: ${ocr.avviso}`);
 }
 
 /**

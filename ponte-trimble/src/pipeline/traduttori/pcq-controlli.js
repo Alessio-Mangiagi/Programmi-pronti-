@@ -13,7 +13,9 @@
 //    riga del controllo: le righe si separano dai salti verticali, non dal numero.
 //
 // La prima pagina di questi PDF e' la copertina firmata, scansionata: non ha
-// livello di testo e viene segnalata negli avvisi.
+// livello di testo e viene segnalata negli avvisi. Dal 01/12/2026 (voce 54) le
+// pagine scansionate le legge OCR Documenti prima di arrivare qui (passo "ocr",
+// src/pipeline/ocr.js): arrivano con le stesse coordinate in punti di pdfjs.
 import { normalizza, clusterOrizzontali, bandeColonne, colonnaDi, blocchiVerticali } from '../tabella.js';
 
 const COLONNE = [
@@ -122,7 +124,7 @@ export const pcqControlli = {
           pos,
           controllo: normalizza(controllo),
           punti: celle.controllo?.voci || [],
-          tipologia: normalizza(celle.tipologia?.testo),
+          tipologia: sistemaSigle(normalizza(celle.tipologia?.testo)),
           tipologia_estesa: '',                             // riempita sotto, con la legenda del documento
           documenti: normalizza(celle.documenti?.testo),
           documenti_voci: celle.documenti?.voci || [],
@@ -146,7 +148,10 @@ export const pcqControlli = {
     intestazione.controlli = record.length;
 
     if (!record.length) {
-      avvisi.push('nessun controllo estratto: se il PDF e\' una scansione serve prima l\'OCR');
+      // pagine lette con OCR Documenti (pagina.ocr, src/pipeline/ocr.js): "serve prima l'OCR" sarebbe falso
+      avvisi.push(estratto.pagine.some((p) => p.ocr)
+        ? 'nessun controllo estratto dalle pagine lette con l\'OCR: scansione poco leggibile o modulo diverso dal PCQ (prova il traduttore grezzo)'
+        : 'nessun controllo estratto: se il PDF e\' una scansione serve prima l\'OCR');
     }
     for (const r of record) {
       if (!r.controllo) avvisi.push(`controllo ${r.pos} (pag. ${r.pagina}): descrizione vuota`);
@@ -268,6 +273,16 @@ function leggiLegenda(pagina, yLegenda) {
     }
   }
   return mappa;
+}
+
+/**
+ * Sigle della tipologia lette dall'OCR (voce 54): la I maiuscola da sola esce spesso come "|", "l", "1" o "!"
+ * (prova dal vivo del 01/12/2026: "I" -> "|"). In questa colonna ci sono solo sigle di lettere (I, C, D, V, N),
+ * quindi il carattere ambiguo da solo fra le barre e' sempre una I. Sui PDF col testo non cambia niente.
+ */
+export function sistemaSigle(sigla) {
+  if (!sigla) return '';
+  return sigla.split('/').map((s) => (/^\s*[|l1!]\s*$/.test(s) ? s.replace(/[|l1!]/, 'I') : s)).join('/');
 }
 
 /** "C/D" -> "Certificato / Documentale" (la legenda e' quella stampata sul modulo). */

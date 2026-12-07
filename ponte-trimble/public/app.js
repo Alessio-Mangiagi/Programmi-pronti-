@@ -272,9 +272,12 @@ function cellaStato(l) {
   // un PDF firmato ha un passo in più in testa: l'apertura della busta (o la lettura della firma nel PDF) con la
   // verifica. Per i PDF firmati dentro lo si scopre durante la pipeline: conta anche il passo già registrato.
   const conFirma = l.busta || l.pdfFirmato || l.passi?.some((x) => x.nome === 'firma');
-  const segmenti = (conFirma ? ['firma', ...PASSI] : PASSI).map((nome) => {
+  // pagine scansionate lette da OCR Documenti: un trattino in più subito dopo l'estrazione (voce 54)
+  const conOcr = l.passi?.some((x) => x.nome === 'ocr');
+  const passi = conOcr ? ['estrazione', 'ocr', 'traduzione', 'rendering'] : PASSI;
+  const segmenti = (conFirma ? ['firma', ...passi] : passi).map((nome) => {
     const p = l.passi?.find((x) => x.nome === nome);
-    // "avviso": firma nel PDF non verificata, il lavoro è andato avanti lo stesso
+    // "avviso": firma nel PDF non verificata oppure OCR non riuscito, il lavoro è andato avanti lo stesso
     const classe = { ok: 'ok', errore: 'ko', avviso: 'avviso' }[p?.stato] || (p ? 'corso' : '');
     return '<i class="' + classe + '" title="' + nome + (p?.ms != null ? ' · ' + p.ms + ' ms' : '') + '"></i>';
   }).join('');
@@ -287,9 +290,19 @@ function cellaStato(l) {
 function cellaPagine(l) {
   if (!l.origine) return '—';
   const scans = l.origine.senzaTesto;
+  const ocr = l.origine.ocr;
+  // OCR non fatto o non riuscito: il perché sta nel titolo del bollino "scan"
+  const titoloScan = 'pagine senza livello di testo: ' + (ocr?.pagine?.length ? 'lette con OCR Documenti' : ocr?.avviso || 'serve OCR');
+  // bollino verde quando OCR Documenti ha letto le scansioni (voce 54), con pagine e confidenza nel titolo
+  const letto = ocr?.pagine?.length
+    ? ' <span class="badge badge-ok" title="' + esc((ocr.pagine.length === 1 ? 'pagina ' : 'pagine ') + ocr.pagine.join(', ') +
+      (ocr.pagine.length === 1 ? ' letta' : ' lette') + ' con OCR Documenti' + (ocr.conf != null ? ' · confidenza media ' + Math.round(ocr.conf * 100) + '%' : '') +
+      (ocr.pagine.length < (ocr.richieste?.length || 0) ? ' · non lette: ' + ocr.richieste.filter((n) => !ocr.pagine.includes(n)).join(', ') : '')) +
+      '">letto con OCR' + (ocr.pagine.length < (ocr.richieste?.length || 0) ? ' (' + ocr.pagine.length + '/' + ocr.richieste.length + ')' : '') + '</span>'
+    : '';
   return l.origine.pagine + (scans
-    ? ' <span class="badge badge-ambra" title="pagine senza livello di testo: serve OCR">' + scans + ' scan</span>'
-    : '');
+    ? ' <span class="badge badge-ambra" title="' + esc(titoloScan) + '">' + scans + ' scan</span>'
+    : '') + letto;
 }
 
 function cellaAvvisi(avvisi) {

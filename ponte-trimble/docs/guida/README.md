@@ -138,9 +138,9 @@ sopra c'è il riepilogo (*«4 lavori · 4 pronti · 0 in errore · 0 in lavorazi
 | Colonna | Cosa dice |
 |---|---|
 | **Documento** | nome del file (clic = anteprima); sotto, traduttore → formato, data, utente |
-| **Stato** | *in coda*, *in corso*, **pronto** o **errore**; i tre trattini sono i passi (lettura, traduzione, creazione del file): verdi = fatti. Per un PDF firmato (`.p7m`, `.tsd`, `.m7m` o con la firma dentro) i trattini sono quattro: il primo è la verifica della firma (giallo = firma nel PDF non verificata, il lavoro è andato avanti) |
+| **Stato** | *in coda*, *in corso*, **pronto** o **errore**; i tre trattini sono i passi (lettura, traduzione, creazione del file): verdi = fatti. Per un PDF firmato (`.p7m`, `.tsd`, `.m7m` o con la firma dentro) i trattini sono quattro: il primo è la verifica della firma (giallo = firma nel PDF non verificata, il lavoro è andato avanti). Con pagine scansionate c'è un trattino in più dopo la lettura: l'**OCR** (giallo = le scansioni non si sono potute leggere, il lavoro è andato avanti) |
 | **Righe** | quanti controlli sono stati estratti |
-| **Pagine** | pagine del PDF; l'etichetta **N scan** indica pagine scansionate, senza testo leggibile |
+| **Pagine** | pagine del PDF; l'etichetta **N scan** indica pagine scansionate, senza testo dentro; accanto, **letto con OCR** (verde) dice che quelle pagine le ha lette OCR Documenti (passa il mouse per pagine e confidenza). Senza il verde, il mouse su **N scan** dice perché non sono state lette |
 | **Avvisi** | cosa una persona deve controllare prima di portare il risultato in Field View |
 | **Consegna** | se e quando il file è stato consegnato a Trimble |
 
@@ -148,8 +148,13 @@ sopra c'è il riepilogo (*«4 lavori · 4 pronti · 0 in errore · 0 in lavorazi
 
 | Avviso | Significato e cosa fare |
 |---|---|
-| *pagina 1: nessun livello di testo — probabile scansione, serve OCR* | La pagina è un'immagine (tipico: la copertina firmata). Normale per la copertina; se riguarda tutto il PCQ, procurati il PDF originale (non scansionato). |
-| *nessun controllo estratto: se il PDF è una scansione serve prima l'OCR* | Non è stata trovata nessuna riga: PDF scansionato o modulo diverso dal PCQ. Prova il traduttore **grezzo** per vedere cosa legge. |
+| *pagina 1 letta con l'OCR (confidenza media 97%): ricontrollare i valori prima della consegna* | La pagina era una scansione e l'ha letta **OCR Documenti** da solo (si accende da sé se è spento, ci vogliono una ventina di secondi in più). Il risultato va guardato prima della consegna: l'OCR può scambiare lettere simili. Se l'avviso aggiunge *poco leggibile: pag. N*, quella pagina è venuta male (timbri, firme, fotocopia sbiadita). |
+| *pagina 1: nessun livello di testo — probabile scansione, serve OCR* | La pagina è un'immagine e **non** è stata letta: subito dopo trovi il perché (vedi le due righe sotto). Normale per una copertina con sola firma; se riguarda tutto il PCQ, **Rielabora** quando OCR Documenti è disponibile oppure procurati il PDF originale. |
+| *OCR Documenti non si è acceso …: pagina 1 scansionata non letta — Rielabora quando è acceso* | OCR Documenti non è installato su questo PC o non è partito. Avvisa l'amministratore, poi **Rielabora**. |
+| *OCR non riuscito (…)* | OCR Documenti ha risposto con un errore (per esempio la scheda video o PaddleOCR non pronti): **Rielabora** per riprovare. |
+| *pagina N: scansione senza testo leggibile, nemmeno con l'OCR* | La pagina è bianca o solo grafica (firma, timbro): di solito non serve fare niente. |
+| *nessun controllo estratto: se il PDF è una scansione serve prima l'OCR* | Non è stata trovata nessuna riga: PDF scansionato non letto (guarda l'avviso sopra) o modulo diverso dal PCQ. Prova il traduttore **grezzo** per vedere cosa legge. |
+| *nessun controllo estratto dalle pagine lette con l'OCR* | L'OCR ha letto le pagine ma la tabella dei controlli non si riconosce: scansione troppo rovinata o modulo diverso dal PCQ. Prova il traduttore **grezzo** per vedere cosa ha letto. |
 | *controllo 2 (pag. 1): tipologia mancante* | Nel PDF la colonna *Tipologia* di quel controllo è vuota: completala a mano dopo. |
 | *controllo N: descrizione vuota* | Manca il testo del controllo. |
 | *numerazione POS. non consecutiva: …* | Manca un numero di posizione: controlla di non aver perso una riga. |
@@ -209,7 +214,8 @@ sotto lo stato).
 | Errore *«componente firma digitale non installato»* | Il motore della firma della suite non è ancora pronto: l'amministratore lancia `shared\firma\installa.bat` (lo fa da solo `avvia.bat` al primo avvio), poi **Rielabora**. |
 | Errore *«la busta firmata contiene …: serve un PDF»* | Dentro il `.p7m` (o `.tsd`, `.m7m`) c'è un altro tipo di file (Word, Excel): serve il PDF. |
 | Il lavoro va in **errore** | Leggi il motivo sotto lo stato; prova **Rielabora** o un altro traduttore. |
-| **0 righe** e avviso di scansione | Il PDF è una scansione: serve il PDF originale con testo. |
+| **0 righe** e avviso di scansione | Il PDF è una scansione che OCR Documenti non ha potuto leggere: il motivo è negli avvisi. **Rielabora** quando OCR Documenti è disponibile, oppure usa il PDF originale con il testo. |
+| Il lavoro resta qualche secondo in più su *in corso* con un PDF scansionato | È OCR Documenti che si accende e legge le pagine (circa 20 secondi la prima volta, poi meno di un secondo a pagina). |
 | **Consegna** è grigio | La destinazione non è configurata (etichetta in alto a destra): scarica il file con **Scarica**. |
 | Nel riquadro SkyTower: *«SkyTower non raggiungibile …: è spenta? Aprila dal portale.»* | SkyTower è spenta o non risponde: aprila dal Portale e riprova. Nel frattempo l'elenco commesse mostra solo il registro. |
 | *«Nessun PDF pubblicato per questa commessa.»* | In SkyTower la commessa non ha PDF pubblicati (i documenti in lavorazione non compaiono). |

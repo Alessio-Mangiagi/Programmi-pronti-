@@ -6,7 +6,8 @@ strutturato e lo consegna per Trimble **Viewpoint Field View**.
 ```
 PDF ──► estrazione ──► TRADUTTORE ──► rendering ──► file ──► Trimble
         (pdfjs)        (innestabile)  (fieldview,           (Connect: deposito file;
-                                       xlsx, csv, json)      Field View: spec template)
+           │                           xlsx, csv, json)      Field View: spec template)
+           └─ pagine scansionate ──► OCR Documenti (passo "ocr")
 ```
 
 ## Il telaio e il punto di innesto
@@ -131,11 +132,15 @@ Gli id di `AddForm` si mettono nel `.env` (`FIELDVIEW_FORM_TEMPLATE_ID`,
 
 ## Da fare prima della produzione
 
-1. **PDF scansionati.** Sul corpus reale (`Desktop/Cosedil/trimble/pcq/`) **10 file su 11
-   non hanno livello di testo**: sono scansioni firmate. L'estrazione lo rileva e avvisa
-   (`probabile scansione, serve OCR`), ma il ponte verso `ocr-documenti` non è
-   fatto: su quei file nessun traduttore, per quanto buono, può estrarre qualcosa.
-   È il vero collo di bottiglia.
+1. **PDF scansionati: ponte verso OCR Documenti fatto, da provare sui PCQ veri.** Sul corpus
+   reale (`Desktop/Cosedil/trimble/pcq/`) **10 file su 11 non hanno livello di testo**: sono
+   scansioni firmate. Dal 01/12/2026 (voce 54) le pagine scansionate le legge OCR Documenti
+   (passo `ocr`, vedi [PDF scansionati](#pdf-scansionati-ocr-documenti)). Provato su PCQ di
+   prova nativi trasformati in scansione: 6/6 controlli e 78/78 campi uguali al PDF nativo,
+   dritti, di traverso e storti fino a 1 grado; con una scansione a 200 dpi e rumore da
+   fotocopia 5/6 (PaddleOCR non vede il numero POS. «1»). **Manca la prova sui PCQ scansionati
+   veri** (il corpus non è su questo PC: il percorso lo dà l'utente): copertine con firme e
+   timbri, celle spuntate a mano, fotocopie sbiadite sono i casi da guardare.
 2. **Il resto del WSDL di Field View**: oggi e' implementata `AddForm`. Per portare in
    Field View anche le risposte dei controlli servono le operazioni corrispondenti
    (se esistono): si aggiungono a `OPERAZIONI` senza toccare altro.
@@ -162,6 +167,7 @@ credenziali Trimble. Senza credenziali l'app converte comunque, e il caricamento
 | `TRADUTTORI_DIR` | — | cartella extra di traduttori, fuori dal repo |
 | `FORMATO_DEFAULT` | `fieldview` | formato usato se la richiesta non lo dice |
 | `CONCORRENZA` | `2` | lavori elaborati insieme |
+| `PONTE_OCR` | `1` | `0` = OCR automatico delle pagine scansionate spento (restano con l'avviso «serve OCR») |
 | `DESTINAZIONE` | `fieldview` | `fieldview` (SOAP) · `connect` (REST) · `nessuna` |
 | `FIELDVIEW_URL` | `eu.fieldview.trimble.com/…/API_FormsServices.asmx` | endpoint SOAP |
 | `FIELDVIEW_TOKEN` | — | apiToken del servizio |
@@ -249,6 +255,51 @@ firmato. Caricare la busta .p7m oppure il PDF»*; l'elenco di SkyTower le esclud
 
 `avvia.bat` installa `shared\firma` in sottofondo se manca `shared\firma\.venv`.
 
+## PDF scansionati: OCR Documenti
+
+Dal 01/12/2026 (voce 54) le pagine senza livello di testo non restano vuote: le legge **OCR
+Documenti**, che fa girare PaddleOCR una volta sola per tutta la suite (rotta di suite
+`POST /api/suite/ocr`, `shared/suite/CONTRATTI.md` §13). Codice in `src/pipeline/ocr.js`.
+
+* **Quali pagine.** `estrai()` segna `scansione: true` le pagine con meno di 40 caratteri (le
+  stesse dell'avviso «probabile scansione, serve OCR»); `origine.senzaTesto` le conta. Se ce
+  n'è almeno una la pipeline fa il passo **`ocr`** fra estrazione e traduzione: manda il PDF
+  intero con il token di servizio e `?pagine=` = ultima pagina scansionata (le pagine native
+  tornano `nativa: true` senza OCR) e rimpiazza solo le pagine scansionate.
+* **Accensione.** `suite_link.accendi('ocr')` accende OCR Documenti se è spento (~15-20 s, senza
+  browser) e lui si rispegne da solo 2 minuti dopo l'ultima richiesta. Se la connessione cade
+  (succede alla prima richiesta subito dopo l'accensione) si riprova una volta dopo 5 s.
+* **Coordinate.** I blocchi `{testo, conf, x, y, w, h}` arrivano in pixel dell'immagine resa a
+  ~300 dpi, già raddrizzata della `rotazione`. Diventano elementi come quelli di pdfjs: punti
+  PDF, y = linea di base dal basso (al 83% dell'altezza del riquadro, misurato), scala = lato
+  lungo dell'immagine / lato lungo della pagina. La pagina che vede il traduttore è quella
+  **raddrizzata**: dopo una rotazione di 90/270 gradi larghezza e altezza sono scambiate
+  rispetto al PDF. Il foglio storto nello scanner (fino a ±3 gradi) si raddrizza qui: l'angolo
+  si stima dai centri dei blocchi (quello che mette più testi alla stessa altezza) e le
+  coordinate ruotano attorno al centro della pagina; resta in `pagina.ocr.inclinazione`.
+  Il traduttore non sa niente dell'OCR: riceve righe ed elementi come da un PDF col testo.
+* **Cosa resta nel lavoro.** `origine.ocr = {stato, pagine, richieste, conf, avviso}` (stato
+  `letto`, `vuoto`, `spento`, `non acceso`, `errore`); in `estratto.json` ogni pagina letta ha
+  `ocr: {conf, rotazione, inclinazione, blocchi}`. Negli avvisi l'avviso «serve OCR» della
+  pagina letta sparisce e al suo posto c'è *«pagina N letta con l'OCR (confidenza media X%):
+  ricontrollare i valori prima della consegna»*, con le pagine sotto l'80% elencate. La pagina
+  mostra il bollino verde **letto con OCR** accanto a **N scan** e un trattino in più fra i passi.
+* **Mai bloccante.** OCR Documenti spento e non accendibile, worker PaddleOCR assente, risposta
+  strana: passo `ocr` giallo (`avviso`), le pagine restano senza righe con l'avviso di prima più
+  il perché (*«OCR Documenti non si è acceso …: pagina 1 scansionata non letta — Rielabora
+  quando è acceso»*), il lavoro arriva a **pronto**. `PONTE_OCR=0` spegne tutto: nessun passo,
+  solo l'avviso *«OCR automatico spento (PONTE_OCR=0)»*.
+* **Traduttore PCQ.** La sigla della tipologia letta `|`, `l`, `1` o `!` da sola diventa `I`
+  (`sistemaSigle`); se nessun controllo esce dalle pagine lette con l'OCR l'avviso lo dice
+  invece di chiedere l'OCR.
+
+Prova dal vivo del 01/12/2026 (OCR Documenti vero, GPU; PCQ di prova nativo da 6 controlli reso
+in immagine e rifatto PDF di sole immagini): 300 dpi dritto, di traverso (90 gradi), storto di
+0,4 e di 1 grado → 6/6 controlli, 78/78 campi e testata uguali al nativo, confidenza 99%, ~0,8 s
+a pagina con OCR Documenti acceso. Prima del raddrizzamento lo storto di 1 grado dava 0 controlli
+e quello di 0,4 metteva i riferimenti nella colonna accanto. 200 dpi con rumore: 5/6 (il «1» del
+POS. non viene letto). Mini PCQ dei test: 2/2, 26/26.
+
 ## Dove si mette mano
 
 | Serve | File |
@@ -275,7 +326,8 @@ src/pipeline/traduttori/ PUNTO DI INNESTO: un file = un traduttore (_modello.js 
 src/pipeline/formati/    uscite dedicate (fieldview = spec template Field View)
 tools/verifica-traduttore.mjs  collaudo di un traduttore consegnato
 src/pipeline/rendi.js  record -> file (xlsx, csv, json)
-src/pipeline/index.js  i tre passi (quattro con "firma" per i PDF firmati), con lo stato aggiornato dopo ciascuno
+src/pipeline/index.js  i tre passi (più "firma" per i PDF firmati e "ocr" per le scansioni), con lo stato aggiornato dopo ciascuno
+src/pipeline/ocr.js    pagine scansionate: ponte verso OCR Documenti (accensione, blocchi -> elementi in punti, raddrizzamento)
 src/firma.js           PDF firmati (.p7m, .tsd, .m7m, PAdES): ponte verso shared/firma (apre la busta, verifica la firma)
 src/destinazione.js    dove va il file: fieldview | connect | nessuna
 src/trimble/fieldview.js  client SOAP di Field View (operazioni dichiarate)
@@ -294,11 +346,12 @@ rinomina fallisce se qualcuno tiene il file aperto anche solo in lettura (EPERM)
 ## Test
 
 ```
-npm test                             # node --test: 79 test (12 sui PDF firmati, test/firma.test.js)
+npm test                             # node --test: 90 test (12 sui PDF firmati, test/firma.test.js; 11 sull'OCR, test/ocr.test.js)
 npm run verifica-traduttore -- <file.js> [pdf]   # collaudo di un traduttore consegnato
 ```
 
 Le API girano con `COSEDIL_SSO=off` e senza credenziali Trimble: nessun tenant viene toccato.
+I test dell'OCR usano un OCR Documenti finto (`dipendenzeOcr`): nessun programma viene acceso.
 
 ## Integrazione con il portale — solo amministratori
 

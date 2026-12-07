@@ -13,7 +13,12 @@ async function caricaPdfjs() {
 }
 
 /** Sotto questa soglia di caratteri per pagina il PDF e' quasi certamente una scansione. */
-const SOGLIA_SCANSIONE = 40;
+export const SOGLIA_SCANSIONE = 40;
+
+/** Avviso di una pagina senza testo. Il passo "ocr" (ocr.js) lo toglie quando OCR Documenti legge la pagina. */
+export const avvisoScansione = (n, caratteri) =>
+  `pagina ${n}: nessun livello di testo (${caratteri} caratteri) — probabile scansione, serve OCR`;
+export const eAvvisoScansione = (avviso, n) => String(avviso).startsWith(`pagina ${n}: nessun livello di testo`);
 
 /**
  * @param {Buffer} contenuto  il PDF
@@ -50,17 +55,17 @@ export async function estrai(contenuto, { tolleranzaRiga = 2.5 } = {}) {
         altezza: Math.round((it.height || 0) * 100) / 100,
       }));
 
+    const caratteri = elementi.reduce((s, e) => s + e.testo.trim().length, 0);
     pagine.push({
       numero: n,
       larghezza: viewport.width,
       altezza: viewport.height,
       righe: raggruppaInRighe(elementi, tolleranzaRiga),
+      // pagina da far leggere a OCR Documenti (passo "ocr" della pipeline, src/pipeline/ocr.js)
+      scansione: caratteri < SOGLIA_SCANSIONE,
     });
 
-    const caratteri = elementi.reduce((s, e) => s + e.testo.trim().length, 0);
-    if (caratteri < SOGLIA_SCANSIONE) {
-      avvisi.push(`pagina ${n}: nessun livello di testo (${caratteri} caratteri) — probabile scansione, serve OCR`);
-    }
+    if (caratteri < SOGLIA_SCANSIONE) avvisi.push(avvisoScansione(n, caratteri));
     pagina.cleanup();
   }
 
