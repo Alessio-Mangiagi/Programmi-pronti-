@@ -1260,7 +1260,7 @@ test('PUT /api/commesse: indirizzo proposto se manca, scritto a mano salvato in 
   assert.equal(salvate['102-001'].email, `ufficio-messina@${DOMINIO_PROVA}`);
   assert.equal(salvate['101-003'].cartella, '');
   // la lettura resta per tutti, con i campi di sempre (altri programmi li usano) e quelli nuovi
-  const g = await rotta('GET', '/api/commesse', { chi: 'mrossi' });
+  const g = await rotta('GET', '/api/commesse', { chi: 'capo' });
   assert.equal(g.status, 200);
   assert.deepEqual(g.json.documenti, { dominio: DOMINIO_PROVA, cartellaBase });
   assert.equal(g.json.fonte, 'manuale');
@@ -1269,6 +1269,14 @@ test('PUT /api/commesse: indirizzo proposto se manca, scritto a mano salvato in 
   for (const campo of ['code', 'nome', 'stato', 'cliente', 'indirizzo', 'note', 'email', 'cartella']) assert.ok(campo in c, campo);
   assert.equal(c.email_effettiva, `scuola.giarre@${DOMINIO_PROVA}`);
   assert.equal(c.cartella_effettiva, path.join(cartellaBase, 'C-2024-015'), '"/" non va nel nome di una cartella');
+  // un utente normale legge le commesse e gli indirizzi, ma nessun percorso del server (li sceglie solo l'admin)
+  const u = await rotta('GET', '/api/commesse', { chi: 'mrossi' });
+  assert.equal(u.status, 200);
+  assert.deepEqual(u.json.documenti, { dominio: DOMINIO_PROVA });
+  const cu = u.json.commesse.find((x) => x.code === 'C-2024/015');
+  for (const campo of ['code', 'nome', 'stato', 'cliente', 'indirizzo', 'note', 'email', 'email_effettiva']) assert.ok(campo in cu, campo);
+  assert.ok(!('cartella' in cu) && !('cartella_effettiva' in cu), JSON.stringify(cu));
+  assert.ok(!u.testo.includes(cartellaBase.replace(/\\/g, '\\\\')), 'nessun percorso del server nella risposta');
   // solo gli admin salvano
   assert.equal((await salvaRegistro([{ code: '101-003' }], { chi: 'mrossi' })).status, 403);
 }));

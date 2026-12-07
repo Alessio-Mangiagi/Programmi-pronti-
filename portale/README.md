@@ -166,7 +166,9 @@ Tre cose che il portale fa per far lavorare le app come una suite sola
   - `GET /api/commesse`: i campi di sempre (`commesse[{code, nome, stato,
     cliente, indirizzo, note, email, cartella}]`, `aggiornato`, `fonte`) più
     `email_effettiva` e `cartella_effettiva` per commessa e
-    `documenti: {dominio, cartellaBase}`.
+    `documenti: {dominio, cartellaBase}`. I percorsi del server (`cartella`,
+    `cartella_effettiva`, `cartellaBase`) solo agli admin: agli altri utenti
+    arrivano commesse e indirizzi.
   - `POST /api/commesse/importa`: le commesse nuove prendono l'indirizzo
     proposto (con `-2`, `-3`… e un avviso se è già di un'altra) e la loro
     cartella; la risposta ha `avvisi`.

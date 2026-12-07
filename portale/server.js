@@ -1307,7 +1307,15 @@ async function creaCartelleCommesse(lista) {
 }
 
 /** Registro per GET /api/commesse: i campi di sempre più indirizzo e cartella effettivi, dominio e cartella base. */
-function vistaRegistro(reg = registroCommesse()) {
+function vistaRegistro(reg = registroCommesse(), { admin = true } = {}) {
+  // GET /api/commesse e' aperto a tutti gli utenti (tendine delle commesse): i percorsi del server (cartella scelta,
+  // cartella effettiva, cartella base) li vede solo l'admin, l'unico che li sceglie; agli altri basta l'indirizzo
+  if (!admin) {
+    return Object.assign({}, reg, {
+      commesse: reg.commesse.map(({ cartella, ...c }) => Object.assign(c, { email_effettiva: suite.emailCommessa(c) })),
+      documenti: { dominio: suite.dominioDocumenti() },
+    });
+  }
   return Object.assign({}, reg, {
     commesse: reg.commesse.map((c) => Object.assign({}, c, {
       email_effettiva: suite.emailCommessa(c),
@@ -3037,7 +3045,7 @@ async function handle(req, res) {
   // documenti {dominio, cartellaBase}. PUT: indirizzo e cartella controllati prima di salvare (preparaDocumentiCommesse),
   // poi si creano le cartelle delle commesse non chiuse; quelle che non si creano finiscono in `avvisi`, non in errore.
   if (p === '/api/commesse') {
-    if (req.method === 'GET') return sendJson(res, 200, vistaRegistro());
+    if (req.method === 'GET') return sendJson(res, 200, vistaRegistro(undefined, { admin: adminPortale }));
     if (req.method === 'PUT') {
       if (!adminPortale) return sendJson(res, 403, { ok: false, error: 'Riservato agli amministratori' });
       const { commesse } = await readJsonBody(req, 4e6);
