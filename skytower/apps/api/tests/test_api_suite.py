@@ -110,8 +110,15 @@ def test_token_non_impersona_altre_organizzazioni_ne_platform_admin(client, api_
     settings = client.app.state.services.settings
     monkeypatch.setattr(settings, "suite_user_email", None)
     for chi in ("des_lead", "platform", "out_user"):
-        r = client.get("/suite/da-fare", headers={**TOKEN, "X-Suite-Email": w.emails[chi]})
+        r = client.get("/suite/da-fare", headers={**TOKEN, "X-Suite-Email": w.emails[chi], "X-Suite-App": "incampo"})
         assert r.status_code == 403, (chi, r.text)
+    # anche le chiamate rifiutate lasciano la traccia, nel registro dell'organizzazione della suite (U49)
+    with psycopg.connect(urls.owner) as conn:
+        rifiutate = conn.execute("""SELECT details, organization_id, user_id FROM cde.security_events
+                                    WHERE event_type = 'SUITE_CALL' AND details->>'esito' = 'rifiutata'
+                                    ORDER BY occurred_at DESC LIMIT 3""").fetchall()
+    assert {d["utente"] for d, _, _ in rifiutate} == {w.emails[c] for c in ("des_lead", "platform", "out_user")}
+    assert all(d["app"] == "incampo" and org == w.orgs["COM"] and uid is None for d, org, uid in rifiutate)
     # la chiamata buona lascia la traccia dell'app e dell'utente dichiarato
     r = client.get("/suite/da-fare", headers={**TOKEN, "X-Suite-Email": w.emails["com_admin"], "X-Suite-App": "incampo"})
     assert r.status_code == 200, r.text

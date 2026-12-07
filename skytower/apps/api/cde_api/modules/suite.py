@@ -35,6 +35,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import logging
 import mimetypes
 import sys
 import time
@@ -110,13 +111,26 @@ def _utente(svc: Services, utente: str | None, email: str | None = None) -> dict
 def ctx_suite(request: Request, svc: Services = Depends(services), _: None = Depends(richiede_token),
               x_suite_utente: str | None = Header(default=None), x_suite_email: str | None = Header(default=None),
               x_suite_app: str | None = Header(default=None)) -> Ctx:
-    u = _utente(svc, x_suite_utente, x_suite_email)
     ip = client_ip(request)
+    traccia = {"app": (x_suite_app or "")[:40] or None, "utente": (x_suite_email or x_suite_utente or "")[:120] or None,
+               "method": request.method, "path": request.url.path[:200]}
+    try:
+        u = _utente(svc, x_suite_utente, x_suite_email)
+    except ApiError:
+        # anche la chiamata rifiutata lascia la traccia (ADR-47: "ogni chiamata"): chi ha il token condiviso e prova a
+        # dichiarare un utente di un altro tenant si vede nel registro di sicurezza dell'organizzazione della suite
+        from .portale import organizzazione_suite
+
+        try:
+            with svc.db.auth_tx() as conn:
+                security_event(conn, "SUITE_CALL", organization_id=organizzazione_suite(svc, conn), ip=ip,
+                               esito="rifiutata", **traccia)
+        except Exception:  # la traccia non deve mai cambiare la risposta: il chiamante riceve comunque il suo 403
+            logging.getLogger(__name__).exception("Traccia SUITE_CALL rifiutata non scritta")
+        raise
     with svc.db.auth_tx() as conn:
         # traccia di chi ha usato il token condiviso: app dichiarata, utente dichiarato, rotta (ADR-47)
-        security_event(conn, "SUITE_CALL", user_id=u["id"], organization_id=u["organization_id"], ip=ip,
-                       app=(x_suite_app or "")[:40] or None, utente=(x_suite_email or x_suite_utente or "")[:120] or None,
-                       method=request.method, path=request.url.path[:200])
+        security_event(conn, "SUITE_CALL", user_id=u["id"], organization_id=u["organization_id"], ip=ip, **traccia)
     claims = AccessClaims(user_id=u["id"], org_id=u["organization_id"], mfa=True, amr=["suite"], jti=f"suite-{uuid.uuid4()}")
     return Ctx(svc, claims, ip, request.headers.get("user-agent"))
 
