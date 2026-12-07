@@ -55,6 +55,30 @@ Tutto nella cartella `vfp-transfer`:
 - I PDF arrivati per posta si scaricano invece di aprirsi nel browser.
 - Dopo l'aggiornamento il programma va riavviato.
 
+## Posta delle commesse (ricevitore di posta, dal 7 dicembre 2026)
+
+Gli indirizzi `<codice>@documenti.cosedilspa.com` delle commesse (capitolo 11) arrivano a questo programma, che li
+mette nelle cartelle delle commesse. È spento finché non si fanno questi passi, una volta sola:
+
+1. **Server**: IP pubblico fisso e un nome DNS (record A), es. `suite.cosedilspa.com`.
+2. **DNS del dominio** `cosedilspa.com`: record **MX** `documenti.cosedilspa.com` → `suite.cosedilspa.com`, priorità
+   10. La posta di `@cosedilspa.com` non cambia.
+3. **Router**: porta **25** TCP inoltrata al server. **Windows**: `firewall-suite.ps1 -PostaCommesse` apre la porta 25
+   (unica regola aperta a tutta Internet).
+4. **Cartella condivisa**: `condividi-documenti.ps1` (lo lancia anche l'installatore della suite) crea
+   `Documenti commesse` e la condivide in rete.
+5. **Certificato** per STARTTLS: file PEM in `POSTA_DOCUMENTI_TLS_CERT` e `POSTA_DOCUMENTI_TLS_KEY`; senza, la posta
+   arriva in chiaro.
+6. Nel `.env`: `POSTA_DOCUMENTI_ATTIVA=true`, poi riavviare il programma. Le librerie (`requirements.txt`) le installa
+   l'avvio.
+7. **Prova**: un'email da un indirizzo esterno (es. dal cellulare) a un indirizzo di commessa deve comparire entro un
+   minuto nella cartella della commessa e nella scheda «Posta delle commesse» della pagina Moduli.
+
+Consigliato: DMARC di `cosedilspa.com` almeno `p=quarantine` (oggi `p=none`), così anche un falso «@cosedilspa.com»
+finisce in quarantena. Coda, quarantena e `registro.csv` stanno in `posta_documenti\` nella cartella del programma
+(`POSTA_DOCUMENTI_CODA`), fuori dalla cartella condivisa. Se l'antivirus non risponde, le email restano in coda e
+arriva un avviso al portale.
+
 ## Altro
 
 - **Estrazione dal vecchio DMS**: `python estrai_dms.py …` (sola lettura, freno sulle richieste, ripresa); con

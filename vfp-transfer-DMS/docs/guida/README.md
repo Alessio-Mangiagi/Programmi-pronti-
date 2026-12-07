@@ -28,6 +28,7 @@ gialle.
 8. [Appendice per l'amministratore di sistema](08-amministratore-di-sistema.md)
 9. [Modelli Word (amministratori)](09-modelli-word.md)
 10. [Moduli: compilare una maschera da un documento](10-moduli.md)
+11. [Posta delle commesse: l'indirizzo email di ogni commessa](11-posta-commesse.md)
 
 ## Chi vede cosa
 
