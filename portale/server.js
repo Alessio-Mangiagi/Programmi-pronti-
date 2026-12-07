@@ -1050,10 +1050,19 @@ const emailValida = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(e || ''));
 // Registro unico delle commesse (shared/suite/commesse.json): lo scrive solo il
 // portale, le app lo leggono per i menu a tendina del codice commessa.
 // ---------------------------------------------------------------------------
+// PORTALE_REGISTRO_COMMESSE serve SOLO alle istanze di prova del portale (test, immagini della guida): il portale
+// legge e scrive il registro in quel file invece che in shared/suite/commesse.json. Le altre app leggono sempre il
+// registro vero (suite_link non conosce questa variabile), quindi in produzione NON va impostata. Letta a ogni
+// chiamata, così un test la può cambiare senza ricaricare il modulo; senza variabile si chiama suite_link come prima.
+function opzioniRegistro() {
+  const v = String(process.env.PORTALE_REGISTRO_COMMESSE || '').trim();
+  return v ? { file: path.resolve(v) } : {};
+}
 function registroCommesse() {
+  const opz = opzioniRegistro();
   let meta = {};
-  try { meta = JSON.parse(fs.readFileSync(suite.FILE_COMMESSE, 'utf8')) || {}; } catch { meta = {}; }
-  return { commesse: suite.commesse(), aggiornato: meta.aggiornato || '', fonte: meta.fonte || '' };
+  try { meta = JSON.parse(fs.readFileSync(opz.file || suite.FILE_COMMESSE, 'utf8')) || {}; } catch { meta = {}; }
+  return { commesse: suite.commesse(opz), aggiornato: meta.aggiornato || '', fonte: meta.fonte || '' };
 }
 // Una commessa come la descrive un'altra app -> riga del registro. Ogni app ha
 // i suoi nomi di campo: InCampo {code,name,cantieri[{address}]}, SkyTower
@@ -1108,9 +1117,298 @@ async function importaCommesse(session, chiama = suite.chiama) {
       fonti.push({ app: id, stato: e && e.stato === 503 ? 'spenta' : 'errore', n: 0, errore: String((e && (e.messaggio || e.message)) || e) });
     }
   }));
-  const unione = unisciRegistro(registroCommesse().commesse, trovate);
-  const commesse = suite.salvaCommesse(unione.commesse, { fonte: 'app' });
-  return { ok: true, commesse, aggiunte: unione.aggiunte, completate: unione.completate, fonti };
+  const prima = registroCommesse().commesse;
+  const unione = unisciRegistro(prima, trovate);
+  // le commesse nuove arrivate dalle app ricevono subito il loro indirizzo, come quelle create a mano (CONTRATTI §14)
+  const avvisi = assegnaEmailNuove(unione.commesse, new Set(prima.map((c) => suite.normalizzaCommessa(c.code))));
+  const commesse = suite.salvaCommesse(unione.commesse, { fonte: 'app', ...opzioniRegistro() });
+  avvisi.push(...await creaCartelleCommesse(commesse));
+  return { ok: true, commesse, aggiunte: unione.aggiunte, completate: unione.completate, fonti, avvisi };
+}
+
+// ---------------------------------------------------------------------------
+// Documenti delle commesse (CONTRATTI §14, 07/12/2026). Ogni commessa ha un indirizzo email che riceve i suoi
+// documenti (101-003@documenti.cosedilspa.com) e una cartella sul server dove il ricevitore di posta di VFP Transfer
+// mette gli allegati. Il portale è l'unico che li scrive nel registro: li controlla prima di salvare (suite_link li
+// ripulisce soltanto, non li rifiuta) e crea la cartella dopo. Scelte dell'utente: indirizzo proposto dal codice alla
+// creazione ma modificabile (solo la parte prima della @), cartella scelta dall'admin dal selettore delle cartelle
+// del server, vuota = <cartella base>\<codice>.
+// ---------------------------------------------------------------------------
+const CARTELLA_MAX = 400;               // stesso tetto di suite_link (pulisciCommessa taglia a 400)
+const NOME_CARTELLA_MAX = 120;          // nome di una cartella nuova creata dal selettore
+const ATTESA_DISCO_MS = 10000;          // una condivisione di rete che non risponde fa aspettare Windows a lungo
+const CARTELLE_MAX = 500;               // sottocartelle mostrate dal selettore
+const CARATTERI_VIETATI = /[<>:"/\\|?*\x00-\x1f]/;   // non ammessi da Windows nel nome di un file o di una cartella
+const NOMI_RISERVATI = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\..*)?$/i;
+// Cartelle di sistema che il selettore non mostra. Node non legge l'attributo «nascosto» di Windows senza lanciare un
+// processo per ogni elenco: si escludono per nome quelle nascoste di serie (più i nomi con «.» o «$» davanti).
+const CARTELLE_DI_SISTEMA = new Set(['system volume information', 'recovery', 'documents and settings', 'config.msi',
+  'msocache', 'programdata', 'boot']);
+
+/** Motivo per cui `nome` non va bene come nome di una cartella nuova su Windows ('' se va bene). */
+function motivoNomeCartella(nome) {
+  const n = String(nome == null ? '' : nome);
+  if (!n.trim()) return 'il nome è vuoto';
+  if (n === '.' || n === '..') return `«${n}» non è un nome di cartella`;
+  if (CARATTERI_VIETATI.test(n)) return 'contiene caratteri non ammessi (\\ / : * ? " < > |)';
+  if (/^ |[ .]$/.test(n)) return 'non può iniziare con uno spazio né finire con uno spazio o un punto';
+  if (NOMI_RISERVATI.test(n)) return `«${n}» è un nome riservato di Windows`;
+  if (n.length > NOME_CARTELLA_MAX) return `è troppo lungo (massimo ${NOME_CARTELLA_MAX} caratteri)`;
+  return '';
+}
+
+/**
+ * Percorso assoluto Windows scomposto e ripulito: unità (`D:\…`) o condivisione di rete (`\\server\condivisa\…`).
+ * Le barre "/" diventano "\", le barre doppie una sola, l'unità maiuscola. Lancia Error con un motivo leggibile se
+ * il percorso è relativo, ha segmenti "." o ".." (si uscirebbe dalla cartella scelta), caratteri non ammessi o
+ * supera CARTELLA_MAX. Rende { percorso, radice, segmenti }; `percorso` di una radice d'unità è "C:\".
+ */
+function analizzaPercorso(valore) {
+  const v = String(valore == null ? '' : valore).trim().replace(/\//g, '\\');
+  if (!v) throw new Error('il percorso è vuoto');
+  if (v.length > CARTELLA_MAX) throw new Error(`il percorso è troppo lungo (massimo ${CARTELLA_MAX} caratteri)`);
+  let radice, resto;
+  const unita = /^([a-zA-Z]):\\(.*)$/.exec(v);
+  const rete = /^\\\\([^\\]+)\\([^\\]+)(?:\\(.*))?$/.exec(v);
+  if (unita) {
+    radice = `${unita[1].toUpperCase()}:\\`;
+    resto = unita[2];
+  } else if (rete) {
+    for (const parte of [rete[1], rete[2]]) {
+      if (parte === '.' || parte === '..' || CARATTERI_VIETATI.test(parte)) throw new Error(`nome di server o di condivisione non valido: «${parte}»`);
+    }
+    radice = `\\\\${rete[1]}\\${rete[2]}`;
+    resto = rete[3] || '';
+  } else {
+    throw new Error('serve un percorso completo, per esempio D:\\Documenti commesse oppure \\\\server\\condivisa\\cartella');
+  }
+  const segmenti = resto.split('\\').filter(Boolean);
+  for (const s of segmenti) {
+    if (s === '.' || s === '..') throw new Error('il percorso non può contenere «.» o «..»');
+    if (CARATTERI_VIETATI.test(s)) throw new Error(`«${s}» contiene caratteri non ammessi (: * ? " < > |)`);
+  }
+  const percorso = unita ? radice + segmenti.join('\\') : [radice, ...segmenti].join('\\');
+  return { percorso, radice, segmenti };
+}
+
+/** Cartella scelta per una commessa: '' (= predefinita) oppure percorso assoluto ripulito. Lancia Error con il motivo. */
+function validaCartellaDocumenti(valore) {
+  if (!String(valore == null ? '' : valore).trim()) return '';
+  const a = analizzaPercorso(valore);
+  if (!a.segmenti.length && a.radice.endsWith(':\\')) throw new Error(`scegli una cartella, non un'unità intera (${a.radice})`);
+  return a.percorso;
+}
+
+/** Codice commessa come lo ripulisce suite_link (pulisciCommessa): per i messaggi e i confronti prima del salvataggio. */
+const codiceCommessa = (c) => String((c && (c.code || c.codice)) || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+
+/**
+ * Prepara le righe di PUT /api/commesse: indirizzo (normalizzato; vuoto = quello proposto dal codice, così ogni
+ * commessa ha il suo indirizzo deciso alla creazione) e cartella (vuota o percorso assoluto valido). Indirizzi
+ * effettivi uguali fra due commesse diverse sono un errore: la posta finirebbe in una sola delle due.
+ * Rende { commesse } oppure { errore } con il codice della commessa nel messaggio.
+ */
+function preparaDocumentiCommesse(lista) {
+  const righe = [];
+  const perEmail = new Map();   // indirizzo -> { k: codice normalizzato, code }
+  for (const c of lista || []) {
+    if (!c || typeof c !== 'object') continue;
+    const code = codiceCommessa(c);
+    if (!code) { righe.push(c); continue; }   // senza codice: la scarta salvaCommesse
+    let email, cartella;
+    try {
+      email = suite.normalizzaEmailDocumenti(c.email) || suite.emailProposta(code);
+    } catch (e) {
+      return { errore: `Commessa ${code}: ${e.message}` };
+    }
+    try {
+      cartella = validaCartellaDocumenti(c.cartella);
+    } catch (e) {
+      return { errore: `Commessa ${code}, cartella dei documenti: ${e.message}` };
+    }
+    const k = suite.normalizzaCommessa(code);
+    const altra = perEmail.get(email);
+    // stesso codice scritto due volte = la stessa commessa (salvaCommesse le unisce): non è un doppione
+    if (altra && altra.k !== k) {
+      return { errore: `L'indirizzo ${email} è sia della commessa ${altra.code} sia della ${code}: ogni commessa deve avere il suo. Cambia la parte prima della @ in una delle due.` };
+    }
+    perEmail.set(email, { k, code });
+    righe.push(Object.assign({}, c, { email, cartella }));
+  }
+  return { commesse: righe };
+}
+
+/**
+ * Importazione dalle app: le commesse nuove (codice che non era nel registro) prendono l'indirizzo proposto dal
+ * codice. Se è già di un'altra commessa (101/003 e 101-003 danno lo stesso) si aggiunge -2, -3…: l'importazione non
+ * può fermarsi per questo, ma l'admin lo deve sapere. Modifica `lista` sul posto, rende gli avvisi.
+ */
+function assegnaEmailNuove(lista, codiciDiPrima) {
+  const avvisi = [];
+  const nuova = (c) => !codiciDiPrima.has(suite.normalizzaCommessa(c.code));
+  const usate = new Map(lista.filter((c) => !nuova(c)).map((c) => [suite.emailCommessa(c), c.code]));
+  for (const c of lista.filter(nuova)) {
+    if (c.email) { usate.set(String(c.email).toLowerCase(), c.code); continue; }
+    const proposta = suite.emailProposta(c.code);
+    let email = proposta;
+    const [locale, dominio] = [proposta.slice(0, proposta.lastIndexOf('@')), suite.dominioDocumenti()];
+    for (let n = 2; usate.has(email) && n < 1000; n++) email = `${locale.slice(0, 58)}-${n}@${dominio}`;
+    if (email !== proposta) avvisi.push(`Commessa ${c.code}: l'indirizzo ${proposta} è già della commessa ${usate.get(proposta)}, le è stato dato ${email} (si può cambiare nella pagina Commesse).`);
+    c.email = email;
+    usate.set(email, c.code);
+  }
+  return avvisi;
+}
+
+/** Promessa con un tempo massimo: oltre `ms` si rinuncia con un errore TEMPO (l'operazione su disco intanto finisce da sola). */
+function conAttesa(promessa, ms = ATTESA_DISCO_MS) {
+  let timer;
+  const scadenza = new Promise((_, ko) => { timer = setTimeout(() => ko(Object.assign(new Error('tempo scaduto'), { code: 'TEMPO' })), ms); });
+  return Promise.race([promessa, scadenza]).finally(() => clearTimeout(timer));
+}
+
+/** Errore del disco in parole: finisce negli avvisi e nei messaggi del selettore. */
+function spiegaErroreDisco(e) {
+  const code = e && e.code;
+  if (code === 'ENOENT') return 'il percorso non esiste';
+  if (code === 'EACCES' || code === 'EPERM') return 'permesso negato';
+  if (code === 'ENOTDIR' || code === 'EEXIST') return 'nel percorso c\'è un file con quel nome';
+  if (code === 'TEMPO') return 'il disco o la condivisione di rete non risponde';
+  if (code === 'EINVAL' || code === 'ENAMETOOLONG') return 'percorso non valido';
+  return (e && (e.code || e.message)) || 'errore sconosciuto';
+}
+
+/**
+ * Crea (se manca) la cartella effettiva dei documenti di ogni commessa non chiusa: il ricevitore di posta ci scrive
+ * dentro, e i colleghi la trovano già pronta nella condivisione. Un errore non fa fallire il salvataggio: diventa un
+ * avviso per la pagina. fs.promises e un tempo massimo: una condivisione di rete spenta non ferma il portale.
+ */
+async function creaCartelleCommesse(lista) {
+  const avvisi = [];
+  const aperte = (lista || []).filter((c) => c && c.code && c.stato !== 'chiusa');
+  // due commesse nella stessa cartella (scelta uguale, oppure 101/003 e 101-003 che danno lo stesso nome predefinito):
+  // si salva lo stesso, ma la posta delle due finirebbe mescolata
+  const perCartella = new Map();
+  for (const c of aperte) {
+    const dir = suite.cartellaCommessa(c);
+    const k = dir.toLowerCase().replace(/\\+$/, '');
+    if (perCartella.has(k)) avvisi.push(`Le commesse ${perCartella.get(k)} e ${c.code} hanno la stessa cartella dei documenti (${dir}): i loro documenti finirebbero mescolati. Scegline una diversa per una delle due.`);
+    else perCartella.set(k, c.code);
+  }
+  await Promise.all(aperte.map(async (c) => {
+    const dir = suite.cartellaCommessa(c);
+    try {
+      await conAttesa(fs.promises.mkdir(dir, { recursive: true }));
+    } catch (e) {
+      avvisi.push(`Commessa ${c.code}: la cartella dei documenti ${dir} non è stata creata (${spiegaErroreDisco(e)}). Il registro è salvato: controlla il percorso o i permessi e salva di nuovo.`);
+    }
+  }));
+  return avvisi.sort();
+}
+
+/** Registro per GET /api/commesse: i campi di sempre più indirizzo e cartella effettivi, dominio e cartella base. */
+function vistaRegistro(reg = registroCommesse()) {
+  return Object.assign({}, reg, {
+    commesse: reg.commesse.map((c) => Object.assign({}, c, {
+      email_effettiva: suite.emailCommessa(c),
+      cartella_effettiva: suite.cartellaCommessa(c),
+    })),
+    documenti: { dominio: suite.dominioDocumenti(), cartellaBase: suite.cartellaDocumenti() },
+  });
+}
+
+// ---- Selettore delle cartelle del server (pagina Commesse) ----
+// Elenca solo cartelle, mai file: all'admin serve scegliere dove vanno i documenti, non vedere cosa c'è sul server.
+
+/** Unità disco presenti (C:\, D:\…): una prova per lettera, in parallelo e con un tempo massimo (unità di rete spente). */
+async function unitaDisco() {
+  if (process.platform !== 'win32') return [];   // il registro vuole percorsi Windows: altrove niente unità da proporre
+  const lettere = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
+  const prove = await Promise.all(lettere.map((l) => conAttesa(fs.promises.stat(`${l}:\\`), 2000).then((s) => s.isDirectory(), () => false)));
+  return lettere.filter((_, i) => prove[i]).map((l) => `${l}:\\`);
+}
+
+/**
+ * Difesa di GET /api/cartelle (motivoCsrf vale solo per POST/PUT/DELETE). Leggere un percorso \\server\… fa collegare
+ * il server della suite a quel computer, e Windows gli presenta le credenziali dell'account del portale. Il cookie
+ * SameSite=Lax viaggia anche quando un altro sito apre questo indirizzo come pagina (navigazione GET): si accetta solo
+ * la richiesta della pagina Commesse, cioè fetch con Accept JSON (una navigazione chiede HTML e non può cambiarlo) e,
+ * se il browser lo dice, dalla stessa origine. Rende '' se va bene, altrimenti il motivo.
+ */
+function motivoLetturaCartelle(req) {
+  const h = req.headers || {};
+  const sfs = h['sec-fetch-site'];
+  if (sfs && sfs !== 'same-origin' && sfs !== 'none') return 'richiesta da un altro sito';
+  // indirizzo scritto a mano o aperto da un link (Sec-Fetch-Site "none" o assente): è una pagina, chiede HTML
+  if (!String(h.accept || '').toLowerCase().includes('application/json')) return 'serve Accept: application/json';
+  return '';
+}
+
+/** Codice HTTP e messaggio per un percorso che non si riesce a leggere. */
+function erroreCartella(e, percorso) {
+  if (e && (e.code === 'ENOENT' || e.code === 'ENOTDIR')) return { status: 404, body: { ok: false, error: `La cartella ${percorso} non esiste.` } };
+  return { status: 400, body: { ok: false, error: `La cartella ${percorso} non si può leggere: ${spiegaErroreDisco(e)}.` } };
+}
+
+/**
+ * GET /api/cartelle?percorso=…: sottocartelle di `percorso` (niente file, niente cartelle nascoste o di sistema),
+ * in ordine alfabetico, al massimo CARTELLE_MAX. Senza percorso: la cartella base dei documenti in cima, poi le unità.
+ * Rende { status, body: { percorso, padre, cartelle: [{ nome, percorso }], troncato, cartellaBase } }.
+ */
+async function elencoCartelle(percorsoChiesto) {
+  const cartellaBase = suite.cartellaDocumenti();
+  if (!String(percorsoChiesto == null ? '' : percorsoChiesto).trim()) {
+    let baseEsiste = false;
+    try { baseEsiste = (await conAttesa(fs.promises.stat(cartellaBase), 2000)).isDirectory(); } catch { /* non ancora creata */ }
+    const cartelle = [{ nome: path.basename(cartellaBase) || cartellaBase, percorso: cartellaBase, base: true, esiste: baseEsiste }];
+    for (const u of await unitaDisco()) cartelle.push({ nome: u.replace(/\\$/, ''), percorso: u, unita: true });
+    return { status: 200, body: { ok: true, percorso: '', padre: null, cartelle, troncato: false, cartellaBase } };
+  }
+  let a;
+  try { a = analizzaPercorso(percorsoChiesto); } catch (e) {
+    return { status: 400, body: { ok: false, error: `Percorso non valido: ${e.message}.` } };
+  }
+  let voci;
+  try {
+    voci = await conAttesa(fs.promises.readdir(a.percorso, { withFileTypes: true }));
+  } catch (e) { return erroreCartella(e, a.percorso); }
+  const visibile = (nome) => !/^[.$]/.test(nome) && !CARTELLE_DI_SISTEMA.has(nome.toLowerCase());
+  const cartelle = [];
+  for (const d of voci) {
+    if (!visibile(d.name)) continue;
+    let dir = d.isDirectory();
+    // collegamenti (junction, symlink): si seguono, e valgono se portano a una cartella
+    if (!dir && d.isSymbolicLink()) {
+      try { dir = (await conAttesa(fs.promises.stat(path.win32.join(a.percorso, d.name)), 2000)).isDirectory(); } catch { dir = false; }
+    }
+    if (dir) cartelle.push({ nome: d.name, percorso: path.win32.join(a.percorso, d.name) });
+  }
+  cartelle.sort((x, y) => x.nome.localeCompare(y.nome, 'it', { sensitivity: 'base', numeric: true }));
+  const padre = a.segmenti.length ? analizzaPercorso([a.radice, ...a.segmenti.slice(0, -1)].join('\\')).percorso : '';
+  return { status: 200, body: { ok: true, percorso: a.percorso, padre, cartelle: cartelle.slice(0, CARTELLE_MAX), troncato: cartelle.length > CARTELLE_MAX, cartellaBase } };
+}
+
+/** POST /api/cartelle {percorso, nome}: crea la sottocartella `nome` dentro `percorso` (che deve esistere). */
+async function creaSottocartella(percorso, nome) {
+  let a;
+  try { a = analizzaPercorso(percorso); } catch (e) {
+    return { status: 400, body: { ok: false, error: `Percorso non valido: ${e.message}.` } };
+  }
+  const n = String(nome == null ? '' : nome).trim();
+  const motivo = motivoNomeCartella(n);
+  if (motivo) return { status: 400, body: { ok: false, error: `Nome della cartella non valido: ${motivo}.` } };
+  const nuova = path.win32.join(a.percorso, n);
+  if (nuova.length > CARTELLA_MAX) return { status: 400, body: { ok: false, error: `Il percorso supererebbe ${CARTELLA_MAX} caratteri: scegli un nome più corto.` } };
+  try {
+    if (!(await conAttesa(fs.promises.stat(a.percorso))).isDirectory()) return erroreCartella({ code: 'ENOTDIR' }, a.percorso);
+  } catch (e) { return erroreCartella(e, a.percorso); }
+  try {
+    await conAttesa(fs.promises.mkdir(nuova));   // non ricorsiva: si crea un livello solo, dentro una cartella che c'è
+  } catch (e) {
+    if (e && e.code === 'EEXIST') return { status: 409, body: { ok: false, error: `In ${a.percorso} c'è già «${n}».` } };
+    return { status: 400, body: { ok: false, error: `La cartella non è stata creata: ${spiegaErroreDisco(e)}.` } };
+  }
+  return { status: 200, body: { ok: true, percorso: nuova } };
 }
 
 // ---------------------------------------------------------------------------
@@ -2735,16 +3033,23 @@ async function handle(req, res) {
   }
 
   // ---- Registro unico delle commesse (lettura: tutti; scrittura: admin) ----
+  // GET: i campi di sempre (altri programmi li leggono) più email_effettiva e cartella_effettiva per commessa e
+  // documenti {dominio, cartellaBase}. PUT: indirizzo e cartella controllati prima di salvare (preparaDocumentiCommesse),
+  // poi si creano le cartelle delle commesse non chiuse; quelle che non si creano finiscono in `avvisi`, non in errore.
   if (p === '/api/commesse') {
-    if (req.method === 'GET') return sendJson(res, 200, registroCommesse());
+    if (req.method === 'GET') return sendJson(res, 200, vistaRegistro());
     if (req.method === 'PUT') {
       if (!adminPortale) return sendJson(res, 403, { ok: false, error: 'Riservato agli amministratori' });
       const { commesse } = await readJsonBody(req, 4e6);
       if (!Array.isArray(commesse)) return sendJson(res, 400, { ok: false, error: 'Serve un elenco di commesse' });
-      const out = suite.salvaCommesse(commesse, { fonte: 'manuale' });
+      const pronte = preparaDocumentiCommesse(commesse);
+      if (pronte.errore) return sendJson(res, 400, { ok: false, error: pronte.errore });
+      const out = suite.salvaCommesse(pronte.commesse, { fonte: 'manuale', ...opzioniRegistro() });
+      const avvisi = await creaCartelleCommesse(out);
       daFareCache.clear();
-      logAccesso({ ts: new Date().toISOString(), username: session.username, nome: session.nome, appId: 'portale', appNome: 'Portale (commesse)', azione: 'commesse', dettaglio: `${out.length} commesse nel registro` });
-      return sendJson(res, 200, { ok: true, commesse: out });
+      logAccesso({ ts: new Date().toISOString(), username: session.username, nome: session.nome, appId: 'portale', appNome: 'Portale (commesse)', azione: 'commesse', dettaglio: `${out.length} commesse nel registro` + (avvisi.length ? ` (${avvisi.length} cartelle non create)` : '') });
+      const vista = vistaRegistro();
+      return sendJson(res, 200, { ok: true, commesse: vista.commesse, documenti: vista.documenti, avvisi });
     }
   }
   if (p === '/api/commesse/importa' && req.method === 'POST') {
@@ -2752,6 +3057,31 @@ async function handle(req, res) {
     const esito = await importaCommesse(session);
     logAccesso({ ts: new Date().toISOString(), username: session.username, nome: session.nome, appId: 'portale', appNome: 'Portale (commesse)', azione: 'commesse', dettaglio: `importate dalle app: +${esito.aggiunte}, completate ${esito.completate}` });
     return sendJson(res, 200, esito);
+  }
+  // ---- Selettore delle cartelle del server (pagina Commesse, solo admin) ----
+  // L'admin sceglie dove finiscono i documenti di una commessa. Mostra le cartelle del server, quindi stesso controllo
+  // di PUT /api/commesse (adminPortale); il POST, che crea una cartella, è già passato dalla difesa CSRF qui sopra
+  // (motivoCsrf: JSON, stessa origine). Solo cartelle, mai file. GET ?percorso=… (vuoto = cartella base + unità);
+  // POST {percorso, nome} crea una sottocartella e rende il suo percorso.
+  if (p === '/api/cartelle') {
+    if (!adminPortale) return sendJson(res, 403, { ok: false, error: 'Riservato agli amministratori' });
+    if (req.method === 'GET') {
+      // solo dalla pagina, mai come navigazione da un altro sito (vedi motivoLetturaCartelle)
+      const motivo = motivoLetturaCartelle(req);
+      if (motivo) {
+        console.log(`  [CSRF] GET ${p} rifiutata (${motivo}) per ${session.username} da ${clientIp(req)}`);
+        return sendJson(res, 403, { ok: false, error: 'Richiesta rifiutata: ' + motivo });
+      }
+      const r = await elencoCartelle(url.searchParams.get('percorso'));
+      return sendJson(res, r.status, r.body);
+    }
+    if (req.method === 'POST') {
+      const { percorso, nome } = await readJsonBody(req);
+      const r = await creaSottocartella(percorso, nome);
+      if (r.status === 200) logAccesso({ ts: new Date().toISOString(), username: session.username, nome: session.nome, appId: 'portale', appNome: 'Portale (commesse)', azione: 'commesse', dettaglio: `cartella creata: ${r.body.percorso}` });
+      return sendJson(res, r.status, r.body);
+    }
+    return sendJson(res, 405, { ok: false, error: 'Metodo non ammesso' }, { Allow: 'GET, POST' });
   }
   if (p === '/commesse' || p === '/commesse.html') {
     if (!adminPortale) { res.writeHead(302, { Location: '/' }); return res.end(); }
@@ -3465,6 +3795,9 @@ module.exports = {
   APPS, COOKIE_FLAGS, sottodominio,                 // indirizzi a sottodominio
   emailUtente, emailValida, SUITE_EMAIL_DOMINIO,    // identità per le app con utenti propri
   registroCommesse, commessaDaApp, unisciRegistro, importaCommesse,   // registro commesse
+  // documenti delle commesse (CONTRATTI §14): indirizzo, cartella, selettore delle cartelle del server
+  preparaDocumentiCommesse, validaCartellaDocumenti, analizzaPercorso, motivoNomeCartella, assegnaEmailNuove,
+  creaCartelleCommesse, vistaRegistro, elencoCartelle, creaSottocartella,
   normalizzaVoci, daFare, daFareCache,              // "da fare oggi"
   motivoCsrf, originePortale, decisioneAvvio, usernameValido, NOME_MAX,   // difese (revisione 03/11/2026)
   HEADER_PAGINA, HEADER_COMUNI, makeSessionCookie, getSession, chiudiSessioni, loadSecret, SECRET_FILE,

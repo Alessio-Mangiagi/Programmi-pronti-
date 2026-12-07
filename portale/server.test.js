@@ -15,6 +15,12 @@ const path = require('node:path');
 // test non leggono (né sporcano) i dati veri del portale.
 const DATA_TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'portale-test-'));
 process.env.DATA_DIR = DATA_TMP;
+// Documenti delle commesse (CONTRATTI §14): cartella base e dominio di prova per TUTTO il file. Salvare o importare
+// commesse crea le loro cartelle: senza questa riga finirebbero in «Documenti commesse» nella radice della suite.
+// PORTALE_REGISTRO_COMMESSE (registro temporaneo) la imposta conRegistroDiProva, più in basso, solo per i suoi test.
+process.env.SUITE_DOCUMENTI_DIR = path.join(DATA_TMP, 'Documenti commesse');
+process.env.SUITE_DOMINIO_DOCUMENTI = 'documenti.prova.local';
+delete process.env.PORTALE_REGISTRO_COMMESSE;
 fs.writeFileSync(path.join(DATA_TMP, 'utenti.json'), JSON.stringify([
   { username: 'mrossi', nome: 'Mario Rossi', ruolo: 'utente', apps: ['requisiti'] },
   { username: 'gverdi', nome: 'Giulia Verdi', ruolo: 'utente' },
@@ -1133,4 +1139,300 @@ test('descriviImport: quanti utenti, i primi nomi, righe scartate', () => {
   assert.equal(descriviImport([], [{}, {}]), 'nessun utente creato · 2 righe scartate');
   const tanti = Array.from({ length: 12 }, (_, i) => 'u' + i);
   assert.match(descriviImport(tanti, []), /^12 utenti creati: u0, u1, .*u9, …$/);
+});
+
+// ---------------------------------------------------------------------------
+// Documenti delle commesse (CONTRATTI §14, 07/12/2026): indirizzo email e cartella in PUT /api/commesse e
+// nell'importazione, selettore delle cartelle del server (GET/POST /api/cartelle). Rotte vere, con il server in
+// ascolto su una porta a caso come in profilo.test.js. Il registro sta in un file temporaneo
+// (PORTALE_REGISTRO_COMMESSE), le cartelle in una base temporanea (SUITE_DOCUMENTI_DIR): il vero
+// shared/suite/commesse.json non si tocca mai, e l'ultimo test lo controlla.
+// ---------------------------------------------------------------------------
+const http = require('node:http');
+const suiteLink = require('../shared/suite/suite_link.js');
+const {
+  preparaDocumentiCommesse, validaCartellaDocumenti, analizzaPercorso, motivoNomeCartella,
+} = require('./server.js');
+
+const DOMINIO_PROVA = 'documenti.prova.local';
+const REGISTRO_TMP = path.join(DATA_TMP, 'registro-commesse-prova.json');
+// foto del registro vero prima di ogni test (il codice in cima al file gira prima dei test)
+const fotoRegistroVero = () => {
+  try { const s = fs.statSync(suiteLink.FILE_COMMESSE); return { mtime: s.mtimeMs, testo: fs.readFileSync(suiteLink.FILE_COMMESSE, 'utf8') }; } catch { return null; }
+};
+const REGISTRO_VERO_PRIMA = fotoRegistroVero();
+
+let portaRotte = 0;
+async function portaPortale() {
+  if (!portaRotte) {
+    await new Promise((ok) => suiteSrv.server.listen(0, '127.0.0.1', ok));
+    portaRotte = suiteSrv.server.address().port;
+  }
+  return portaRotte;
+}
+test.after(() => new Promise((ok) => (portaRotte ? suiteSrv.server.close(() => ok()) : ok())));
+
+/**
+ * Esegue `fn` con: registro temporaneo vuoto, una cartella base nuova, il dominio di prova e un amministratore «capo»
+ * aggiunto a utenti.json (gli altri test si aspettano solo mrossi, gverdi e tneri: alla fine si rimette tutto com'era).
+ */
+async function conRegistroDiProva(fn) {
+  const fileUtenti = path.join(DATA_TMP, 'utenti.json');
+  const utentiPrima = fs.readFileSync(fileUtenti, 'utf8');
+  fs.writeFileSync(fileUtenti, JSON.stringify([...JSON.parse(utentiPrima), { username: 'capo', nome: 'Capo Commesse', ruolo: 'admin', sv: 1 }]));
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'portale-documenti-'));
+  const cartellaBase = path.join(base, 'Documenti commesse');
+  const env = { PORTALE_REGISTRO_COMMESSE: REGISTRO_TMP, SUITE_DOCUMENTI_DIR: cartellaBase, SUITE_DOMINIO_DOCUMENTI: DOMINIO_PROVA };
+  const prima = {};
+  for (const [k, v] of Object.entries(env)) { prima[k] = process.env[k]; process.env[k] = v; }
+  fs.rmSync(REGISTRO_TMP, { force: true });
+  try {
+    return await fn({ base, cartellaBase });
+  } finally {
+    for (const [k, v] of Object.entries(prima)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+    fs.writeFileSync(fileUtenti, utentiPrima);
+    fs.rmSync(base, { recursive: true, force: true });
+    fs.rmSync(REGISTRO_TMP, { force: true });
+  }
+}
+
+/** Richiesta al portale in prova come la fa la pagina: JSON (difesa CSRF), cookie di sessione di `chi`. */
+async function rotta(metodo, percorso, { corpo, chi = 'capo', intestazioni } = {}) {
+  const porta = await portaPortale();
+  return new Promise((ok, ko) => {
+    const dati = corpo === undefined ? '' : JSON.stringify(corpo);
+    const headers = Object.assign({ 'Content-Type': 'application/json', Accept: 'application/json', Connection: 'close' }, intestazioni || {});
+    if (chi) {
+      const u = JSON.parse(fs.readFileSync(path.join(DATA_TMP, 'utenti.json'), 'utf8')).find((x) => x.username === chi);
+      headers.Cookie = makeSessionCookie(u, []).split(';')[0];
+    }
+    if (dati) headers['Content-Length'] = Buffer.byteLength(dati);
+    const req = http.request({ host: '127.0.0.1', port: porta, method: metodo, path: percorso, headers }, (res) => {
+      let testo = '';
+      res.setEncoding('utf8');
+      res.on('data', (c) => { testo += c; });
+      res.on('end', () => {
+        let json = null;
+        try { json = JSON.parse(testo); } catch { /* non JSON */ }
+        ok({ status: res.statusCode, json, testo });
+      });
+    });
+    req.on('error', ko);
+    req.end(dati);
+  });
+}
+const salvaRegistro = (commesse, opz) => rotta('PUT', '/api/commesse', Object.assign({ corpo: { commesse } }, opz));
+const registroSalvato = () => JSON.parse(fs.readFileSync(REGISTRO_TMP, 'utf8')).commesse;
+
+test('analizzaPercorso / validaCartellaDocumenti: unità e rete, barre ripulite; relativi, «..» e caratteri vietati no', () => {
+  assert.equal(analizzaPercorso('d:/Dati//Commesse/').percorso, 'D:\\Dati\\Commesse');
+  assert.equal(analizzaPercorso('C:\\').percorso, 'C:\\', 'la radice di un\'unità si naviga');
+  assert.equal(analizzaPercorso('\\\\srv-cosedil\\Documenti\\101-003').percorso, '\\\\srv-cosedil\\Documenti\\101-003');
+  assert.equal(validaCartellaDocumenti('  '), '', 'vuota = predefinita');
+  assert.throws(() => validaCartellaDocumenti('D:\\'), /unità intera/, 'come cartella di una commessa un\'unità intera no');
+  for (const male of ['Documenti\\101', 'C:relativo', '\\\\?\\C:\\x', '\\\\.\\pipe\\x', 'C:\\a\\..\\Windows', 'C:\\a\\.\\b', 'C:\\a|b', 'C:\\a*', `C:\\${'x'.repeat(400)}`]) {
+    assert.throws(() => validaCartellaDocumenti(male), Error, male);
+  }
+  assert.equal(motivoNomeCartella('Foto cantiere'), '');
+  for (const male of ['', ' ', '.', '..', 'a\\b', 'a/b', 'a:b', 'con', 'LPT1.txt', 'fine.', ' davanti', 'x'.repeat(121)]) {
+    assert.notEqual(motivoNomeCartella(male), '', JSON.stringify(male));
+  }
+});
+
+test('preparaDocumentiCommesse: proposta se manca, minuscolo, doppioni anche fra proposte', () => {
+  const ok = preparaDocumentiCommesse([{ code: '101-003' }, { code: 'C-2024/015', email: 'Scuola.Giarre' }, null, { nome: 'senza codice' }]);
+  assert.deepEqual(ok.commesse.filter((c) => c.code).map((c) => c.email), [`101-003@${DOMINIO_PROVA}`, `scuola.giarre@${DOMINIO_PROVA}`]);
+  assert.match(preparaDocumentiCommesse([{ code: '101/003' }, { code: '101-003' }]).errore, /101\/003.*101-003/);
+  assert.equal(preparaDocumentiCommesse([{ code: '101-003', email: 'a' }, { code: ' 101-003', email: 'A' }]).errore, undefined, 'stesso codice due volte: la stessa commessa');
+});
+
+test('PUT /api/commesse: indirizzo proposto se manca, scritto a mano salvato in minuscolo; GET con i campi di prima più quelli effettivi', () => conRegistroDiProva(async ({ cartellaBase }) => {
+  const r = await salvaRegistro([
+    { code: '101-003', nome: 'Porto di Augusta' },
+    { code: 'C-2024/015', nome: 'Scuola primaria', email: 'Scuola.Giarre' },
+    { code: '102-001', nome: 'Messina', email: `Ufficio-Messina@${DOMINIO_PROVA.toUpperCase()}` },
+  ]);
+  assert.equal(r.status, 200, r.testo);
+  assert.deepEqual(r.json.avvisi, []);
+  const salvate = Object.fromEntries(registroSalvato().map((c) => [c.code, c]));
+  assert.equal(salvate['101-003'].email, `101-003@${DOMINIO_PROVA}`, 'la proposta finisce nel registro: l\'indirizzo è deciso alla creazione');
+  assert.equal(salvate['C-2024/015'].email, `scuola.giarre@${DOMINIO_PROVA}`);
+  assert.equal(salvate['102-001'].email, `ufficio-messina@${DOMINIO_PROVA}`);
+  assert.equal(salvate['101-003'].cartella, '');
+  // la lettura resta per tutti, con i campi di sempre (altri programmi li usano) e quelli nuovi
+  const g = await rotta('GET', '/api/commesse', { chi: 'mrossi' });
+  assert.equal(g.status, 200);
+  assert.deepEqual(g.json.documenti, { dominio: DOMINIO_PROVA, cartellaBase });
+  assert.equal(g.json.fonte, 'manuale');
+  assert.ok(g.json.aggiornato);
+  const c = g.json.commesse.find((x) => x.code === 'C-2024/015');
+  for (const campo of ['code', 'nome', 'stato', 'cliente', 'indirizzo', 'note', 'email', 'cartella']) assert.ok(campo in c, campo);
+  assert.equal(c.email_effettiva, `scuola.giarre@${DOMINIO_PROVA}`);
+  assert.equal(c.cartella_effettiva, path.join(cartellaBase, 'C-2024-015'), '"/" non va nel nome di una cartella');
+  // solo gli admin salvano
+  assert.equal((await salvaRegistro([{ code: '101-003' }], { chi: 'mrossi' })).status, 403);
+}));
+
+test('PUT /api/commesse: dominio sbagliato o indirizzo non valido → 400 con il codice, niente salvato', () => conRegistroDiProva(async () => {
+  const dominio = await salvaRegistro([{ code: '101-003', email: 'ufficio@gmail.com' }]);
+  assert.equal(dominio.status, 400);
+  assert.match(dominio.json.error, /101-003/);
+  assert.match(dominio.json.error, /@documenti\.prova\.local/);
+  for (const email of ['-trattino', 'due..punti', 'con spazio', 'città', `a@b@${DOMINIO_PROVA}`]) {
+    const r = await salvaRegistro([{ code: '101-003' }, { code: '102-001', email }]);
+    assert.equal(r.status, 400, email);
+    assert.match(r.json.error, /102-001/, email);
+  }
+  assert.ok(!fs.existsSync(REGISTRO_TMP), 'con un errore non si salva niente');
+}));
+
+test('PUT /api/commesse: lo stesso indirizzo su due commesse → 400 che le nomina tutte e due', () => conRegistroDiProva(async () => {
+  const r = await salvaRegistro([{ code: '101-003', email: 'ufficio' }, { code: '102-001', email: `Ufficio@${DOMINIO_PROVA}` }]);
+  assert.equal(r.status, 400);
+  assert.match(r.json.error, /ufficio@documenti\.prova\.local/);
+  assert.match(r.json.error, /101-003/);
+  assert.match(r.json.error, /102-001/);
+  // anche quando una delle due è la proposta dell'altra
+  const p = await salvaRegistro([{ code: '101-003' }, { code: '102-001', email: '101-003' }]);
+  assert.equal(p.status, 400);
+  assert.match(p.json.error, /101-003.*102-001/);
+}));
+
+test('PUT /api/commesse: cartella relativa, con «..», caratteri vietati o troppo lunga → 400', () => conRegistroDiProva(async () => {
+  for (const cartella of ['Documenti\\101-003', 'relativa', 'C:\\Dati\\..\\Windows', '\\\\server\\condivisa\\..\\altro', 'C:\\Dati\\a|b', `C:\\${'x'.repeat(400)}`, 'D:\\']) {
+    const r = await salvaRegistro([{ code: '101-003', cartella }]);
+    assert.equal(r.status, 400, cartella);
+    assert.match(r.json.error, /101-003/, cartella);
+  }
+  assert.ok(!fs.existsSync(REGISTRO_TMP));
+}));
+
+test('PUT /api/commesse: crea le cartelle delle commesse non chiuse (predefinita o scelta), non quelle chiuse', () => conRegistroDiProva(async ({ base, cartellaBase }) => {
+  const scelta = path.join(base, 'Archivio cantieri', 'Scuola Giarre');
+  const r = await salvaRegistro([
+    { code: '101-003', stato: 'attiva' },
+    { code: '099-014', stato: 'chiusa' },
+    { code: 'C-2024-015', stato: 'sospesa', cartella: scelta.replace(/\\/g, '/') },
+  ]);
+  assert.equal(r.status, 200, r.testo);
+  assert.deepEqual(r.json.avvisi, []);
+  assert.ok(fs.statSync(path.join(cartellaBase, '101-003')).isDirectory(), 'predefinita, con la cartella base che mancava');
+  assert.ok(!fs.existsSync(path.join(cartellaBase, '099-014')), 'commessa chiusa: niente cartella');
+  assert.ok(fs.statSync(scelta).isDirectory(), 'scelta, con i livelli che mancavano');
+  const c = r.json.commesse.find((x) => x.code === 'C-2024-015');
+  assert.equal(c.cartella, scelta, 'salvata con le barre di Windows');
+  assert.equal(c.cartella_effettiva, scelta);
+  // salvare di nuovo con le cartelle già lì non è un problema
+  assert.deepEqual((await salvaRegistro(registroSalvato())).json.avvisi, []);
+}));
+
+test('PUT /api/commesse: cartella che non si può creare → salvato lo stesso, con un avviso', () => conRegistroDiProva(async ({ base }) => {
+  const file = path.join(base, 'un-file.txt');
+  fs.writeFileSync(file, 'non sono una cartella');
+  const r = await salvaRegistro([{ code: '101-003' }, { code: '102-001', cartella: path.join(file, 'sotto') }]);
+  assert.equal(r.status, 200, r.testo);
+  assert.equal(r.json.avvisi.length, 1);
+  assert.match(r.json.avvisi[0], /102-001/);
+  assert.match(r.json.avvisi[0], /un-file\.txt/);
+  assert.deepEqual(registroSalvato().map((c) => c.code), ['101-003', '102-001'], 'il registro è salvato');
+  // due commesse nella stessa cartella: avviso, non errore
+  const doppia = await salvaRegistro([{ code: '101-003', cartella: path.join(base, 'comune') }, { code: '102-001', cartella: path.join(base, 'COMUNE') }]);
+  assert.equal(doppia.status, 200);
+  assert.ok(doppia.json.avvisi.some((a) => /101-003 e 102-001/.test(a)), doppia.testo);
+}));
+
+test('importaCommesse: le commesse nuove prendono l\'indirizzo proposto (con -2 se è già preso) e la cartella', () => conRegistroDiProva(async ({ cartellaBase }) => {
+  assert.equal((await salvaRegistro([{ code: '101-003', nome: 'Porto' }])).status, 200);
+  const chiama = async (app) => {
+    if (app === 'incampo') return [{ code: 'C-2025-001', name: 'Nuova' }, { code: '101/003', name: 'Stesso numero scritto diverso' }];
+    const e = new Error('giù'); e.stato = 503; throw e;
+  };
+  const r = await suiteSrv.importaCommesse({ username: 'capo', nome: 'Capo' }, chiama);
+  const per = Object.fromEntries(r.commesse.map((c) => [c.code, c]));
+  assert.equal(per['C-2025-001'].email, `c-2025-001@${DOMINIO_PROVA}`);
+  assert.equal(per['101-003'].email, `101-003@${DOMINIO_PROVA}`, 'quella di prima non cambia');
+  assert.equal(per['101/003'].email, `101-003-2@${DOMINIO_PROVA}`, 'la proposta era già della 101-003');
+  assert.ok(r.avvisi.some((a) => /101\/003/.test(a) && /101-003-2@/.test(a)), JSON.stringify(r.avvisi));
+  assert.ok(fs.statSync(path.join(cartellaBase, 'C-2025-001')).isDirectory());
+  assert.equal(registroSalvato().find((c) => c.code === 'C-2025-001').email, `c-2025-001@${DOMINIO_PROVA}`, 'salvata nel registro di prova');
+}));
+
+test('/api/cartelle: solo amministratori, e il POST passa dalla difesa CSRF', () => conRegistroDiProva(async ({ base }) => {
+  assert.equal((await rotta('GET', '/api/cartelle', { chi: 'mrossi' })).status, 403);
+  assert.equal((await rotta('GET', `/api/cartelle?percorso=${encodeURIComponent(base)}`, { chi: 'mrossi' })).status, 403);
+  assert.equal((await rotta('POST', '/api/cartelle', { chi: 'mrossi', corpo: { percorso: base, nome: 'x' } })).status, 403);
+  assert.equal((await rotta('GET', '/api/cartelle', { chi: null })).status, 401);
+  const form = await rotta('POST', '/api/cartelle', { corpo: { percorso: base, nome: 'x' }, intestazioni: { 'Content-Type': 'text/plain' } });
+  assert.equal(form.status, 403);
+  assert.match(form.json.error, /Richiesta rifiutata/);
+  const altroSito = await rotta('POST', '/api/cartelle', { corpo: { percorso: base, nome: 'x' }, intestazioni: { Origin: 'http://localhost:5050' } });
+  assert.equal(altroSito.status, 403);
+  assert.ok(!fs.existsSync(path.join(base, 'x')), 'nessuna cartella creata');
+  // anche la lettura: un altro sito che apre l'indirizzo come pagina (il cookie Lax viaggia) non fa leggere \\server\…
+  const q = `/api/cartelle?percorso=${encodeURIComponent(base)}`;
+  const navigazione = await rotta('GET', q, { intestazioni: { Accept: 'text/html,application/xhtml+xml,*/*;q=0.8', 'Sec-Fetch-Site': 'cross-site', 'Sec-Fetch-Mode': 'navigate' } });
+  assert.equal(navigazione.status, 403);
+  assert.match(navigazione.json.error, /Richiesta rifiutata/);
+  assert.equal((await rotta('GET', q, { intestazioni: { Accept: 'text/html' } })).status, 403, 'senza Accept JSON non è la pagina');
+  assert.equal((await rotta('GET', q, { intestazioni: { 'Sec-Fetch-Site': 'same-site' } })).status, 403, 'un\'altra app della suite: no');
+  assert.equal((await rotta('GET', q, { intestazioni: { 'Sec-Fetch-Site': 'same-origin' } })).status, 200, 'la pagina Commesse: sì');
+}));
+
+test('GET /api/cartelle: solo sottocartelle in ordine, niente file né cartelle nascoste o di sistema', () => conRegistroDiProva(async ({ base, cartellaBase }) => {
+  const dir = path.join(base, 'elenco');
+  for (const d of ['beta', 'Alfa', 'cantiere 10', 'cantiere 9', '.git', '$tmp', 'System Volume Information']) fs.mkdirSync(path.join(dir, d), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'leggimi.txt'), 'un file');
+  const r = await rotta('GET', `/api/cartelle?percorso=${encodeURIComponent(dir)}`);
+  assert.equal(r.status, 200, r.testo);
+  assert.deepEqual(r.json.cartelle.map((c) => c.nome), ['Alfa', 'beta', 'cantiere 9', 'cantiere 10']);
+  assert.deepEqual(r.json.cartelle.map((c) => c.percorso), ['Alfa', 'beta', 'cantiere 9', 'cantiere 10'].map((n) => path.join(dir, n)));
+  assert.equal(r.json.percorso, dir);
+  assert.equal(r.json.padre, base);
+  assert.equal(r.json.troncato, false);
+  // senza percorso: in cima la cartella base (qui non ancora creata), poi le unità
+  const radici = await rotta('GET', '/api/cartelle');
+  assert.equal(radici.status, 200);
+  assert.deepEqual(radici.json.cartelle[0], { nome: 'Documenti commesse', percorso: cartellaBase, base: true, esiste: false });
+  assert.equal(radici.json.percorso, '');
+  assert.equal(radici.json.padre, null);
+  if (process.platform === 'win32') assert.ok(radici.json.cartelle.some((c) => c.percorso === `${path.parse(os.tmpdir()).root.toUpperCase()}`), 'c\'è l\'unità dei file temporanei');
+  // da una radice d'unità si torna all'elenco delle unità
+  if (process.platform === 'win32') assert.equal((await rotta('GET', `/api/cartelle?percorso=${encodeURIComponent('C:\\')}`)).json.padre, '');
+  // percorso relativo, inesistente o che è un file
+  assert.equal((await rotta('GET', '/api/cartelle?percorso=relativa')).status, 400);
+  const manca = await rotta('GET', `/api/cartelle?percorso=${encodeURIComponent(path.join(dir, 'non-esiste'))}`);
+  assert.equal(manca.status, 404);
+  assert.match(manca.json.error, /non esiste/);
+  assert.equal((await rotta('GET', `/api/cartelle?percorso=${encodeURIComponent(path.join(dir, 'leggimi.txt'))}`)).status, 404);
+}));
+
+test('GET /api/cartelle: al massimo 500 cartelle, con troncato', () => conRegistroDiProva(async ({ base }) => {
+  const dir = path.join(base, 'tante');
+  for (let i = 0; i < 503; i++) fs.mkdirSync(path.join(dir, `c${String(i).padStart(3, '0')}`), { recursive: true });
+  const r = await rotta('GET', `/api/cartelle?percorso=${encodeURIComponent(dir)}`);
+  assert.equal(r.json.cartelle.length, 500);
+  assert.equal(r.json.troncato, true);
+  assert.equal(r.json.cartelle[499].nome, 'c499');
+}));
+
+test('POST /api/cartelle: crea la sottocartella; nomi cattivi, doppioni e percorsi sbagliati rifiutati', () => conRegistroDiProva(async ({ base }) => {
+  const r = await rotta('POST', '/api/cartelle', { corpo: { percorso: base, nome: '  Foto cantiere  ' } });
+  assert.equal(r.status, 200, r.testo);
+  assert.equal(r.json.percorso, path.join(base, 'Foto cantiere'));
+  assert.ok(fs.statSync(r.json.percorso).isDirectory());
+  assert.equal((await rotta('POST', '/api/cartelle', { corpo: { percorso: base, nome: 'Foto cantiere' } })).status, 409, 'c\'è già');
+  const prima = fs.readdirSync(base).sort();
+  for (const nome of ['', '   ', '.', '..', '..\\..\\Windows', 'a\\b', 'a/b', 'a:b', 'con', 'LPT1.txt', 'nome?', 'fine.', 'x'.repeat(121), null]) {
+    const c = await rotta('POST', '/api/cartelle', { corpo: { percorso: base, nome } });
+    assert.equal(c.status, 400, JSON.stringify(nome));
+    assert.match(c.json.error, /Nome della cartella non valido/, JSON.stringify(nome));
+  }
+  assert.deepEqual(fs.readdirSync(base).sort(), prima, 'nessuna cartella creata dai nomi cattivi');
+  assert.equal((await rotta('POST', '/api/cartelle', { corpo: { percorso: 'relativa', nome: 'x' } })).status, 400);
+  assert.equal((await rotta('POST', '/api/cartelle', { corpo: { percorso: path.join(base, 'manca'), nome: 'x' } })).status, 404);
+  assert.equal((await rotta('DELETE', '/api/cartelle', { corpo: {} })).status, 405);
+}));
+
+test('il registro vero (shared/suite/commesse.json) non è stato toccato dai test', () => {
+  assert.deepEqual(fotoRegistroVero(), REGISTRO_VERO_PRIMA);
 });

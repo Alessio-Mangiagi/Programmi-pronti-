@@ -52,6 +52,9 @@ Persa prima di cambiarla: fermare il portale, cancellare `data/utenti.json` e ri
 - `COOKIE_SECURE=1` — cookie `Secure` anche senza TLS_CERT, per quando è il reverse proxy a fare l'HTTPS.
 - `SUITE_AVVISI_DIR` — cartella di arrivo degli avvisi dei programmi (default `DATA_DIR/avvisi-in`). Il portale la passa alle app che avvia.
 - `SUITE_EMAIL_DOMINIO` — dominio con cui si deduce l'email di chi non ne ha una impostata (`<username>@<dominio>`, default `cosedilspa.com`): è l'identità con cui InCampo e SkyTower riconoscono o creano l'utente (vedi *Suite: un utente, una commessa, una lista di cose da fare*).
+- `SUITE_DOCUMENTI_DIR` — cartella base dei **documenti delle commesse** (default `Documenti commesse` nella radice della suite, accanto a `portale\`). Salvando il registro il portale ci crea `<codice>` per ogni commessa non chiusa senza una cartella scelta; l'installatore la condivide in rete. È la stessa variabile che leggono VFP Transfer (ricevitore di posta) e le altre app tramite `shared/suite` (CONTRATTI §14): va impostata uguale per tutti.
+- `SUITE_DOMINIO_DOCUMENTI` — dominio degli indirizzi delle commesse (default `documenti.cosedilspa.com`, record MX verso il server della suite). Anche questa uguale per tutta la suite.
+- `PORTALE_REGISTRO_COMMESSE` — **solo per le prove** (test, istanza per le immagini della guida): file del registro delle commesse da usare al posto di `shared/suite/commesse.json`. Vale solo per il portale: le altre app leggono sempre il registro vero, quindi in produzione **non va impostata**.
 - `ADMIN_EMAIL` — casella dell'amministratore (in alternativa `data/contatti.json` con `{"emailAdmin": "..."}`, riletto senza riavvio). L'assistente ci manda chi ha problemi di credenziali o password dimenticata e chi fa domande che non sa o troppo articolate; compare anche nel login ("Password dimenticata?") e nella home. Senza indirizzo si dice di rivolgersi a un amministratore.
 
 ## Test
@@ -60,7 +63,7 @@ Persa prima di cambiarla: fermare il portale, cancellare `data/utenti.json` e ri
 npm test
 ```
 
-`node --test`, nessuna dipendenza. Copre URL/CORS in LAN, freno al brute force, lettura di `netstat`, assistente, admin per-IP, import utenti, programmi per utente e dettaglio delle abilitazioni, verifica della password per gli altri programmi, file della documentazione per `/doc`, icone dei programmi e marchio delle pagine (`icone.test.js`). `server.js` importato come modulo non apre porte e non tocca `data/`.
+`node --test`, nessuna dipendenza. Copre URL/CORS in LAN, freno al brute force, lettura di `netstat`, assistente, admin per-IP, import utenti, programmi per utente e dettaglio delle abilitazioni, verifica della password per gli altri programmi, file della documentazione per `/doc`, icone dei programmi e marchio delle pagine (`icone.test.js`), registro delle commesse con indirizzo e cartella dei documenti e selettore delle cartelle (`server.test.js`). `server.js` importato come modulo non apre porte e non tocca `data/`; i test delle rotte lo mettono in ascolto su una porta a caso, con `DATA_DIR`, `SUITE_DOCUMENTI_DIR` e `PORTALE_REGISTRO_COMMESSE` in cartelle temporanee: il vero `shared/suite/commesse.json` non si tocca (l'ultimo test di `server.test.js` lo controlla).
 
 ## Le applicazioni della suite
 
@@ -138,6 +141,49 @@ Tre cose che il portale fa per far lavorare le app come una suite sola
   propongono questi codici nei menu a tendina invece del testo libero: è il
   codice con cui si riconoscono la stessa commessa. API: `GET /api/commesse`
   (tutti), `PUT /api/commesse` e `POST /api/commesse/importa` (admin).
+- **Documenti delle commesse** (dal 07/12/2026, `shared/suite/CONTRATTI.md` §14).
+  Ogni commessa del registro ha l'**email documenti** (`email`, per esempio
+  `101-003@documenti.cosedilspa.com`) e la **cartella** dei documenti (`cartella`,
+  percorso assoluto; vuota = `<SUITE_DOCUMENTI_DIR>\<codice>`): chi scrive
+  all'indirizzo, da fuori o dall'azienda, fa finire gli allegati nella cartella
+  (li riceve il ricevitore di posta di VFP Transfer). Nella pagina *Commesse*:
+  colonna *Email documenti* (solo la parte prima della @, il dominio è fisso;
+  in una riga nuova segue il codice finché non la si scrive a mano) e colonna
+  *Cartella* (percorso effettivo, «Scegli…» apre il selettore delle cartelle del
+  server con *Su*, *Nuova cartella*, *Usa questa cartella* e *Predefinita*).
+  - `PUT /api/commesse`: indirizzo vuoto = quello proposto dal codice
+    (`emailProposta`, salvato nel registro: l'indirizzo si decide alla creazione);
+    scritto = parte prima della @ o indirizzo intero del dominio, salvato in
+    minuscolo. Altro dominio o formato sbagliato → 400 con il codice della
+    commessa; lo stesso indirizzo su due commesse (anche quando è la proposta
+    di una delle due) → 400 che le nomina. Cartella: vuota oppure `X:\…` o
+    `\\server\condivisa\…`; relativa, con `.`/`..`, con caratteri vietati da
+    Windows, oltre 400 caratteri o un'unità intera → 400. Dopo il salvataggio
+    crea la cartella effettiva di ogni commessa **non chiusa** se manca; se non
+    ci riesce (percorso sbagliato, permessi, rete che non risponde entro 10 s) o
+    se due commesse hanno la stessa cartella lo scrive in `avvisi`, senza far
+    fallire il salvataggio. Risposta `{ok, commesse, documenti, avvisi}`.
+  - `GET /api/commesse`: i campi di sempre (`commesse[{code, nome, stato,
+    cliente, indirizzo, note, email, cartella}]`, `aggiornato`, `fonte`) più
+    `email_effettiva` e `cartella_effettiva` per commessa e
+    `documenti: {dominio, cartellaBase}`.
+  - `POST /api/commesse/importa`: le commesse nuove prendono l'indirizzo
+    proposto (con `-2`, `-3`… e un avviso se è già di un'altra) e la loro
+    cartella; la risposta ha `avvisi`.
+  - **Selettore delle cartelle** (solo admin come `PUT /api/commesse`; mostra
+    solo cartelle, mai file). `GET /api/cartelle?percorso=X:\…` →
+    `{percorso, padre, cartelle: [{nome, percorso}], troncato, cartellaBase}`:
+    sottocartelle in ordine alfabetico, al massimo 500 (`troncato`), senza
+    quelle che iniziano con `.` o `$` e quelle di sistema nascoste di serie
+    (`System Volume Information`, `Recovery`, `ProgramData`…); i collegamenti
+    (junction) valgono se portano a una cartella. `padre` vuoto = elenco delle
+    unità. Senza `percorso`: la cartella base in cima (`base: true`, `esiste`) e
+    le unità (`unita: true`). Percorso non assoluto o non leggibile → 400,
+    inesistente → 404. `POST /api/cartelle {percorso, nome}` → `{ok, percorso}`:
+    crea una sottocartella (nome valido su Windows, senza separatori, `..` o
+    nomi riservati come `CON`: altrimenti 400; 409 se c'è già; 404 se `percorso`
+    non esiste). Passa dalla difesa CSRF come le altre rotte che scrivono e
+    finisce nel registro accessi (azione *Registro commesse*).
 - **Da fare oggi.** In cima alla home: task InCampo assegnati, documenti SkyTower
   da vedere, scadenze del Scadenzario, mezzi fermi del Magazzino, raggruppati per
   app, clic → la pagina giusta. `GET /api/da-fare` chiede a ogni app

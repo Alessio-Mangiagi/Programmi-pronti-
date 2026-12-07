@@ -8,17 +8,72 @@
 .c-tab input[aria-invalid="true"] { border-color: #c0392b; background: #fff5f3; }
 .c-tab tr.nuova td { background: #f2f8f3; }
 .c-tab tr.chiusa input, .c-tab tr.chiusa select { color: #6b7280; }
-.c-tab th:nth-child(1) { width: 130px; }
-.c-tab th:nth-child(3) { width: 110px; }
-.c-tab th:nth-child(6) { width: 16%; }
+.c-tab th:nth-child(1) { width: 118px; }
+.c-tab th:nth-child(3) { width: 106px; }
+.c-tab th:nth-child(6) { width: 10%; }
 .c-esito { margin: 10px 14px 0; padding: 9px 12px; border-radius: 6px; background: #eef4fa; color: var(--cosedil-blue); font-size: 13.5px; }
 .c-esito.err { background: #fdecea; color: #a93226; }
 .c-esito[hidden] { display: none; }
 .c-nota { padding: 10px 14px 14px; margin: 0; color: var(--grigio, #5b6573); font-size: 13px; }
 .c-nota code { font-family: var(--font-mono, ui-monospace, monospace); background: #f2f3f5; padding: 1px 5px; border-radius: 3px; }
+
+/* Documenti della commessa (07/12/2026, CONTRATTI §14): «Email documenti» = campo con la parte prima della @ e il
+   dominio fisso; «Cartella» = percorso effettivo accorciato, etichetta e pulsante del selettore.
+   Con due colonne in più la tabella deve stare in 1440 px (schermo delle immagini della guida e dei portatili da
+   ufficio): codice, stato e note più stretti di prima (qui sopra) e il dominio sotto il campo; accanto al campo
+   sugli schermi larghi (da 1700 px). */
+.c-tab th:nth-child(7) { width: 150px; }
+.c-tab th:nth-child(8) { width: 170px; }
+.c-mail-in { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 3px; }
+.c-tab .c-mail-in input { flex: 1 1 100%; text-transform: lowercase; }
+.c-mail-in .dom { padding: 2px 0 0 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-cond); font-stretch: 85%; font-size: 11px; letter-spacing: .01em; color: var(--grey); }
+@media (min-width: 1700px) {
+  .c-tab th:nth-child(7) { width: 310px; }
+  .c-tab th:nth-child(8) { width: 200px; }
+  .c-mail-in { flex-wrap: nowrap; }
+  .c-tab .c-mail-in input { flex: 1 1 130px; min-width: 120px; }
+  .c-mail-in .dom { padding-top: 0; font-size: 12px; }
+}
+.c-tab td.c-cart { max-width: 220px; }
+.cart-val { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; }
+.cart-val.fuori { color: #8a5a00; }
+.cart-sotto { display: flex; align-items: center; gap: 6px; margin-top: 2px; }
+.c-tab .tag { font-family: var(--font-cond); font-weight: 700; font-stretch: 85%; font-size: 9.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--grey); white-space: nowrap; }
+.c-tab .tag.fuori { color: #8a5a00; }
+.c-tab .b.mini { min-height: 22px; margin-left: auto; padding: 0 7px; font-size: 9.5px; }
+.c-nota-doc { padding-top: 0; }
+/* avvisi del salvataggio: il registro è salvato, ma qualcosa va controllato (cartella non creata…) */
+.c-avvisi { margin: 10px 14px 0; padding: 9px 12px; border-left: 4px solid #c58a00; background: #fff8e6; color: #6b4a00; font-size: 13px; line-height: 1.5; }
+.c-avvisi ul { margin: 3px 0 0; padding-left: 18px; }
+.c-avvisi[hidden] { display: none; }
+
+/* finestra del selettore delle cartelle (stile delle finestre di utenti.css) */
+.dlg-cart { width: min(680px, calc(100vw - 32px)); }
+.cart-barra { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.cart-dove { flex: 1; min-width: 0; padding: 9px 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 1px solid var(--soft); background: var(--paper); font-family: var(--font-mono, ui-monospace, monospace); font-size: 12.5px; }
+.cart-lista { height: 300px; margin: 0 0 10px; padding: 0; overflow-y: auto; list-style: none; border: 1.5px solid var(--ink); }
+.cart-lista li + li { border-top: 1px solid var(--soft); }
+.cart-voce { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 12px; border: 0; background: #fff; color: var(--ink); font: inherit; font-size: 13.5px; text-align: left; cursor: pointer; }
+.cart-voce:hover, .cart-voce:focus-visible { background: var(--paper); outline: none; }
+.cart-voce:focus-visible { box-shadow: inset 3px 0 0 var(--cosedil-blue); }
+.cart-voce[disabled] { cursor: default; opacity: .6; }
+.cart-voce .cart-nome { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cart-voce small { margin-left: auto; padding-left: 12px; color: var(--grey); font-size: 11.5px; white-space: nowrap; }
+.cart-voce.base .cart-nome { font-weight: 700; color: var(--cosedil-blue); }
+.cart-ic { flex: none; width: 18px; height: 14px; background: no-repeat center / contain url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 14' fill='none' stroke='%230c4577' stroke-width='1.4' stroke-linejoin='round'%3E%3Cpath d='M1.5 2.2a.9.9 0 0 1 .9-.9h4.2l1.6 1.9h7.4a.9.9 0 0 1 .9.9v7.7a.9.9 0 0 1-.9.9H2.4a.9.9 0 0 1-.9-.9z'/%3E%3C/svg%3E"); }
+.cart-voce.unita .cart-ic { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 14' fill='none' stroke='%230c4577' stroke-width='1.4'%3E%3Crect x='1.2' y='3' width='15.6' height='8' rx='1.5'/%3E%3Cpath d='M12.5 7h1.6'/%3E%3C/svg%3E"); }
+.cart-vuota { padding: 12px; color: var(--grey); font-size: 13px; }
+.cart-fuori { margin: 0 0 10px; padding: 7px 10px; border-left: 4px solid #c58a00; background: #fff8e6; color: #6b4a00; font-size: 12.5px; }
+.cart-fuori[hidden], .cart-nuova[hidden] { display: none; }
+.cart-nuova { display: flex; gap: 8px; margin: 0 0 10px; }
+.cart-nuova input { flex: 1; min-width: 0; }
+.cart-azioni .cart-sp { flex: 1; }
+
 @media (max-width: 900px) {
   .c-tab thead { display: none; }
   .c-tab tr { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 10px 6px; border-bottom: 1px solid var(--linea, #dfe4ea); }
   .c-tab td { display: block; padding: 0; }
   .c-tab td.az { grid-column: 1 / -1; text-align: right; }
+  .c-tab td.c-cart { max-width: none; }
+  .cart-azioni .cart-sp { display: none; }
 }

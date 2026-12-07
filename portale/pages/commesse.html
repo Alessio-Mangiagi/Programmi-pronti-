@@ -58,19 +58,47 @@
           <button type="button" class="b pri" id="salva" disabled>Salva</button>
         </div>
         <p class="c-esito" id="esito" hidden aria-live="polite"></p>
+        <!-- avvisi del salvataggio (cartelle non create, indirizzi cambiati dall'importazione): il registro è salvato lo stesso -->
+        <div class="c-avvisi" id="avvisi" hidden role="status"><b>Da controllare</b><ul id="avvisiLista"></ul></div>
         <div class="u-wrap">
           <table class="u-tab c-tab">
             <thead>
-              <tr><th>Codice</th><th>Nome</th><th>Stato</th><th>Cliente</th><th>Indirizzo</th><th>Note</th><th class="az-h"><span class="sr-only">Azioni</span></th></tr>
+              <tr><th>Codice</th><th>Nome</th><th>Stato</th><th>Cliente</th><th>Indirizzo</th><th>Note</th><th>Email documenti</th><th>Cartella</th><th class="az-h"><span class="sr-only">Azioni</span></th></tr>
             </thead>
             <tbody id="righe"></tbody>
           </table>
           <p class="empty" id="vuoto" hidden>Nessuna commessa. Premi <b>Importa dalle app</b> oppure <b>Aggiungi riga</b>.</p>
         </div>
         <p class="sotto c-nota">Il codice è quello aziendale (es. <code>101-003</code>): deve essere lo stesso scritto nelle commesse di InCampo, nella scheda <i>Suite Cosedil</i> dei progetti SkyTower e nelle ubicazioni del Magazzino. Gli spazi e le maiuscole non contano.</p>
+        <p class="sotto c-nota c-nota-doc"><b>Documenti della commessa.</b> Chi scrive all'<b>email documenti</b>, da fuori o dall'azienda, fa finire gli allegati nella <b>cartella</b> della commessa. L'indirizzo è proposto dal codice e si cambia solo la parte prima della @. Senza una scelta la cartella è <code id="notaBase">Documenti commesse\&lt;codice&gt;</code>: la cartella base è condivisa in rete per i colleghi. Una cartella scelta fuori da lì i colleghi non la vedono dalla rete, se non la condividi a parte.</p>
       </section>
     </main>
   </div>
+
+  <!-- Selettore delle cartelle del server (GET/POST /api/cartelle): solo cartelle, mai file -->
+  <dialog class="dlg dlg-cart" id="dlgCartella" aria-labelledby="cartT">
+    <h2 id="cartT">Cartella dei documenti</h2>
+    <p class="sotto" id="cartSotto"></p>
+    <div class="cart-barra">
+      <button type="button" class="b" id="cartSu" title="Alla cartella che contiene questa">Su</button>
+      <code class="cart-dove" id="cartDove"></code>
+    </div>
+    <ul class="cart-lista" id="cartLista" aria-label="Cartelle"></ul>
+    <p class="cart-fuori" id="cartFuori" hidden>Fuori dalla cartella condivisa: i colleghi non vedono questa cartella dalla rete, se non la condividi a parte.</p>
+    <form class="cart-nuova" id="cartNuovaForm" hidden>
+      <input id="cartNuovoNome" maxlength="120" autocomplete="off" spellcheck="false" placeholder="Nome della cartella nuova" aria-label="Nome della cartella nuova" />
+      <button type="submit" class="b pri">Crea</button>
+      <button type="button" class="b" id="cartNuovaAnnulla">Annulla</button>
+    </form>
+    <p class="esito" id="cartEsito" role="status"></p>
+    <div class="azioni cart-azioni">
+      <button type="button" class="b" id="cartNuova">Nuova cartella</button>
+      <span class="cart-sp"></span>
+      <button type="button" class="b" id="cartPredefinita" title="Toglie la scelta: vale la cartella con il codice dentro la cartella base">Predefinita</button>
+      <button type="button" class="b" id="cartAnnulla">Annulla</button>
+      <button type="button" class="b pri" id="cartUsa">Usa questa cartella</button>
+    </div>
+  </dialog>
 
   <script src="/assets/js/common.js"></script>
   <script src="/assets/js/commesse.js"></script>
