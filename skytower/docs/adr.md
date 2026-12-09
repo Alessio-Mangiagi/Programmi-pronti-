@@ -1321,7 +1321,8 @@ regola IP del portale. Qualunque admin dell'organizzazione poteva nominarne altr
 scartata dall'utente. Togliere le password di SkyTower ai collegati (3a): scartata dall'utente, il portale spento non
 deve fermare SkyTower. Riconoscere come proprietario anche il platform admin: il platform admin non è una persona del
 portale (account personale con altra email) e il proprietario va verificato dove lo decide l'utente, cioè nel
-portale; il primo admin di una nuova organizzazione esterna lo nomina il proprietario entrando dal portale, oppure da
+portale (**superato da ADR-60**, 09/12/2026: il platform admin è riconosciuto per email, se nel
+portale il proprietario ha la stessa email); il primo admin di una nuova organizzazione esterna lo nomina il proprietario entrando dal portale, oppure da
 riga di comando. Togliere solo l'admin dato dal portale lasciando quello dato in SkyTower (1b): scartata, "gli admin li
 creo e li cancello solo io".
 
@@ -1408,3 +1409,44 @@ messaggio specifico, modifica dei messaggi, task ricorrenti, copia di discussion
 invitati, non letti e un solo avviso per raffica, persone, chiusura e uscita, permessi del task e storia, valori non
 validi, task da un messaggio, scadenze, riepilogo solo a chi assegna con finestra e doppioni, inglese, da fare del
 portale), e2e `discussioni-task.spec.ts` (tre persone, trascinamento nella bacheca) e `a11y.spec.ts`; scenario U60.
+
+## ADR-60 — Il proprietario della suite riconosciuto anche sul suo account platform admin, per email; account del portale fuori dagli account personali di `cde dev`
+
+**Contesto.** Il pre-collaudo automatico di U59 (07/12/2026) ha trovato due difetti. (1) Il proprietario della suite usa
+un account **platform admin**, che per ADR-47 non si collega mai al portale (entra solo con password e secondo
+fattore): `portale.stato_proprietario` guardava solo gli account collegati (`users.portale_username`), quindi il
+proprietario non risultava mai tale e non poteva gestire gli amministratori (ADR-58). (2) `cde dev` salva come
+«account personali» (`tooling/personal_accounts.py`) tutti gli utenti con email vera e password: anche gli account
+nati dal portale che si erano dati una password con «Password dimenticata». A ogni avvio tornavano attivi, admin e
+Project Admin di tutte le commesse, anche se il portale li aveva disattivati o declassati.
+
+**Decisione** (scelte dell'utente del 09/12/2026, «1a 2a»).
+- **1a**: gli account collegati al portale che non sono platform admin non sono account personali. `export` non li
+  salva e toglie dal file quelli già salvati (al primo avvio, prima di un eventuale `--reset`); `restore` non li rimette
+  anche se il file li contiene ancora. Il platform admin resta personale. Su una cartella dati senza la colonna
+  `portale_username` (migrazione 0046 non ancora applicata) nessun account è collegato.
+- **2a**: per un platform admin non collegato, `stato_proprietario` chiede al portale (`POST /api/suite/profilo`) chi ha
+  **l'email dell'account**: è proprietario se il portale trova proprio quella email, la persona è il proprietario ed è
+  attiva. Non si scrive nulla: l'account resta scollegato, entra sempre con password e secondo fattore e dal portale
+  continua a essere rifiutato (`portale_platform_admin`); login, admin e progetti non seguono il portale. Portale spento:
+  503 `portale_irraggiungibile`, come per gli account collegati. `GET /me/proprietario` aggiunge `platform_admin`; la
+  pagina Organizzazione spiega al platform admin non riconosciuto che nel Portale il proprietario deve avere la sua
+  stessa email.
+
+**Perché regge.** L'email di un platform admin non si cambia dall'API di SkyTower (`UserPatch` non ha l'email; la
+allinea solo `allinea_profilo`, che non tocca mai i platform admin): solo da riga di comando. Nel portale l'email di un
+amministratore la cambia solo il proprietario (`controlloAmministratori`), e due persone con la stessa email non
+identificano nessuno. Un portale compromesso può al più far gestire gli admin a chi è già platform admin, che con la
+riga di comando può comunque tutto.
+
+**Alternative scartate.** Collegare il platform admin per username come gli altri (scrivere `portale_username`): l'account
+diventerebbe «dal portale» (admin deciso dal portale, ingresso dal portale) e cadrebbe la regola di ADR-47. Secondo
+account normale collegato al portale per gestire gli admin (2b) e lasciare così (2c): scartate dall'utente. Per gli
+account personali, tenerli solo per i platform admin (1b): avrebbe tolto anche gli account personali di sviluppo senza
+portale.
+
+**Conseguenze.** Per essere riconosciuto, nel Portale il proprietario deve avere la stessa email dell'account platform
+admin (pagina Utenti del Portale, email dell'utente). Se le due email sono diverse il comportamento resta quello di
+prima. Test: `tests/test_api_profilo_portale.py` (`test_platform_admin_riconosciuto_proprietario_per_email`,
+`test_dare_o_togliere_l_admin_solo_il_proprietario`), `tests/test_personal_accounts.py`
+(`test_account_collegato_al_portale_non_e_personale`); scenario U59.
