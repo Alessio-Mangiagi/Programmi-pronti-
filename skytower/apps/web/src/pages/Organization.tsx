@@ -3,7 +3,8 @@
 // Il platform admin sceglie l'organizzazione da gestire e ne crea di nuove. Single sign-on OpenID Connect (SsoPanel).
 // Amministratori (ADR-58, 11/11/2026): darli, toglierli, disattivarli o riattivarli può solo il proprietario della
 // suite Cosedil (GET /me/proprietario, verificato col portale; l'API ripete il controllo). Per chi entra dal portale
-// ("dal portale") l'admin lo decide il portale: qui l'interruttore è spento e lo dice.
+// ("dal portale") l'admin lo decide il portale: qui l'interruttore è spento e lo dice. Il platform admin (ADR-60,
+// 09/12/2026) è proprietario se nel portale il proprietario ha la sua stessa email: se non lo è, la nota lo spiega.
 import { FormEvent, useEffect, useState } from "react";
 import { Link as RouterLink, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -22,8 +23,9 @@ interface OrgUser {
   dal_portale?: boolean;
 }
 
-/** Esito di GET /me/proprietario: solo il proprietario della suite gestisce gli amministratori (ADR-58). */
-interface Proprietario { proprietario: boolean; collegato: boolean; raggiungibile: boolean }
+/** Esito di GET /me/proprietario: solo il proprietario della suite gestisce gli amministratori (ADR-58). Il platform
+ *  admin il portale lo riconosce per email (ADR-60): ``collegato`` = la sua email è di una persona del portale. */
+interface Proprietario { proprietario: boolean; collegato: boolean; raggiungibile: boolean; platform_admin?: boolean }
 
 const SOLO_PROPRIETARIO = "Solo il proprietario della suite gestisce gli amministratori";
 
@@ -67,13 +69,13 @@ export function OrganizationPage() {
           </>
         )}
       </Stack>
-      {orgId && <OrgDetails orgId={orgId} meId={me.id} />}
+      {orgId && <OrgDetails orgId={orgId} meId={me.id} meEmail={me.email} />}
       {creating && <NewOrgDialog onClose={() => setCreating(false)} onCreated={(o) => { setCreating(false); setParams({ org: o.id }); }} />}
     </Stack>
   );
 }
 
-function OrgDetails({ orgId, meId }: { orgId: string; meId: string }) {
+function OrgDetails({ orgId, meId, meEmail }: { orgId: string; meId: string; meEmail: string }) {
   const qc = useQueryClient();
   const { data: org, error } = useQuery({ queryKey: ["organization", orgId], queryFn: () => api<Org>(`/organizations/${orgId}`) });
   const { data: users = [] } = useQuery({
@@ -207,7 +209,10 @@ function OrgDetails({ orgId, meId }: { orgId: string; meId: string }) {
           Gli amministratori li nomina, li toglie e li disattiva solo il proprietario della suite Cosedil
           {proprietario ? " (sei tu)" : ""}. Per chi entra dal Portale («dal portale») l'amministratore, il nome e l'email
           li decide il Portale e si aggiornano a ogni accesso.
-          {prop?.collegato && !prop.raggiungibile && " Il Portale ora non risponde: riprova più tardi."}
+          {(prop?.collegato || prop?.platform_admin) && !prop.raggiungibile && " Il Portale ora non risponde: riprova più tardi."}
+          {/* ADR-60: il platform admin non è collegato al portale; il proprietario lo riconosce per email */}
+          {prop?.platform_admin && prop.raggiungibile && !proprietario &&
+            ` Sei amministratore della piattaforma: risulti proprietario solo se nel Portale il proprietario della suite ha la tua stessa email (${meEmail}).`}
         </Typography>
       </Paper>
       <SecurityLog orgId={orgId} />

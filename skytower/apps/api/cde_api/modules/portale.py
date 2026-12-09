@@ -46,7 +46,9 @@ vale per ogni programma", "gli admin li creo e li cancello solo io", scelte 2b 3
 * **dare o togliere l'admin** dentro SkyTower (pagina Organizzazione, in qualunque organizzazione) può solo il
   proprietario della suite: chi agisce deve essere collegato al portale e il portale deve dire ``proprietario``,
   verificato dal vivo (``richiedi_proprietario``); sugli account collegati l'admin non si cambia qui, lo decide il
-  portale. Gli strumenti da riga di comando (tooling/) restano liberi.
+  portale. Gli strumenti da riga di comando (tooling/) restano liberi. Il proprietario che usa un account **platform
+  admin** (mai collegato) è riconosciuto per email: il portale dice se quella email è del proprietario (scelta 2a del
+  09/12/2026, ADR-60; ``stato_proprietario``).
 
 Account solo-SkyTower (nessun profilo nel portale, platform admin, altre organizzazioni) non sono toccati.
 
@@ -438,24 +440,48 @@ def controlla_ingresso(svc: Services, request: Request, user_id: uuid.UUID, *, v
 
 def stato_proprietario(svc: Services, user_id: uuid.UUID) -> dict:
     """Chi agisce è il proprietario della suite? (decisione dell'11/11/2026: "gli admin li creo e li cancello solo
-    io"). Sì solo se l'account è collegato al portale (portale_username) e il portale, chiesto ADESSO, dice
-    ``proprietario`` per una persona attiva. Ritorna {"proprietario", "collegato", "raggiungibile"}."""
+    io"). Sì solo se il portale, chiesto ADESSO, dice ``proprietario`` per una persona attiva, trovata:
+
+    * per un account collegato al portale: col suo username (``portale_username``, ADR-58);
+    * per un **platform admin** (scelta 2a dell'utente del 09/12/2026, ADR-60): con l'email dell'account. Il platform
+      admin non si collega mai al portale (entra solo con password e secondo fattore, ADR-47), ma il proprietario della
+      suite usa proprio un account platform admin, che prima non risultava mai proprietario e non poteva gestire gli
+      admin. Qui non si scrive nulla: l'account resta scollegato (login, admin e progetti non seguono il portale), il
+      portale serve solo a dire se quella email è del proprietario. Regge perché l'email di un platform admin non si
+      cambia dall'API di SkyTower (solo da riga di comando) e nel portale l'email di un amministratore la cambia solo
+      il proprietario (``controlloAmministratori``); due persone del portale con la stessa email non trovano nessuno.
+
+    Ritorna {"proprietario", "collegato", "raggiungibile", "platform_admin"}: ``collegato`` = il portale conosce
+    l'account (per il platform admin: la sua email è di una persona del portale)."""
     with svc.db.auth_tx() as conn:
-        row = conn.execute("SELECT portale_username, status FROM cde.users WHERE id = %s", [user_id]).fetchone()
-    if row is None or not row["portale_username"] or row["status"] != "ACTIVE":
-        return {"proprietario": False, "collegato": bool(row and row["portale_username"]), "raggiungibile": True}
-    p = profilo_portale(row["portale_username"])
+        row = conn.execute("SELECT portale_username, status, email, is_platform_admin FROM cde.users WHERE id = %s",
+                           [user_id]).fetchone()
+    platform = bool(row and row["is_platform_admin"])
+    if row is None or row["status"] != "ACTIVE" or not (row["portale_username"] or platform):
+        return {"proprietario": False, "collegato": bool(row and row["portale_username"]), "raggiungibile": True,
+                "platform_admin": platform}
+    if row["portale_username"]:
+        p = profilo_portale(row["portale_username"])
+        collegato = True
+    else:
+        email = (row["email"] or "").strip().lower()
+        p = profilo_portale(email)
+        # il portale deve aver trovato la persona proprio per questa email (mai per uno username che le somigli)
+        collegato = bool(p["reachable"] and p["trovato"] and p["email"] == email)
+        if not collegato:
+            p = {**p, "proprietario": False}
     return {"proprietario": bool(p["reachable"] and p["trovato"] and p["proprietario"] and not p["disattivato"]),
-            "collegato": True, "raggiungibile": p["reachable"]}
+            "collegato": collegato, "raggiungibile": p["reachable"], "platform_admin": platform}
 
 
 def richiedi_proprietario(svc: Services, user_id: uuid.UUID) -> None:
     """403 ``solo_proprietario`` se chi agisce non è il proprietario della suite; 503 se il portale non risponde e
-    quindi non si può verificare (dare o togliere un admin si rifiuta, non si indovina)."""
+    quindi non si può verificare (dare o togliere un admin si rifiuta, non si indovina). Vale anche per il platform
+    admin, che il portale riconosce per email (ADR-60)."""
     s = stato_proprietario(svc, user_id)
     if s["proprietario"]:
         return
-    if s["collegato"] and not s["raggiungibile"]:
+    if (s["collegato"] or s["platform_admin"]) and not s["raggiungibile"]:
         raise ApiError(503, "portale_irraggiungibile",
                        "Il portale non risponde: non si può verificare che tu sia il proprietario della suite. Riprova più tardi")
     raise ApiError(403, "solo_proprietario", MSG_SOLO_PROPRIETARIO)

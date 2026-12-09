@@ -317,7 +317,7 @@ def test_dare_o_togliere_l_admin_solo_il_proprietario(client, api_world, finto, 
                         json={"email": f"{_nuovo('o.x')}@com.example", "first_name": "O", "last_name": "X", "is_org_admin": True})
         assert r.status_code == 403 and r.json()["error"]["code"] == "solo_proprietario", r.text
         assert client.get("/me/proprietario", headers=as_user("com_admin")).json() == {
-            "proprietario": False, "collegato": False, "raggiungibile": True}
+            "proprietario": False, "collegato": False, "raggiungibile": True, "platform_admin": False}
         # anche il platform admin, se non è collegato al portale come proprietario
         r = client.patch(bersaglio, headers=as_user("platform"), json={"is_org_admin": True})
         assert r.status_code == 403, r.text
@@ -349,3 +349,52 @@ def test_dare_o_togliere_l_admin_solo_il_proprietario(client, api_world, finto, 
     finally:
         owner.execute("UPDATE cde.users SET is_org_admin = false WHERE id = %s", [w.users["com_dl"]])
         owner.execute("UPDATE cde.users SET portale_username = NULL WHERE id = %s", [w.users["com_admin"]])
+
+
+def test_platform_admin_riconosciuto_proprietario_per_email(client, api_world, finto, as_user, owner):
+    """Scelta 2a dell'utente del 09/12/2026 (ADR-60): il proprietario della suite che usa un account platform admin è
+    riconosciuto chiedendo al portale chi ha l'email dell'account. Solo per gestire gli admin: l'account resta
+    scollegato e dal portale continua a non entrare (password e secondo fattore, ADR-47)."""
+    _, w = api_world
+    org = w.orgs["COM"]
+    bersaglio = f"/organizations/{org}/users/{w.users['com_dl']}"
+    email = w.emails["platform"]
+    try:
+        # il portale non conosce la sua email: non è il proprietario
+        assert client.get("/me/proprietario", headers=as_user("platform")).json() == {
+            "proprietario": False, "collegato": False, "raggiungibile": True, "platform_admin": True}
+        # la sua email è di una persona del portale che non è il proprietario: ancora no
+        finto["persona"](_nuovo("collega."), email=email, admin=True)
+        r = client.patch(bersaglio, headers=as_user("platform"), json={"is_org_admin": True})
+        assert r.status_code == 403 and r.json()["error"]["code"] == "solo_proprietario", r.text
+
+        # la sua email è del proprietario: riconosciuto, dà e toglie l'admin
+        titolare = _nuovo("titolare.")
+        finto["persona"](titolare, email=email, admin=True, proprietario=True)
+        assert client.get("/me/proprietario", headers=as_user("platform")).json() == {
+            "proprietario": True, "collegato": True, "raggiungibile": True, "platform_admin": True}
+        r = client.patch(bersaglio, headers=as_user("platform"), json={"is_org_admin": True})
+        assert r.status_code == 200 and r.json()["is_org_admin"] is True, r.text
+        r = client.patch(bersaglio, headers=as_user("platform"), json={"is_org_admin": False})
+        assert r.status_code == 200 and r.json()["is_org_admin"] is False, r.text
+
+        # niente collegamento scritto e niente ingresso dal portale per il platform admin
+        assert owner.execute("SELECT portale_username FROM cde.users WHERE id = %s",
+                             [w.users["platform"]]).fetchone()[0] is None
+        assert _entra(client).status_code == 403
+
+        # proprietario disattivato nel portale: no
+        finto["persona"](titolare, email=email, admin=True, proprietario=True, disattivato=True)
+        r = client.patch(bersaglio, headers=as_user("platform"), json={"is_org_admin": True})
+        assert r.status_code == 403 and r.json()["error"]["code"] == "solo_proprietario", r.text
+        # portale spento: non si verifica, quindi 503 (mai indovinato)
+        finto["persona"](titolare, email=email, admin=True, proprietario=True)
+        finto["raggiungibile"] = False
+        r = client.patch(bersaglio, headers=as_user("platform"), json={"is_org_admin": True})
+        assert r.status_code == 503 and r.json()["error"]["code"] == "portale_irraggiungibile", r.text
+        finto["raggiungibile"] = True
+        # un admin che non è platform admin, con la stessa email del proprietario nel portale, non basta: serve
+        # il collegamento per username (l'email di un account normale la allinea il portale stesso)
+        assert client.get("/me/proprietario", headers=as_user("com_admin")).json()["proprietario"] is False
+    finally:
+        owner.execute("UPDATE cde.users SET is_org_admin = false WHERE id = %s", [w.users["com_dl"]])

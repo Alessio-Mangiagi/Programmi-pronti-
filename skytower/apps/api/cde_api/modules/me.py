@@ -33,7 +33,8 @@ def me(c: Ctx = Depends(ctx)):
 def me_proprietario(c: Ctx = Depends(ctx)):
     """Sono il proprietario della suite? (ADR-58: solo lui dà e toglie l'admin, in ogni organizzazione). Lo chiede
     la pagina Organizzazione per abilitare l'interruttore "Admin"; la decisione vera la ripete l'API a ogni modifica.
-    Ritorna {"proprietario", "collegato", "raggiungibile"} (verificato dal vivo col portale)."""
+    Ritorna {"proprietario", "collegato", "raggiungibile", "platform_admin"} (verificato dal vivo col portale; il
+    platform admin lo riconosce il portale per email, ADR-60)."""
     from . import portale  # import qui: portale importa auth e il resto dei moduli
     return portale.stato_proprietario(c.svc, c.user_id)
 

@@ -140,6 +140,14 @@ chi entra dal Portale c'è **dal portale**: per queste persone l'amministratore,
 e si aggiornano a ogni loro accesso, quindi l'interruttore resta spento anche per il proprietario (si cambia nel
 Portale). Se il Portale non risponde, nessuno può dare o togliere amministratori finché non torna.
 
+**Proprietario con l'account di amministratore della piattaforma** (dal 09/12/2026, ADR-60). L'account di
+amministratore della piattaforma non entra mai dal Portale (solo password e secondo fattore), ma il proprietario della
+suite può usarlo per gestire gli amministratori: SkyTower chiede al Portale di chi è l'email dell'account, e se è del
+proprietario lo riconosce. Basta che nel Portale (pagina **Utenti**, email dell'utente) il proprietario abbia la
+**stessa email** dell'account SkyTower; finché le due email sono diverse, sotto l'elenco degli utenti compare la frase
+«Sei amministratore della piattaforma: risulti proprietario solo se nel Portale il proprietario della suite ha la tua
+stessa email (…)».
+
 Il link **Libreria workflow** in alto porta ai modelli dell'organizzazione
 ([capitolo 6](06-workflow-e-processi.md#610-libreria-workflow-dellorganizzazione)).
 
