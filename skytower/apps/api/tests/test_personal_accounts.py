@@ -51,3 +51,47 @@ def test_file_assente_o_rovinato(api_world, tmp_path):
     broken = tmp_path / "rotto.json"
     broken.write_text("{non json", encoding="utf-8")
     assert personal_accounts.restore(urls.owner, broken) == []
+
+
+def test_account_collegato_al_portale_non_e_personale(api_world, tmp_path):
+    """Scelta 1a del 09/12/2026 (pre-collaudo U59): un account collegato al portale con una password non diventa
+    «account personale». Se era già nel file (versione precedente) ne esce al primo export, e restore non lo riattiva
+    né lo rende Project Admin anche se il file lo contiene ancora."""
+    urls, w = api_world
+    path = tmp_path / personal_accounts.FILENAME
+    collegato, personale = "m.prova.portale@cosedilspa.com", "solo.skytower@studio-prova.it"
+    hash_ = PasswordHasher().hash(PASSWORD)
+    with psycopg.connect(urls.owner, autocommit=True) as conn:
+        personal_accounts.upsert(conn, w.orgs["COM"], collegato, "M", "Prova", hash_, org_admin=False, platform_admin=False)
+        personal_accounts.upsert(conn, w.orgs["COM"], personale, "Solo", "SkyTower", hash_, org_admin=False,
+                                 platform_admin=False)
+        conn.execute("UPDATE cde.users SET portale_username = 'm.prova.portale' WHERE email = %s", [collegato])
+    try:
+        # file scritto dalla versione di prima: c'è anche l'account del portale
+        path.write_text(json.dumps([{"email": collegato, "first_name": "M", "last_name": "Prova", "org": "COM",
+                                     "password_hash": hash_, "is_org_admin": True, "is_platform_admin": False}]),
+                        encoding="utf-8")
+        assert personal_accounts.export(urls.owner, path) >= 1
+        salvati = [a["email"] for a in json.loads(path.read_text(encoding="utf-8"))]
+        assert personale in salvati and collegato not in salvati      # ripulito il file già salvato
+
+        # il portale lo disattiva; anche con il vecchio file, il riavvio di `cde dev` non lo riattiva
+        with psycopg.connect(urls.owner, autocommit=True) as conn:
+            conn.execute("UPDATE cde.users SET status = 'DISABLED' WHERE email = %s", [collegato])
+            conn.execute("""DELETE FROM cde.project_memberships WHERE user_id = (SELECT id FROM cde.users WHERE email = %s)""",
+                         [collegato])
+        path.write_text(json.dumps([{"email": collegato, "first_name": "M", "last_name": "Prova", "org": "COM",
+                                     "password_hash": hash_, "is_org_admin": True, "is_platform_admin": False}]),
+                        encoding="utf-8")
+        assert personal_accounts.restore(urls.owner, path) == []
+        with psycopg.connect(urls.owner) as conn:
+            stato, admin, ruoli = conn.execute(
+                """SELECT u.status, u.is_org_admin, (SELECT count(*) FROM cde.project_memberships m WHERE m.user_id = u.id)
+                   FROM cde.users u WHERE u.email = %s""", [collegato]).fetchone()
+        assert (stato, admin, ruoli) == ("DISABLED", False, 0)
+    finally:
+        with psycopg.connect(urls.owner, autocommit=True) as conn:
+            conn.execute("""DELETE FROM cde.project_memberships WHERE user_id IN
+                            (SELECT id FROM cde.users WHERE email = ANY(%s))""", [[collegato, personale]])
+            conn.execute("UPDATE cde.users SET status = 'DISABLED', portale_username = NULL WHERE email = ANY(%s)",
+                         [[collegato, personale]])

@@ -86,7 +86,9 @@ file restano allineati tra un riavvio e l'altro; `--reset` cancella entrambi.
 
 Avvio con un doppio clic: `Torre di controllo - SkyTower\Avvia SkyTower.bat` ricompila il frontend, avvia
 API e worker, carica i documenti demo che mancano (`cde demo-contenuti`), crea o aggiorna l'account personale
-(`cde utente-dev`, password chiesta nascosta o da `CDE_NUOVA_PWD`, mai su file) e apre Firefox.
+(`cde utente-dev`, password chiesta nascosta o da `CDE_NUOVA_PWD`, mai su file) e apre Firefox. Gli account
+personali (email vera e password) sopravvivono ai `--reset` e a ogni avvio tornano attivi e Project Admin: non ne
+fanno parte gli account collegati al Portale, che li governa il Portale (ADR-60).
 
 ## Rilascio sul server aziendale (Docker, senza AWS)
 
