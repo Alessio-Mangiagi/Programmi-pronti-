@@ -28,6 +28,10 @@ non sono qui: restano nel foglio.
   strumenti del Lettore DDT, pre-collaudo SkyTower U49-U60, utente tecnico di SkyTower. Foglio: 72 attività aperte
   (6 nuove: passi dell'IT per la posta, prova dall'esterno, DMARC, account tecnico di SkyTower sul server, due scelte
   su SkyTower), suite al 94,6%, fine stimata 04/03/2027.
+- Il 09/12/2026 riportate le osservazioni del pre-collaudo SkyTower corrette (U50, U58, U23) e le scelte «1a 2a»
+  sulle due voci aperte di SkyTower (201 account personali di `cde dev`, 202 proprietario platform admin), passate a
+  «In corso». Foglio: 72 attività aperte (2 in corso), suite al 94,6%, fine stimata 05/03/2027 (un giorno in più
+  solo per la data d'inizio spostata al 10/12).
 
 Stato: `[ ]` da fare, `[x]` fatto, `[-]` escluso o rimandato.
 
