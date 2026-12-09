@@ -87,12 +87,18 @@ def test_ri_ocr_dei_pdf_indicizzati_senza(client, api_app, api_world, as_user, m
         assert reocr_text(conn, storage, ocr=None) == 0                         # senza Tesseract non si fa nulla
 
         monkeypatch.setattr(textextract, "read_pages", lambda data, pages, config: {i: "fessura letta" for i in pages})
-        for _ in range(20):                       # DB condiviso: anche file di altre esecuzioni, pochi per giro
+        # DB condiviso dalla suite intera: in coda ci sono anche i PDF degli altri test, 100 per giro, e quelli che
+        # non si leggono passano in fondo (text_ocr_later). Si aspetta che il NOSTRO file sia letto: prima si usciva
+        # appena non era più fra i primi 100 della coda, che con più di 100 PDF più vecchi succede prima che tocchi a
+        # lui (falliva solo nella suite intera, il 09/12/2026).
+        for _ in range(40):
             reocr_text(conn, storage, limit=100, ocr=ocr.OcrConfig("tesseract"))
-            left = {x["file_id"] for x in conn.execute("SELECT file_id FROM cde.text_ocr_pending(100)").fetchall()}
             conn.commit()
-            if fid not in left:
-                break
+            with psycopg.connect(urls.owner) as owner:
+                if owner.execute("""SELECT NOT EXISTS (SELECT 1 FROM cde.revision_text t JOIN cde.document_revisions r
+                                    ON r.id = t.revision_id WHERE r.file_object_id = %s AND t.ocr_at IS NULL)""",
+                                 [fid]).fetchone()[0]:
+                    break
     with psycopg.connect(urls.owner, row_factory=dict_row) as owner:
         row = owner.execute("SELECT t.body, t.ocr_at FROM cde.revision_text t JOIN cde.document_revisions r "
                             "ON r.id = t.revision_id WHERE r.file_object_id = %s", [fid]).fetchone()
