@@ -32,6 +32,9 @@ non sono qui: restano nel foglio.
   sulle due voci aperte di SkyTower (201 account personali di `cde dev`, 202 proprietario platform admin), passate a
   «In corso». Foglio: 72 attività aperte (2 in corso), suite al 94,6%, fine stimata 05/03/2027 (un giorno in più
   solo per la data d'inizio spostata al 10/12).
+- Il 09/12/2026 sera fatte 201 e 202 (ADR-60: proprietario con l'account platform admin riconosciuto per email, account
+  del portale fuori dagli account personali di `cde dev`; 9ade059, 7e1afdb, 1326894) e reso stabile il test del ri-OCR
+  di SkyTower (91e0a3c). Foglio: 70 attività aperte, suite al 94,6%, fine stimata 04/03/2027.
 
 Stato: `[ ]` da fare, `[x]` fatto, `[-]` escluso o rimandato.
 
