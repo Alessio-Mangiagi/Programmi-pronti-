@@ -257,7 +257,9 @@ def list_users(include_inactive: bool = False, db: Session = Depends(get_db),
     if user.role == UserRole.field:
         # chi lavora in campo vede solo i colleghi dei propri cantieri: l'elenco completo delle email
         # servirebbe solo a chi vuole fare phishing o tentativi di login
-        miei = db.query(models.ProjectMember.project_id).filter_by(user_id=user.id).subquery()
+        # query passate a in_() così come sono (diventano una select): con .subquery() SQLAlchemy 2.1.10
+        # avvisa «Coercing Subquery object into a select()» e le versioni future la rifiuteranno
+        miei = db.query(models.ProjectMember.project_id).filter_by(user_id=user.id)
         colleghi = db.query(models.ProjectMember.user_id).filter(models.ProjectMember.project_id.in_(miei))
         q = q.filter(models.User.id.in_(colleghi))
     return q.order_by(models.User.name).all()
