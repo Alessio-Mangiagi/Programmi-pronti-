@@ -30,7 +30,8 @@ import type { Dipendente, PrismaClient } from '../../generated/prisma/client';
 import { isDataAmmessa, isDataValida, MESSAGGIO_DATA_MINIMA, oggiIso } from '../../comune/date';
 import { componiMatricola, numeroMatricola, prossimoNumero } from '../../comune/matricola';
 import { schemaAccount, schemaDipendente, TIPI_CONTRATTO, type DatiDipendente } from '../../comune/schemi';
-import { controllaPasswordNuova, creaImpronta } from '../auth/password';
+import { CREDENZIALI_DEMO } from '../../prisma/seed';
+import { controllaPasswordNuova, creaImpronta, verificaPassword } from '../auth/password';
 import { ErroreHttp, nonTrovato, richiestaNonValida } from '../errori';
 import { dipendenteAmmesso, idDaParametro, isAdmin, richiediAdmin } from '../middleware';
 import { copiaPagaInCorso } from '../servizi/paghe';
@@ -52,6 +53,18 @@ const selezioneAccount = { select: { id: true, username: true, attivo: true, ruo
 // Periodi di paga in ordine di inizio, senza i campi tecnici (30/11/2026).
 const selezionePaghe = { orderBy: { dalMese: 'asc' }, select: { dalMese: true, alMese: true, lordoCent: true, nettoCent: true } } as const;
 
+/**
+ * true se l'impronta è quella di una password pubblicata con i dati di esempio (README e
+ * prisma/seed.ts: dipendenti e "admin" di prova). Due verifiche scrypt: si chiama solo quando
+ * un account spento viene riacceso senza una password nuova.
+ */
+async function passwordPubblica(impronta: string): Promise<boolean> {
+  for (const pubblica of [CREDENZIALI_DEMO.passwordDipendenti, CREDENZIALI_DEMO.admin.password]) {
+    if (await verificaPassword(pubblica, impronta)) return true;
+  }
+  return false;
+}
+
 export function rotteDipendenti(prisma: PrismaClient, proprietario?: string | string[], oggi: () => string = oggiIso) {
   const router = Router();
   // dal 30/11/2026 i proprietari possono essere più d'uno (LOGBOOK_PROPRIETARIO a elenco)
@@ -68,6 +81,22 @@ export function rotteDipendenti(prisma: PrismaClient, proprietario?: string | st
     if (!proprietari.size || proprietari.has(req.utente?.username ?? '')) return;
     if (proprietari.has(username ?? '') || proprietari.has(nuovoUsername ?? '')) {
       throw new ErroreHttp(403, "L'account del proprietario di Copilota lo può modificare solo il proprietario");
+    }
+  }
+
+  /**
+   * Account degli altri amministratori (revisione di sicurezza del 10/12/2026): password, nome
+   * utente, email della scheda (dove arriva il loro codice di accesso, rotte/auth.ts) e
+   * cessazione li cambia solo un proprietario. Prima un amministratore qualsiasi poteva
+   * reimpostare la password di un collega amministratore e mettere la propria email nella sua
+   * scheda: entrava come lui, con i suoi permessi (es. import massivo), e il registro attività
+   * scriveva le azioni a nome dell'altro. Ognuno resta libero di modificare il proprio account.
+   * Senza proprietari configurati (vecchie installazioni) vale la regola di prima.
+   */
+  function proteggiAmministratore(req: Request, utente: { id: number; ruolo: string } | null | undefined) {
+    if (!proprietari.size || proprietari.has(req.utente?.username ?? '')) return;
+    if (utente?.ruolo === 'ADMIN' && utente.id !== req.utente?.id) {
+      throw new ErroreHttp(403, "L'account di un altro amministratore lo può modificare solo un proprietario di Copilota");
     }
   }
 
@@ -159,9 +188,13 @@ export function rotteDipendenti(prisma: PrismaClient, proprietario?: string | st
     const esistente = await prisma.dipendente.findUnique({ where: { id } });
     if (!esistente) throw nonTrovato('Dipendente');
     const letti = schemaDipendente.parse(req.body);
+    const collegato = await prisma.utente.findUnique({ where: { dipendenteId: id } });
     // Cessare la scheda disattiva l'account: se è quello del proprietario lo può fare solo lui
     // (26/11/2026: questa strada non era protetta come /disattiva e /account).
-    if (letti.stato === 'CESSATO') proteggiProprietario(req, (await prisma.utente.findUnique({ where: { dipendenteId: id } }))?.username);
+    if (letti.stato === 'CESSATO') proteggiProprietario(req, collegato?.username);
+    // Email (riceve il codice di accesso) o cessazione della scheda di un altro amministratore:
+    // solo un proprietario (10/12/2026). Il resto dell'anagrafica resta modificabile da HR.
+    if (letti.stato === 'CESSATO' || (letti.email ?? null) !== (esistente.email ?? null)) proteggiAmministratore(req, collegato);
     await controllaUnicita(letti, id);
     // Mansione aggiunta all'elenco solo dopo i controlli: una scheda rifiutata non lascia tracce.
     const dati = await conMansioneDellElenco(letti);
@@ -188,7 +221,9 @@ export function rotteDipendenti(prisma: PrismaClient, proprietario?: string | st
     if (!isDataAmmessa(dataCessazione)) throw richiestaNonValida(MESSAGGIO_DATA_MINIMA, { dataCessazione: MESSAGGIO_DATA_MINIMA });
     const d = await prisma.dipendente.findUnique({ where: { id } });
     if (!d) throw nonTrovato('Dipendente');
-    proteggiProprietario(req, (await prisma.utente.findUnique({ where: { dipendenteId: id } }))?.username);
+    const collegato = await prisma.utente.findUnique({ where: { dipendenteId: id } });
+    proteggiProprietario(req, collegato?.username);
+    proteggiAmministratore(req, collegato);
     if (dataCessazione < d.dataAssunzione) {
       throw richiestaNonValida("La cessazione non può precedere l'assunzione", { dataCessazione: "Prima dell'assunzione" });
     }
@@ -218,6 +253,7 @@ export function rotteDipendenti(prisma: PrismaClient, proprietario?: string | st
     const dipendente = await prisma.dipendente.findUnique({ where: { id }, include: { utente: true } });
     if (!dipendente) throw nonTrovato('Dipendente');
     proteggiProprietario(req, dipendente.utente?.username, dati.username);
+    proteggiAmministratore(req, dipendente.utente);
     const omonimo = await prisma.utente.findUnique({ where: { username: dati.username } });
     if (omonimo && omonimo.id !== dipendente.utente?.id) {
       throw new ErroreHttp(409, 'Nome utente già in uso', { username: 'Nome utente già in uso' });
@@ -228,6 +264,12 @@ export function rotteDipendenti(prisma: PrismaClient, proprietario?: string | st
       if (debolezza) throw richiestaNonValida(debolezza, { password: debolezza });
     } else if (!dipendente.utente) {
       throw richiestaNonValida('Indica una password per il nuovo account', { password: 'Obbligatoria per un nuovo account' });
+    } else if (!dipendente.utente.attivo && dati.attivo && (await passwordPubblica(dipendente.utente.passwordHash))) {
+      // Riaccensione con la password dei dati di esempio (10/12/2026). Su Vercel gli account di
+      // esempio nascono spenti perché la loro password è scritta nel README (rotte/proprietario.ts):
+      // riaccenderli senza una password nuova li rimetteva in mano a chiunque l'avesse letta.
+      const messaggio = 'Questo account ha ancora la password dei dati di esempio, che è pubblica: per riattivarlo scrivi una password nuova';
+      throw richiestaNonValida(messaggio, { password: 'Obbligatoria: la password attuale è pubblica' });
     }
     if (dati.attivo && dipendente.stato === 'CESSATO') {
       throw richiestaNonValida('Un dipendente cessato non può avere un account attivo', { attivo: 'Riattiva prima il dipendente' });
