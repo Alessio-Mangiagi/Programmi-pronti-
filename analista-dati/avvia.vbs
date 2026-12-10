@@ -1,6 +1,6 @@
 ' avvia.vbs - Avvia l'Analista Dati SENZA finestra del terminale.
 ' Doppio click qui per farlo partire in modo invisibile.
-' avvia.bat apre da solo il browser su http://localhost:5173.
+' avvia.bat apre da solo il browser su http://localhost:5170.
 ' Per fermarlo: chiudi il processo node da Gestione Attivita.
 Option Explicit
 

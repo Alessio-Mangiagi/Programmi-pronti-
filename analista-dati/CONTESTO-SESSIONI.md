@@ -9,7 +9,7 @@
 `analista-dati/` (ex `agente/`) = **Analista Dati**, una delle app della **suite Cosedil** (monorepo in
 `prototipo suite/`, radice `..`). Stack: **Node 24 + Express + React + Vite + TypeScript
 (ESM)**. LLM: **AI locale** (Ollama o endpoint OpenAI-compatibile) oppure **Claude**.
-Backend `server.ts` (porta 3001), frontend Vite (5173). Il **Portale** (porta 8080) è
+Backend `server.ts` (porta 3001), frontend Vite (5170). Il **Portale** (porta 8080) è
 il server centrale SSO che avvia le app in LAN.
 
 Funzione originale: interrogare database in linguaggio naturale (text-to-SQL) con chat,

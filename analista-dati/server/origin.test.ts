@@ -11,7 +11,7 @@
 import { describe, it, expect } from 'vitest'
 import { corsAllowed, isSameOrigin, isAllowedOrigin, isSuiteOrigin } from './origin.ts'
 
-const WHITELIST = ['http://localhost:5173', 'http://127.0.0.1:5173']
+const WHITELIST = ['http://localhost:5170', 'http://127.0.0.1:5170']
 
 describe('same-origin', () => {
   it('ammette la propria origine (il caso degli asset con crossorigin)', () => {
@@ -41,21 +41,21 @@ describe('same-origin', () => {
 
 describe('whitelist e origini della suite', () => {
   it('ammette le origini in whitelist anche da host diverso', () => {
-    expect(corsAllowed('127.0.0.1:3001', 'http://localhost:5173', WHITELIST, true)).toBe(true)
+    expect(corsAllowed('127.0.0.1:3001', 'http://localhost:5170', WHITELIST, true)).toBe(true)
   })
 
   it('in locale rifiuta la LAN privata non in whitelist', () => {
-    expect(isAllowedOrigin('http://192.168.1.50:5173', WHITELIST, true)).toBe(false)
+    expect(isAllowedOrigin('http://192.168.1.50:5170', WHITELIST, true)).toBe(false)
   })
 
   it('esposto in rete NON ammette più una LAN qualsiasi: solo le app della suite sullo stesso server', () => {
     // stesso host del server, porta del registro della suite → un'altra app della suite
-    expect(isAllowedOrigin('http://192.168.1.50:8080', WHITELIST, false, '192.168.1.50:5173')).toBe(true)
-    expect(isAllowedOrigin('http://192.168.1.50:5190', WHITELIST, false, '192.168.1.50:5173')).toBe(true)
+    expect(isAllowedOrigin('http://192.168.1.50:8080', WHITELIST, false, '192.168.1.50:5170')).toBe(true)
+    expect(isAllowedOrigin('http://192.168.1.50:5190', WHITELIST, false, '192.168.1.50:5170')).toBe(true)
     // altro PC della LAN, anche con una porta "giusta": pagina ostile, fuori
-    expect(isAllowedOrigin('http://192.168.1.77:8080', WHITELIST, false, '192.168.1.50:5173')).toBe(false)
+    expect(isAllowedOrigin('http://192.168.1.77:8080', WHITELIST, false, '192.168.1.50:5170')).toBe(false)
     // stesso host ma porta non della suite: fuori
-    expect(isAllowedOrigin('http://192.168.1.50:9999', WHITELIST, false, '192.168.1.50:5173')).toBe(false)
+    expect(isAllowedOrigin('http://192.168.1.50:9999', WHITELIST, false, '192.168.1.50:5170')).toBe(false)
     // senza Host non si sa quale sia "lo stesso server"
     expect(isAllowedOrigin('http://192.168.1.50:8080', WHITELIST, false)).toBe(false)
   })
@@ -73,8 +73,8 @@ describe('whitelist e origini della suite', () => {
   })
 
   it('esposto in rete rifiuta comunque le origini pubbliche', () => {
-    expect(isAllowedOrigin('http://evil.example.com', WHITELIST, false, '192.168.1.50:5173')).toBe(false)
-    expect(isAllowedOrigin('http://172.32.0.1', WHITELIST, false, '192.168.1.50:5173')).toBe(false)
+    expect(isAllowedOrigin('http://evil.example.com', WHITELIST, false, '192.168.1.50:5170')).toBe(false)
+    expect(isAllowedOrigin('http://172.32.0.1', WHITELIST, false, '192.168.1.50:5170')).toBe(false)
   })
 })
 

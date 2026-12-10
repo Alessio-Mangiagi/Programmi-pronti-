@@ -22,7 +22,8 @@
 
 // Porte delle app della suite (registro APPS in portale/server.js): un'origine
 // sullo stesso host del server con una di queste porte è un'altra app della suite.
-const PORTE_SUITE = new Set([8080, 8090, 5050, 5173, 5001, 5179, 5180, 5185, 5190, 5195, 8100, 5200, 3011, 3000, 8770])
+// Analista Dati stessa è sulla 5170 dal 10/12/2026 (prima 5173): la 5173 non è più della suite.
+const PORTE_SUITE = new Set([8080, 8090, 5050, 5170, 5001, 5179, 5180, 5185, 5190, 5195, 8100, 5200, 3011, 3000, 8770])
 
 // Dominio della suite dietro Caddy (deploy/Caddyfile): le app vivono su
 // https://<cartella>.<dominio>. Vuoto = nessun dominio.

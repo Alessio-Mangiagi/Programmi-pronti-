@@ -1,6 +1,6 @@
 // "><(((º> sabusabu <º)))><"
 // Avvio in esercizio (lo chiama avvia.bat): frontend compilato in dist/ e servito dal
-// backend stesso (server.ts) sulla porta 5173, quella registrata nel portale. Niente
+// backend stesso (server.ts) sulla porta 5170, quella registrata nel portale. Niente
 // dev server Vite e niente `tsx watch`.
 //
 // Perché: fino al 03/11/2026 avvia.bat lanciava `npm run dev`, cioè il dev server di
@@ -11,7 +11,7 @@
 //
 //   1. dist/ manca o è più vecchia dei sorgenti → `npm run build`; se la build fallisce
 //      l'avvio SI FERMA con errore: mai ripiegare sul dev server in esercizio.
-//   2. `tsx server.ts` con PORT=5173 e BIND_HOST ereditato da HOST (lo imposta il portale:
+//   2. `tsx server.ts` con PORT=5170 e BIND_HOST ereditato da HOST (lo imposta il portale:
 //      0.0.0.0 in LAN, altrimenti solo locale).
 //   3. Apre il browser, salvo PORTALE_APRE_BROWSER=1 (il portale apre lui la scheda).
 //
@@ -22,7 +22,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
-const PORTA = process.env.PORT || '5173'
+const PORTA = process.env.PORT || '5170'
 const NPM = process.platform === 'win32' ? 'npm.cmd' : 'npm'
 const opzioni = { cwd: ROOT, stdio: 'inherit', shell: process.platform === 'win32' }
 
@@ -47,7 +47,7 @@ if (distVecchia) {
   }
 }
 
-// BIND_HOST segue HOST del portale; PORT è quella del registro del portale (5173).
+// BIND_HOST segue HOST del portale; PORT è quella del registro del portale (5170).
 const env = { ...process.env, NODE_ENV: 'production', PORT: PORTA }
 if (process.env.HOST && !env.BIND_HOST) env.BIND_HOST = process.env.HOST
 const server = spawn('npx tsx server.ts', { ...opzioni, env })

@@ -186,7 +186,7 @@ cp .env.example .env   # poi modifica .env
 npm run dev
 ```
 
-Apri http://localhost:5173
+Apri http://localhost:5170
 
 ## Configurazione `.env`
 

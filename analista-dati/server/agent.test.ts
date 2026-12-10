@@ -226,8 +226,8 @@ describe('gate di conferma sulle azioni', () => {
 describe('pulsante "Apri …" con l\'host del browser (cookie del portale per host)', () => {
   it('un link localhost prende l\'host della richiesta; senza host o con dominio resta com\'è', () => {
     const o = { label: 'Apri InCampo', url: 'http://localhost:5190' }
-    expect(agent.openUrlPerHost(o, '127.0.0.1:5173')?.url).toBe('http://127.0.0.1:5190')
-    expect(agent.openUrlPerHost(o, '192.168.1.5:5173')?.url).toBe('http://192.168.1.5:5190')
+    expect(agent.openUrlPerHost(o, '127.0.0.1:5170')?.url).toBe('http://127.0.0.1:5190')
+    expect(agent.openUrlPerHost(o, '192.168.1.5:5170')?.url).toBe('http://192.168.1.5:5190')
     expect(agent.openUrlPerHost(o, '')?.url).toBe('http://localhost:5190')
     expect(agent.openUrlPerHost({ label: 'x', url: 'https://incampo.cosedil.it' }, '127.0.0.1')?.url).toBe('https://incampo.cosedil.it')
     expect(agent.openUrlPerHost(undefined, '127.0.0.1')).toBeUndefined()

@@ -23,7 +23,10 @@ export default defineConfig({
     // Solo questo PC. Chi vuole davvero il dev server in LAN lo chiede in modo
     // esplicito con VITE_HOST=0.0.0.0, sapendo cosa espone.
     host: process.env.VITE_HOST === '0.0.0.0' ? true : 'localhost',
-    port: 5173,
+    // 5170 come in esercizio (registro del portale), non la 5173 predefinita di Vite che usano gli altri progetti
+    // in sviluppo sullo stesso PC. strictPort: se è occupata si ferma, invece di salire a 5171 di nascosto.
+    port: 5170,
+    strictPort: true,
     // File che il dev server non deve mai servire, anche a chi è loggato: dati
     // dell'app, segreti, log e documenti stanno nella stessa cartella dei sorgenti.
     // `deny` SOSTITUISCE i divieti predefiniti di Vite (.env, certificati, .git): ripetuti qui.

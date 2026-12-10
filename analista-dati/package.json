@@ -6,7 +6,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "dev": "concurrently --kill-others \"tsx watch server.ts\" \"vite --port 5173\"",
+    "dev": "concurrently --kill-others \"tsx watch server.ts\" \"vite --port 5170\"",
     "build": "vite build",
     "start": "tsx server.ts",
     "preview": "vite preview",

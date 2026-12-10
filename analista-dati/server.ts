@@ -55,7 +55,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const PORT = Number(process.env.PORT) || 3001
 const BIND_HOST = process.env.BIND_HOST || '127.0.0.1' // default: solo locale
 const IS_LOCAL_ONLY = BIND_HOST === '127.0.0.1' || BIND_HOST === 'localhost'
-const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || 'http://localhost:5173,http://127.0.0.1:5173')
+const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || 'http://localhost:5170,http://127.0.0.1:5170')
   .split(',').map(s => s.trim()).filter(Boolean)
 
 const app = express()

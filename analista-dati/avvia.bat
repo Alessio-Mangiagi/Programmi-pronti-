@@ -47,12 +47,12 @@ where ollama >nul 2>&1 && (
   )
 )
 
-:: Istanze precedenti rimaste appese su frontend (5173) o backend (3001)?
+:: Istanze precedenti rimaste appese su frontend (5170) o backend (3001)?
 :: Chiusura forzata, poi avvio pulito. Ollama (11434) non si tocca: e' condiviso.
-call "%~dp0..\shared\avvia\libera-porta.bat" 5173 3001
+call "%~dp0..\shared\avvia\libera-porta.bat" 5170 3001
 
 REM "><(((º> sabusabu <º)))><"
-:: Esercizio: frontend compilato (dist/) servito dal backend sulla 5173, niente dev
+:: Esercizio: frontend compilato (dist/) servito dal backend sulla 5170, niente dev
 :: server Vite (serviva i file dell'app, DB e log compresi, a chiunque in LAN).
 :: tools/avvio-prod.mjs ricompila dist/ se manca o e' vecchia, si FERMA se la build
 :: fallisce, eredita HOST dal portale e apre il browser quando la porta risponde.
