@@ -37,7 +37,9 @@ cambia quando si vuole da **Cambia password**, in alto a destra.
 ![Scelta della password al primo accesso](img/36-password-provvisoria.png)
 
 Dopo **10 password sbagliate** bisogna aspettare 5 minuti; se si sbaglia ancora l'attesa
-raddoppia ogni volta (10, 20, 40 minuti…).
+raddoppia ogni volta (10, 20, 40 minuti…). Dal 10/12/2026 lo stesso vale dopo **30 errori sullo
+stesso nome utente da PC diversi**: chi prova password da fuori non può aggirare il blocco
+cambiando indirizzo.
 
 **Sessione**: se per 15 minuti non si tocca mouse o tastiera, Copilota si chiude da solo e
 chiede di rientrare. Un modulo lasciato a metà va salvato prima di allontanarsi.
@@ -436,7 +438,10 @@ accanto al nome (es. «Rossi Mario (CF RSSMRA8)»).
 
 - **Account**: crea il nome utente e la password del dipendente, o ne reimposta la
   password (comunicateli al dipendente). La password è **provvisoria**: al primo accesso il
-  dipendente ne sceglie una sua, e finché non lo fa la scheda lo indica. **Disattiva dipendente** quando il rapporto finisce:
+  dipendente ne sceglie una sua, e finché non lo fa la scheda lo indica. Dal 10/12/2026
+  l'account di un **altro amministratore**, l'email della sua scheda (dove arriva il suo codice di
+  accesso) e la sua cessazione li cambia solo un proprietario; un account dei dati di esempio
+  spento si riattiva solo con una password nuova. **Disattiva dipendente** quando il rapporto finisce:
   le ore restano nei report e l'account viene bloccato. **Riattiva** lo rimette attivo, ma
   l'account va riattivato a mano.
 - **Progetti assegnati**: gli stessi della pagina del progetto, visti dal dipendente. Si

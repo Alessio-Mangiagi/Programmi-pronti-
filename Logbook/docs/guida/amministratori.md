@@ -44,7 +44,8 @@ conferma): il dipendente le vede ma non le scrive.
    - dopo **15 minuti** senza toccare mouse o tastiera Copilota chiude la sessione; in ogni caso
      dopo 12 ore si rientra. Un modulo lasciato a metà va salvato prima di allontanarsi;
    - dopo **10 password sbagliate** si aspetta 5 minuti, poi 10, 20, 40…: non c'è un pulsante per
-     sbloccare, si aspetta;
+     sbloccare, si aspetta. Vale anche per **30 errori sullo stesso nome utente da PC diversi**
+     (qualcuno che prova password da fuori): anche il titolare dell'account aspetta;
    - sui PC condivisi usare sempre **Esci** (in alto a destra) a fine lavoro.
 
 > **Importante per la sicurezza.** Un amministratore **senza email nella sua scheda** entra senza
@@ -166,6 +167,10 @@ Senza quota Copilota non mostra il saldo: non inventa i numeri del contratto.
 
 ## Passo 8 — Altri amministratori (solo i proprietari)
 
+Da sapere: l'account di un amministratore (password, nome utente), l'**email della sua scheda** e la
+sua cessazione li cambia **solo un proprietario**. Gli altri amministratori modificano il resto della
+scheda (contratto, paghe, progetti…) e il proprio account.
+
 1. La persona deve avere una scheda dipendente **con la sua email** e un account (passo 5).
 2. **Impostazioni** → **Dati del programma** → **Amministratori**: rendere amministratore l'account.
 3. Chi cambia ruolo viene scollegato e rientra con i poteri nuovi. La password che aveva da
@@ -274,7 +279,8 @@ con il telefono (un dipendente e un caposquadra). Segnare per ogni punto **OK** 
 **Preparazione** (un proprietario): se Copilota è vuoto, **Impostazioni → Dati del programma → Carica
 dati di esempio** (5 dipendenti, 3 progetti, ore dal mese scorso a ieri). Online gli account di
 esempio nascono **spenti**: per usarne uno, nella sua scheda scrivere una **Nuova password**, spuntare
-**Account attivo** e **Aggiorna account**. In alternativa creare 2-3 dipendenti di prova con i passi
+**Account attivo** e **Aggiorna account** (senza password nuova Copilota rifiuta: quella di esempio è
+pubblica). In alternativa creare 2-3 dipendenti di prova con i passi
 4-6.
 
 | # | Prova | Risultato atteso |

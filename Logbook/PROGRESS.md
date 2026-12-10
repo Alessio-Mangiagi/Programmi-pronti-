@@ -1457,3 +1457,24 @@ Controllo a 390px di tutte le pagine (HR, dipendente, accesso): nessuna esce dal
   nelle assenze senza file).
 - Importa: sugli schermi senza mouse il riquadro dice «Tocca per scegliere il file .xlsx» invece di
   «Trascina qui». `soloTocco` spostato in `src/tocco.ts` (usato anche dal calendario).
+
+### Verifica prima del collaudo della versione online (10/12/2026)
+
+Richiesta: «domani dobbiamo testare il programma: dimmi se tutto gira bene, avvia i test, fai un check
+sulle falle di sicurezza e verifica la guida per gli amministratori».
+- Stato: sito online in ordine (pubblicazione del 04/12), variabili di Vercel a posto, typecheck pulito,
+  test tutti verdi, build ok. `npm audit`: 2 alte e 5 moderate in exceljs (unzipper, glob), non
+  raggiungibili da Copilota (nessun file estratto su disco).
+- Vercel: le anteprime degli altri rami (Dependabot, `feat/skytower-link-condivisi`) facevano la build
+  sul database vero. Ora `ignoreCommand` in `vercel.json` e un controllo in `scripts/vercel-build.mjs`.
+- Revisione di sicurezza indipendente, falle confermate e chiuse: freno per account sul login (30
+  errori da qualunque indirizzo), registro attività senza una riga per ogni richiesta già bloccata,
+  `/reimposta` con il limite per indirizzo e senza righe per nomi inventati, limitatore nel database
+  senza tentativi in più nelle raffiche, account di esempio non riattivabili con la password pubblica,
+  account/email/cessazione di un altro amministratore solo dal proprietario. Test in
+  `server/__tests__/sicurezza-1012.test.ts`.
+- Lasciate, da decidere: quota di spazio per utente sui file, «caricato da me» per chi non è più
+  amministratore, nomi utente di HR visibili ai dipendenti, `\t`/`\r` iniziali nel CSV del consulente.
+- Interfaccia: online «Cancella tutti i dati» non promette più una copia che lì non si fa.
+- Guida: nuova `docs/guida/amministratori.md` (passo passo, lavoro di ogni giorno, fine mese, giro di
+  collaudo in 18 prove); `docs/guida/README.md` con le note sulla versione online.
