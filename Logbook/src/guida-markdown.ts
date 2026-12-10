@@ -1,8 +1,8 @@
 // "><(((º> sabusabu <º)))><"
 /**
  * Lettore del markdown delle guide (10/12/2026), per mostrare dentro Copilota la guida per gli
- * amministratori (docs/guida/amministratori.md) nella sezione apposita di Impostazioni
- * (componenti/GuidaAmministratori.tsx), senza una seconda copia del testo da tenere allineata.
+ * amministratori (docs/guida/amministratori.md) nella sua pagina, /guida-amministratori
+ * (pagine/GuidaAmministratori.tsx), senza una seconda copia del testo da tenere allineata.
  *
  * Capisce solo le forme che le guide usano: titoli (#, ##, ###), paragrafi, elenchi numerati e
  * puntati anche annidati (il contenuto di una voce è rientrato sotto il suo segno), immagini su

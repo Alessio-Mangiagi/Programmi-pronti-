@@ -1,7 +1,7 @@
 // "><(((º> sabusabu <º)))><"
 /**
- * Immagini della guida per gli amministratori che l'app impacchetta (10/12/2026), per la sezione
- * apposita di Impostazioni (componenti/GuidaAmministratori.tsx).
+ * Immagini della guida per gli amministratori che l'app impacchetta (10/12/2026), per la sua
+ * pagina /guida-amministratori (pagine/GuidaAmministratori.tsx).
  *
  * Le immagini restano una sola copia in docs/guida/img (le usa anche la guida del repository):
  * Vite le copia in dist/assets con l'impronta nel nome e qui dà il loro indirizzo. Si prendono

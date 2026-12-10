@@ -1,24 +1,27 @@
 // "><(((º> sabusabu <º)))><"
 /**
- * Sezione "Guida per gli amministratori" della pagina Impostazioni (10/12/2026, richiesta
- * dell'utente: "metti la guida amministratori come pagina con le immagini in una sezione apposita
- * nelle impostazioni").
+ * Pagina "Guida per gli amministratori" (/guida-amministratori, solo amministratori: in App.tsx
+ * è dentro <SoloAdmin>, voce "Guida amministratori" del menu in componenti/Layout.tsx).
+ *
+ * Storia: il 10/12/2026 la guida era nata come sezione richiudibile in cima a Impostazioni; la
+ * sera stessa l'utente ha chiesto "le info mettile in una pagina visibile dagli admin e non
+ * direttamente nelle impostazioni", quindi ora è una pagina a sé e Impostazioni non la mostra più.
  *
  * Il testo è docs/guida/amministratori.md, letto da Vite al momento della build (?raw) e
  * trasformato in blocchi da src/guida-markdown.ts: la guida del repository e quella dell'app sono
  * lo stesso file, e ogni sua modifica arriva qui alla pubblicazione successiva. Le immagini sono
  * quelle di docs/guida/img elencate in src/guida-immagini.ts.
  *
- * La sezione è chiusa di serie (Impostazioni resta corta) e si apre con "Apri la guida", oppure da
- * sola arrivando con /impostazioni#guida. Indice dei capitoli in cima; i rimandi alla guida
- * completa del repository (README.md…) qui sono solo testo, perché quel file nell'app non c'è.
+ * Disposizione: indice dei capitoli a sinistra (dai 1024px resta fermo mentre si scorre, come il
+ * menu), testo a destra con un tetto di larghezza per la lettura; sotto i 1024px l'indice sta sopra
+ * il testo. I rimandi alla guida completa del repository (README.md…) qui sono solo testo, perché
+ * quel file nell'app non c'è.
  */
-import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { useLocation } from 'react-router-dom';
+import { Fragment, useEffect, useMemo, type ReactNode } from 'react';
 import testoGuida from '../../docs/guida/amministratori.md?raw';
+import { IntestazionePagina } from '../componenti/ui';
 import { IMMAGINI_GUIDA } from '../guida-immagini';
 import { leggiMarkdown, type Blocco, type Pezzo } from '../guida-markdown';
-import { Pulsante } from './ui';
 
 /** Gli id dei titoli hanno un prefisso: non devono scontrarsi con altri id della pagina. */
 const idInPagina = (id: string) => `guida-${id}`;
@@ -55,7 +58,7 @@ function Blocchi({ blocchi }: { blocchi: Blocco[] }): ReactNode {
   return blocchi.map((b, i) => {
     switch (b.tipo) {
       case 'titolo':
-        // Il titolo del documento (#) lo dà già l'intestazione della sezione.
+        // Il titolo del documento (#) lo dà già l'intestazione della pagina.
         if (b.livello === 1) return null;
         return b.livello === 2 ? (
           <h3 key={i} id={idInPagina(b.id)} className="scroll-mt-20 pt-2 font-display text-lg font-medium text-marchio">
@@ -129,54 +132,50 @@ function Blocchi({ blocchi }: { blocchi: Blocco[] }): ReactNode {
 }
 
 export function GuidaAmministratori() {
-  const posizione = useLocation();
-  const [aperta, setAperta] = useState(posizione.hash === '#guida');
   const blocchi = useMemo(() => leggiMarkdown(testoGuida), []);
   const capitoli = blocchi.filter((b): b is Extract<Blocco, { tipo: 'titolo' }> => b.tipo === 'titolo' && b.livello === 2);
 
-  // Arrivando con /impostazioni#guida (es. da un collegamento) la sezione si apre e si mostra.
+  // Il router non riporta in cima cambiando pagina: arrivando da Aiuto (già scorsa in basso) la
+  // guida si aprirebbe a metà. Qui si parte sempre dall'inizio.
   useEffect(() => {
-    if (posizione.hash !== '#guida') return;
-    setAperta(true);
-    document.getElementById('guida')?.scrollIntoView({ block: 'start' });
-  }, [posizione.hash]);
+    window.scrollTo(0, 0);
+  }, []);
 
   return (
-    <section id="guida" className="scheda min-w-0 basis-full scroll-mt-20 p-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h2 className="font-display text-lg font-medium text-marchio">Guida per gli amministratori</h2>
-          <p className="text-sm text-gray-600">
-            Passo passo: primo accesso, preparazione di Copilota, lavoro di ogni giorno, fine mese, regole di sicurezza e giro di prova per il collaudo.
-          </p>
-        </div>
-        <Pulsante variante={aperta ? 'secondario' : 'primario'} onClick={() => setAperta((a) => !a)} aria-expanded={aperta} aria-controls="guida-testo">
-          {aperta ? 'Chiudi la guida' : 'Apri la guida'}
-        </Pulsante>
+    <>
+      <IntestazionePagina
+        titolo="Guida per gli amministratori"
+        sopratitolo="Amministrazione"
+        sottotitolo="Passo passo: primo accesso, preparazione di Copilota, lavoro di ogni giorno, fine mese, regole di sicurezza e giro di prova per il collaudo. Visibile solo agli amministratori."
+      />
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
+        {/* Indice: dai 1024px colonna ferma a sinistra (sotto l'intestazione alta 3,5rem), con
+            scorrimento suo se la finestra è bassa; più stretto, sta sopra il testo. */}
+        <nav
+          aria-label="Capitoli della guida"
+          className="scheda p-4 text-sm lg:sticky lg:top-20 lg:max-h-[calc(100dvh-6rem)] lg:w-72 lg:shrink-0 lg:overflow-y-auto"
+        >
+          <p className="mb-2 font-semibold text-testo-forte">Capitoli</p>
+          <ol className="list-decimal space-y-1 pl-5 sm:columns-2 sm:gap-6 lg:columns-1">
+            {capitoli.map((c) => (
+              <li key={c.id}>
+                <a href={`#${idInPagina(c.id)}`} onClick={(e) => { e.preventDefault(); vaiA(c.id); }} className="text-marchio hover:underline">
+                  <Pezzi pezzi={c.pezzi} />
+                </a>
+              </li>
+            ))}
+          </ol>
+        </nav>
+        {/* Tetto di larghezza per la lettura; le immagini restano nella colonna del testo. */}
+        <article id="guida-testo" className="scheda min-w-0 max-w-4xl flex-1 space-y-3 p-4 text-sm leading-relaxed text-gray-800 md:p-6">
+          <Blocchi blocchi={blocchi} />
+          <div className="flex justify-end border-t border-gray-100 pt-3">
+            <button type="button" onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })} className="text-marchio hover:underline">
+              Torna all'inizio
+            </button>
+          </div>
+        </article>
       </div>
-      {aperta && (
-        <div id="guida-testo" className="mt-4 space-y-4 border-t border-gray-100 pt-4">
-          <nav aria-label="Capitoli della guida" className="rounded bg-gray-50 p-3 text-sm">
-            <p className="mb-1 font-semibold text-testo-forte">Capitoli</p>
-            <ol className="columns-1 list-decimal gap-6 pl-5 sm:columns-2">
-              {capitoli.map((c) => (
-                <li key={c.id}>
-                  <a href={`#${idInPagina(c.id)}`} onClick={(e) => { e.preventDefault(); vaiA(c.id); }} className="text-marchio hover:underline">
-                    <Pezzi pezzi={c.pezzi} />
-                  </a>
-                </li>
-              ))}
-            </ol>
-          </nav>
-          {/* Tetto di larghezza per la lettura; le immagini restano nella colonna del testo. */}
-          <div className="max-w-4xl space-y-3 text-sm leading-relaxed text-gray-800">
-            <Blocchi blocchi={blocchi} />
-          </div>
-          <div className="flex justify-end">
-            <Pulsante onClick={() => { setAperta(false); document.getElementById('guida')?.scrollIntoView({ block: 'start' }); }}>Chiudi la guida</Pulsante>
-          </div>
-        </div>
-      )}
-    </section>
+    </>
   );
 }

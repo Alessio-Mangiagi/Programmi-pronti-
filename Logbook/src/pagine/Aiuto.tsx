@@ -48,8 +48,8 @@ const SEZIONI: Sezione[] = [
     titolo: 'Ore e calendario (HR)',
     per: 'hr',
     voci: [
-      // 10/12/2026: la guida passo passo è in Impostazioni (componenti/GuidaAmministratori.tsx); #guida la apre già aperta.
-      { problema: 'Da dove comincio? La guida passo passo per gli amministratori', risposta: <>È in <Link to="/impostazioni#guida" className="text-marchio underline">Impostazioni → Guida per gli amministratori</Link>: primo accesso, preparazione di Copilota (posta, festività, progetti, dipendenti), lavoro di ogni giorno, fine mese, regole di sicurezza e il giro di prova per il collaudo, con le immagini.</> },
+      // 10/12/2026: la guida passo passo è una pagina a sé, solo amministratori (pagine/GuidaAmministratori.tsx).
+      { problema: 'Da dove comincio? La guida passo passo per gli amministratori', risposta: <>È nel menu, alla voce <Link to="/guida-amministratori" className="text-marchio underline">Guida amministratori</Link>: primo accesso, preparazione di Copilota (posta, festività, progetti, dipendenti), lavoro di ogni giorno, fine mese, regole di sicurezza e il giro di prova per il collaudo, con le immagini.</> },
       { problema: '«…niente ore nel fine settimana» / «…è festivo»', risposta: <>Sabato, domenica e festività (nazionali, del paese, chiusure aziendali) non ricevono ore. Se una festività è sbagliata si corregge da Assenze → Festività.</> },
       { problema: '«…risulta in ferie (o malattia) approvata»', risposta: <>Nei giorni di ferie o malattia approvate non si registrano ore. Prima correggi o cancella l'assenza, poi inserisci le ore. Il permesso invece convive con le ore.</> },
       { problema: '«…non è assegnato al progetto…»', risposta: <>Le ore si registrano solo sui progetti a cui il dipendente è assegnato: aggiungilo dalla pagina del progetto (o in blocco con l'Import massivo → Assegnazioni).</> },
