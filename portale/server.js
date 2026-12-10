@@ -140,7 +140,9 @@ const APPS = [
     fai: 'Fare una domanda sui dati aziendali',
     guida: 'Scrivi la domanda come la faresti a un collega, per esempio «fatturato per cantiere nel 2025». Ricevi tabelle e grafici, senza conoscere SQL.',
     desc: 'Agente AI che interroga i database aziendali in linguaggio naturale e produce report e grafici.',
-    porta: 5173,
+    // 5170 dal 10/12/2026 (prima 5173): la 5173 è la porta predefinita di Vite e la usano i progetti in sviluppo
+    // sullo stesso PC; un altro server su [::1]:5173 si prendeva «localhost:5173» al posto di Analista Dati.
+    porta: 5170,
     dir: 'analista-dati',
     launch: 'avvia.vbs',
     tipo: 'Node.js + AI',
@@ -2940,7 +2942,7 @@ async function handle(req, res) {
 
   // ---- Verifica sessione condivisa (SSO tra le app della suite) ----
   // I cookie su localhost sono condivisi tra le porte: il browser manda il
-  // cookie "sid" anche a localhost:5050, :5173, ecc. Un'app della suite può
+  // cookie "sid" anche a localhost:5050, :5170, ecc. Un'app della suite può
   // inoltrare qui quel cookie (dal proprio backend o via fetch con credenziali)
   // per sapere se l'utente è già loggato nel portale, e da chi.
   if (p === '/api/verify') {

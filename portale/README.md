@@ -68,7 +68,7 @@ npm test
 ## Le applicazioni della suite
 
 - **DDT e Magazzino** — Lettore DDT (da PDF a Excel) e Magazzino Operativo in un programma solo — porta `5050`, il Magazzino sotto `/magazzino/` (dal 09/11/2026: tessera unica `ddt` con `comprende: ['magazzino']`; il Magazzino ha `dentro: 'ddt'` e niente tessera propria, ma resta nel registro per abilitazioni, "da fare" e commesse; chi è abilitato a uno dei due vede la tessera)
-- **Analista Dati** — interrogazione dati con AI — porta `5173`
+- **Analista Dati** — interrogazione dati con AI — porta `5170`
 - **Confronto Documenti** — raffronto documenti con OCR — porta `5001`
 - **OCR Documenti** — OCR ed estrazione — porta `5179`
 - **Scadenzario** — scadenze e adempimenti — porta `5180`

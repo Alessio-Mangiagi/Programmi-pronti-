@@ -76,7 +76,7 @@ test('appUrl: usa host del portale, non localhost', () => {
 test('isSuiteOrigin: loopback e stesso host del portale, su porte della suite', () => {
   const req = reqCon('192.168.1.5:8080');
   assert.ok(isSuiteOrigin('http://localhost:5050', req));
-  assert.ok(isSuiteOrigin('http://127.0.0.1:5173', req));
+  assert.ok(isSuiteOrigin('http://127.0.0.1:5170', req));
   assert.ok(isSuiteOrigin('http://192.168.1.5:5050', req));    // stesso host del portale
   assert.ok(isSuiteOrigin('http://192.168.1.5:5180', req));
 });
