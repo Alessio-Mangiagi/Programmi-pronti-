@@ -69,6 +69,10 @@ const LOCAL_TIMEOUT_MS = Number(process.env.LOCAL_LLM_TIMEOUT_MS) || 120_000
 // agentico un singolo 529 farebbe fallire l'intera richiesta a metà.
 const CLAUDE_MAX_RETRIES = Number(process.env.CLAUDE_MAX_RETRIES) || 3
 const CLAUDE_TIMEOUT_MS = Number(process.env.CLAUDE_TIMEOUT_MS) || 120_000
+// SDK Anthropic 1.x (dal 10/12/2026, prima 0.32): ogni richiesta usa la versione API 2026-10-21 e la chiave
+// parte come «Authorization: Bearer», non più «X-Api-Key». Con questa versione `temperature`, `top_p` e `top_k`
+// verso Claude danno un 400: il `temperature: 0` più sotto vale SOLO per Ollama e per l'endpoint locale.
+// Il client riceve una sola credenziale (apiKey): con l'SDK 1.x passarne due insieme è un errore.
 const claudeOpts = { maxRetries: CLAUDE_MAX_RETRIES, timeout: CLAUDE_TIMEOUT_MS }
 
 const claudeKey = loadClaudeKey()
@@ -227,6 +231,8 @@ async function completeClaude(opts: CompleteOpts): Promise<string> {
   // conforme allo schema (basta con l'estrazione del JSON dal testo, fragile
   // con prosa attorno o graffe annidate). Il chiamante riceve la stringa JSON
   // e i suoi parser esistenti continuano a funzionare invariati.
+  // Attenzione: il tool_choice forzato vale con claude-sonnet-5 (il predefinito). Claude Sonnet 5.5 e
+  // Opus 5.5 lo rifiutano con un 400: se si cambia CLAUDE_MODEL verso quei modelli, questo punto va rivisto.
   const msg = await anthropic!.messages.create({
     model: CLAUDE_MODEL,
     max_tokens: claudeMaxTokens(opts.role),
@@ -663,8 +669,8 @@ async function ollamaAgent(opts: AgentOpts, hooks: AgentHooks): Promise<AgentRes
 
 // ── Estrazione testo da documenti (vision) ───────────────────────────────────
 // Solo Claude: legge PDF nativi/scansionati e immagini restituendo il testo in
-// Markdown (tabelle incluse). Le immagini passano dall'API stabile; i PDF dal
-// namespace `beta` (blocco document). Nessun modello locale è coinvolto: se
+// Markdown (tabelle incluse). PDF (blocco document) e immagini passano entrambi
+// dall'API stabile. Nessun modello locale è coinvolto: se
 // Claude non è configurato, il chiamante gestisce txt/csv/md senza LLM.
 export const VISION_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'] as const
 // "><(((º> sabusabu <º)))><"
@@ -695,23 +701,22 @@ export async function extractDocumentText(
   }
   return llmGate.run(async () => {
     log('doc_ocr', opts.ctx || {}, { model: CLAUDE_MODEL, media: opts.media })
-    const source = { type: 'base64' as const, media_type: opts.media, data: opts.base64 }
-    const block = opts.media === 'application/pdf'
-      ? { type: 'document' as const, source }
-      : { type: 'image' as const, source }
-    const content: any[] = [
-      block,
+    // Il documento va SEMPRE in un messaggio `user`: dalla versione API 2026-10-21 (SDK 1.x) un blocco
+    // `document` dentro un messaggio `assistant` è rifiutato con un 400.
+    const content: Anthropic.ContentBlockParam[] = [
+      opts.media === 'application/pdf'
+        ? { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: opts.base64 } }
+        : { type: 'image', source: { type: 'base64', media_type: opts.media, data: opts.base64 } },
       { type: 'text', text: 'Trascrivi integralmente questo documento in Markdown, seguendo le regole.' },
     ]
-    // PDF: il blocco `document` è nel namespace beta dell'SDK 0.32 → header pdfs.
-    const api: any = opts.media === 'application/pdf' ? (anthropic as any).beta.messages : anthropic!.messages
-    const req: any = {
+    // PDF e immagini passano entrambi dall'API stabile: con l'SDK 0.32 il blocco `document` esisteva solo
+    // nel namespace beta (con l'header pdfs-2024-09-25), dall'SDK 1.x è un blocco normale dei messaggi.
+    // Stesso modello, stesse istruzioni, stesso tetto di token: cambia solo la strada nell'SDK.
+    const msg = await anthropic!.messages.create({
       model: CLAUDE_MODEL,
       max_tokens: CLAUDE_MAX_TOKENS_REASON,
       messages: [{ role: 'user', content }],
-    }
-    if (opts.media === 'application/pdf') req.betas = ['pdfs-2024-09-25']
-    const msg = await api.create(req)
+    })
     await recordClaudeUsage({ system: '', prompt: '', ctx: opts.ctx }, msg.usage as any)
     const text = (msg.content as any[]).filter(b => b.type === 'text').map(b => b.text).join('\n')
     return text.trim()

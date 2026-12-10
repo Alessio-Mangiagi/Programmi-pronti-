@@ -6,6 +6,10 @@ import {
  * Grafico dei risultati (2 colonne: etichetta + valore). Componente SEPARATO e
  * caricato lazy da ResultView: `recharts` pesa centinaia di KB e serve solo
  * quando c'è un risultato graficabile — fuori dal bundle iniziale.
+ *
+ * recharts 3 (dal 10/12/2026, prima 2.15): stesse props e stesso aspetto. Unica novità: il livello
+ * di accessibilità è attivo di base, quindi dopo Tab le frecce spostano il tooltip da un valore
+ * all'altro (utile a chi usa la tastiera; col mouse non compare nessun bordo di selezione).
  */
 export default function ResultChart({ data, temporal }: {
   data: Array<{ name: string; val: number }>
