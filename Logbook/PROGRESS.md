@@ -1478,3 +1478,17 @@ sulle falle di sicurezza e verifica la guida per gli amministratori».
 - Interfaccia: online «Cancella tutti i dati» non promette più una copia che lì non si fa.
 - Guida: nuova `docs/guida/amministratori.md` (passo passo, lavoro di ogni giorno, fine mese, giro di
   collaudo in 18 prove); `docs/guida/README.md` con le note sulla versione online.
+
+### Guida per gli amministratori dentro Copilota (10/12/2026)
+
+Richiesta: «metti la guida amministratori come pagina con le immagini in una sezione apposita nelle impostazioni».
+- `src/componenti/GuidaAmministratori.tsx`: sezione in cima a Impostazioni, chiusa di serie, **Apri la guida** /
+  **Chiudi la guida**, indice dei capitoli, immagini cliccabili; `/impostazioni#guida` la apre già aperta (collegamento
+  da Aiuto, «Da dove comincio?»).
+- Un solo testo: `docs/guida/amministratori.md` letto con `?raw` e trasformato da `src/guida-markdown.ts` (titoli,
+  paragrafi, elenchi annidati, immagini, citazioni, tabelle, grassetto, codice, collegamenti). Immagini da
+  `docs/guida/img` impacchettate da `src/guida-immagini.ts` (solo le 10 citate, 1,5 MB).
+- Prove: `src/guida-markdown.test.ts` (forme del markdown, lettura della guida vera senza segni rimasti, ogni immagine
+  citata impacchettata); prova dal vivo su un Copilota di prova (database temporaneo, porta 5293): 10 immagini su 10
+  caricate, 15 capitoli, nessun errore in console. Foto `docs/guida/img/67-guida-impostazioni.png`.
+- Aiuto: voce per HR con il collegamento alla guida; «Troppi tentativi» dice anche dei 30 errori da PC diversi.

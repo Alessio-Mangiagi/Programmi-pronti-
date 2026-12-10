@@ -11,7 +11,8 @@ Si apre dal browser all'indirizzo che vi ha dato l'ufficio: la versione online �
 nella suite c'è anche la card **Copilota** del Portale.
 
 **Amministratori**: per partire c'è la [guida passo passo per gli amministratori](amministratori.md),
-dal primo accesso alla chiusura del mese, con il giro di prova per il collaudo. Funziona anche **senza la suite**: su
+dal primo accesso alla chiusura del mese, con il giro di prova per il collaudo. La stessa guida si
+legge dentro Copilota, in **Impostazioni → Guida per gli amministratori**. Funziona anche **senza la suite**: su
 un PC con Node.js si installa con un doppio clic su `InstallaLogbook.exe`, nella cartella di
 Copilota, e si apre dall'icona **Copilota** sul desktop: un doppio clic e compare in una
 finestra sua, come un programma qualsiasi, senza indirizzi da scrivere (se era spento lo
@@ -630,7 +631,16 @@ scegliendo il tipo. Un giorno festivo non conta come giorno lavorativo.
 
 ### Impostazioni (solo amministratori)
 
-Qui si registra il **collegamento a SkyTower**, l'archivio documentale della suite:
+**Guida per gli amministratori** (dal 10/12/2026). In cima alla pagina c'è la guida passo passo,
+con le immagini: primo accesso, preparazione di Copilota, lavoro di ogni giorno, fine mese, regole di
+sicurezza e giro di prova per il collaudo. **Apri la guida** la mostra con l'indice dei capitoli (un
+clic su un capitolo porta lì; un clic su un'immagine la apre a grandezza piena); **Chiudi la guida** la
+richiude. Ci si arriva anche da **Aiuto** («Da dove comincio?»). È la stessa guida del file
+[amministratori.md](amministratori.md).
+
+![Guida per gli amministratori in Impostazioni](img/67-guida-impostazioni.png)
+
+Qui si registra anche il **collegamento a SkyTower**, l'archivio documentale della suite:
 indirizzo dell'API (sul server di solito `http://127.0.0.1:8100`), token di servizio della
 suite (file `shared\suite\.token` sul server) ed eventualmente l'email dell'utente SkyTower
 che risulterà autore dei documenti. **Prova collegamento** controlla che SkyTower risponda.
