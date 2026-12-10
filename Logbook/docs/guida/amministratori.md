@@ -7,8 +7,8 @@ che ordine**, dal primo accesso alla chiusura del mese. Per i dettagli di ogni p
 [guida d'uso completa](README.md); per i problemi c'è la pagina **Aiuto** nel menu di Copilota.
 
 Copilota online: **https://copilota-cosedil.vercel.app** (si apre da qualsiasi browser aggiornato:
-Firefox, Chrome, Edge, Safari; anche dal telefono). Questa guida si legge anche dentro Copilota, in
-**Impostazioni → Guida per gli amministratori**.
+Firefox, Chrome, Edge, Safari; anche dal telefono). Questa guida si legge anche dentro Copilota, nel
+menu alla voce **Guida amministratori** (la vedono solo gli amministratori).
 
 ---
 
