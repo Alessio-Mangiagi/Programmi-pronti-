@@ -24,18 +24,28 @@ const fmtQ = (n: number) => n.toLocaleString('it-IT', { maximumFractionDigits: 3
  * Il Magazzino può essere spento o il cantiere senza commessa: lo si dice e basta.
  */
 export default function MagazzinoCantiere({ projectId }: { projectId: string }) {
-  const [dati, setDati] = useState<Giacenze | null>(null)
-  const [errore, setErrore] = useState<string | null>(null)
+  // Esito della lettura legato al cantiere da cui viene: cambiando cantiere quello vecchio non vale più
+  // e si torna a «Carico le giacenze…» senza azzerare lo stato dentro l'effect (regola set-state-in-effect).
+  const [esito, setEsito] = useState<{ projectId: string; dati: Giacenze | null; errore: string | null } | null>(null)
   const [tutti, setTutti] = useState(false)
 
   useEffect(() => {
-    setDati(null)
-    setErrore(null)
+    // Se il cantiere cambia prima della risposta, la risposta vecchia arriva tardi e va ignorata:
+    // altrimenti potrebbe sovrascrivere le giacenze del cantiere aperto adesso.
+    let attuale = true
     api.GET('/projects/{project_id}/magazzino', { params: { path: { project_id: projectId } } }).then(({ data, error, response }) => {
-      if (error || !data) setErrore(response?.status === 409 ? 'Il cantiere non è collegato a una commessa: scegline una dalla barra in alto.' : errorMessage(error, 'Magazzino non raggiungibile'))
-      else setDati(data as unknown as Giacenze)
+      if (!attuale) return
+      if (error || !data) setEsito({ projectId, dati: null, errore: response?.status === 409 ? 'Il cantiere non è collegato a una commessa: scegline una dalla barra in alto.' : errorMessage(error, 'Magazzino non raggiungibile') })
+      else setEsito({ projectId, dati: data as unknown as Giacenze, errore: null })
     })
+    return () => {
+      attuale = false
+    }
   }, [projectId])
+
+  const corrente = esito?.projectId === projectId ? esito : null
+  const dati = corrente?.dati ?? null
+  const errore = corrente?.errore ?? null
 
   return (
     <section className="card magazzino-card">
