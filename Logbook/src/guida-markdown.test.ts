@@ -1,7 +1,7 @@
 // "><(((º> sabusabu <º)))><"
 /**
  * Prove del lettore del markdown delle guide (src/guida-markdown.ts) e della guida per gli
- * amministratori mostrata in Impostazioni: forme del markdown usate dalle guide, e controllo che
+ * amministratori mostrata nella pagina /guida-amministratori: forme del markdown usate dalle guide, e controllo che
  * ogni immagine citata in docs/guida/amministratori.md sia fra quelle che l'app impacchetta
  * (src/guida-immagini.ts). Se si aggiunge un'immagine alla guida e la si dimentica lì, questa
  * prova lo dice prima della pubblicazione.

@@ -18,15 +18,14 @@
  * Dal 25/11/2026 il proprietario vede anche "Dati del programma" (componenti/DatiProgramma.tsx):
  * dati di esempio e cancellazione di tutti i dati con codice via email.
  *
- * Dal 10/12/2026 in cima c'è la sezione "Guida per gli amministratori"
- * (componenti/GuidaAmministratori.tsx): la guida passo passo con le immagini, chiusa di serie,
- * che si apre anche dall'indirizzo /impostazioni#guida.
+ * La guida passo passo per gli amministratori, per qualche ora del 10/12/2026 in cima a questa
+ * pagina, ora è una pagina a sé (pagine/GuidaAmministratori.tsx, /guida-amministratori), su
+ * richiesta dell'utente: "non direttamente nelle impostazioni".
  */
 import { useEffect, useState, type FormEvent } from 'react';
 import { api, ErroreApi } from '../api';
 import { AvvisiEmail } from '../componenti/AvvisiEmail';
 import { DatiProgramma } from '../componenti/DatiProgramma';
-import { GuidaAmministratori } from '../componenti/GuidaAmministratori';
 import { Avviso, Caricamento, Campo, classiInput, Etichetta, IntestazionePagina, Pulsante } from '../componenti/ui';
 import type { Impostazioni as DatiImpostazioni } from '../tipi';
 import { usaDati } from '../usaDati';
@@ -95,8 +94,6 @@ export function Impostazioni() {
     <>
       <IntestazionePagina titolo="Impostazioni" sopratitolo="Amministrazione" sottotitolo="Visibili solo agli amministratori" />
       <div className="flex flex-wrap gap-4">
-        {/* 10/12/2026: guida passo passo per gli amministratori, a tutta larghezza (basis-full). */}
-        <GuidaAmministratori />
         {/* Riquadro flex (base 32rem) con un tetto di leggibilità: un modulo da solo non va steso su 3000px. */}
         <form onSubmit={salva} className="scheda min-w-0 max-w-4xl flex-[1_1_32rem] space-y-3 p-4" noValidate>
           <div className="flex flex-wrap items-center justify-between gap-2">

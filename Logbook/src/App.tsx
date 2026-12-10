@@ -20,6 +20,7 @@ import { Esporta } from './pagine/Esporta';
 import { Importa } from './pagine/Importa';
 import { Riepiloghi } from './pagine/Riepiloghi';
 import { Aiuto } from './pagine/Aiuto';
+import { GuidaAmministratori } from './pagine/GuidaAmministratori';
 import { Impostazioni } from './pagine/Impostazioni';
 import { Login } from './pagine/Login';
 import { PasswordProvvisoria } from './pagine/PasswordProvvisoria';
@@ -63,6 +64,8 @@ function Rotte() {
         <Route path="aiuto" element={<Aiuto />} />
         <Route path="impostazioni" element={<SoloAdmin><Impostazioni /></SoloAdmin>} />
         <Route path="registro" element={<SoloAdmin><Registro /></SoloAdmin>} />
+        {/* 10/12/2026: guida passo passo per gli amministratori, pagina a sé (non più dentro Impostazioni). */}
+        <Route path="guida-amministratori" element={<SoloAdmin><GuidaAmministratori /></SoloAdmin>} />
         {/* Giorno 43: pagina del caposquadra (chi non lo è vede un avviso; il server rifiuta comunque). */}
         <Route path="squadra" element={<Squadra />} />
         {/* Giorno 45: note spese (il dipendente le sue, HR tutte). */}
