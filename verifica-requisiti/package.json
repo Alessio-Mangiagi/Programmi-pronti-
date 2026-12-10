@@ -19,7 +19,7 @@
     "express": "^5.3.0",
     "express-rate-limit": "^8.7.6",
     "express-session": "^1.19.0",
-    "helmet": "^8.3.1",
+    "helmet": "^9.0.0",
     "multer": "^2.5.0",
     "pdfjs-dist": "^6.5.438",
     "prom-client": "^15.1.3",

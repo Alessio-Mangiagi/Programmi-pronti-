@@ -6,7 +6,8 @@
  * ritrova le stesse cose negli stessi posti.
  */
 import express from 'express';
-import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
+// import con nome: quello predefinito è deprecato da express-rate-limit 8 (avviso WRN_ERL_DEPRECATED_DEFAULT_EXPORT)
+import { rateLimit, ipKeyGenerator } from 'express-rate-limit';
 import helmet from 'helmet';
 import cors from 'cors';
 import logger from '../utils/logger';
