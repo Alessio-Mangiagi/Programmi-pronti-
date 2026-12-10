@@ -3,7 +3,7 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
 // SPA e API sullo stesso origin: /api → API FastAPI (in prod lo fa CloudFront)
-// Porta 5195 riservata a SkyTower nella suite (la 5173 è di Analista Dati).
+// Porta 5195 riservata a SkyTower nella suite (la 5170 è di Analista Dati; la 5173 è la predefinita di Vite).
 // `vite preview` (avvio dalla suite, build in dist/) eredita lo stesso proxy.
 // CDE_API_URL punta a un'altra API (es. un'istanza di prova accanto a quella in uso).
 const api = {
