@@ -25,7 +25,8 @@ const SEZIONI: Sezione[] = [
     per: 'tutti',
     voci: [
       { problema: '«Nome utente o password non corretti»', risposta: <>Controlla maiuscole e tasto Bloc Maiusc. Nome utente e password sono quelli di Copilota (non del Portale né del PC). Se non la ricordi usa {b('Password dimenticata?')} nella pagina di accesso: arriva un codice all'email della tua scheda.</> },
-      { problema: '«Troppi tentativi, riprova fra…»', risposta: <>Dopo 10 password sbagliate l'accesso si blocca per 5 minuti, poi per tempi sempre più lunghi (fino a 24 ore). Aspetta il tempo indicato; se non ricordi la password usa «Password dimenticata?» invece di riprovare.</> },
+      // 30 errori per nome utente da qualunque indirizzo: TENTATIVI_PER_ACCOUNT in servizi/limitatore.ts (10/12/2026).
+      { problema: '«Troppi tentativi, riprova fra…»', risposta: <>Dopo 10 password sbagliate l'accesso si blocca per 5 minuti, poi per tempi sempre più lunghi (fino a 24 ore). Lo stesso succede dopo 30 errori sullo stesso nome utente da PC diversi: se non sei stato tu, avvisa HR. Aspetta il tempo indicato; se non ricordi la password usa «Password dimenticata?» invece di riprovare.</> },
       { problema: 'Gli amministratori devono scrivere un codice ricevuto via email', risposta: <>È il secondo controllo dell'accesso. Il codice vale {b('10 minuti')}, una volta sola, con al massimo 5 tentativi; guarda anche nello spam. Se non arriva, ricomincia l'accesso per averne uno nuovo. Dopo il codice quel PC resta riconosciuto: per 30 giorni lì non viene più chiesto (su un altro PC sì).</> },
       { problema: 'Al primo accesso Copilota chiede di cambiare la password', risposta: <>La password data da HR è provvisoria. Quella nuova deve avere almeno 8 caratteri (12 per gli amministratori), lettere e numeri, non essere comune ed essere diversa dalla provvisoria.</> },
       { problema: 'Mi ritrovo nella pagina di accesso mentre lavoravo', risposta: <>La sessione si chiude dopo {b('15 minuti')} senza usare Copilota e comunque dopo 12 ore. È una protezione: rientra. Quello che non era stato salvato va riscritto.</> },
@@ -47,6 +48,8 @@ const SEZIONI: Sezione[] = [
     titolo: 'Ore e calendario (HR)',
     per: 'hr',
     voci: [
+      // 10/12/2026: la guida passo passo è in Impostazioni (componenti/GuidaAmministratori.tsx); #guida la apre già aperta.
+      { problema: 'Da dove comincio? La guida passo passo per gli amministratori', risposta: <>È in <Link to="/impostazioni#guida" className="text-marchio underline">Impostazioni → Guida per gli amministratori</Link>: primo accesso, preparazione di Copilota (posta, festività, progetti, dipendenti), lavoro di ogni giorno, fine mese, regole di sicurezza e il giro di prova per il collaudo, con le immagini.</> },
       { problema: '«…niente ore nel fine settimana» / «…è festivo»', risposta: <>Sabato, domenica e festività (nazionali, del paese, chiusure aziendali) non ricevono ore. Se una festività è sbagliata si corregge da Assenze → Festività.</> },
       { problema: '«…risulta in ferie (o malattia) approvata»', risposta: <>Nei giorni di ferie o malattia approvate non si registrano ore. Prima correggi o cancella l'assenza, poi inserisci le ore. Il permesso invece convive con le ore.</> },
       { problema: '«…non è assegnato al progetto…»', risposta: <>Le ore si registrano solo sui progetti a cui il dipendente è assegnato: aggiungilo dalla pagina del progetto (o in blocco con l'Import massivo → Assegnazioni).</> },
