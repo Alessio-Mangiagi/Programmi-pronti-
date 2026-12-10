@@ -148,8 +148,15 @@ export function DatiProgramma() {
         <h3 className="font-ui text-sm font-semibold text-errore">Cancella tutti i dati</h3>
         <p className="text-sm text-gray-700">
           Cancella dipendenti, progetti, ore, assenze, attestati, documenti e file caricati, mansioni, festività locali e aziendali e tutti gli altri account.{' '}
-          <b>Restano</b> il tuo account con la sua password, il collegamento a SkyTower, le festività nazionali e il registro attività. Prima Copilota fa una copia di
-          sicurezza, che resta 30 giorni.
+          <b>Restano</b> il tuo account con la sua password, il collegamento a SkyTower, le festività nazionali e il registro attività.{' '}
+          {/* Su PostgreSQL (Vercel) la rotta POST /api/proprietario/cancellazione salta la copia (VACUUM INTO è di SQLite e non c'è
+              un disco): promettere la copia qui farebbe credere di poter tornare indietro. Lì resta solo il ripristino del
+              servizio del database, per poche ore nel piano gratuito di Neon (docs/vercel.md). */}
+          {stato.copieLocali === false ? (
+            <b>Su questa installazione prima non si fa nessuna copia: il servizio del database permette di tornare indietro solo di poche ore.</b>
+          ) : (
+            'Prima Copilota fa una copia di sicurezza, che resta 30 giorni.'
+          )}
         </p>
         {!pronto ? (
           <Avviso tipo="attenzione">

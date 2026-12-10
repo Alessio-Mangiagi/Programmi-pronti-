@@ -39,12 +39,16 @@ const MENU: VoceMenu[] = [
   { a: '/assenze', etichetta: 'Assenze', icona: 'assenze', etichettaDipendente: 'Le mie assenze' },
   // Giorno 45: spese anticipate dai dipendenti, con lo scontrino.
   { a: '/note-spese', etichetta: 'Note spese', icona: 'scontrino', etichettaDipendente: 'Le mie note spese' },
+  // 03/12/2026: riepiloghi personalizzabili (schermo, stampa, Excel da modificare e ricaricare).
+  { a: '/riepiloghi', etichetta: 'Riepiloghi', icona: 'riepiloghi', soloAdmin: true },
   { a: '/importa', etichetta: 'Importa', icona: 'importa', soloAdmin: true },
   { a: '/esporta', etichetta: 'Esporta', icona: 'esporta', soloAdmin: true },
   // Dal 24/11/2026: collegamento a SkyTower e altre impostazioni, solo amministratori.
   { a: '/impostazioni', etichetta: 'Impostazioni', icona: 'impostazioni', soloAdmin: true },
   // Giorno 34 (25/11/2026): chi ha fatto cosa e quando, solo amministratori.
   { a: '/registro', etichetta: 'Registro attività', icona: 'registro', soloAdmin: true },
+  // 04/12/2026: problemi comuni e messaggi d'errore spiegati, per tutti.
+  { a: '/aiuto', etichetta: 'Aiuto', icona: 'aiuto' },
 ];
 
 export function Layout() {

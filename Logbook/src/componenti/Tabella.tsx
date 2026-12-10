@@ -25,6 +25,14 @@ export type Colonna<T> = {
   classe?: string;
   /** Titolo della scheda sul telefono (es. il nome del dipendente). Assente = la prima colonna. */
   principale?: boolean;
+  /**
+   * 04/12/2026: dato di consultazione (es. codice fiscale). Nella tabella compare solo da 1536px in su,
+   * così sui monitor normali la tabella non esce a destra; nelle schede del telefono non compare.
+   * Resta nella ricerca e nella scheda di dettaglio.
+   */
+  secondaria?: boolean;
+  /** Sul telefono va accanto al titolo della scheda invece che fra i dettagli (es. lo stato). */
+  accantoAlTitolo?: boolean;
 };
 
 
@@ -90,7 +98,9 @@ export function Tabella<T>({
   const allineamento = (c: Colonna<T>) => (c.allinea === 'destra' ? 'text-right' : c.allinea === 'centro' ? 'text-center' : 'text-left');
   const ordinabili = colonne.filter((c) => c.valore);
   const titolo = colonne.find((c) => c.principale) ?? colonne[0];
-  const dettagli = colonne.filter((c) => c !== titolo);
+  const dettagli = colonne.filter((c) => c !== titolo && !c.secondaria && !c.accantoAlTitolo);
+  const accanto = colonne.filter((c) => c !== titolo && c.accantoAlTitolo);
+  const soloLarghi = (c: Colonna<T>) => (c.secondaria ? 'hidden 2xl:table-cell' : '');
   const contenuto = (c: Colonna<T>, r: T) => (c.render ? c.render(r) : (c.valore?.(r) ?? ''));
   const nessuna = ricerca ? 'Nessun risultato per la ricerca' : vuoto;
 
@@ -147,9 +157,15 @@ export function Tabella<T>({
             className={`scheda px-3 py-2 text-sm ${onRiga ? 'cursor-pointer active:bg-ghiaccio' : ''}`}
             onClick={onRiga ? () => onRiga(r) : undefined}
           >
-            {titolo && <div className="font-semibold text-testo-forte">{contenuto(titolo, r)}</div>}
+            {titolo && (
+              <div className="flex items-start justify-between gap-2">
+                <span className="min-w-0 font-semibold text-testo-forte">{contenuto(titolo, r)}</span>
+                {accanto.map((c) => <span key={c.chiave} className="shrink-0">{contenuto(c, r)}</span>)}
+              </div>
+            )}
             <dl className="cifre mt-1 flex flex-wrap gap-x-4 gap-y-1">
-              {dettagli.map((c) => (
+              {/* 04/12/2026: nelle schede del telefono le voci senza valore (es. «Account —», «Allegato» vuoto) non compaiono. */}
+              {dettagli.filter((c) => (!c.valore || (c.valore(r) ?? '') !== '') && ![null, undefined, '', false].includes(contenuto(c, r) as never)).map((c) => (
                 <div key={c.chiave} className="flex min-w-0 max-w-full items-baseline gap-1.5">
                   <dt className="shrink-0 font-ui text-[0.68rem] font-semibold uppercase tracking-[0.03em] text-gray-500">{c.titolo}</dt>
                   <dd className="min-w-0 break-words">{contenuto(c, r)}</dd>
@@ -170,7 +186,7 @@ export function Tabella<T>({
                 <th
                   key={c.chiave}
                   scope="col"
-                  className={`whitespace-nowrap border-b border-gray-200 px-3 py-2 font-semibold ${allineamento(c)} ${c.valore ? 'cursor-pointer select-none hover:text-marchio' : ''}`}
+                  className={`whitespace-nowrap border-b border-gray-200 px-3 py-2 font-semibold ${allineamento(c)} ${soloLarghi(c)} ${c.valore ? 'cursor-pointer select-none hover:text-marchio' : ''}`}
                   onClick={() => ordinaPer(c)}
                   aria-sort={ordine?.chiave === c.chiave ? (ordine.verso === 1 ? 'ascending' : 'descending') : undefined}
                 >
@@ -188,7 +204,7 @@ export function Tabella<T>({
                 onClick={onRiga ? () => onRiga(r) : undefined}
               >
                 {colonne.map((c) => (
-                  <td key={c.chiave} className={`px-3 py-1.5 ${allineamento(c)} ${c.classe ?? ''}`}>
+                  <td key={c.chiave} className={`px-3 py-1.5 ${allineamento(c)} ${soloLarghi(c)} ${c.classe ?? ''}`}>
                     {contenuto(c, r)}
                   </td>
                 ))}

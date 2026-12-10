@@ -106,14 +106,13 @@ export function SchedaProgetto() {
         }
       />
 
-      {/* Due colonne flex: a sinistra dati, dipendenti e note; a destra avanzamento e documentazione. */}
+      {/* Due colonne flex: a sinistra dati, dipendenti e note; a destra avanzamento, documentazione e
+          (dal 04/12/2026, per equilibrare le colonne) il costo della manodopera. */}
       <div className="flex flex-wrap items-start gap-4">
         <div className="flex min-w-0 flex-[1_1_28rem] flex-col gap-4">
           {admin ? <DatiProgetto key={progetto?.id ?? 'nuovo'} progetto={progetto} skytowerAttivo={skytowerAttivo} onSalvato={setProgetto} /> : <RiepilogoProgetto progetto={progetto!} />}
           {admin && progetto && <DipendentiAssegnati progetto={progetto} />}
           {admin && progetto && <NoteInterne progettoId={progetto.id} />}
-          {/* Giorno 41: costo della manodopera e confronto con il preventivo, solo HR. */}
-          {admin && progetto && <CostoManodopera progettoId={progetto.id} />}
         </div>
         <div className="flex min-w-0 flex-[1.3_1_32rem] flex-col gap-4">
           {progetto && !admin ? (
@@ -123,6 +122,8 @@ export function SchedaProgetto() {
           ) : (
             <Avviso tipo="info">Dopo il salvataggio qui compariranno l'avanzamento, la documentazione caricata dai dipendenti e le note interne.</Avviso>
           )}
+          {/* Giorno 41: costo della manodopera e confronto con il preventivo, solo HR. */}
+          {admin && progetto && <CostoManodopera progettoId={progetto.id} />}
         </div>
       </div>
     </>

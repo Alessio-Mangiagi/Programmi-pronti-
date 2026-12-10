@@ -39,8 +39,9 @@ import { apriSessione, chiudiSessione, fidatiDelPc, improntaToken, leggiCookie, 
 import { ErroreHttp, richiestaNonValida } from '../errori';
 import { richiediLogin } from '../middleware';
 import { proprietarioCon, type ConfigProprietario } from './proprietario';
+import { puoImportMassivo } from '../servizi/import-massivo';
 import { DURATA_CODICE_MS, registroCodici } from '../servizi/codice-conferma';
-import { attesaLeggibile, limitatoreInMemoria, type Limitatore } from '../servizi/limitatore';
+import { attesaLeggibile, ErroreTroppiTentativi, limitatoreInMemoria, TENTATIVI_PER_ACCOUNT, type Limitatore } from '../servizi/limitatore';
 import { statoTemporaneo } from '../servizi/stato-temporaneo';
 import { mascheraEmail, type InviaEmail } from '../servizi/email';
 import { registra } from '../servizi/registro';
@@ -76,6 +77,8 @@ type OpzioniAuth = {
   /** false = niente codice via email all'accesso degli amministratori. */
   codiceAccesso?: boolean;
   adesso?: () => number;
+  /** Nomi utente ammessi all'import massivo (04/12/2026): /io lo dice all'interfaccia. */
+  importMassivo?: string[];
   /** Blocco progressivo dei tentativi: in memoria (default) o sul database (Vercel, app.ts). */
   limitatore?: Limitatore;
 };
@@ -90,8 +93,8 @@ export function rotteAuth(prisma: PrismaClient, opzioni: OpzioniAuth = {}) {
   const codici = registroCodici(stato, 'accesso', adesso);
   // Giorno 40: codici per scegliere una password nuova quando si è dimenticata quella vecchia.
   const codiciReimposta = registroCodici(stato, 'reimposta', adesso);
-  /** Tentativi falliti per indirizzo nella finestra di 15 minuti. */
-  const perIndirizzo = new Map<string, { conta: number; dal: number }>();
+  /** Tentativi falliti per indirizzo nella finestra di 15 minuti; `segnalato`: blocco già scritto nel registro. */
+  const perIndirizzo = new Map<string, { conta: number; dal: number; segnalato?: boolean }>();
   /** Impronta di una password casuale: si verifica contro questa quando l'utente non esiste. */
   const improntaFinta = creaImpronta(randomBytes(18).toString('base64'));
   function sfoltisci<T>(mappa: Map<string, T>, scaduta: (v: T) => boolean) {
@@ -112,9 +115,23 @@ export function rotteAuth(prisma: PrismaClient, opzioni: OpzioniAuth = {}) {
     if (!t || ora - t.dal >= FINESTRA_INDIRIZZO_MS) t = { conta: 0, dal: ora };
     perIndirizzo.set(ip, t);
     if (t.conta >= MAX_TENTATIVI_INDIRIZZO) {
-      throw new ErroreHttp(429, `Troppi tentativi sbagliati da questo indirizzo: riprova fra ${attesaLeggibile(FINESTRA_INDIRIZZO_MS - (ora - t.dal))}`);
+      const resta = FINESTRA_INDIRIZZO_MS - (ora - t.dal);
+      // Solo il primo rifiuto della finestra vale come "blocco appena partito" (registro attività).
+      const primo = !t.segnalato;
+      t.segnalato = true;
+      throw new ErroreTroppiTentativi(resta, primo, `Troppi tentativi sbagliati da questo indirizzo: riprova fra ${attesaLeggibile(resta)}`);
     }
     t.conta += 1;
+  }
+
+  /**
+   * Registro attività dei tentativi respinti dai freni (10/12/2026): una riga quando il blocco
+   * parte, nessuna per le richieste respinte dopo. Prima ogni richiesta di un ciclo anonimo
+   * scriveva una riga che resta 400 giorni: si riempiva il database e si coprivano le righe vere.
+   */
+  function registraBlocco(req: Request, nome: string, e: unknown) {
+    if (e instanceof ErroreTroppiTentativi && !e.appenaBloccato) return;
+    void registra(prisma, { username: nome, azione: 'Accesso bloccato per troppi tentativi', dettaglio: e instanceof Error ? e.message : null, esito: 'NEGATO', ip: req.ip });
   }
 
   /** Indirizzo a cui mandare il codice di accesso di un amministratore, se lo si conosce. */
@@ -131,13 +148,19 @@ export function rotteAuth(prisma: PrismaClient, opzioni: OpzioniAuth = {}) {
     const { username, password } = schemaLogin.parse(req.body);
     const nome = username.toLowerCase();
     const chiave = `${ip(req)}|${nome}`;
-    // Prima il blocco progressivo della coppia, poi il limite dell'indirizzo (un tentativo già
-    // bloccato non costa nulla e non deve consumare quello dell'indirizzo): entrambi prima di ogni await.
+    // Freno per account (10/12/2026): la coppia indirizzo + nome si aggira cambiando indirizzo
+    // (proxy, cloud), quindi gli errori su uno stesso nome utente si contano anche da tutti gli
+    // indirizzi insieme, con una soglia più alta (TENTATIVI_PER_ACCOUNT) per non far bloccare
+    // troppo facilmente un collega a chi conosce il suo nome utente.
+    const chiaveAccount = `account|${nome}`;
+    // Prima il blocco progressivo della coppia, poi quello dell'account, poi il limite
+    // dell'indirizzo: un tentativo già bloccato non costa nulla e non consuma i successivi.
     try {
       await limitatore.tentativo(chiave);
+      await limitatore.tentativo(chiaveAccount, TENTATIVI_PER_ACCOUNT);
       registraIndirizzo(ip(req));
     } catch (e) {
-      void registra(prisma, { username: nome, azione: 'Accesso bloccato per troppi tentativi', dettaglio: e instanceof Error ? e.message : null, esito: 'NEGATO', ip: req.ip });
+      registraBlocco(req, nome, e);
       throw e;
     }
 
@@ -150,6 +173,7 @@ export function rotteAuth(prisma: PrismaClient, opzioni: OpzioniAuth = {}) {
       throw new ErroreHttp(401, 'Nome utente o password non corretti');
     }
     await limitatore.riuscito(chiave);
+    await limitatore.riuscito(chiaveAccount);
     // Il login riuscito non conta fra i tentativi dell'indirizzo (tanti colleghi dallo stesso router).
     const t = perIndirizzo.get(ip(req));
     if (t) t.conta -= 1;
@@ -283,6 +307,10 @@ export function rotteAuth(prisma: PrismaClient, opzioni: OpzioniAuth = {}) {
       })
       .parse(req.body);
     const nome = username.toLowerCase();
+    // Limite per indirizzo anche qui (10/12/2026), come su /login e /dimenticata: le chiavi
+    // sotto contengono il nome utente, e cambiandolo a ogni richiesta un solo indirizzo
+    // scriveva nel database (TentativoAccesso e registro) senza mai fermarsi.
+    registraIndirizzo(ip(req));
     const chiave = `reimposta|${ip(req)}|${nome}`;
     await limitatore.tentativo(chiave);
     // Freno anche per account, senza indirizzo (26/11/2026): con molti indirizzi diversi i
@@ -304,7 +332,9 @@ export function rotteAuth(prisma: PrismaClient, opzioni: OpzioniAuth = {}) {
         sbagliato: 'Codice sbagliato',
         esaurito: 'Troppi tentativi sbagliati: chiedi un codice nuovo',
       } as const;
-      void registra(prisma, { utenteId: utente?.id, username: nome, azione: `Password dimenticata: codice rifiutato (${esito})`, esito: 'NEGATO', ip: req.ip });
+      // Nel registro solo i codici rifiutati di account veri (10/12/2026): un nome inventato non
+      // racconta nulla a HR e serviva solo a riempire il registro.
+      if (utente) void registra(prisma, { utenteId: utente.id, username: nome, azione: `Password dimenticata: codice rifiutato (${esito})`, esito: 'NEGATO', ip: req.ip });
       throw new ErroreHttp(400, messaggi[esito], { codice: messaggi[esito] });
     }
     const debolezzaRuolo = controllaPasswordNuova(nuova, utente.ruolo);
@@ -314,6 +344,7 @@ export function rotteAuth(prisma: PrismaClient, opzioni: OpzioniAuth = {}) {
     await limitatore.riuscito(chiaveAccount);
     // Il blocco del login per troppi errori non ha più senso: la password è nuova.
     await limitatore.riuscito(`${ip(req)}|${nome}`);
+    await limitatore.riuscito(`account|${nome}`);
     await prisma.utente.update({ where: { id: utente.id }, data: { passwordHash: await creaImpronta(nuova), passwordDaCambiare: false } });
     await prisma.sessione.deleteMany({ where: { utenteId: utente.id } });
     await prisma.dispositivoFidato.deleteMany({ where: { utenteId: utente.id } });
@@ -329,7 +360,12 @@ export function rotteAuth(prisma: PrismaClient, opzioni: OpzioniAuth = {}) {
   /** Chi sono: usato dal frontend all'apertura per sapere se mostrare login o app. */
   router.get('/io', richiediLogin, async (req, res) => {
     // Giorno 43: caposquadra di almeno un progetto attivo → l'interfaccia mostra "La mia squadra".
-    res.json({ ...req.utente, caposquadra: await isCaposquadra(prisma, req.utente!.dipendenteId) });
+    res.json({
+      ...req.utente,
+      caposquadra: await isCaposquadra(prisma, req.utente!.dipendenteId),
+      // 04/12/2026: la scheda «Import massivo» di Importa si vede solo agli autorizzati.
+      importMassivo: puoImportMassivo(req.utente, opzioni.importMassivo ?? []),
+    });
   });
 
   /** Cambio della propria password: chiede quella attuale e chiude le altre sessioni. */

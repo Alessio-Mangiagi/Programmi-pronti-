@@ -94,6 +94,11 @@ nel database, non nel progetto.
   di anteprima del ramo di lavoro `feat/estrazione-dms`: ogni anteprima rifaceva la build, e
   la build allinea la struttura del database. Con un solo database, una modifica allo schema
   ancora in lavorazione lo avrebbe toccato prima di arrivare su `main`.
+  Dal 10/12/2026 vale per **tutti i rami**, non solo per quello di lavoro: il 04/12 e il 07/12 i
+  rami di Dependabot e `feat/skytower-link-condivisi` avevano fatto partire build di anteprima
+  sul database vero (perché `DATABASE_URL` vale anche per l'ambiente Preview). Due freni:
+  `ignoreCommand` in `vercel.json` salta ogni build che non è di produzione, e
+  `scripts/vercel-build.mjs` si ferma se `VERCEL_ENV` non è `production`.
 - **SkyTower.** Il collegamento funziona solo se SkyTower è raggiungibile da internet: dal
   server di Vercel `http://127.0.0.1:8100` non esiste.
 

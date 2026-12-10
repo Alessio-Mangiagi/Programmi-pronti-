@@ -24,6 +24,7 @@ import type { Assegnato, Progetto } from '../tipi';
 import { Icona } from './icone';
 import { corrisponde, SceltaConRicerca } from './SceltaConRicerca';
 import { Avviso, classiInput, Pulsante } from './ui';
+import { soloTocco } from '../tocco';
 
 const GIORNI_BREVI = ['dom', 'lun', 'mar', 'mer', 'gio', 'ven', 'sab'];
 
@@ -142,7 +143,9 @@ export function PannelloGiorni({
       <div className="flex items-start justify-between gap-2">
         <div>
           <div className="sopratitolo">{giorni.length === 1 ? 'Giorno scelto' : `${giorni.length} giorni scelti`}</div>
-          <p className="mt-0.5 text-xs text-gray-500">Ctrl+clic aggiunge o toglie un giorno, Maiusc+clic sceglie un intervallo.</p>
+          <p className="mt-0.5 text-xs text-gray-500">
+            {soloTocco() ? 'Tocca altri giorni del calendario per aggiungerli o toglierli.' : 'Ctrl+clic aggiunge o toglie un giorno, Maiusc+clic sceglie un intervallo.'}
+          </p>
         </div>
         <button type="button" onClick={onChiudi} className="rounded p-1 text-gray-500 hover:bg-gray-100" aria-label="Chiudi il pannello e svuota la scelta">
           <Icona nome="chiudi" dimensione={16} />

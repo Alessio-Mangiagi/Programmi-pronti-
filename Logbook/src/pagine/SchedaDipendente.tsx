@@ -34,7 +34,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { DATA_MINIMA, formattaData, oggiIso } from '../../comune/date';
 import { centesimiDaEuro, euroDaCentesimi } from '../../comune/importi';
 import { normalizzaMatricola } from '../../comune/matricola';
-import { erroriPerCampo, ETICHETTE_CONTRATTO, schemaDipendente, TIPI_CONTRATTO } from '../../comune/schemi';
+import { DATA_MINIMA_ASSUNZIONE, erroriPerCampo, ETICHETTE_CONTRATTO, schemaDipendente, TIPI_CONTRATTO } from '../../comune/schemi';
 import { api, ErroreApi } from '../api';
 import { coloreProgetto } from '../colori';
 import { AttestatiDipendente, DocumentiDipendente } from '../componenti/DocumentiDipendente';
@@ -330,7 +330,7 @@ export function SchedaDipendente() {
                 </select>
               </Campo>
               <Campo etichetta="Data assunzione" obbligatorio errore={err('dataAssunzione')}>
-                <input type="date" min={DATA_MINIMA} className={classiInput(err('dataAssunzione'))} {...campo('dataAssunzione')} />
+                <input type="date" min={DATA_MINIMA_ASSUNZIONE} className={classiInput(err('dataAssunzione'))} {...campo('dataAssunzione')} />
               </Campo>
               <Campo etichetta="Ore contrattuali settimanali" obbligatorio errore={err('oreSettimanali')}>
                 <input type="number" min={1} max={60} step={0.5} className={classiInput(err('oreSettimanali'))} {...campo('oreSettimanali')} />
@@ -355,7 +355,9 @@ export function SchedaDipendente() {
           </section>
         </div>
 
-        <div className="mt-5 flex flex-wrap items-center justify-end gap-2 border-t border-gray-100 pt-3">
+        {/* 04/12/2026: sul telefono il modulo è lungo circa 1.300 pixel; i pulsanti restano attaccati in fondo
+            allo schermo finché il modulo è visibile, così si salva senza scorrere fino alla fine. */}
+        <div className="mt-5 flex flex-wrap items-center justify-end gap-2 border-t border-gray-100 pt-3 max-sm:sticky max-sm:bottom-0 max-sm:z-10 max-sm:-mx-3 max-sm:-mb-3 max-sm:rounded-b-lg max-sm:bg-white/95 max-sm:px-3 max-sm:pb-3 max-sm:backdrop-blur">
           <Pulsante onClick={() => naviga('/dipendenti')}>{nuovo ? 'Annulla' : 'Chiudi'}</Pulsante>
           <Pulsante type="submit" variante="primario" disabled={invio}>
             {invio ? 'Salvataggio…' : nuovo ? 'Crea dipendente' : 'Salva modifiche'}

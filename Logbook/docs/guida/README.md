@@ -6,8 +6,12 @@ Copilota raccoglie le **ore lavorate** di ogni dipendente, divise per fasce orar
 progetti, e gestisce **ferie, permessi, malattia e festività**. HR può anche importare le ore
 da Excel ed estrarre i report.
 
-Si apre dal browser all'indirizzo che vi ha dato l'ufficio (sul PC: **http://127.0.0.1:5210**)
-oppure dalla card **Copilota** del Portale della suite. Funziona anche **senza la suite**: su
+Si apre dal browser all'indirizzo che vi ha dato l'ufficio: la versione online è
+**https://copilota-cosedil.vercel.app**, quella installata su un PC **http://127.0.0.1:5210**;
+nella suite c'è anche la card **Copilota** del Portale.
+
+**Amministratori**: per partire c'è la [guida passo passo per gli amministratori](amministratori.md),
+dal primo accesso alla chiusura del mese, con il giro di prova per il collaudo. Funziona anche **senza la suite**: su
 un PC con Node.js si installa con un doppio clic su `InstallaLogbook.exe`, nella cartella di
 Copilota, e si apre dall'icona **Copilota** sul desktop: un doppio clic e compare in una
 finestra sua, come un programma qualsiasi, senza indirizzi da scrivere (se era spento lo
@@ -33,7 +37,9 @@ cambia quando si vuole da **Cambia password**, in alto a destra.
 ![Scelta della password al primo accesso](img/36-password-provvisoria.png)
 
 Dopo **10 password sbagliate** bisogna aspettare 5 minuti; se si sbaglia ancora l'attesa
-raddoppia ogni volta (10, 20, 40 minuti…).
+raddoppia ogni volta (10, 20, 40 minuti…). Dal 10/12/2026 lo stesso vale dopo **30 errori sullo
+stesso nome utente da PC diversi**: chi prova password da fuori non può aggirare il blocco
+cambiando indirizzo.
 
 **Sessione**: se per 15 minuti non si tocca mouse o tastiera, Copilota si chiude da solo e
 chiede di rientrare. Un modulo lasciato a metà va salvato prima di allontanarsi.
@@ -78,9 +84,12 @@ qualcosa non torna, si manda una **segnalazione** a HR (vedi sotto).
 
 ![Dashboard del dipendente](img/12-dashboard-dipendente.png)
 
-Mostra le ore del mese (lavorate e attese in base al contratto), le richieste in attesa, i
-**giorni passati senza ore** (giorni lavorativi fino a ieri senza ore: il clic apre il
-giorno, da cui si può segnalare) e **Le mie segnalazioni**, con lo stato e la risposta di HR.
+In alto le **ore del mese**: lavorate su quelle attese in base al contratto, con una barra e lo
+stato a parole (**In linea**, **Indietro**, **Molto indietro**) e, se manca qualcosa, quante ore.
+Le ore attese contano i giorni lavorativi fino a ieri; oggi conta solo quando ha già delle ore.
+Sotto: i **giorni passati senza ore** (il clic apre il giorno, da cui si può segnalare), le ore
+per progetto; a destra le richieste in attesa, i **prossimi giorni** (assenze e festività
+raggruppate per data) e **Le mie segnalazioni**, con lo stato e la risposta di HR.
 
 ### Timbrare entrata e uscita
 
@@ -219,6 +228,8 @@ giorno lo sceglie e apre il pannello a destra (sotto il calendario sugli schermi
 
 - **Ctrl + clic** aggiunge o toglie un giorno; **Maiusc + clic** sceglie tutti i giorni fra
   quello cliccato prima e questo (solo quelli che ricevono ore).
+- Sul **telefono o tablet**, con un giorno già scelto, ogni tocco su un altro giorno lo aggiunge
+  o lo toglie.
 - Nel pannello si sceglie il **progetto** (scrivendo alcune lettere), si spuntano i
   **dipendenti assegnati** a quel progetto (**Tutti** / **Nessuno**, filtro se sono tanti),
   si indicano le **fasce orarie** (di partenza 08:00-12:00 e 13:00-17:00) e una nota.
@@ -280,20 +291,34 @@ pagina del progetto con l'etichetta «dalla giornata». **Elimina** la toglie co
 
 ![Dashboard HR](img/02-dashboard-hr.png)
 
-In alto, i quattro riquadri dicono cosa richiede attenzione e diventano **gialli** quando
-c'è da intervenire:
+Dal 04/12/2026 la pagina si legge dall'alto in basso, dalla cosa più urgente.
 
-- **Richieste da approvare**: clic per andare alle assenze.
-- **Giorni senza ore**: dipendenti che non hanno registrato giorni lavorativi fino a ieri
-  (clic: si scende all'elenco).
-- **Ore del mese**: lavorate e attese, con l'avanzamento per dipendente e per progetto.
-- **Assenti oggi** (clic: tutte le assenze).
-- **Attestati da rinnovare**: scaduti o in scadenza entro 30 giorni; il pannello sotto li
-  elenca e il clic apre la scheda Attestati del dipendente.
-- **Segnalazioni aperte**: cosa i dipendenti segnalano sulle loro ore; il pannello sotto le
-  elenca e il clic apre quel giorno di quel dipendente.
-- **Documentazione da vedere** (compare solo se c'è): documenti di progetto rimessi «da
-  vedere»; il clic apre la pagina del progetto.
+**Da fare.** Compaiono solo le voci con qualcosa da fare, con il numero grande e il bordo giallo;
+il clic porta all'elenco giusto. Le voci a zero sono riassunte in una riga («In ordine: attestati ·
+documentazione»); se non c'è nulla, una riga verde dice **Tutto in ordine**. Le voci possibili:
+
+- **Richieste da approvare**: ferie, permessi e malattie da decidere.
+- **Giorni senza ore**: giorni lavorativi fino a ieri senza ore (clic: la tabella mostra solo chi
+  è da sistemare).
+- **Segnalazioni aperte**: cosa i dipendenti segnalano sulle loro ore.
+- **Attestati da rinnovare**: scaduti o in scadenza entro 30 giorni.
+- **Documentazione da vedere**: documenti di progetto rimessi «da vedere».
+
+**Riepilogo del mese**, in una fascia: ore lavorate su quelle attese, dipendenti **in linea**,
+**indietro** (clic: si vedono solo loro) e **assenti oggi**. Le ore attese contano i giorni
+lavorativi fino a ieri; oggi conta solo per chi ha già delle ore, così al mattino nessuno
+risulta indietro per la giornata appena cominciata.
+
+**Ore per dipendente.** In cima chi ha giorni senza ore e chi è più indietro; lo stato è scritto
+(**In linea** dal 95%, **Indietro** dal 75%, **Molto indietro** sotto). Si cerca per nome, si
+filtra su **Da sistemare** e si cambia l'ordine (per nome, per ore lavorate). Si vedono le prime
+10 righe: **Mostra tutti** apre l'elenco intero. Il nome apre il calendario del dipendente, il
+riquadro «giorni senza ore» il primo giorno mancante.
+
+**A destra**, solo se c'è qualcosa: richieste da approvare, giorni senza ore giorno per giorno,
+segnalazioni, attestati e documentazione; poi i **prossimi giorni** (assenze e festività
+raggruppate per data) e le **ore per progetto** con le barre dal più al meno impegnato. Più sotto,
+l'avanzamento dei progetti che l'hanno dichiarato.
 
 Ogni voce dei pannelli sotto porta al suo elemento:
 
@@ -413,7 +438,10 @@ accanto al nome (es. «Rossi Mario (CF RSSMRA8)»).
 
 - **Account**: crea il nome utente e la password del dipendente, o ne reimposta la
   password (comunicateli al dipendente). La password è **provvisoria**: al primo accesso il
-  dipendente ne sceglie una sua, e finché non lo fa la scheda lo indica. **Disattiva dipendente** quando il rapporto finisce:
+  dipendente ne sceglie una sua, e finché non lo fa la scheda lo indica. Dal 10/12/2026
+  l'account di un **altro amministratore**, l'email della sua scheda (dove arriva il suo codice di
+  accesso) e la sua cessazione li cambia solo un proprietario; un account dei dati di esempio
+  spento si riattiva solo con una password nuova. **Disattiva dipendente** quando il rapporto finisce:
   le ore restano nei report e l'account viene bloccato. **Riattiva** lo rimette attivo, ma
   l'account va riattivato a mano.
 - **Progetti assegnati**: gli stessi della pagina del progetto, visti dal dipendente. Si
@@ -611,6 +639,10 @@ I documenti restano comunque in Copilota. Con il collegamento attivo, nella docu
 dei progetti che hanno una commessa SkyTower compare il pulsante **Invia a SkyTower**; senza
 collegamento il pulsante non c'è. Il token, una volta salvato, non si rilegge più.
 
+Sulla **versione online** (Vercel) il collegamento funziona solo se SkyTower è raggiungibile da
+internet: `http://127.0.0.1:8100` lì non esiste. Finché SkyTower resta sul server dell'ufficio, il
+riquadro si lascia vuoto.
+
 ![Impostazioni: collegamento a SkyTower](img/23-impostazioni.png)
 
 #### Dati del programma (solo il proprietario)
@@ -649,6 +681,10 @@ Nello stesso riquadro:
 - **Copia di sicurezza**: Copilota ne fa una da solo ogni giorno e le tiene 30 giorni; con
   **Fai una copia adesso** se ne fa una subito. Prima di "Cancella tutti i dati" ne parte
   sempre una.
+- **Sulla versione online** (Vercel) queste copie non ci sono e il pulsante non compare: le fa il
+  servizio che ospita il database, che permette di tornare a un momento precedente solo per
+  poche ore. Quindi lì **"Cancella tutti i dati" non ha una copia di riserva**: va usato solo
+  prima di inserire i dati veri (per esempio a fine collaudo).
 
 ![Amministratori e copia di sicurezza](img/46-amministratori-copia.png)
 
@@ -698,6 +734,100 @@ possono modificare e restano 400 giorni.
 
 ![Registro attività](img/45-registro-attivita.png)
 
+### Riepiloghi: calendario, per dipendente, per progetto (solo HR)
+
+Dal menu **Riepiloghi**. Si sceglie il periodo (da una data a un'altra, oppure una scorciatoia),
+i dipendenti e i progetti (nessuna spunta = tutti), e Copilota mostra quattro viste:
+
+- **Calendario**: una riga per dipendente (o per dipendente e i suoi progetti), una colonna per
+  ogni giorno da lunedì a venerdì, con le ore del giorno. Le assenze approvate hanno la sigla e il
+  colore: **FE** ferie, **MA** malattia, giallo per il permesso (con le ore lavorate); i festivi
+  sono in grigio. In fondo il totale di ogni giorno.
+- **Per dipendente**: ore del periodo, ore contrattuali attese, giorni di ferie e malattia, ore di
+  permesso, costi.
+- **Per progetto**: ore e costi di ogni progetto, con preventivo e percentuale di ore usate.
+- **Dipendenti × progetti**: l'incrocio, con i totali di riga e di colonna.
+
+![Riepiloghi a schermo](img/64-riepiloghi.png)
+
+**Mostra le scelte** apre il pannello per adattare i riepiloghi:
+
+- **Viste**: quali delle quattro vedere (e mettere nell'Excel e in stampa).
+- **Colonne**: assenze e ore attese, reparto/mansione/cliente, costo lordo e preventivo, costo
+  netto, note delle fasce; **Colonne di tempo**: solo il totale, oppure una colonna per
+  settimana o per mese.
+- **Raggruppa e ordina**: dipendenti per reparto o mansione, progetti per cliente o stato, con i
+  subtotali di ogni gruppo; ordine per nome o per ore. **Dettaglio** mette sotto ogni dipendente
+  i suoi progetti e sotto ogni progetto i suoi dipendenti.
+- **Modelli salvati**: scrivete un nome e **Salva modello** per ritrovare le stesse scelte la
+  volta dopo (con la spunta, anche i dipendenti e i progetti scelti). Un modello con lo stesso
+  nome viene sovrascritto. I modelli sono comuni a tutti gli amministratori.
+
+![Le scelte dei riepiloghi](img/65-riepiloghi-scelte.png)
+
+**Stampa / PDF** stampa le viste scelte, una per pagina, in orizzontale (per il PDF scegliete
+«Salva come PDF» come stampante). **Scarica Excel** dà un file con le stesse viste.
+
+#### Modificare l'Excel e ricaricarlo
+
+L'Excel dei Riepiloghi si **modifica e si ricarica in Copilota**. Tutto passa dal foglio **Dati**:
+una riga per ogni fascia oraria del periodo, con la colonna **ID Copilota** (il numero della
+fascia in Copilota) e la colonna **Elimina**. Le altre viste del file (Calendario, Per
+dipendente…) sono formule su Dati: cambiando un orario in Dati si aggiornano da sole.
+
+- **Correggere**: cambiate data, orari, matricola, codice progetto o note sulla riga. Non
+  toccate l'ID.
+- **Aggiungere**: scrivete una riga nuova in fondo **senza ID** (le formule sono già pronte;
+  matricola e codice progetto hanno il menu a tendina).
+- **Cancellare**: scrivete **X** nella colonna Elimina. Togliere la riga dal foglio non basta: viene
+  solo ignorata.
+- Potete aggiungere fogli, colonne e formule vostre: Copilota rilegge solo le sue colonne di Dati.
+
+Poi **Importa → scegliete il file**. L'anteprima dice cosa succede a ogni riga: **nuova**,
+**modificata** (con com'era prima), **da cancellare**, **invariata** (nascoste di serie). Le
+regole sono quelle di sempre e con anche un solo errore non si salva nulla. Se nel frattempo
+qualcuno ha cambiato in Copilota una fascia che anche voi avete modificato nel file, quella riga
+è segnalata e non viene sovrascritta: riscaricate il file e rifate la modifica. **Conferma** salva
+tutto insieme.
+
+![Anteprima di un Excel dei Riepiloghi ricaricato](img/66-ricarica-excel.png)
+
+Le assenze compaiono nell'Excel (foglio Assenze e sigle del calendario) ma si gestiscono solo in
+Copilota: le modifiche fatte lì non vengono ricaricate.
+
+### Import massivo (solo account autorizzati)
+
+In **Importa** chi è autorizzato (i proprietari e l'amministratore dell'installazione, o chi è scritto in
+`LOGBOOK_IMPORT_MASSIVO`) vede anche la scheda **Import massivo**: carica in blocco dipendenti, progetti,
+assegnazioni, assenze e ore.
+
+1. Le schede vanno caricate **nell'ordine**: Dipendenti → Progetti → Assegnazioni → Assenze → Ore. Ogni
+   scheda usa le matricole e i codici delle precedenti, che devono essere già salvati.
+2. Le righe si **incollano da Excel** (copiate le celle e incollate con Ctrl+V nella prima cella: la
+   griglia si riempie da lì in giù), si scrivono a mano (matricole, codici progetto, contratti e tipi di
+   assenza hanno i suggerimenti) oppure arrivano dal **modello .xlsx** (Scarica il modello, compilate i
+   fogli, Carica Excel: ogni foglio riempie la sua scheda). Passando sul titolo di una colonna si legge
+   cosa scrivere.
+3. **Controlla**: ogni riga viene verificata con le regole delle schede di Copilota (codice fiscale,
+   matricola, date, sovrapposizioni, giorni festivi…). Gli errori compaiono in rosso sopra la griglia,
+   riga per riga. Dipendenti, progetti, assegnazioni e assenze **già presenti si saltano** (non si
+   modificano: per cambiarli c'è la loro scheda). Qui si possono assegnare ai progetti anche i dipendenti
+   **cessati**, per caricare le ore del loro periodo di lavoro: le ore dopo la cessazione restano rifiutate.
+4. **Salva**: con anche un solo errore non si salva nulla. Le assenze entrano già approvate.
+
+**Un file con tutto dentro: «Controlla tutto il documento».** Se il file contiene dipendenti e progetti
+nuovi e anche le loro ore, usa i due pulsanti in alto a destra. **Controlla tutto il documento** controlla
+le cinque schede insieme: ogni scheda viene verificata con i dati delle precedenti anche se non sono ancora
+salvati, quindi le ore trovano i dipendenti e i progetti nuovi del file. Il riquadro verde o rosso dice,
+scheda per scheda, quante righe si salverebbero e dove sono gli errori (la scheda con errori si apre da
+sola). **Salva tutto il documento** salva tutte le schede insieme: o tutto o niente.
+
+Ricaricando un file già salvato, tutto risulta «già presente» (anche le ore identiche) e non si salva nulla
+due volte. Le date di assunzione valgono dal 1950 e i dipendenti cessati si possono assegnare ai progetti
+per caricare le loro ore passate.
+
+Limiti: 5.000 righe per dipendenti e progetti, 10.000 per le assenze, 20.000 per assegnazioni e ore.
+
 ### Importare le ore da Excel
 
 1. **Importa → Scarica il modello .xlsx**. Il foglio "Ore" ha le colonne Matricola, Data
@@ -707,6 +837,8 @@ possono modificare e restano 400 giorni.
    con «0004» o con la sigla del contratto di prima.
 2. Compilate una riga per ogni fascia oraria. La riga di esempio viene ignorata.
 3. Scegliete il file: Copilota mostra l'**anteprima** e controlla ogni riga.
+   Va bene anche l'Excel dei **Riepiloghi** modificato a mano (vedi sopra): con quello si
+   correggono e si cancellano anche le ore già registrate.
 
 ![Anteprima dell'import con errori](img/10-importa-anteprima.png)
 
@@ -752,8 +884,9 @@ totali si aggiornano da soli.
 - Un mese senza paga dà la cella del costo vuota (vale zero nei totali).
 - Le formule sono quelle normali di Excel: un Excel in italiano le mostra come SOMMA,
   SOMMA.SE, SOMMA.PIÙ.SE e MATR.SOMMA.PRODOTTO. Funzionano anche con LibreOffice.
-- Le modifiche fatte nel file **restano nel file**: Copilota non le legge. Per cambiare una
-  paga davvero si usa la scheda del dipendente.
+- Le modifiche fatte in questi file **restano nel file**: Copilota non le legge. Per cambiare una
+  paga davvero si usa la scheda del dipendente. L'unico Excel che si ricarica è quello dei
+  **Riepiloghi** (foglio Dati, vedi sopra): così si correggono, aggiungono e cancellano le ore.
 
 **Sabato e domenica non compaiono mai** nelle estrazioni (report, estratti mensili, Excel,
 stampa e PDF): nel fine settimana non si registrano ore.
@@ -842,6 +975,14 @@ paghe resta uguale a quello che c'è in Copilota.
 
 Nel **Calendario** accanto al nome di un mese chiuso compare un lucchetto con *Mese chiuso*; chi
 prova a modificarne le ore riceve il messaggio "Il mese di … è chiuso".
+
+## Quando qualcosa non va: la pagina Aiuto
+
+Nel menu, **Aiuto** raccoglie i problemi più comuni con causa e soluzione: accesso e password, ore e
+calendario, assenze, import (anche ogni messaggio d'errore dell'import e dell'import massivo), esporta e
+riepiloghi, file ed email. In alto c'è la ricerca: si può scrivere anche il testo del messaggio che si vede
+(es. «mese chiuso», «non è assegnato»). Le sezioni per HR le vedono solo gli amministratori. Dalle pagine
+di import il collegamento «cosa significano gli errori» porta direttamente alla sezione giusta.
 
 ## 4. Dal cellulare e sugli schermi grandi
 

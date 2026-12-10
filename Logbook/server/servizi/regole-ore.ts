@@ -16,7 +16,8 @@
  * Per questo il contesto (dipendenti, progetti, assenze) si carica una volta sola e le
  * regole restituiscono un elenco di errori invece di sollevare eccezioni.
  */
-import type { Assenza, Dipendente, PrismaClient, Progetto } from '../../generated/prisma/client';
+import type { Assenza, Dipendente, Progetto } from '../../generated/prisma/client';
+import type { ClientDb } from './transazioni';
 import { formattaData, isFineSettimana } from '../../comune/date';
 
 type ContestoOre = {
@@ -24,6 +25,8 @@ type ContestoOre = {
   progetti: Map<number, Progetto>;
   /** Ferie e malattie APPROVATE dei dipendenti nel periodo: giorni senza ore. */
   assenzeIntere: Assenza[];
+  /** Le stesse per dipendente (04/12/2026, test di carico: 20.000 righe × 10.000 assenze era lento). */
+  assenzePerDipendente: Map<number, Assenza[]>;
   /** Festività del periodo (data → descrizione): giorni senza ore. */
   festivita: Map<string, string>;
   /** Assegnazioni dipendente-progetto, chiave `${dipendenteId}:${progettoId}` (Giorno 17). */
@@ -36,7 +39,7 @@ type ErroreRegola = { campo: 'dipendenteId' | 'progettoId' | 'data'; messaggio: 
 
 /** Carica quanto serve per controllare fasce di questi dipendenti fra `da` e `a`. */
 export async function caricaContestoOre(
-  prisma: PrismaClient,
+  prisma: ClientDb,
   opzioni: { dipendenteIds: number[]; da: string; a: string; oggi: string },
 ): Promise<ContestoOre> {
   const [dipendenti, progetti, assenzeIntere, festivita, assegnazioni] = await Promise.all([
@@ -58,6 +61,7 @@ export async function caricaContestoOre(
     dipendenti: new Map(dipendenti.map((d) => [d.id, d])),
     progetti: new Map(progetti.map((p) => [p.id, p])),
     assenzeIntere,
+    assenzePerDipendente: assenzeIntere.reduce((m, a) => m.set(a.dipendenteId, [...(m.get(a.dipendenteId) ?? []), a]), new Map<number, Assenza[]>()),
     festivita: new Map(festivita.map((f) => [f.data, f.descrizione])),
     assegnazioni: new Set(assegnazioni.map((a) => `${a.dipendenteId}:${a.progettoId}`)),
     oggi: opzioni.oggi,
@@ -96,7 +100,7 @@ export function erroriRegole(
   if (festa) {
     errori.push({ campo: 'data', messaggio: `Il ${formattaData(riga.data)} è festivo (${festa}): niente ore nei giorni festivi` });
   }
-  const assenza = ctx.assenzeIntere.find((a) => a.dipendenteId === riga.dipendenteId && a.dataInizio <= riga.data && riga.data <= a.dataFine);
+  const assenza = (ctx.assenzePerDipendente.get(riga.dipendenteId) ?? []).find((a) => a.dataInizio <= riga.data && riga.data <= a.dataFine);
   if (assenza) {
     const tipo = assenza.tipo === 'FERIE' ? 'ferie' : 'malattia';
     errori.push({ campo: 'data', messaggio: `Il ${formattaData(riga.data)} risulta in ${tipo} approvata: niente ore in quel giorno` });

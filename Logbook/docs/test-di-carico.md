@@ -157,3 +157,51 @@ node scripts/carico/carico.mjs realistico
 ```
 
 `LOGBOOK_SMTP_HOST=` vuoto è indispensabile: senza, la prova userebbe la posta vera del `.env`.
+
+## Import ed export in blocco (04/12/2026)
+
+Programma: `scripts/carico/import-export.mts` (database SQLite temporaneo, server vero, chiamate HTTP).
+300 dipendenti, 12 progetti. Su questo PC (versione su PC, SQLite):
+
+| Prova | Tempo |
+|---|---|
+| Import modello 1.000 righe | anteprima 0,1 s · conferma 0,2 s |
+| Import modello 5.000 righe | anteprima 0,3 s · conferma 0,9 s |
+| Import modello 19.800 righe (file 471 KB) | anteprima 2,5 s · conferma 5,1 s |
+| 20.000 righe con un solo errore | rifiutato in 6,8 s, nessuna riga salvata |
+| 20.001 righe | rifiutato subito: «Troppe righe» |
+| Export su 25.800 fasce: calendario lavorato 6 mesi / ore per progetto / riepiloghi 6 mesi | 1,7 s / 0,4 s / 2,8 s (file fino a 1,7 MB) |
+| Riepiloghi di un mese (6.900 righe): 100 orari cambiati, 50 X, 50 righe nuove | anteprima 1,0 s · conferma 0,9 s, tutto applicato |
+
+Numeri di schermo, Esporta e database uguali in ogni prova.
+
+Trovato e corretto: l'anteprima di 19.800 righe rispondeva con 4,9 MB, oltre i 4,5 MB delle funzioni di
+Vercel. Ora manda al massimo 2.000 righe (prima quelle con errori e quelle che cambiano) e i conteggi
+completi (`MAX_RIGHE_ANTEPRIMA` in `server/rotte/importa.ts`): 508 KB.
+
+Limiti che restano: 20.000 righe per file (sopra si divide il file); l'Excel dei Riepiloghi oltre 20.000
+fasce si scarica ma non si ricarica (la pagina lo dice); si importano in blocco solo le ore, non
+dipendenti, progetti o assenze. Su Vercel con Neon i tempi di conferma saranno più lunghi (database in
+rete), non misurati.
+
+### Aggiornamento del 04/12/2026: import massivo e ottimizzazioni
+
+Sezione D di `scripts/carico/import-export.mts`, ogni scheda al massimo consentito:
+
+| Import massivo | Controllo | Salvataggio |
+|---|---|---|
+| 5.000 dipendenti (con paga) | 0,4 s | 1,8 s |
+| 5.000 progetti | 0,1 s | 0,7 s |
+| 20.000 assegnazioni | 0,1 s | 1,0 s |
+| 10.000 assenze | 0,1 s | 1,3 s |
+| 20.000 ore (5.000 dipendenti, 5.000 progetti) | 0,4 s | 2,3 s |
+| 5.000 dipendenti con un errore | rifiutato in 0,3 s, nulla salvato | |
+
+Trovato e corretto durante la prova:
+- 10.000 assenze di 5.000 dipendenti superavano il limite di parametri di una query (errore 500): ora la
+  ricerca va a blocchi di 500 dipendenti;
+- confronti «ogni riga con tutte le altre» nell'analisi delle ore e delle assenze, e nella regola delle
+  ferie: ora indici per dipendente e giorno. Import classico di 19.800 righe: controllo da 3,5 s a 0,5 s;
+  file da 20.000 righe con un errore: da 9 s a 0,8 s; ore dell'import massivo: da 6,1 + 10,8 s a 0,4 + 2,3 s;
+- 5.000 dipendenti salvati uno per uno (6 s): ora inserimenti in blocco (1,8 s).
+Invio e risposta restano sotto i 4,5 MB di Vercel in tutte le prove (al massimo 1 MB).

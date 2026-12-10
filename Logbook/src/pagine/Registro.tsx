@@ -19,6 +19,9 @@ type Risposta = { totale: number; pagina: number; perPagina: number; righe: Riga
 const quando = (iso: string) =>
   new Date(iso).toLocaleString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
+const esito = (e: string) =>
+  e === 'OK' ? <Etichetta colore="verde">Riuscita</Etichetta> : e === 'NEGATO' ? <Etichetta colore="rosso">Negata</Etichetta> : <Etichetta colore="giallo">Errore</Etichetta>;
+
 export function Registro() {
   const [filtri, setFiltri] = useState({ testo: '', esito: '', da: '', a: '' });
   const [applicati, setApplicati] = useState(filtri);
@@ -69,7 +72,27 @@ export function Registro() {
       {!dati && !errore && <Caricamento />}
       {dati && (
         <div className="scheda overflow-x-auto">
-          <table className="w-full min-w-[44rem] text-sm">
+          {/* 04/12/2026: sul telefono un elenco compatto al posto della tabella (azione, esito e
+              dettaglio restavano fuori a destra). */}
+          <ul className="divide-y divide-gray-100 text-sm sm:hidden">
+            {dati.righe.map((r) => (
+              <li key={r.id} className="px-3 py-2">
+                <div className="flex items-start justify-between gap-2">
+                  <span className="min-w-0 break-words">
+                    <b className="text-testo-forte">{r.username}</b> · {r.azione}
+                  </span>
+                  <span className="shrink-0">{esito(r.esito)}</span>
+                </div>
+                {r.dettaglio && <p className="line-clamp-2 break-words text-xs text-gray-500">{r.dettaglio}</p>}
+                <p className="cifre text-xs text-gray-500">
+                  {quando(r.quando)}
+                  {r.ip && ` · ${r.ip}`}
+                </p>
+              </li>
+            ))}
+            {dati.righe.length === 0 && <li className="px-3 py-6 text-center text-gray-500">Nessuna attività con questi filtri.</li>}
+          </ul>
+          <table className="w-full min-w-[44rem] text-sm max-sm:hidden">
             <thead>
               <tr className="bg-fondo-alt text-left font-ui text-[0.72rem] font-semibold uppercase tracking-[0.04em] text-gray-600">
                 <th className="px-3 py-2">Quando</th>
@@ -90,7 +113,7 @@ export function Registro() {
                     {r.dettaglio}
                   </td>
                   <td className="px-3 py-1.5">
-                    {r.esito === 'OK' ? <Etichetta colore="verde">Riuscita</Etichetta> : r.esito === 'NEGATO' ? <Etichetta colore="rosso">Negata</Etichetta> : <Etichetta colore="giallo">Errore</Etichetta>}
+                    {esito(r.esito)}
                   </td>
                   <td className="cifre whitespace-nowrap px-3 py-1.5 text-gray-500">{r.ip}</td>
                 </tr>

@@ -17,6 +17,8 @@ export type UtenteCollegato = {
   passwordDaCambiare: boolean;
   /** Caposquadra di almeno un progetto attivo (Giorno 43): vede la voce "La mia squadra". */
   caposquadra?: boolean;
+  /** Può usare l'import massivo (04/12/2026: LOGBOOK_IMPORT_MASSIVO, o proprietari + admin dell'installazione). */
+  importMassivo?: boolean;
 };
 
 export type TipoContratto = 'INDETERMINATO' | 'DETERMINATO' | 'APPRENDISTATO' | 'SOMMINISTRAZIONE' | 'COLLABORAZIONE' | 'TIROCINIO';

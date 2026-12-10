@@ -28,6 +28,9 @@ import { rotteImporta } from './rotte/importa';
 import { rotteDipendenti } from './rotte/dipendenti';
 import { rotteProgetti } from './rotte/progetti';
 import { rotteRegistrazioni } from './rotte/registrazioni';
+import { rotteRiepiloghi } from './rotte/riepiloghi';
+import { rotteImportMassivo } from './rotte/import-massivo';
+import { autorizzatiImportMassivo } from './servizi/import-massivo';
 import { rotteAttestati, rotteDocumentiDipendente } from './rotte/attestati';
 import { rotteFile } from './rotte/file';
 import { rotteImpostazioni } from './rotte/impostazioni';
@@ -74,6 +77,8 @@ export type OpzioniApp = {
   cartellaBackup?: string;
   /** Percorso sotto cui vive Copilota, es. "/copilota" (default: LOGBOOK_PERCORSO; vuoto = radice). */
   percorso?: string;
+  /** Nomi utente ammessi all'import massivo (default: servizi/import-massivo.ts#autorizzatiImportMassivo). */
+  importMassivo?: string[];
 };
 
 export function creaApp(prisma: PrismaClient, opzioni: OpzioniApp = {}) {
@@ -154,6 +159,7 @@ export function creaApp(prisma: PrismaClient, opzioni: OpzioniApp = {}) {
   // Giorno 34: ogni operazione che modifica o esporta dati finisce nel registro attività.
   api.use(registroRichieste(prisma));
   const proprietario = opzioni.proprietario ?? proprietarioDaAmbiente();
+  const importMassivo = (opzioni.importMassivo ?? autorizzatiImportMassivo(process.env, proprietario)).map((u) => u.toLowerCase());
   const inviaEmail = opzioni.inviaEmail !== undefined ? opzioni.inviaEmail : invioDaAmbiente();
   // 26/11/2026: avvisi via email (richieste, esiti, ore mancanti, attestati): servizi/avvisi.ts.
   const avvisi = creaAvvisi(prisma, { inviaEmail, emailProprietario: proprietario.email, indirizzo: indirizzoDaAmbiente(), adesso: opzioni.adesso });
@@ -174,7 +180,7 @@ export function creaApp(prisma: PrismaClient, opzioni: OpzioniApp = {}) {
   api.use(
     '/auth',
     rotteAuth(prisma, {
-      proprietario, inviaEmail, adesso: opzioni.adesso,
+      proprietario, inviaEmail, adesso: opzioni.adesso, importMassivo,
       // Senza memoria che dura (PostgreSQL = Vercel) il blocco dei tentativi sta nel database.
       limitatore: opzioni.limitatoreSuDatabase ?? suPostgres() ? limitatoreSuDatabase(prisma, opzioni.adesso) : undefined, codiceAccesso: opzioni.codiceAccesso ?? process.env.LOGBOOK_CODICE_ACCESSO?.trim() !== '0' }),
   );
@@ -191,6 +197,10 @@ export function creaApp(prisma: PrismaClient, opzioni: OpzioniApp = {}) {
   api.use('/festivita', rotteFestivita(prisma));
   api.use('/importa', rotteImporta(prisma, oggi));
   api.use('/esporta', rotteEsporta(prisma));
+  // 03/12/2026: riepiloghi personalizzabili (schermo, stampa, Excel da ricaricare).
+  api.use('/riepiloghi', rotteRiepiloghi(prisma));
+  // 04/12/2026: import massivo (dipendenti, progetti, assegnazioni, assenze, ore), solo per gli autorizzati.
+  api.use('/import-massivo', rotteImportMassivo(prisma, oggi, importMassivo));
   api.use('/dashboard', rotteDashboard(prisma, oggi));
   // Giorno 15 (24/11/2026): file, attestati, documenti del dipendente, impostazioni.
   api.use('/file', rotteFile(prisma, cartellaDocumenti));

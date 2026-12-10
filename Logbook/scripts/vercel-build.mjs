@@ -30,6 +30,21 @@ const bin = (nome, ...resto) => path.join(radice, 'node_modules', nome, ...resto
 const node = (file, argomenti = [], env = {}) => execFileSync(process.execPath, [file, ...argomenti], { cwd: radice, stdio: 'inherit', env: { ...process.env, ...env } });
 const passo = (n, testo) => console.log(`\n[logbook] ${n}. ${testo}`);
 
+// Solo la produzione (ramo main) tocca il database (10/12/2026). Il progetto Vercel ha UN database
+// Neon e DATABASE_URL vale anche per l'ambiente Preview: ogni ramo spinto su GitHub (Dependabot,
+// feat/skytower-link-condivisi…) faceva partire una build di anteprima che allineava lo schema
+// del database vero con il proprio codice (passo 2, prisma db push) e serviva quel codice sui
+// dati veri. Il primo freno è "ignoreCommand" in vercel.json (le anteprime non partono); questo è
+// il secondo, se qualcuno cambia le impostazioni del progetto. Fuori da Vercel VERCEL_ENV non c'è
+// e la prova in locale (npm run vercel-build) funziona come prima.
+if (process.env.VERCEL_ENV && process.env.VERCEL_ENV !== 'production') {
+  console.error(
+    `[logbook] ERRORE: build "${process.env.VERCEL_ENV}" fermata. Le anteprime userebbero il database di produzione:\n` +
+      'Copilota si pubblica solo da main (vedi docs/vercel.md, "Solo main pubblica").',
+  );
+  process.exit(1);
+}
+
 // Le integrazioni di Vercel con Neon/Supabase/Postgres chiamano la variabile in modi diversi.
 const url = process.env.DATABASE_URL || process.env.POSTGRES_PRISMA_URL || process.env.POSTGRES_URL || '';
 if (!/^postgres(ql)?:\/\//i.test(url)) {

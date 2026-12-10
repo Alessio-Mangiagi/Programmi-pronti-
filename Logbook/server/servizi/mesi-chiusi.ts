@@ -23,6 +23,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import type { PrismaClient } from '../../generated/prisma/client';
+import type { ClientDb } from './transazioni';
 import { dataIso, formattaData, giorniNelMese } from '../../comune/date';
 import { giorniLavorativi } from '../../comune/riepiloghi';
 import { ErroreHttp } from '../errori';
@@ -49,7 +50,7 @@ const messaggioChiuso = (mese: string) =>
   `Il mese di ${nomeMese(mese)} è chiuso: non si può modificare. Per correggerlo HR deve prima riaprirlo (Esporta → Estratti mensili).`;
 
 /** Solleva 409 se una delle date cade in un mese chiuso. */
-export async function controllaMesiAperti(prisma: PrismaClient, date: string[]): Promise<void> {
+export async function controllaMesiAperti(prisma: ClientDb, date: string[]): Promise<void> {
   const mesi = [...new Set(date.map(meseDi))];
   if (!mesi.length) return;
   const chiuso = await prisma.meseChiuso.findFirst({ where: { mese: { in: mesi } }, orderBy: { mese: 'asc' } });
@@ -57,7 +58,7 @@ export async function controllaMesiAperti(prisma: PrismaClient, date: string[]):
 }
 
 /** Solleva 409 se il periodo (estremi compresi) tocca un mese chiuso. */
-export async function controllaPeriodoAperto(prisma: PrismaClient, da: string, a: string): Promise<void> {
+export async function controllaPeriodoAperto(prisma: ClientDb, da: string, a: string): Promise<void> {
   const chiuso = await prisma.meseChiuso.findFirst({ where: { mese: { gte: meseDi(da), lte: meseDi(a) } }, orderBy: { mese: 'asc' } });
   if (chiuso) throw new ErroreHttp(409, messaggioChiuso(chiuso.mese));
 }

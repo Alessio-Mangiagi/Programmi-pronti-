@@ -46,7 +46,7 @@ export const schemaFiltriReport = z
     }
   });
 
-type FiltriReport = z.output<typeof schemaFiltriReport>;
+export type FiltriReport = z.output<typeof schemaFiltriReport>;
 
 type DatiReport = {
   filtri: FiltriReport;

@@ -45,6 +45,7 @@ import { useAuth } from '../auth';
 import { COLORE_FESTIVITA, COLORI_ASSENZA, coloreFascia, coloreProgetto } from '../colori';
 import { EditorGiornata } from '../componenti/EditorGiornata';
 import { PannelloGiorni } from '../componenti/PannelloGiorni';
+import { soloTocco } from '../tocco';
 import { SceltaConRicerca } from '../componenti/SceltaConRicerca';
 import { dettaglioDipendente, nomiSenzaOmonimie } from '../../comune/omonimi';
 import { Avviso, Caricamento, IntestazionePagina, Pulsante } from '../componenti/ui';
@@ -204,7 +205,8 @@ export function Calendario() {
   const cliccaGiorno = (data: string, e: MouseEvent) => {
     if (!admin) return apriGiorno(data);
     if (motivoNonLavorativo(data) && !(perGiorno.fasce.get(data) ?? []).length) return;
-    const aggiungi = e.ctrlKey || e.metaKey;
+    // Sul telefono non ci sono Ctrl e Maiusc: con dei giorni già scelti un tocco aggiunge o toglie (04/12/2026).
+    const aggiungi = e.ctrlKey || e.metaKey || (soloTocco() && scelti.length > 0);
     if (e.shiftKey && ancora) {
       const [x, y] = ancora < data ? [ancora, data] : [data, ancora];
       const intervallo = giorniMostrati.filter((g) => g >= x && g <= y && !motivoEscluso(g));
@@ -275,10 +277,13 @@ export function Calendario() {
         >
           Lun–Ven
         </button>
-        <Pulsante onClick={() => sposta(-1)} aria-label="Periodo precedente">‹</Pulsante>
-        <Pulsante onClick={() => setRiferimento(oggi)}>Oggi</Pulsante>
-        <Pulsante onClick={() => sposta(1)} aria-label="Periodo successivo">›</Pulsante>
-        <span className="min-w-44 px-2 font-semibold capitalize text-marchio">{periodo}</span>
+        {/* Frecce, Oggi e periodo restano insieme anche quando la barra va a capo (telefono). */}
+        <div className="flex items-center gap-2">
+          <Pulsante onClick={() => sposta(-1)} aria-label="Periodo precedente">‹</Pulsante>
+          <Pulsante onClick={() => setRiferimento(oggi)}>Oggi</Pulsante>
+          <Pulsante onClick={() => sposta(1)} aria-label="Periodo successivo">›</Pulsante>
+          <span className="px-2 font-semibold capitalize text-marchio sm:min-w-44">{periodo}</span>
+        </div>
         {vista === 'mese' && mesiChiusi?.some((m) => m.mese === primoDelMese.slice(0, 7)) && (
           <span className="inline-flex items-center gap-1 rounded bg-gray-100 px-2 py-1 text-xs font-medium text-gray-700" title="Mese chiuso da HR: ore e assenze non si modificano più">
             <Icona nome="lucchetto" dimensione={14} /> Mese chiuso
@@ -356,6 +361,8 @@ export function Calendario() {
                   // Ore per progetto nel giorno (vista mese) o fasce una per una (vista settimana).
                   const perProgetto = new Map<number, { minuti: number; f: FasciaCal }>();
                   for (const f of fasce) perProgetto.set(f.progettoId, { minuti: (perProgetto.get(f.progettoId)?.minuti ?? 0) + f.minuti, f });
+                  // 04/12/2026: sempre in ordine di codice, così ogni progetto sta alla stessa altezza in tutti i giorni.
+                  const progettiDelGiorno = [...perProgetto.values()].sort((x, y) => x.f.progetto.codice.localeCompare(y.f.progetto.codice, 'it'));
                   // Sabato, domenica e festivi senza ore: la cella non si apre (niente da inserire).
                   const motivo = motivoNonLavorativo(d);
                   const chiuso = Boolean(motivo) && fasce.length === 0;
@@ -399,14 +406,14 @@ export function Calendario() {
                           {assenze.map((x) => (
                             <span key={x.id} className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: COLORI_ASSENZA[x.tipo].bordo }} />
                           ))}
-                          {[...perProgetto.values()].map(({ f }) => (
+                          {progettiDelGiorno.map(({ f }) => (
                             <span key={f.progettoId} className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: coloreFascia(f) }} />
                           ))}
                         </div>
                       )}
 
                       {/* Etichette per esteso: sempre nella settimana, nel mese da 640px. */}
-                      <div className={`min-w-0 gap-0.5 ${vista === 'mese' ? 'hidden flex-col sm:flex' : 'flex flex-wrap md:flex-col'}`}>
+                      <div className={`min-w-0 gap-0.5 ${vista === 'mese' ? 'hidden flex-col sm:flex' : 'grid grid-cols-2 sm:grid-cols-3 md:flex md:flex-col'}`}>
                         {fest && (
                           <span className="truncate rounded px-1" style={{ backgroundColor: COLORE_FESTIVITA.sfondo, color: COLORE_FESTIVITA.testo }} title={fest.descrizione}>
                             {fest.descrizione}
@@ -428,7 +435,7 @@ export function Calendario() {
                           </span>
                         ))}
                         {vista === 'mese'
-                          ? [...perProgetto.values()].map(({ minuti, f }) => (
+                          ? progettiDelGiorno.map(({ minuti, f }) => (
                               <span key={f.progettoId} className="flex items-center justify-between gap-1 truncate rounded px-1 text-white" style={{ backgroundColor: coloreFascia(f) }} title={`${f.progetto.codice} ${f.progetto.nome}${f.progetto.maxMinutiGiorno != null ? ` — massimo ${formattaOre(f.progetto.maxMinutiGiorno)} ore al giorno per dipendente` : ''}`}>
                                 <span className="truncate">{f.progetto.codice}</span>
                                 <span className="cifre">
@@ -488,7 +495,7 @@ export function Calendario() {
       )}
 
       {admin && conScelta && dati && (
-        <div ref={pannello} className="scroll-mt-4 xl:sticky xl:top-4 xl:w-[23rem] xl:shrink-0">
+        <div ref={pannello} className="scroll-mt-[4.5rem] xl:sticky xl:top-4 xl:w-[23rem] xl:shrink-0">
           <PannelloGiorni
             giorni={scelti}
             motivoEscluso={motivoEscluso}

@@ -55,7 +55,9 @@ sessione per riprendere da dove si era rimasti.
 - **Fatto prima:** pubblicazione su Vercel seguendo docs/vercel.md (progetto, database Neon a Francoforte, variabili); poi prova dal vivo sull'indirizzo pubblico
 - **Risposte del 25/11 (1a 2a 3a):** indirizzo del proprietario corretto nel .env (quello con la n, scritto solo lì); copia vecchia in Documents\suite cosedil lasciata com'è
 - **Conferma dell'utente (24/11):** Giorni 11 e 12 accettati; confermate le tre scelte aperte (festività del paese = città della sede, 4 ottobre festa nazionale, festività senza costo negli estratti)
-- **Ultimo aggiornamento:** 25/11/2026
+- **30/11:** paga oraria per periodo, Excel con le formule e foglio «Paghe», più proprietari; pubblicato su Vercel solo `Logbook/` (commit `1ec98b4`) ✅
+- **03/12:** riepiloghi personalizzabili (calendario, per dipendente, per progetto, incrocio) a schermo, in stampa e in Excel da modificare e ricaricare ✅ (non ancora pubblicato)
+- **Ultimo aggiornamento:** 03/12/2026
 
 ## Cosa c'era nella cartella
 
@@ -1272,3 +1274,207 @@ Richiesta dell'utente: "metti in un file .md le info che servono per avviare que
 - **Provato da zero**: zip estratto in una cartella di prova, `InstallaLogbook.exe --si --senza-collegamento` (dipendenze, database vuoto con le festività, amministratore con password provvisoria, interfaccia compilata), server avviato su una porta a parte, pagina servita e accesso dell'amministratore riuscito. Non provate su un PC pulito le domande a mano, l'icona e la parte di rete.
 - **Avanzamenti**: `Stato avanzamento programmi.xlsx` al 27/11. Copilota al 100%, stato "Finito il 27/11/2026". Restano tre voci segnate "dopo la consegna": dati veri e un mese con HR, e gli straordinari (decisione e sviluppo) solo se il committente li chiede. Suite al 92,7%, 75 attività aperte, fine stimata 09/04/2027.
 - Da qui in poi su Copilota: solo richieste nuove dell'utente o del committente. Il sito su Vercel resta fermo alla versione del 26/11 finché l'utente non riapre le pubblicazioni su `main`.
+
+### Paga per periodo, Excel con le formule, più proprietari (30/11/2026)
+
+Scritto qui il 03/12 (il lavoro del 30/11 era solo nel commit `1ec98b4` e nel README). Paga oraria per
+periodo nella scheda dipendente (`PagaOraria`, `comune/paghe.ts`); tutti gli Excel con le formule e il
+foglio «Paghe» (`server/servizi/excel-formule.ts`); `LOGBOOK_PROPRIETARIO` a elenco. Su Vercel entra
+solo la cartella `Logbook/` (risposta 1a del 30/11).
+
+### Riepiloghi personalizzabili ed Excel da ricaricare (03/12/2026)
+
+Richiesta dell'utente: «lavorare agli output per la visualizzazione a calendario e quella riassuntiva
+per utente e per progetto»; «l'output deve essere personalizzabile e modificabile su excel e
+ricaricabile sul programma per inserire i dati». Risposte: schermo + Excel + stampa/PDF; periodo da data
+a data; ore totali e per giorno, incrocio, costi, assenze; si modifica il foglio «Dati»; si ricaricano
+solo le ore; si cancella con la colonna «Elimina»; personalizzabile = fogli e colonne, modelli salvati,
+raggruppa e ordina, libertà in Excel.
+
+- **Pagina Riepiloghi** (menu, solo HR): periodo, dipendenti e progetti, scelte (viste, righe del
+  calendario, colonne di tempo per settimana o mese, assenze, costi lordo/netto con preventivo,
+  anagrafica, dettaglio, raggruppa per reparto/mansione e cliente/stato, ordina per nome o ore),
+  modelli salvati con nome (`ModelloRiepilogo`, comuni agli amministratori). Stampa/PDF una vista per
+  pagina (`.stampa-riepilogo` in `src/index.css`: niente scorrimento e caratteri piccoli su carta).
+- **Excel**: viste come formule su «Dati»; «Dati» con ID, Elimina, Versione nascosta, menu a tendina,
+  300 righe libere; fogli Assenze (solo lettura), Paghe (con i costi), Elenchi, Istruzioni.
+- **Importa**: stesso file, anteprima con azione per riga (nuova, modificata con il «prima», da
+  cancellare, invariata), conflitto se la fascia è cambiata in Copilota dopo l'esportazione, ID ripetuti,
+  X sbagliata, fascia sparita, mesi chiusi; conferma in una transazione. Modello classico invariato.
+- `src/componenti/Selezione.tsx`: filtri di periodo e caselle spostati da Esporta per usarli in tutte e due.
+- Registro attività: etichette per Riepiloghi e Import.
+- **Verifiche**: 344 test (10 nuovi in `riepiloghi.test.ts`), typecheck pulito. Formule ricalcolate da
+  Microsoft Excel via COM: 3.964 su 3.964 uguali ai numeri di Copilota (configurazione completa e
+  semplice). File salvato da Excel senza modifiche → 323 righe invariate, nessun errore; file modificato
+  in Excel (X, orario, riga nuova) → riconosciuti. Prova dal browser (Chromium, server di prova su DB
+  con i dati di esempio): login, scelte, modello salvato, stampa in PDF, Excel scaricato, modificato e
+  ricaricato da Importa, salvato. Immagini 64–66 nella guida.
+- NON fatto: pubblicazione su Vercel e aggiornamento dell'installazione di questo PC (servono la tua
+  conferma). Su Vercel un file da ricaricare oltre 4,5 MB verrebbe rifiutato (limite delle richieste):
+  con i dati attesi (qualche migliaio di fasce) il file resta sotto il mega.
+
+
+### Dati di prova in più sul sito online (03/12/2026)
+
+Richiesta dell'utente: «aggiungi altri dati di prova per avere una idea migliore». `scripts/dati-prova.ts`
+(nuovo) aggiunge a un database che ha già dei dati: 12 dipendenti (matricole 0101–0112, senza account di
+accesso, uno assunto a ottobre, uno cessato il 13/11, due part-time, aumento da novembre per cinque), 4
+progetti DEMO-01…04 con cliente e preventivo, 1.381 fasce (5.435 ore) dal 01/09 al 02/12 e 19 assenze
+(approvate, in attesa, una rifiutata). `--togli` toglie solo quei codici. Provato prima su un SQLite
+temporaneo: ogni fascia passa `erroriRegole` e non si sovrappone, codici fiscali validi, secondo lancio
+rifiutato, `--togli` completo. Poi lanciato sul database di Vercel (Neon): online ora 14 dipendenti.
+
+### Test di carico di import ed export (04/12/2026)
+
+Richiesta: «fai un test per capire se importa ed esporta funzionano bene e dimmi se posso caricare dati in
+maniera massiva». `scripts/carico/import-export.mts`, risultati in `docs/test-di-carico.md`: 19.800 righe
+importate in circa 8 s, un file con un solo errore rifiutato senza salvare nulla, tutti gli export su
+25.800 fasce entro 3 s, giro completo dei Riepiloghi con 200 modifiche applicate. Corretto: l'anteprima di
+Importa manda al massimo 2.000 righe (era 4,9 MB, oltre il limite di Vercel); la pagina Riepiloghi avvisa
+quando il periodo supera le 20.000 fasce ricaricabili. Visto due volte un crash nativo di un processo di
+vitest su Windows (0xC0000409) su file diversi, non riprodotto lanciando il file da solo.
+
+### Import massivo (04/12/2026)
+
+Richiesta: «crea una maschera per import massive dove gli id si possono compilare», poi «inserisci la
+maschera in import e rendila visibile solo a me, Gaetano e admin». Risposte: codici leggibili (matricola,
+codice progetto), cinque tipi (dipendenti, progetti, assegnazioni, assenze, ore), pagina con griglia più
+Excel. Scheda di Importa per `LOGBOOK_IMPORT_MASSIVO` (default: proprietari + `LOGBOOK_ADMIN_USERNAME`).
+`analizzaFile` diviso in `analizzaFile` + `analizzaFoglio`, salvataggio in `salvaOre` (riusati dalla
+griglia delle ore). Trovato dai test e corretto: date vere in celle formattate come testo arrivavano come
+numero seriale. Verifiche: 352 test (8 nuovi), prova dal browser (un altro HR non vede la scheda; incolla
+di tre righe, una con tre errori elencati, corretta, due dipendenti salvati).
+Nota: sul sito Vercel l'account `admin` oggi ha ruolo dipendente, quindi non vede Importa finché non
+gli si dà il ruolo HR.
+
+
+### Test di carico dell'import massivo, file dell'utente, cessati (04/12/2026)
+
+- Sezione D del test di carico (`scripts/carico/import-export.mts`): ogni scheda al massimo. Corretti un
+  errore 500 (10.000 assenze di 5.000 persone: troppi parametri in una query, ora a blocchi) e la lentezza
+  dei controlli (indici per dipendente e giorno; dipendenti salvati in blocco). Numeri in `docs/test-di-carico.md`.
+- File dell'utente «modello import ore (20k righe)»: letto bene, rifiutato per i dati (ore dal 2023 prima
+  dell'apertura dei progetti e delle assunzioni, sovrapposizioni con le ore di prova, assegnazioni mancanti).
+- File «modello import massivo (20k righe ore)», scritto con openpyxl: ExcelJS non trovava le note delle celle
+  (indirizzi assoluti) e Copilota diceva «non è un Excel valido». `caricaLibro` ora riprova senza le note
+  (JSZip, dipendenza dichiarata); test nuovo.
+- Risposta dell'utente «permetti i cessati»: nell'import massivo un cessato si assegna ai progetti (per le ore
+  del suo periodo di lavoro, quelle dopo la cessazione restano rifiutate); dalla scheda del progetto no.
+  Simulazione del file dell'utente nell'ordine giusto: 25 dipendenti, 8 progetti, 57 assegnazioni, 201
+  assenze e 20.000 ore, tutto senza errori. 354 test.
+
+### Assunzioni prima del 2020, controllo dell'intero documento, Aiuto (04/12/2026)
+
+Richiesta: «togli il limite sulla data di assunzione, abilita nell'import un controllo che valga per tutto
+il documento e scrivi il readme.md e il manuale da consultare nell'app in caso di problemi».
+
+- **Assunzione dal 1950** (`DATA_MINIMA_ASSUNZIONE` in `comune/schemi.ts`, scheda e import massivo); ore,
+  assenze, festività e progetti restano dal 2020. Test del Giorno 11 aggiornato.
+- **Documento intero** (`documentoMassivo`, rotte `/api/import-massivo/documento/anteprima|conferma`,
+  pulsanti «Controlla tutto il documento» e «Salva tutto il documento»): schede in ordine dentro un'unica
+  transazione, annullata alla fine del controllo o se c'è un errore. Le funzioni di controllo e salvataggio
+  accettano anche un client di transazione (`server/servizi/transazioni.ts`). Le ore identiche a fasce già
+  registrate ora sono «già presenti» (prima: «si sovrappone», e ricaricare lo stesso file bloccava tutto).
+- **Aiuto** (`src/pagine/Aiuto.tsx`, menu per tutti): problemi e messaggi spiegati, ricerca per parole,
+  sezioni per HR e per l'import massivo solo a chi le usa, collegamenti da Importa.
+- **README**: sezione «Risoluzione dei problemi», import massivo aggiornato, corretto «blocco dopo 5
+  tentativi» (sono 10). Guida: documento intero e pagina Aiuto.
+- File di prova generato per l'utente (`Downloads/Copilota - prova import massivo (dati inventati).xlsx`:
+  30 dipendenti, 8 progetti, 70 assegnazioni, 113 assenze, 16.634 fasce); l'utente l'ha caricato da solo
+  sul sito. Verifiche sul database online, solo in controllo con transazione annullata: il file risulta
+  tutto «già presente»; un mini-documento nuovo passa e il database resta invariato (anche su PostgreSQL
+  scrittura e annullamento funzionano). Prova dal browser: file caricato, documento controllato in 2,4 s,
+  salvato in 1,9 s; ricerca «mese chiuso» nell'Aiuto.
+
+### Dashboard più facile da consultare (04/12/2026)
+
+Richiesta: «modifica estetica di UI/UX, la dashboard è difficile da consultare».
+
+- **Da fare** in cima (`src/pagine/Dashboard.tsx`): solo le voci con qualcosa dentro, in evidenza;
+  quelle a zero in una riga «In ordine»; riga verde se non c'è nulla. Prima: sei riquadri uguali,
+  anche a zero.
+- **Riepilogo del mese** in una fascia (ore, in linea, indietro, assenti oggi).
+- **Ore per dipendente**: prima chi ha giorni senza ore e chi è più indietro, stato a parole (soglie
+  95% e 75%), ricerca, filtro «Da sistemare», ordine, prime 10 righe e «Mostra tutti».
+- Colonna destra con gli elenchi da gestire (solo se pieni), prossimi giorni raggruppati per data,
+  ore per progetto a barre; avanzamento solo dei progetti che l'hanno dichiarato.
+- Vista del dipendente: le sue ore in grande con lo stato e le ore mancanti.
+- **Ore attese** (`server/rotte/dashboard.ts`): oggi conta solo se ha già ore. Prima contava sempre
+  e al mattino tutti risultavano indietro (barre gialle e rosse senza motivo). Test aggiornati.
+- Guida: testo e immagini della dashboard rifatti.
+
+### Ritocchi di UI/UX sulle altre pagine (04/12/2026)
+
+Richiesta: «fai un check delle altre pagine per la UI/UX, solo modifiche migliorative». Controllate dagli
+screenshot tutte le pagine di HR e del dipendente, su monitor e telefono. Corretto:
+
+- **Dipendenti**: la tabella usciva a destra (colonna Stato tagliata) e le righe andavano a capo. Codice
+  fiscale e reparto compaiono solo da 1536px (`secondaria` in `componenti/Tabella.tsx`, anche fuori dalle
+  schede del telefono); nome e contratto su una riga; sul telefono lo stato sta accanto al nome
+  (`accantoAlTitolo`).
+- **Importi**: `formattaEuro` con `useGrouping: 'always'` (in italiano il punto delle migliaia partiva da
+  10.000: «5428,65 €» accanto a «10.500,95 €»).
+- **Scheda progetto**: costo della manodopera nella colonna di destra (le colonne erano sbilanciate) e
+  titolo nello stile degli altri riquadri.
+- **Importa**: riquadro in cui trascinare il file, al posto del campo del browser («Choose File»).
+- **Calendario**: nella vista mese i progetti di ogni giorno sono in ordine di codice, alla stessa altezza
+  tutti i giorni (prima seguivano l'ordine delle fasce).
+
+### Riepiloghi da telefono (04/12/2026)
+
+- Le scelte (modello, viste, colonne, raggruppamenti, dipendenti, progetti) partono chiuse sotto i 640px,
+  con una riga che riassume cosa è scelto; prima erano circa 1.600 pixel da scorrere prima dei risultati.
+- A schermo la prima colonna delle tabelle (nomi) resta ferma scorrendo in orizzontale (`index.css`, solo
+  `@media screen`: la stampa non cambia); sul telefono i nomi vanno a capo, così la vista «per progetto»
+  sta nello schermo. Anche la legenda del calendario resta ferma.
+
+
+### Calendario da telefono (04/12/2026)
+
+- Frecce, Oggi e periodo restano insieme nella barra (prima la freccia «‹» restava sola sulla prima riga).
+- Toccando un giorno il pannello si porta sotto la barra in alto, non più coperto (`scroll-mt-[4.5rem]`).
+- Su schermi senza mouse (`pointer: coarse`) HR sceglie più giorni toccandoli: con dei giorni già scelti
+  un tocco aggiunge o toglie (prima serviva Ctrl+clic, impossibile sul telefono); il suggerimento del pannello
+  cambia di conseguenza (`soloTocco` in `PannelloGiorni.tsx`).
+- Vista settimana: le fasce su due colonne regolari (tre da 640px) invece di righe di larghezza variabile.
+
+### Dipendenti da telefono (04/12/2026)
+
+- Scheda dipendente: sotto i 640px i pulsanti «Chiudi» e «Salva modifiche» (o «Crea dipendente») restano
+  attaccati in fondo allo schermo finché il modulo è visibile; il modulo è lungo circa 1.300 pixel.
+- Schede del telefono di tutte le tabelle (`Tabella.tsx`): le voci senza valore non compaiono più
+  (es. «Account —» per chi non ha un account).
+
+### Tutte le pagine da telefono (04/12/2026)
+
+Controllo a 390px di tutte le pagine (HR, dipendente, accesso): nessuna esce dallo schermo. Ritocchi:
+- Esporta, estratti mensili: a schermo i primi tre dipendenti e «Mostra tutti (N)»; con tutti i
+  dipendenti l'anteprima era lunga quasi 19.000 pixel sul telefono. Stampa / PDF ed Excel restano completi
+  (gli altri estratti sono `hidden print:block`).
+- Registro attività: sul telefono un elenco compatto (utente · azione, esito, dettaglio, quando · indirizzo)
+  al posto della tabella, che nascondeva azione ed esito fuori a destra.
+- Schede del telefono (`Tabella.tsx`): non compaiono neanche le voci il cui contenuto è vuoto (es. «Allegato»
+  nelle assenze senza file).
+- Importa: sugli schermi senza mouse il riquadro dice «Tocca per scegliere il file .xlsx» invece di
+  «Trascina qui». `soloTocco` spostato in `src/tocco.ts` (usato anche dal calendario).
+
+### Verifica prima del collaudo della versione online (10/12/2026)
+
+Richiesta: «domani dobbiamo testare il programma: dimmi se tutto gira bene, avvia i test, fai un check
+sulle falle di sicurezza e verifica la guida per gli amministratori».
+- Stato: sito online in ordine (pubblicazione del 04/12), variabili di Vercel a posto, typecheck pulito,
+  test tutti verdi, build ok. `npm audit`: 2 alte e 5 moderate in exceljs (unzipper, glob), non
+  raggiungibili da Copilota (nessun file estratto su disco).
+- Vercel: le anteprime degli altri rami (Dependabot, `feat/skytower-link-condivisi`) facevano la build
+  sul database vero. Ora `ignoreCommand` in `vercel.json` e un controllo in `scripts/vercel-build.mjs`.
+- Revisione di sicurezza indipendente, falle confermate e chiuse: freno per account sul login (30
+  errori da qualunque indirizzo), registro attività senza una riga per ogni richiesta già bloccata,
+  `/reimposta` con il limite per indirizzo e senza righe per nomi inventati, limitatore nel database
+  senza tentativi in più nelle raffiche, account di esempio non riattivabili con la password pubblica,
+  account/email/cessazione di un altro amministratore solo dal proprietario. Test in
+  `server/__tests__/sicurezza-1012.test.ts`.
+- Lasciate, da decidere: quota di spazio per utente sui file, «caricato da me» per chi non è più
+  amministratore, nomi utente di HR visibili ai dipendenti, `\t`/`\r` iniziali nel CSV del consulente.
+- Interfaccia: online «Cancella tutti i dati» non promette più una copia che lì non si fa.
+- Guida: nuova `docs/guida/amministratori.md` (passo passo, lavoro di ogni giorno, fine mese, giro di
+  collaudo in 18 prove); `docs/guida/README.md` con le note sulla versione online.

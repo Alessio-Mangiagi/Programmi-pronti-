@@ -7,7 +7,8 @@
  *                    restituisce ogni riga con i suoi errori, senza scrivere nulla
  * - POST /conferma   stesso file: lo ricontrolla e, solo se non ha errori, importa tutte le
  *                    righe in un'unica transazione (origine IMPORT_EXCEL); altrimenti 400
- *                    con l'anteprima degli errori.
+ *                    con l'anteprima degli errori. Dal 03/12/2026, col foglio «Dati» dei
+ *                    riepiloghi, nella stessa transazione anche correzioni e cancellazioni.
  *
  * Il file viaggia due volte (anteprima e conferma) invece di tenerlo in memoria sul
  * server: niente stato da ripulire e la conferma vede sempre i dati aggiornati (es. ore
@@ -19,14 +20,27 @@ import { formattaData } from '../../comune/date';
 import { ErroreHttp, richiestaNonValida } from '../errori';
 import { richiediAdmin } from '../middleware';
 import { inviaExcel } from '../servizi/excel';
-import { analizzaFile, creaModello, type EsitoAnalisi } from '../servizi/import-ore';
-import { controllaMesiAperti } from '../servizi/mesi-chiusi';
+import { analizzaFile, creaModello, salvaOre, type EsitoAnalisi } from '../servizi/import-ore';
 
-/** Toglie dalla risposta gli id interni usati solo per la conferma. */
-const perInterfaccia = (esito: EsitoAnalisi) => ({
-  ...esito,
-  righe: esito.righe.map(({ dipendenteId: _d, progettoId: _p, ...r }) => r),
-});
+/**
+ * Righe al massimo nella risposta dell'anteprima (04/12/2026, test di carico): 19.800 righe facevano una
+ * risposta di 4,9 MB, oltre il limite di 4,5 MB delle funzioni di Vercel, e pesante da mostrare. Si mandano
+ * prima le righe con errori, poi quelle che cambiano qualcosa, poi le altre; i conteggi restano completi.
+ */
+export const MAX_RIGHE_ANTEPRIMA = 2000;
+
+/** Toglie dalla risposta gli id interni usati solo per la conferma e taglia le righe oltre il massimo. */
+const perInterfaccia = (esito: EsitoAnalisi) => {
+  const priorita = (r: EsitoAnalisi['righe'][number]) => (r.errori.length ? 0 : r.azione && r.azione !== 'invariata' && !r.ignorata ? 1 : 2);
+  const scelte = esito.righe.length <= MAX_RIGHE_ANTEPRIMA
+    ? esito.righe
+    : [...esito.righe].sort((a, b) => priorita(a) - priorita(b) || a.riga - b.riga).slice(0, MAX_RIGHE_ANTEPRIMA).sort((a, b) => a.riga - b.riga);
+  return {
+    ...esito,
+    righe: scelte.map(({ dipendenteId: _d, progettoId: _p, dataPrima: _dp, ...r }) => r),
+    righeNonMostrate: esito.righe.length - scelte.length,
+  };
+};
 
 export function rotteImporta(prisma: PrismaClient, oggi: () => string) {
   const router = Router();
@@ -53,30 +67,21 @@ export function rotteImporta(prisma: PrismaClient, oggi: () => string) {
       res.status(400).json({ errore: esito.erroreFile ?? 'Il file contiene errori: nessuna riga importata', ...perInterfaccia(esito) });
       return;
     }
-    const daImportare = esito.righe.filter((r) => !r.ignorata);
-    // Giorno 37: nessuna riga in un mese chiuso da HR (tutto o niente, come il resto dell'import).
-    await controllaMesiAperti(prisma, daImportare.map((r) => r.data!));
+    let salvate: Awaited<ReturnType<typeof salvaOre>>;
     try {
-      await prisma.registrazioneOraria.createMany({
-        data: daImportare.map((r) => ({
-          dipendenteId: r.dipendenteId!,
-          progettoId: r.progettoId!,
-          data: r.data!,
-          oraInizio: r.oraInizio!,
-          oraFine: r.oraFine!,
-          note: r.note,
-          origine: 'IMPORT_EXCEL' as const,
-        })),
-      });
+      salvate = await salvaOre(prisma, esito);
     } catch (e) {
+      if (e instanceof ErroreHttp) throw e; // mese chiuso (409)
       console.error('[logbook] import fallito:', e);
       throw new ErroreHttp(500, 'Import non riuscito: nessuna riga è stata salvata');
     }
-    const date = daImportare.map((r) => r.data!).sort();
+    const ordinate = salvate.date;
     res.json({
-      importate: daImportare.length,
+      importate: salvate.nuove,
+      modificate: salvate.modificate,
+      eliminate: salvate.eliminate,
       minuti: esito.riepilogo.minuti,
-      periodo: `dal ${formattaData(date[0])} al ${formattaData(date[date.length - 1])}`,
+      periodo: `dal ${formattaData(ordinate[0])} al ${formattaData(ordinate[ordinate.length - 1])}`,
     });
   });
 

@@ -47,14 +47,15 @@ describe('data minima 01/01/2020', () => {
     expect((await admin.chiama('POST', '/api/festivita/carica-nazionali', { anno: 2019 })).stato).toBe(400);
   });
 
-  it('rifiuta assunzioni e progetti prima del 2020', async () => {
+  it('rifiuta i progetti prima del 2020; le assunzioni vanno bene dal 1950 (04/12/2026)', async () => {
     const corpo = 'VRDLGU88A01H501';
-    const dip = await admin.chiama('POST', '/api/dipendenti', {
-      matricola: '0300', nome: 'Luigi', cognome: 'Verdi', codiceFiscale: corpo + carattereControllo(corpo),
-      dataAssunzione: '2019-05-01', tipoContratto: 'INDETERMINATO', oreSettimanali: 40,
-    });
-    expect(dip.stato).toBe(400);
-    expect(dip.corpo.campi.dataAssunzione).toMatch(/01\/01\/2020/);
+    const dati = { matricola: '0300', nome: 'Luigi', cognome: 'Verdi', codiceFiscale: corpo + carattereControllo(corpo), tipoContratto: 'INDETERMINATO', oreSettimanali: 40 };
+    const troppoVecchia = await admin.chiama('POST', '/api/dipendenti', { ...dati, dataAssunzione: '1949-12-31' });
+    expect(troppoVecchia.stato).toBe(400);
+    expect(troppoVecchia.corpo.campi.dataAssunzione).toMatch(/01\/01\/1950/);
+    const dip = await admin.chiama('POST', '/api/dipendenti', { ...dati, dataAssunzione: '2009-05-01' });
+    expect(dip.stato).toBe(201);
+    expect(dip.corpo.dataAssunzione).toBe('2009-05-01');
     const prog = await admin.chiama('POST', '/api/progetti', { codice: 'OLD-1', nome: 'Vecchio', dataInizio: '2018-01-01' });
     expect(prog.stato).toBe(400);
   });
