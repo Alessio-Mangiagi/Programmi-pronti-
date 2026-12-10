@@ -6,8 +6,12 @@ Copilota raccoglie le **ore lavorate** di ogni dipendente, divise per fasce orar
 progetti, e gestisce **ferie, permessi, malattia e festività**. HR può anche importare le ore
 da Excel ed estrarre i report.
 
-Si apre dal browser all'indirizzo che vi ha dato l'ufficio (sul PC: **http://127.0.0.1:5210**)
-oppure dalla card **Copilota** del Portale della suite. Funziona anche **senza la suite**: su
+Si apre dal browser all'indirizzo che vi ha dato l'ufficio: la versione online è
+**https://copilota-cosedil.vercel.app**, quella installata su un PC **http://127.0.0.1:5210**;
+nella suite c'è anche la card **Copilota** del Portale.
+
+**Amministratori**: per partire c'è la [guida passo passo per gli amministratori](amministratori.md),
+dal primo accesso alla chiusura del mese, con il giro di prova per il collaudo. Funziona anche **senza la suite**: su
 un PC con Node.js si installa con un doppio clic su `InstallaLogbook.exe`, nella cartella di
 Copilota, e si apre dall'icona **Copilota** sul desktop: un doppio clic e compare in una
 finestra sua, come un programma qualsiasi, senza indirizzi da scrivere (se era spento lo
@@ -630,6 +634,10 @@ I documenti restano comunque in Copilota. Con il collegamento attivo, nella docu
 dei progetti che hanno una commessa SkyTower compare il pulsante **Invia a SkyTower**; senza
 collegamento il pulsante non c'è. Il token, una volta salvato, non si rilegge più.
 
+Sulla **versione online** (Vercel) il collegamento funziona solo se SkyTower è raggiungibile da
+internet: `http://127.0.0.1:8100` lì non esiste. Finché SkyTower resta sul server dell'ufficio, il
+riquadro si lascia vuoto.
+
 ![Impostazioni: collegamento a SkyTower](img/23-impostazioni.png)
 
 #### Dati del programma (solo il proprietario)
@@ -668,6 +676,10 @@ Nello stesso riquadro:
 - **Copia di sicurezza**: Copilota ne fa una da solo ogni giorno e le tiene 30 giorni; con
   **Fai una copia adesso** se ne fa una subito. Prima di "Cancella tutti i dati" ne parte
   sempre una.
+- **Sulla versione online** (Vercel) queste copie non ci sono e il pulsante non compare: le fa il
+  servizio che ospita il database, che permette di tornare a un momento precedente solo per
+  poche ore. Quindi lì **"Cancella tutti i dati" non ha una copia di riserva**: va usato solo
+  prima di inserire i dati veri (per esempio a fine collaudo).
 
 ![Amministratori e copia di sicurezza](img/46-amministratori-copia.png)
 
