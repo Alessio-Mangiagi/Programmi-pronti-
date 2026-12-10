@@ -1492,3 +1492,16 @@ Richiesta: «metti la guida amministratori come pagina con le immagini in una se
   citata impacchettata); prova dal vivo su un Copilota di prova (database temporaneo, porta 5293): 10 immagini su 10
   caricate, 15 capitoli, nessun errore in console. Foto `docs/guida/img/67-guida-impostazioni.png`.
 - Aiuto: voce per HR con il collegamento alla guida; «Troppi tentativi» dice anche dei 30 errori da PC diversi.
+
+**Spostata in una pagina sua (10/12/2026, sera).** Richiesta: «le info mettile in una pagina visibile dagli admin e
+non direttamente nelle impostazioni».
+- `src/pagine/GuidaAmministratori.tsx` (prima `src/componenti/`): pagina `/guida-amministratori`, in `App.tsx` dentro
+  `<SoloAdmin>`; voce di menu **Guida amministratori** (icona `guida`, libro aperto) fra Registro attività e Aiuto,
+  solo per gli amministratori. Indice dei capitoli a sinistra, fermo mentre si scorre dai 1024px; sopra il testo sul
+  telefono. Si apre sempre dall'inizio (il router non riporta in cima da solo). Niente più Apri/Chiudi.
+- Impostazioni non mostra più la guida; Aiuto («Da dove comincio?») porta a `/guida-amministratori`. Guida e README
+  dicono «nel menu, alla voce Guida amministratori»; foto rinominata `67-guida-amministratori.png` e rifatta.
+- Prove: typecheck, 382 test, build; dal vivo su Copilota di prova (porta 5293): voce nel menu e pagina per l'admin,
+  10 immagini su 10, 15 capitoli, indice ancora in vista dopo il salto a un capitolo, Impostazioni senza guida, da Aiuto
+  la pagina parte in cima, nessun errore in console; il dipendente non ha la voce e, scrivendo l'indirizzo a mano,
+  torna alla Dashboard.
