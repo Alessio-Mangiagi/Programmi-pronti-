@@ -9,7 +9,7 @@ Ogni cartella ha il nome dell'app, e sul server lo stesso nome diventa il suo in
 |---|---|---|---|
 | `portale/` | Portale Suite — login, avvio app, amministrazione | 8080 | Node.js zero-dip |
 | `lettore-ddt/` | Lettore DDT — documenti di trasporto da PDF a Excel | 5050 | Node.js |
-| `analista-dati/` | Analista Dati — domande sui dati, risposte con AI | 5173 | Node.js + AI |
+| `analista-dati/` | Analista Dati — domande sui dati, risposte con AI | 5170 | Node.js + AI |
 | `confronto-documenti/` | Confronto Documenti — differenze fra due documenti | 5001 | Python |
 | `ocr-documenti/` | OCR Documenti — testo da scansioni, estrazione contratti | 5179 | Node.js + OCR |
 | `scadenzario/` | Scadenzario — scadenze e adempimenti | 5180 | Python |

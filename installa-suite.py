@@ -209,7 +209,7 @@ def installa_agente(d: Path) -> str:
     if not envf.exists() and (d / ".env.example").exists() and not DRY:
         shutil.copyfile(d / ".env.example", envf)
         say("    creato .env da .env.example: configura Ollama/Claude/DB prima dell'uso")
-    return "dipendenze installate. Porte 5173+3001; usa Ollama (o Claude API) — vedi .env"
+    return "dipendenze installate. Porte 5170+3001; usa Ollama (o Claude API) — vedi .env"
 
 def installa_confronta(d: Path) -> str:
     crea_venv(d)                                        # come Installa_librerie.bat
@@ -426,7 +426,7 @@ APPS = [
     # (id, nome a menu, cartella, funzione)
     ("portale",     "Portale - accesso e avvio della suite (porta 8080)",        "portale",             installa_portale),
     ("ddt",         "DDT e Magazzino - bolle in Excel e magazzino (porta 5050, installa anche il Magazzino)", "lettore-ddt", installa_ddt),
-    ("agente",      "Analista Dati - domande sui dati con AI (porte 5173+3001)", "analista-dati",       installa_agente),
+    ("agente",      "Analista Dati - domande sui dati con AI (porte 5170+3001)", "analista-dati",       installa_agente),
     ("confronta",   "Confronto Documenti (porta 5001)",                          "confronto-documenti", installa_confronta),
     ("ocr",         "OCR Documenti (porte 5179+3007)",                           "ocr-documenti",       installa_ocr),
     ("scadenzario", "Scadenzario - scadenze e adempimenti (porta 5180)",         "scadenzario",         installa_scadenzario),

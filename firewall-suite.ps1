@@ -47,7 +47,7 @@ $porte = @(
     @{ Nome = 'Portale';             Porta = 8080 },
     @{ Nome = 'Plancia admin';       Porta = 8090; Admin = $true },
     @{ Nome = 'Lettore DDT';         Porta = 5050 },
-    @{ Nome = 'Analista Dati';       Porta = 5173 },
+    @{ Nome = 'Analista Dati';       Porta = 5170 },
     @{ Nome = 'Confronto Documenti'; Porta = 5001 },
     @{ Nome = 'OCR Documenti';       Porta = 5179 },
     @{ Nome = 'Scadenzario';         Porta = 5180 },

@@ -47,7 +47,7 @@ lettore-ddt.{$SUITE_DOMINIO} {
 # "><(((º> sabusabu <º)))><"
 analista-dati.{$SUITE_DOMINIO} {
 	import suite
-	reverse_proxy 127.0.0.1:5173
+	reverse_proxy 127.0.0.1:5170
 }
 
 confronto-documenti.{$SUITE_DOMINIO} {
