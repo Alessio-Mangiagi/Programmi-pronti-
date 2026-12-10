@@ -53,7 +53,8 @@ _APP = {
     "scadenzario": ("scadenzario", 5180, "http://127.0.0.1:5180/api"),
     "confronto": ("confronto-documenti", 5001, "http://127.0.0.1:5001"),
     "verifica": ("verifica-requisiti", 5185, "http://127.0.0.1:5185/api"),
-    "analista": ("analista-dati", 5173, "http://127.0.0.1:5173/api"),
+    # 5170 dal 10/12/2026 (prima 5173, porta predefinita di Vite: collideva con i dev server sullo stesso PC)
+    "analista": ("analista-dati", 5170, "http://127.0.0.1:5170/api"),
     "trimble": ("ponte-trimble", 3011, "http://127.0.0.1:3011/api"),
     "vfp": ("vfp-transfer", 8770, "http://127.0.0.1:8770/api"),
     # OCR per le altre app: POST /api/suite/ocr (CONTRATTI §13); in sviluppo SUITE_URL_OCR=http://127.0.0.1:3007

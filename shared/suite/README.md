@@ -49,7 +49,7 @@ SkyTower, se non lo trova, usa l'utente tecnico `CDE_SUITE_USER_EMAIL`
 Stesso server, porte del registro del portale. Id e API interne di default:
 `incampo` 5190/api, `skytower` 8100 (API; 5195 è il web), `magazzino` 5200/api,
 `portale` 8080/api, `ddt` 5050/api, `scadenzario` 5180/api, `confronto` 5001,
-`verifica` 5185/api, `analista` 5173/api, `trimble` 3011/api, `vfp` 8770/api.
+`verifica` 5185/api, `analista` 5170/api, `trimble` 3011/api, `vfp` 8770/api.
 Si cambiano con `SUITE_URL_<ID>`. I link mostrati all'utente usano
 `url_pubblico(id)` / `urlPubblico(id)`: sottodomini di `SUITE_DOMINIO` dietro Caddy,
 altrimenti `localhost:<porta>`. `raggiungibile(id)` dice se l'app è accesa
