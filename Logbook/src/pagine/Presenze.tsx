@@ -16,17 +16,25 @@
  * Nessuna rotta nuova: i numeri sono quelli dei Riepiloghi (POST /api/riepiloghi/dati, vista
  * calendario: stesse fasce e stesse assenze approvate delle estrazioni), più le richieste in attesa
  * (GET /api/assenze?stato=RICHIESTA) e le date di assunzione e cessazione (GET /api/dipendenti).
+ *
+ * Dall'11/12/2026 (risposta 1c) in alto si sceglie anche un PROGETTO: la griglia diventa quella del
+ * progetto (componenti/PresenzeProgetto.tsx), con le sole persone assegnate, l'orario generale di
+ * ognuna e i giorni da convalidare. `?progetto=<id>&mese=<AAAA-MM>` aprono direttamente quella vista
+ * (link della Dashboard, "Orari da convalidare").
  */
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { aggiungiGiorni, dataIso, formattaData, giorniNelMese } from '../../comune/date';
 import { formattaOre } from '../../comune/orari';
 import { SIGLE_ASSENZA, type DatiRiepilogo, type TipoAssenzaGiorno } from '../../comune/riepiloghi-output';
 import { api } from '../api';
 import { useAuth } from '../auth';
 import { Icona } from '../componenti/icone';
+import { PresenzeProgetto } from '../componenti/PresenzeProgetto';
+import { SceltaConRicerca } from '../componenti/SceltaConRicerca';
 import { Avviso, Caricamento, IntestazionePagina, StatoVuoto } from '../componenti/ui';
-import type { Assenza, Dipendente } from '../tipi';
+import { coloreProgetto } from '../colori';
+import type { Assenza, Dipendente, Progetto } from '../tipi';
 import { usaDati } from '../usaDati';
 import { corrisponde } from '../componenti/SceltaConRicerca';
 
@@ -62,7 +70,21 @@ type Casella =
 export function Presenze() {
   const { oggi } = useAuth();
   const naviga = useNavigate();
-  const [mese, setMese] = useState(oggi.slice(0, 7));
+  const [parametri, setParametri] = useSearchParams();
+  const meseDaLink = parametri.get('mese') ?? '';
+  const [mese, setMese] = useState(/^\d{4}-(0[1-9]|1[0-2])$/.test(meseDaLink) ? meseDaLink : oggi.slice(0, 7));
+  // Progetto scelto (11/12/2026): vuoto = tutti i dipendenti, come prima. Resta nell'indirizzo.
+  const progettoId = parametri.get('progetto') ?? '';
+  const scegliProgetto = (valore: string) =>
+    setParametri(
+      (p) => {
+        if (valore) p.set('progetto', valore);
+        else p.delete('progetto');
+        return p;
+      },
+      { replace: true },
+    );
+  const { dati: progetti } = usaDati<Progetto[]>('/api/progetti');
   const [cerca, setCerca] = useState('');
   const [soloVuoti, setSoloVuoti] = useState(false);
   const { da, a, anno, m } = estremi(mese);
@@ -72,6 +94,8 @@ export function Presenze() {
   const [dati, setDati] = useState<DatiRiepilogo | null>(null);
   const [errore, setErrore] = useState<string | null>(null);
   useEffect(() => {
+    // Con un progetto scelto la griglia la carica PresenzeProgetto: qui non serve il riepilogo di tutti.
+    if (progettoId) return;
     let valido = true;
     setDati(null);
     setErrore(null);
@@ -82,7 +106,7 @@ export function Presenze() {
     return () => {
       valido = false;
     };
-  }, [da, a]);
+  }, [da, a, progettoId]);
   const { dati: inAttesa } = usaDati<Assenza[]>(`/api/assenze?stato=RICHIESTA&da=${da}&a=${a}`);
   const { dati: anagrafica } = usaDati<Dipendente[]>('/api/dipendenti');
 
@@ -126,7 +150,10 @@ export function Presenze() {
 
   return (
     <>
-      <IntestazionePagina titolo="Presenze" sottotitolo="Ore, assenze e giorni vuoti di tutti i dipendenti, giorno per giorno" />
+      <IntestazionePagina
+        titolo="Presenze"
+        sottotitolo={progettoId ? 'Persone del progetto, orario generale e giorni da convalidare' : 'Ore, assenze e giorni vuoti di tutti i dipendenti, giorno per giorno'}
+      />
 
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <div className="flex items-center gap-1">
@@ -145,6 +172,20 @@ export function Presenze() {
             </button>
           )}
         </div>
+        <div className="w-full sm:w-72">
+          <SceltaConRicerca
+            etichetta="Progetto"
+            opzioni={[
+              { valore: '', etichetta: 'Tutti i dipendenti' },
+              ...(progetti ?? []).map((p) => ({ valore: String(p.id), etichetta: `${p.codice} · ${p.nome}`, dettaglio: p.stato === 'CHIUSO' ? 'chiuso' : (p.cliente ?? undefined), colore: coloreProgetto(p) })),
+            ]}
+            valore={progettoId}
+            onCambia={scegliProgetto}
+            segnaposto="Inserisci partendo da un progetto…"
+          />
+        </div>
+        {!progettoId && (
+        <>
         <input
           type="search"
           aria-label="Cerca dipendente"
@@ -157,7 +198,9 @@ export function Presenze() {
           <input type="checkbox" className="h-4 w-4 accent-[#0c4577]" checked={soloVuoti} onChange={(e) => setSoloVuoti(e.target.checked)} />
           Solo chi ha giorni vuoti
         </label>
-        {dati && (
+        </>
+        )}
+        {!progettoId && dati && (
           <span className="ml-auto text-sm text-gray-600">
             <span className={totaleVuoti ? 'font-semibold text-[#8e2a1f]' : ''}>{totaleVuoti} giorni vuoti</span>
             {richieste > 0 && (
@@ -172,11 +215,13 @@ export function Presenze() {
         )}
       </div>
 
-      <Legenda />
+      {progettoId && <PresenzeProgetto key={progettoId} progettoId={Number(progettoId)} mese={mese} />}
 
-      {errore && <Avviso tipo="errore">{errore}</Avviso>}
-      {!dati && !errore && <Caricamento />}
-      {dati && (
+      {!progettoId && <Legenda />}
+
+      {!progettoId && errore && <Avviso tipo="errore">{errore}</Avviso>}
+      {!progettoId && !dati && !errore && <Caricamento />}
+      {!progettoId && dati && (
         <div className="scheda overflow-x-auto">
           <table className="cifre w-full border-collapse text-[0.78rem]">
             <thead className="intestazione-tabella">

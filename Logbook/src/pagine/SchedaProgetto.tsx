@@ -24,6 +24,10 @@
  * ore, manodopera, costo totale, dipendenti, avanzamento, giorni alla fine) e, per un progetto già
  * salvato, i dati in sola lettura con il pulsante "Modifica": il modulo si apre solo quando serve,
  * così la pagina si legge prima di tutto come cruscotto del progetto.
+ *
+ * 11/12/2026, risposta 1c: in fondo, a tutta larghezza, "Presenze del progetto"
+ * (componenti/PresenzeProgetto.tsx): le persone assegnate per giorno del mese, l'orario generale di
+ * ognuna e i giorni da convalidare. Il pulsante "Presenze" in alto ci porta.
  */
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
@@ -37,6 +41,7 @@ import { CostoManodopera } from '../componenti/CostoManodopera';
 import { DocumentazioneProgetto } from '../componenti/DocumentazioneProgetto';
 import { Icona } from '../componenti/icone';
 import { IndicatoriProgetto } from '../componenti/IndicatoriProgetto';
+import { PresenzeProgetto } from '../componenti/PresenzeProgetto';
 import { SceltaColore } from '../componenti/SceltaColore';
 import { corrisponde, SceltaConRicerca } from '../componenti/SceltaConRicerca';
 import { Avviso, Caricamento, Campo, classiInput, Etichetta, IntestazionePagina, Pulsante } from '../componenti/ui';
@@ -70,8 +75,12 @@ const minutiDaOre = (testo: string) => (testo.trim() === '' ? null : Math.round(
 export function SchedaProgetto() {
   const { id } = useParams();
   const nuovo = id === 'nuovo';
-  const { admin } = useAuth();
+  const { admin, oggi } = useAuth();
   const [progetto, setProgetto] = useState<Progetto | null>(null);
+  // Mese mostrato in "Presenze del progetto" e contatore che fa rileggere i dipendenti assegnati
+  // quando la griglia ne aggiunge uno ("Aggiungi una persona").
+  const [mesePresenze, setMesePresenze] = useState(() => oggi.slice(0, 7));
+  const [assegnazioni, setAssegnazioni] = useState(0);
   const [errore, setErrore] = useState<string | null>(null);
   const [caricamento, setCaricamento] = useState(!nuovo);
   // Modulo dei dati aperto (solo HR, progetto già salvato) ed esito dell'ultimo salvataggio,
@@ -118,6 +127,15 @@ export function SchedaProgetto() {
           <>
             {stato && <Etichetta colore={stato.colore}>{stato.testo}</Etichetta>}
             {/* 11/12/2026: stampa del progetto con tutti i dati e i costi (solo HR: ci sono i costi orari). */}
+            {admin && progetto && (
+              <button
+                type="button"
+                onClick={() => document.getElementById('presenze-progetto')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+                className="inline-flex items-center gap-1.5 rounded border border-marchio bg-white px-3 py-1.5 font-display text-[0.8rem] font-medium uppercase tracking-[0.05em] text-marchio transition-colors hover:bg-marchio hover:text-white"
+              >
+                <Icona nome="presenze" dimensione={15} /> Presenze
+              </button>
+            )}
             {admin && progetto && (
               <Link to={`/progetti/${progetto.id}/stampa`} className="inline-flex items-center gap-1.5 rounded border border-marchio bg-white px-3 py-1.5 font-display text-[0.8rem] font-medium uppercase tracking-[0.05em] text-marchio transition-colors hover:bg-marchio hover:text-white">
                 <Icona nome="stampa" dimensione={15} /> Stampa progetto
@@ -166,7 +184,7 @@ export function SchedaProgetto() {
               }
             />
           )}
-          {admin && progetto && <DipendentiAssegnati progetto={progetto} onCambio={() => setVersione((v) => (v ?? 0) + 1)} />}
+          {admin && progetto && <DipendentiAssegnati key={`assegnati-${assegnazioni}`} progetto={progetto} onCambio={() => setVersione((v) => (v ?? 0) + 1)} />}
           {admin && progetto && <NoteInterne progettoId={progetto.id} />}
         </div>
         <div className="flex min-w-0 flex-[1.3_1_32rem] flex-col gap-4">
@@ -181,6 +199,20 @@ export function SchedaProgetto() {
           {admin && progetto && <CostoManodopera progettoId={progetto.id} />}
         </div>
       </div>
+
+      {/* 11/12/2026: presenze partendo dal progetto, con orario generale e convalida giorno per giorno (solo HR). */}
+      {admin && progetto && (
+        <div className="mt-4 scroll-mt-20">
+          <PresenzeProgetto
+            conTitolo
+            progettoId={progetto.id}
+            mese={mesePresenze}
+            onMese={setMesePresenze}
+            aggiorna={versione}
+            onAssegnazione={() => setAssegnazioni((n) => n + 1)}
+          />
+        </div>
+      )}
     </>
   );
 }
