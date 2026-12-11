@@ -16,6 +16,9 @@
  * HR") avanzamento e documentazione li gestisce solo HR.
  *
  * Un progetto nuovo mostra solo i dati: il resto compare dopo il primo salvataggio.
+ *
+ * 11/12/2026: per HR il pulsante "Stampa progetto" apre /progetti/:id/stampa
+ * (pagine/StampaProgetto.tsx), la scheda da stampare o salvare in PDF con tutti i dati e i costi.
  */
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
@@ -27,6 +30,7 @@ import { useAuth } from '../auth';
 import { coloreProgetto } from '../colori';
 import { CostoManodopera } from '../componenti/CostoManodopera';
 import { DocumentazioneProgetto } from '../componenti/DocumentazioneProgetto';
+import { Icona } from '../componenti/icone';
 import { SceltaColore } from '../componenti/SceltaColore';
 import { corrisponde, SceltaConRicerca } from '../componenti/SceltaConRicerca';
 import { Avviso, Caricamento, Campo, classiInput, Etichetta, IntestazionePagina, Pulsante } from '../componenti/ui';
@@ -99,6 +103,12 @@ export function SchedaProgetto() {
         azioni={
           <>
             {stato && <Etichetta colore={stato.colore}>{stato.testo}</Etichetta>}
+            {/* 11/12/2026: stampa del progetto con tutti i dati e i costi (solo HR: ci sono i costi orari). */}
+            {admin && progetto && (
+              <Link to={`/progetti/${progetto.id}/stampa`} className="inline-flex items-center gap-1.5 rounded border border-marchio bg-white px-3 py-1.5 font-display text-[0.8rem] font-medium uppercase tracking-[0.05em] text-marchio transition-colors hover:bg-marchio hover:text-white">
+                <Icona nome="stampa" dimensione={15} /> Stampa progetto
+              </Link>
+            )}
             <Link to="/progetti" className="text-sm text-marchio hover:underline">
               ← {admin ? 'Torna all\'elenco' : 'I miei progetti'}
             </Link>

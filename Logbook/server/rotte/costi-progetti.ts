@@ -5,7 +5,11 @@
  *
  * - GET /               tutti i progetti con ore, costo lordo e netto e confronto col preventivo;
  * - GET /:id            un progetto: dettaglio per dipendente e per mese;
- * - PUT /:id/preventivo preventivo della manodopera (euro lordi) e ore preventivate.
+ * - PUT /:id/preventivo preventivo della manodopera (euro lordi) e ore preventivate;
+ * - GET /:id/scheda     (11/12/2026) tutto il progetto per la stampa: dati, dipendenti assegnati,
+ *                       manodopera per dipendente e per mese, note spese, documentazione e note,
+ *                       riepilogo dei costi (manodopera + note spese) e confronto col preventivo.
+ *                       La usa la pagina "Stampa progetto" (src/pagine/StampaProgetto.tsx).
  *
  * Come si calcola il costo: minuti registrati sul progetto × paga oraria del dipendente nel mese
  * di quella giornata (paghe per periodo della scheda, lorda e netta: comune/paghe.ts, dal
@@ -125,6 +129,101 @@ export function rotteCostiProgetti(prisma: PrismaClient) {
       percentualeOre: percentuale(t.minuti / 60, p.preventivoOre),
       perDipendente,
       perMese,
+    });
+  });
+
+  /**
+   * Scheda completa del progetto per la stampa (11/12/2026, richiesta: «la possibilità di stampare il
+   * progetto con tutti i dati e i costi»). Stessi conti di GET /:id per la manodopera; in più:
+   * - note spese collegate al progetto: tutte, con lo stato; nel costo entrano solo approvate e
+   *   rimborsate (le richieste in attesa si mostrano a parte, le rifiutate non contano);
+   * - documentazione (senza i file) e note del progetto, dalla più recente;
+   * - avanzamento: l'ultima percentuale dichiarata nella documentazione.
+   * Costo totale = manodopera lorda + note spese approvate o rimborsate. Importi in centesimi.
+   */
+  router.get('/:id/scheda', async (req, res) => {
+    const id = idDaParametro(req.params.id)!;
+    const p = await prisma.progetto.findUnique({
+      where: { id },
+      include: {
+        assegnazioni: { include: { dipendente: { select: { id: true, nome: true, cognome: true, matricola: true, mansione: true, stato: true } } } },
+      },
+    });
+    if (!p) throw nonTrovato('Progetto');
+    const nomeAutore = (a: { username: string; dipendente: { nome: string; cognome: string } | null }) => (a.dipendente ? `${a.dipendente.cognome} ${a.dipendente.nome}` : a.username);
+    const autore = { select: { username: true, dipendente: { select: { nome: true, cognome: true } } } } as const;
+    const [fasce, nomi, paghe, spese, documenti, note] = await Promise.all([
+      prisma.registrazioneOraria.findMany({ where: { progettoId: id }, select: SELEZIONE }),
+      mappaNomi(),
+      pagheDiTutti(prisma),
+      prisma.notaSpesa.findMany({ where: { progettoId: id }, include: { dipendente: { select: { nome: true, cognome: true } } }, orderBy: [{ data: 'asc' }, { id: 'asc' }] }),
+      prisma.documentoProgetto.findMany({ where: { progettoId: id }, include: { autore }, orderBy: [{ data: 'desc' }, { id: 'desc' }] }),
+      prisma.notaProgetto.findMany({ where: { progettoId: id }, include: { autore }, orderBy: { creatoIl: 'desc' } }),
+    ]);
+    const { pagheUsate: _u, ...manodopera } = totali(fasce, paghe);
+    const perDipendente = [...new Set(fasce.map((f) => f.dipendenteId))]
+      .map((dipendenteId) => {
+        const d = nomi.get(dipendenteId);
+        const sue = totali(fasce.filter((f) => f.dipendenteId === dipendenteId), paghe);
+        return {
+          dipendenteId,
+          nome: d ? `${d.cognome} ${d.nome}` : `Dipendente ${dipendenteId}`,
+          minuti: sue.minuti,
+          costoOrarioLordoCent: sue.pagheUsate.length === 1 ? sue.pagheUsate[0] : null,
+          costoOrarioVaria: sue.pagheUsate.length > 1,
+          costoLordoCent: sue.pagheUsate.length ? sue.costoLordoCent : null,
+          costoNettoCent: sue.pagheUsate.length ? sue.costoNettoCent : null,
+        };
+      })
+      .sort((a, b) => a.nome.localeCompare(b.nome, 'it'));
+    const perMese = [...new Set(fasce.map((f) => f.data.slice(0, 7)))].sort().map((mese) => {
+      const sue = totali(fasce.filter((f) => f.data.startsWith(mese)), paghe);
+      return { mese, minuti: sue.minuti, costoLordoCent: sue.costoLordoCent, costoNettoCent: sue.costoNettoCent };
+    });
+    const somma = (stati: string[]) => spese.filter((s) => stati.includes(s.stato)).reduce((t, s) => t + s.importoCent, 0);
+    const speseContate = somma(['APPROVATA', 'RIMBORSATA']);
+    const ultimaPercentuale = documenti.find((d) => d.percentuale != null);
+    res.json({
+      progetto: {
+        id: p.id, codice: p.codice, nome: p.nome, cliente: p.cliente, stato: p.stato,
+        dataInizio: p.dataInizio, dataFine: p.dataFine, maxMinutiGiorno: p.maxMinutiGiorno,
+        descrizione: p.descrizione, commessaSkytower: p.commessaSkytower, colore: p.colore,
+      },
+      assegnati: p.assegnazioni
+        .map((a) => ({ ...a.dipendente, caposquadra: a.caposquadra }))
+        .sort((a, b) => `${a.cognome} ${a.nome}`.localeCompare(`${b.cognome} ${b.nome}`, 'it')),
+      manodopera: {
+        ...manodopera,
+        primoGiorno: fasce.reduce<string | null>((m, f) => (m === null || f.data < m ? f.data : m), null),
+        ultimoGiorno: fasce.reduce<string | null>((m, f) => (m === null || f.data > m ? f.data : m), null),
+        perDipendente,
+        perMese,
+      },
+      preventivo: {
+        manodoperaCent: p.preventivoManodoperaCent,
+        ore: p.preventivoOre,
+        percentualeCosto: percentuale(manodopera.costoLordoCent, p.preventivoManodoperaCent),
+        percentualeOre: percentuale(manodopera.minuti / 60, p.preventivoOre),
+      },
+      noteSpese: {
+        elenco: spese.map((s) => ({
+          id: s.id, data: s.data, categoria: s.categoria, descrizione: s.descrizione, importoCent: s.importoCent, stato: s.stato,
+          dipendente: `${s.dipendente.cognome} ${s.dipendente.nome}`,
+        })),
+        approvateCent: somma(['APPROVATA']),
+        rimborsateCent: somma(['RIMBORSATA']),
+        inAttesaCent: somma(['RICHIESTA']),
+        rifiutateCent: somma(['RIFIUTATA']),
+      },
+      costi: {
+        manodoperaLordoCent: manodopera.costoLordoCent,
+        manodoperaNettoCent: manodopera.costoNettoCent,
+        noteSpeseCent: speseContate,
+        totaleCent: manodopera.costoLordoCent + speseContate,
+      },
+      avanzamento: ultimaPercentuale ? { percentuale: ultimaPercentuale.percentuale, data: ultimaPercentuale.data } : null,
+      documentazione: documenti.map((d) => ({ id: d.id, data: d.data, titolo: d.titolo, nota: d.nota, percentuale: d.percentuale, conFile: d.fileId != null, autore: nomeAutore(d.autore) })),
+      note: note.map((n) => ({ id: n.id, testo: n.testo, creatoIl: n.creatoIl, autore: nomeAutore(n.autore) })),
     });
   });
 
