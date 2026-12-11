@@ -15,6 +15,11 @@
  * Il contenuto (<main>) usa tutta la larghezza disponibile, anche sugli schermi ultra
  * wide: le pagine dispongono i blocchi in flexbox con a capo automatico (src/index.css,
  * "Layout adattabile"). Fino al 23/11 era fermo a 1400px al centro.
+ *
+ * 11/12/2026 (proposte di interfaccia, miglioria 10): sotto i 768px c'è una barra fissa in basso
+ * con le voci più usate a portata di pollice (BarraInBasso) e "Menu" che apre il menu completo.
+ * Il contenuto ha un margine in fondo per non finirci sotto; la barra rispetta la zona del gesto
+ * dell'iPhone (safe-area).
  */
 import { conPercorso } from '../percorso';
 import { useState } from 'react';
@@ -52,6 +57,56 @@ const MENU: VoceMenu[] = [
   // 04/12/2026: problemi comuni e messaggi d'errore spiegati, per tutti.
   { a: '/aiuto', etichetta: 'Aiuto', icona: 'aiuto' },
 ];
+
+/**
+ * Voci della barra in basso del telefono (miglioria 10): quattro voci per ruolo, più "Menu".
+ * HR: Dashboard, Calendario, Dipendenti, Assenze. Dipendente: Dashboard, Calendario, Assenze e
+ * Note spese; il caposquadra ha "Squadra" al posto delle note spese, che usa meno spesso.
+ */
+function vociBarra(admin: boolean, caposquadra: boolean): { a: string; etichetta: string; icona: NomeIcona }[] {
+  if (admin) {
+    return [
+      { a: '/', etichetta: 'Home', icona: 'dashboard' },
+      { a: '/calendario', etichetta: 'Calendario', icona: 'calendario' },
+      { a: '/dipendenti', etichetta: 'Dipendenti', icona: 'dipendenti' },
+      { a: '/assenze', etichetta: 'Assenze', icona: 'assenze' },
+    ];
+  }
+  return [
+    { a: '/', etichetta: 'Home', icona: 'dashboard' },
+    { a: '/calendario', etichetta: 'Calendario', icona: 'calendario' },
+    { a: '/assenze', etichetta: 'Assenze', icona: 'assenze' },
+    caposquadra ? { a: '/squadra', etichetta: 'Squadra', icona: 'dipendenti' } : { a: '/note-spese', etichetta: 'Note spese', icona: 'scontrino' },
+  ];
+}
+
+/** Barra fissa in basso, solo sotto i 768px: un tocco per le pagine di tutti i giorni. z-[15]: sopra il contenuto, sotto il velo (z-20) e il menu aperto (z-30). */
+function BarraInBasso({ admin, caposquadra, onMenu }: { admin: boolean; caposquadra: boolean; onMenu: () => void }) {
+  const classe = (attiva: boolean) =>
+    `flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 py-1.5 font-ui text-[0.68rem] font-semibold transition-colors ${attiva ? 'text-marchio' : 'text-gray-500'}`;
+  return (
+    <nav aria-label="Barra rapida" className="fixed inset-x-0 bottom-0 z-[15] flex border-t border-bordo bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden">
+      {vociBarra(admin, caposquadra).map((v) => (
+        <NavLink key={v.a} to={v.a} end={v.a === '/'} className={({ isActive }) => classe(isActive)}>
+          {({ isActive }) => (
+            <>
+              <span className={`rounded-full px-3 py-0.5 ${isActive ? 'bg-ghiaccio' : ''}`}>
+                <Icona nome={v.icona} dimensione={20} />
+              </span>
+              <span className="truncate">{v.etichetta}</span>
+            </>
+          )}
+        </NavLink>
+      ))}
+      <button type="button" onClick={onMenu} className={classe(false)} aria-label="Apri il menu completo">
+        <span className="px-3 py-0.5">
+          <Icona nome="menu" dimensione={20} />
+        </span>
+        Menu
+      </button>
+    </nav>
+  );
+}
 
 export function Layout() {
   const { utente, admin, logout, oggi, orologioDiverso } = useAuth();
@@ -132,12 +187,14 @@ export function Layout() {
             «oggi» è il {formattaData(oggi)}. Controllate data e ora del PC.
           </div>
         )}
-        <main className="w-full min-w-0 flex-1 px-3 py-4 sm:px-4 md:px-6 md:py-6 xl:px-8 4xl:px-12">
+        {/* pb-24 sotto i 768px: spazio per la barra in basso (BarraInBasso), che altrimenti coprirebbe la fine della pagina. */}
+        <main className="w-full min-w-0 flex-1 px-3 pt-4 pb-24 sm:px-4 md:px-6 md:py-6 xl:px-8 4xl:px-12">
           <BloccoErrori chiave={posizione.pathname}>
             <Outlet />
           </BloccoErrori>
         </main>
       </div>
+      <BarraInBasso admin={admin} caposquadra={utente?.caposquadra === true} onMenu={() => setMenuAperto(true)} />
       <CambiaPassword aperta={cambioPassword} onChiudi={() => setCambioPassword(false)} />
     </div>
   );
