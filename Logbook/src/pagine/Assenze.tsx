@@ -63,15 +63,17 @@ export function Assenze() {
       : []),
     { chiave: 'tipo', titolo: 'Tipo', valore: (a) => a.tipo, render: (a) => <ChipTipoAssenza tipo={a.tipo} /> },
     { chiave: 'periodo', titolo: 'Periodo', valore: (a) => a.dataInizio, render: periodoAssenza },
-    { chiave: 'note', titolo: 'Note', valore: (a) => a.noteDipendente ?? (a.protocolloCertificato ? `Prot. ${a.protocolloCertificato}` : null), classe: 'max-w-64 truncate' },
+    // 11/12/2026: Note, Allegato e Note HR spariscono se nessuna riga le ha (miglioria 5).
+    { chiave: 'note', titolo: 'Note', valore: (a) => a.noteDipendente ?? (a.protocolloCertificato ? `Prot. ${a.protocolloCertificato}` : null), classe: 'max-w-64 truncate', nascondiSeVuota: true },
     {
       chiave: 'allegato',
       titolo: 'Allegato',
       allinea: 'centro',
+      nascondiSeVuota: true,
       render: (a) => (a.file ? <Icona nome="allegato" dimensione={15} className="inline text-marchio" aria-label={`Allegato: ${a.file.nome}`} /> : null),
     },
     { chiave: 'stato', titolo: 'Stato', valore: (a) => a.stato, render: (a) => <Etichetta colore={COLORE_STATO_ASSENZA[a.stato]}>{ETICHETTE_STATO_ASSENZA[a.stato]}</Etichetta> },
-    { chiave: 'hr', titolo: 'Note HR', valore: (a) => a.noteHr, classe: 'max-w-64 truncate text-gray-600' },
+    { chiave: 'hr', titolo: 'Note HR', valore: (a) => a.noteHr, classe: 'max-w-64 truncate text-gray-600', nascondiSeVuota: true },
     { chiave: 'richiesta', titolo: 'Richiesta il', valore: (a) => a.creatoIl, render: (a) => formattaData(a.creatoIl.slice(0, 10)) },
     // Decisione rapida: solo HR, solo nella scheda delle richieste in attesa.
     ...(admin && scheda === 'attesa'

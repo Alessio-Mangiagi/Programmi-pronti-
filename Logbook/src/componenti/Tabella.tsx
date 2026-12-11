@@ -11,6 +11,9 @@
  * `principale` (o la prima) fa da titolo, le altre seguono come "etichetta: valore" e vanno a capo da sole
  * (flexbox). L'ordinamento si sceglie da un menu, perché non ci sono intestazioni da
  * cliccare. Da 640px in su resta la tabella classica, larga quanto lo spazio disponibile.
+ *
+ * 11/12/2026 (proposte di interfaccia, miglioria 5): una colonna con `nascondiSeVuota` sparisce
+ * quando nessuna riga ha un valore (es. "Allegato" o "Note HR" in Assenze): meno spazio sprecato.
  */
 import { useMemo, useState, type ReactNode } from 'react';
 import { corrisponde } from './SceltaConRicerca';
@@ -33,12 +36,24 @@ export type Colonna<T> = {
   secondaria?: boolean;
   /** Sul telefono va accanto al titolo della scheda invece che fra i dettagli (es. lo stato). */
   accantoAlTitolo?: boolean;
+  /**
+   * 11/12/2026: la colonna non compare se in nessuna riga ha un valore (vuoto = `valore` nullo o
+   * stringa vuota; senza `valore`, `render` nullo). Si guarda su tutte le righe, non solo sulla
+   * pagina o sulla ricerca: così la colonna non appare e sparisce mentre si sfoglia.
+   */
+  nascondiSeVuota?: boolean;
 };
+
+/** Vero se la cella non ha niente da mostrare (stessa regola delle schede del telefono). */
+function cellaVuota<T>(c: Colonna<T>, r: T) {
+  const v = c.valore ? c.valore(r) : c.render?.(r);
+  return v === null || v === undefined || v === '' || v === false;
+}
 
 
 export function Tabella<T>({
   righe,
-  colonne,
+  colonne: tutteLeColonne,
   chiaveRiga,
   testoRicerca,
   onRiga,
@@ -61,6 +76,11 @@ export function Tabella<T>({
 }) {
   const [ricerca, setRicerca] = useState('');
   const [ordine, setOrdine] = useState(ordinamentoIniziale ?? null);
+  // Colonne da mostrare: fuori quelle segnate `nascondiSeVuota` senza nessun valore.
+  const colonne = useMemo(
+    () => tutteLeColonne.filter((c) => !c.nascondiSeVuota || righe.some((r) => !cellaVuota(c, r))),
+    [tutteLeColonne, righe],
+  );
   const [pagina, setPagina] = useState(0);
 
   const filtrate = useMemo(() => {
