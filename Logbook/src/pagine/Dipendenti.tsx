@@ -18,7 +18,7 @@ import { formattaEuro } from '../../comune/importi';
 import { ETICHETTE_CONTRATTO } from '../../comune/schemi';
 import { Icona } from '../componenti/icone';
 import { Tabella, type Colonna } from '../componenti/Tabella';
-import { Avviso, Caricamento, Etichetta, IntestazionePagina, Pulsante } from '../componenti/ui';
+import { Avviso, Caricamento, Etichetta, IntestazionePagina, Pulsante, StatoVuoto } from '../componenti/ui';
 import type { Dipendente } from '../tipi';
 import { usaDati } from '../usaDati';
 
@@ -155,7 +155,20 @@ export function Dipendenti() {
           testoRicerca={(d) => `${d.nome} ${d.cognome} ${d.matricola} ${d.codiceFiscale} ${d.mansione ?? ''} ${d.reparto ?? ''} ${d.email ?? ''}`}
           onRiga={(d) => naviga(`/dipendenti/${d.id}`)}
           ordinamentoIniziale={{ chiave: 'nome', verso: 1 }}
-          vuoto="Nessun dipendente"
+          // 11/12/2026: stato vuoto che spiega e propone la prima azione (proposta di interfaccia 6).
+          vuoto={
+            filtroStato && (dati?.length ?? 0) > 0 ? (
+              <StatoVuoto compatto icona="dipendenti" titolo={filtroStato === 'CESSATO' ? 'Nessun dipendente cessato' : 'Nessun dipendente attivo'} azione={<Pulsante variante="leggero" onClick={() => setFiltroStato('')}>Mostra tutti</Pulsante>} />
+            ) : (
+              <StatoVuoto
+                compatto
+                icona="dipendenti"
+                titolo="Nessun dipendente"
+                testo="Aggiungeteli uno alla volta oppure tutti insieme da un Excel con Importa → Import massivo."
+                azione={<Pulsante variante="primario" onClick={() => naviga('/dipendenti/nuovo')}>+ Nuovo dipendente</Pulsante>}
+              />
+            )
+          }
           strumenti={
             <select
               aria-label="Filtra per stato"

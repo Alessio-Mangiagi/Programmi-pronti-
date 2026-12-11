@@ -7,7 +7,7 @@
  */
 import { useEffect, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { Icona } from './icone';
+import { Icona, type NomeIcona } from './icone';
 
 type VariantePulsante = 'primario' | 'secondario' | 'pericolo' | 'leggero';
 
@@ -80,6 +80,24 @@ export function Avviso({ tipo = 'info', children, className = '' }: { tipo?: Tip
     <div role={tipo === 'errore' ? 'alert' : 'status'} className={`flex items-start gap-2 rounded border px-3 py-2 text-sm ${CLASSI_AVVISO[tipo]} ${className}`}>
       {(tipo === 'errore' || tipo === 'attenzione') && <Icona nome="avviso" dimensione={16} className="mt-0.5 shrink-0" />}
       <div className="min-w-0 flex-1">{children}</div>
+    </div>
+  );
+}
+
+/**
+ * Stato vuoto (11/12/2026, proposta di interfaccia 6): al posto di un "Nessun elemento" grigio,
+ * un'icona, una frase che spiega perché è vuoto e, se c'è, il pulsante per fare la prima cosa
+ * (es. "Nuova nota spese"). `compatto` per le celle di tabella e i riquadri piccoli.
+ */
+export function StatoVuoto({ icona = 'documento', titolo, testo, azione, compatto = false }: { icona?: NomeIcona; titolo: string; testo?: ReactNode; azione?: ReactNode; compatto?: boolean }) {
+  return (
+    <div className={`flex flex-col items-center text-center ${compatto ? 'gap-1.5 py-5' : 'gap-2 py-8'}`}>
+      <span className="flex h-11 w-11 items-center justify-center rounded-full bg-ghiaccio text-marchio" aria-hidden>
+        <Icona nome={icona} dimensione={22} />
+      </span>
+      <p className="font-display text-[0.98rem] font-medium text-testo-forte">{titolo}</p>
+      {testo && <p className="max-w-md text-sm text-gray-500">{testo}</p>}
+      {azione && <div className="mt-1">{azione}</div>}
     </div>
   );
 }

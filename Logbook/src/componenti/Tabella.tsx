@@ -17,6 +17,7 @@
  */
 import { useMemo, useState, type ReactNode } from 'react';
 import { corrisponde } from './SceltaConRicerca';
+import { Pulsante, StatoVuoto } from './ui';
 
 export type Colonna<T> = {
   chiave: string;
@@ -69,7 +70,11 @@ export function Tabella<T>({
   testoRicerca?: (riga: T) => string;
   onRiga?: (riga: T) => void;
   perPagina?: number;
-  vuoto?: string;
+  /**
+   * Cosa mostrare senza righe: un testo (diventa uno StatoVuoto compatto) oppure un elemento già
+   * pronto, di solito <StatoVuoto> con la spiegazione e il pulsante per la prima azione (11/12/2026).
+   */
+  vuoto?: ReactNode;
   /** Filtri o pulsanti extra accanto alla ricerca. */
   strumenti?: ReactNode;
   ordinamentoIniziale?: { chiave: string; verso: 1 | -1 };
@@ -122,7 +127,24 @@ export function Tabella<T>({
   const accanto = colonne.filter((c) => c !== titolo && c.accantoAlTitolo);
   const soloLarghi = (c: Colonna<T>) => (c.secondaria ? 'hidden 2xl:table-cell' : '');
   const contenuto = (c: Colonna<T>, r: T) => (c.render ? c.render(r) : (c.valore?.(r) ?? ''));
-  const nessuna = ricerca ? 'Nessun risultato per la ricerca' : vuoto;
+  // Con una ricerca attiva il vuoto dipende da lei: lo si dice e si offre di toglierla.
+  const nessuna = ricerca ? (
+    <StatoVuoto
+      compatto
+      icona="cerca"
+      titolo={`Nessun risultato per «${ricerca}»`}
+      testo="Controlla come è scritto, oppure cerca per un'altra parte del nome."
+      azione={
+        <Pulsante variante="leggero" onClick={() => setRicerca('')}>
+          Cancella la ricerca
+        </Pulsante>
+      }
+    />
+  ) : typeof vuoto === 'string' ? (
+    <StatoVuoto compatto titolo={vuoto} />
+  ) : (
+    vuoto
+  );
 
   return (
     <div>
@@ -194,7 +216,7 @@ export function Tabella<T>({
             </dl>
           </li>
         ))}
-        {visibili.length === 0 && <li className="scheda px-3 py-6 text-center text-sm text-gray-500">{nessuna}</li>}
+        {visibili.length === 0 && <li className="scheda px-3">{nessuna}</li>}
       </ul>
 
       {/* Da 640px: tabella classica. */}
@@ -232,7 +254,7 @@ export function Tabella<T>({
             ))}
             {visibili.length === 0 && (
               <tr>
-                <td colSpan={colonne.length} className="px-3 py-6 text-center text-gray-500">
+                <td colSpan={colonne.length} className="px-3">
                   {nessuna}
                 </td>
               </tr>
