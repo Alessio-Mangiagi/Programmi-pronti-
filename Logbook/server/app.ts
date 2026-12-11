@@ -29,6 +29,7 @@ import { rotteDipendenti } from './rotte/dipendenti';
 import { rotteProgetti } from './rotte/progetti';
 import { rotteRegistrazioni } from './rotte/registrazioni';
 import { rotteRiepiloghi } from './rotte/riepiloghi';
+import { rotteAndamento } from './rotte/andamento';
 import { rotteImportMassivo } from './rotte/import-massivo';
 import { autorizzatiImportMassivo } from './servizi/import-massivo';
 import { rotteAttestati, rotteDocumentiDipendente } from './rotte/attestati';
@@ -199,6 +200,8 @@ export function creaApp(prisma: PrismaClient, opzioni: OpzioniApp = {}) {
   api.use('/esporta', rotteEsporta(prisma));
   // 03/12/2026: riepiloghi personalizzabili (schermo, stampa, Excel da ricaricare).
   api.use('/riepiloghi', rotteRiepiloghi(prisma));
+  // 11/12/2026: numeri dei grafici della Dashboard sugli ultimi 12 mesi (solo HR, sola lettura).
+  api.use('/andamento', rotteAndamento(prisma, oggi));
   // 04/12/2026: import massivo (dipendenti, progetti, assegnazioni, assenze, ore), solo per gli autorizzati.
   api.use('/import-massivo', rotteImportMassivo(prisma, oggi, importMassivo));
   api.use('/dashboard', rotteDashboard(prisma, oggi));
