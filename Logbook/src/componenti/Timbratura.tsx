@@ -11,6 +11,12 @@
  * Una timbratura non è ancora un'ora lavorata: lo diventa con la conferma di HR, che passa
  * per gli stessi controlli delle ore inserite a mano. L'ora la decide il server (fuso
  * italiano), non il telefono. API: /api/timbrature (server/rotte/timbrature.ts).
+ *
+ * 11/12/2026 (proposte di interfaccia, miglioria 11), entrata più veloce sul telefono:
+ * - il progetto è già scelto: quello dell'ultima timbratura, se il dipendente ci è ancora
+ *   assegnato (le `recenti` arrivano dalla più nuova); con un progetto solo, quello;
+ * - da 2 a 4 progetti si sceglie toccando dei pulsanti grandi col colore del progetto invece di
+ *   aprire un elenco; con più progetti resta l'elenco a tendina.
  */
 import { useState } from 'react';
 import { formattaData } from '../../comune/date';
@@ -53,7 +59,10 @@ export function TimbraturaDipendente() {
 
   // Account senza scheda dipendente (403): la timbratura non lo riguarda, niente riquadro.
   if (erroreDati || !dati) return null;
-  const scelto = progettoId || (dati.progetti.length === 1 ? String(dati.progetti[0].id) : '');
+  // Progetto proposto: scelta fatta ora > unico progetto > progetto dell'ultima timbratura.
+  const ultimo = dati.recenti.find((t) => dati.progetti.some((p) => p.id === t.progetto.id))?.progetto.id;
+  const scelto = progettoId || (dati.progetti.length === 1 ? String(dati.progetti[0].id) : ultimo ? String(ultimo) : '');
+  const aPulsanti = dati.progetti.length >= 2 && dati.progetti.length <= 4;
 
   const timbra = async (verso: 'entrata' | 'uscita') => {
     setErrore(null);
@@ -101,14 +110,41 @@ export function TimbraturaDipendente() {
         <p className="mt-2 text-sm text-gray-600">Non hai progetti attivi assegnati: per timbrare chiedi a HR di assegnarti al progetto.</p>
       ) : (
         <div className="mt-3 flex flex-wrap items-center gap-3">
-          <select aria-label="Progetto" className={`${classiInput()} min-w-0 flex-[2_1_14rem] py-3`} value={scelto} onChange={(e) => setProgettoId(e.target.value)}>
-            {dati.progetti.length > 1 && <option value="">Scegli il progetto…</option>}
-            {dati.progetti.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.codice} · {p.nome}
-              </option>
-            ))}
-          </select>
+          {aPulsanti ? (
+            // Pochi progetti: un tocco sul pulsante del progetto, senza aprire l'elenco.
+            <div role="radiogroup" aria-label="Progetto" className="grid min-w-0 flex-[2_1_14rem] gap-2 sm:grid-cols-2">
+              {dati.progetti.map((p) => {
+                const attivo = scelto === String(p.id);
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={attivo}
+                    onClick={() => setProgettoId(String(p.id))}
+                    className={`flex min-h-12 items-center gap-2 rounded border px-3 py-2 text-left text-sm transition-colors ${
+                      attivo ? 'border-marchio bg-ghiaccio font-semibold text-marchio ring-1 ring-marchio' : 'border-gray-300 bg-white text-gray-800 hover:border-marchio'
+                    }`}
+                  >
+                    <Pallino p={p} />
+                    <span className="min-w-0">
+                      <span className="block">{p.codice}</span>
+                      <span className="block truncate text-xs font-normal text-gray-600">{p.nome}</span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <select aria-label="Progetto" className={`${classiInput()} min-w-0 flex-[2_1_14rem] py-3`} value={scelto} onChange={(e) => setProgettoId(e.target.value)}>
+              {dati.progetti.length > 1 && <option value="">Scegli il progetto…</option>}
+              {dati.progetti.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.codice} · {p.nome}
+                </option>
+              ))}
+            </select>
+          )}
           <Pulsante variante="primario" className="flex-[1_1_10rem] py-3 text-base" onClick={() => void timbra('entrata')} disabled={lavoro || !scelto}>
             {lavoro ? 'Attendi…' : 'Timbra entrata'}
           </Pulsante>
