@@ -48,6 +48,9 @@ const TRATTI = {
   riepiloghi: 'M4 5.5A1.5 1.5 0 0 1 5.5 4h13A1.5 1.5 0 0 1 20 5.5v13a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18.5v-13ZM4 9.5h16M4 14.5h16M10 9.5V20',
   // 11/12/2026: matita per "Modifica" (dati del progetto dietro il pulsante).
   modifica: 'M4 20h4L18.5 9.5a2.1 2.1 0 0 0-3-3L5 17v3ZM13.5 8.5l3 3',
+  // 11/12/2026: presenze (griglia dipendenti × giorni) e cronoprogramma (barre nel tempo).
+  presenze: 'M4 5.5A1.5 1.5 0 0 1 5.5 4h13A1.5 1.5 0 0 1 20 5.5v13a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18.5v-13ZM4 9h16M9 4v16M12.5 13.5l1.5 1.5 3-3',
+  cronoprogramma: 'M4 4v16h16M7 8h6M10 12h7M8 16h5',
 } as const;
 
 export type NomeIcona = keyof typeof TRATTI;

@@ -40,6 +40,8 @@ type VoceMenu = { a: string; etichetta: string; icona: NomeIcona; soloAdmin?: bo
 const MENU: VoceMenu[] = [
   { a: '/', etichetta: 'Dashboard', icona: 'dashboard' },
   { a: '/calendario', etichetta: 'Calendario', icona: 'calendario' },
+  // 11/12/2026: griglia dipendenti × giorni del mese con ore, assenze e giorni vuoti (pagine/Presenze.tsx).
+  { a: '/presenze', etichetta: 'Presenze', icona: 'presenze', soloAdmin: true },
   { a: '/dipendenti', etichetta: 'Dipendenti', icona: 'dipendenti', soloAdmin: true },
   // Dal Giorno 17 il dipendente vede "I miei progetti" per caricare la documentazione di avanzamento.
   { a: '/progetti', etichetta: 'Progetti', icona: 'progetti', etichettaDipendente: 'I miei progetti' },
