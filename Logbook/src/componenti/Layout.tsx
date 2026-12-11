@@ -20,6 +20,9 @@
  * con le voci più usate a portata di pollice (BarraInBasso) e "Menu" che apre il menu completo.
  * Il contenuto ha un margine in fondo per non finirci sotto; la barra rispetta la zona del gesto
  * dell'iPhone (safe-area).
+ *
+ * 11/12/2026 (miglioria 13): nell'intestazione il pulsante "Cerca" della ricerca veloce
+ * (componenti/RicercaVeloce.tsx, anche con Ctrl+K), che cerca fra le stesse voci del menu.
  */
 import { conPercorso } from '../percorso';
 import { useState } from 'react';
@@ -28,6 +31,7 @@ import { formattaData, oggiIso } from '../../comune/date';
 import { useAuth } from '../auth';
 import { BloccoErrori } from './BloccoErrori';
 import { CambiaPassword } from './CambiaPassword';
+import { RicercaVeloce } from './RicercaVeloce';
 import { Notifiche } from './Segnalazioni';
 import { Icona, type NomeIcona } from './icone';
 
@@ -168,6 +172,8 @@ export function Layout() {
               {admin ? 'HR' : 'Dipendente'}
             </span>
             {/* Giorno 20: segnalazioni dei dipendenti (solo HR, finestra anche all'accesso). */}
+            {/* 11/12/2026: ricerca veloce fra le voci del menu, i dipendenti (HR) e i progetti. */}
+            <RicercaVeloce admin={admin} pagine={voci.map((v) => ({ a: v.a, icona: v.icona, etichetta: !admin && v.etichettaDipendente ? v.etichettaDipendente : v.etichetta }))} />
             <Notifiche />
             <span className="truncate font-display font-medium text-testo-forte">{utente?.nomeVisualizzato}</span>
             <button type="button" className="inline-flex shrink-0 items-center gap-1.5 rounded p-1.5 text-marchio transition-colors hover:text-marchio-hover" onClick={() => setCambioPassword(true)} aria-label="Cambia password">
