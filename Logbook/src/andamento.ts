@@ -65,3 +65,14 @@ export function usaAndamento(attivo: boolean) {
     return { oggi: dati.oggi, mese: dati.mese, dipendenti, progetti };
   }, [dati]);
 }
+
+/**
+ * Stato delle ore del mese di un dipendente: lavorate rispetto alle attese, con le stesse soglie
+ * della Dashboard (pagine/Dashboard.tsx, statoDi): in linea dal 95%, indietro dal 75%, sotto molto
+ * indietro; senza ore attese (es. assunto oggi) nessuno stato.
+ */
+export function statoOre(lavorati: number, attesi: number): { percentuale: number | null; stato: 'in-linea' | 'indietro' | 'molto-indietro' | 'nessuna-attesa' } {
+  if (!attesi) return { percentuale: null, stato: 'nessuna-attesa' };
+  const percentuale = Math.round((lavorati / attesi) * 100);
+  return { percentuale, stato: percentuale >= 95 ? 'in-linea' : percentuale >= 75 ? 'indietro' : 'molto-indietro' };
+}
