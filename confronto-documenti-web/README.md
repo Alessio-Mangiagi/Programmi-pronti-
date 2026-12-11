@@ -1,0 +1,116 @@
+<!-- "><(((º> sabusabu <º)))><" -->
+# Confronto Documenti online (Vercel)
+
+Questa cartella contiene una copia di [Confronto Documenti](../confronto-documenti/) pubblicata su Vercel come
+programma a sé stante: **https://confronto-documenti.vercel.app**. Non usa il Portale né il resto della suite,
+e fa le stesse cose dell'originale:
+
+- OCR delle scansioni;
+- PDF firmati (`.p7m`, `.tsd`, `.m7m`, PAdES) con la verifica della firma;
+- file grandi;
+- confronti in lotto;
+- report Word, PDF ed Excel;
+- revisione delle differenze;
+- Storico di 30 giorni.
+
+La guida per chi usa il programma è il capitolo
+[Versione online](../confronto-documenti/docs/guida/08-versione-online.md) della guida di Confronto Documenti.
+
+## Differenze rispetto all'originale, e perché
+
+Vercel mette dei limiti che il programma in rete aziendale non ha. Ecco come li gestisce questa copia.
+
+| Limite di Vercel (piano Hobby) | Come lo gestisce questa copia |
+|---|---|
+| Una richiesta può portare al massimo 4,5 MB | Il browser carica i file **direttamente nello store Vercel Blob** (`confronto-documenti-file`, Francoforte), con un token valido per un solo file (`/api/blob/token`, `blob_store.token_cliente`). Al server arriva solo il nome del file nello store. Limite per file: 200 MB. |
+| Una funzione dura al massimo 300 s | Il confronto lavora **a giri** (`run_compare` in `server.py`). Ogni giro si ferma prima di 270 s e restituisce `status: "continua"` insieme a uno `stato`: testi OCR già letti, pagine e anteprime fatte. Il browser (`ui/js/carica.js`) richiama `/api/compare` con quello stato e il lavoro riparte da dove era rimasto. Il risultato finale è identico a quello di un giro solo (verificato pagina per pagina, comprese le anteprime). |
+| Il disco della funzione è temporaneo e ogni istanza ha il suo | Lo Storico (`storico.py`) e le anteprime stanno nello store, in `storico/<id>/`: `job.json`, `riassunto.json` e `anteprime-<n>.zip` (uno zip per giro). I file caricati stanno in `caricati/<32 hex>/` e si cancellano a fine confronto. |
+| Non c'è Tesseract installato | Si usa `tesserocr`: la sua wheel contiene già Tesseract 5.5. I modelli `ita`, `eng` e `osd` sono in `tessdata/`. Con gli stessi parametri dell'originale (`--oem 1 --psm 3`) la lettura è uguale o leggermente migliore (Tesseract 5.5 invece di 5.4). |
+| Un solo cron al giorno | `/api/pulizia` gira alle 03:15 UTC e chiede l'header `Authorization: Bearer CRON_SECRET`. Cancella i confronti più vecchi di 30 giorni, quelli rimasti a metà da più di 24 ore e i caricamenti rimasti nello store da più di 24 ore. |
+| Nessun Portale né SSO | L'accesso è con utente e password del browser (HTTP Basic, variabili `CONFRONTO_UTENTE` e `CONFRONTO_PASSWORD`). Online, senza password il programma risponde 503: non resta mai aperto a tutti. |
+
+Lo Storico che compare nella lista è quello del browser: i riassunti stanno nel `localStorage` per 30 giorni. Il
+server non tiene un elenco per utente, perché l'utente è uno solo.
+
+## File principali
+
+Questi file sono stati scritti apposta per la versione online, oppure cambiati rispetto all'originale:
+
+| File | Cosa fa |
+|---|---|
+| `ambiente.py` | Prepara le variabili prima di tutto il resto: niente SSO, dati in `/tmp`, motore della firma in `firma/`, `ONLINE` quando c'è `VERCEL`. |
+| `blob_store.py` | Accesso allo store Vercel Blob (lettura, scrittura, elenco, cancellazione) e generazione del token per il caricamento dal browser. |
+| `server.py` | Il server dell'originale con in più il login, il confronto a giri in NDJSON (`/api/compare`), `/api/blob/token`, `/api/blob/elimina` e `/api/pulizia`. |
+| `storico.py` | Lo Storico sullo store quando è configurato, sul disco quando non lo è (prove in locale). |
+| `confronta_pdf.py` | Il motore dell'originale con in più `tesserocr` e le funzioni per riprendere il lavoro tra un giro e l'altro (`letture_in_cache`, `semina_cache`). |
+| `ui/js/carica.js` | Caricamento nello store e ciclo dei giri, usato sia dal confronto singolo sia dai lotti. |
+| `firma/` | Copia del motore della firma di `shared/firma`, eseguito con lo stesso Python della funzione. |
+
+Il resto di `ui/` è l'interfaccia dell'originale, con piccole modifiche alle scritte e allo Storico.
+
+## Pubblicare una versione nuova
+
+Fai doppio clic su **`pubblica.bat`**. Lo script fa quattro cose:
+
+1. Crea `.venv`, la prima volta.
+2. Lancia `strumenti/prepara.py`, che:
+   - copia i modelli OCR da `C:\Program Files\Tesseract-OCR\tessdata`;
+   - copia il motore della firma e gli elenchi eIDAS da `shared/firma`;
+   - impacchetta con esbuild il client di Vercel Blob in `ui/js/vendor/`.
+3. Lancia i test.
+4. Esegue `npx vercel deploy --prod`.
+
+Se un passo fallisce, lo script non pubblica niente.
+
+Per pubblicare serve il login della CLI di Vercel, già fatto su questo PC. La cartella è collegata al progetto
+`confronto-documenti` tramite `.vercel/project.json`.
+
+Se correggi qualcosa nell'originale (`confronto-documenti/`), riporta la stessa modifica anche qui. Le due copie
+sono separate apposta: l'originale resta com'è per la rete aziendale.
+
+## Credenziali
+
+Le credenziali non vanno mai in git né in chat. Sono tutte escluse dal `.gitignore`.
+
+- **`.env.accesso`** (solo su questo PC): utente e password per entrare nel sito, e `CRON_SECRET`.
+- **Variabili del progetto Vercel** (production, sensibili): `CONFRONTO_UTENTE`, `CONFRONTO_PASSWORD`,
+  `CRON_SECRET`, `BLOB_READ_WRITE_TOKEN`. L'ultima l'ha creata il collegamento con lo store.
+- **`.env.local`**: generato da `npx vercel link`. Serve solo alla CLI.
+
+Per cambiare la password:
+
+1. Scrivi quella nuova in `.env.accesso`.
+2. Aggiorna la variabile con `npx vercel env rm CONFRONTO_PASSWORD production`, poi con
+   `npx vercel env add CONFRONTO_PASSWORD production --sensitive`.
+3. Ripubblica con `pubblica.bat`.
+
+## Prove in locale
+
+```bat
+.venv\Scripts\python.exe strumenti\prepara.py
+.venv\Scripts\python.exe -m pytest tests -q
+```
+
+I test di `tests/test_online.py` coprono:
+
+- il token del browser;
+- i giri, con un confronto spezzato a forza confrontato con quello fatto in un giro solo;
+- l'OCR a giri;
+- report, revisione e Storico;
+- errori, password, cron, pulizia, CSP.
+
+Non usano lo store: senza `BLOB_READ_WRITE_TOKEN` tutto finisce su disco.
+
+## Limiti da sapere
+
+- Il piano Hobby di Vercel è per uso **non commerciale**. Per un uso aziendale stabile conviene passare a Pro
+  (stessa configurazione, limiti più larghi).
+- Il piano Hobby comprende ogni mese:
+  - 1 GB di spazio nello store Blob;
+  - 10 GB di traffico;
+  - 2.000 operazioni avanzate.
+  
+  Ogni confronto usa qualche operazione: caricamenti, salvataggi, anteprime.
+- Velocità: circa 5 s per pagina scansionata. Un confronto da 10 + 10 pagine scansionate impiega circa 2 minuti e
+  mezzo, caricamento compreso. Sopra i 4 minuti di lavoro il confronto passa a giri, e l'utente vede soltanto
+  l'avanzamento continuare.
