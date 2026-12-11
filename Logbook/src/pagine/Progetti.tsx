@@ -10,14 +10,21 @@
  *   (dal Giorno 20 la documentazione la carica solo HR).
  *
  * `?apri=<id>` (link dalla Dashboard) porta direttamente alla pagina del progetto.
+ *
+ * 11/12/2026 (proposta di interfaccia 3, solo HR): colonne "Ore del mese" e "Andamento". La barra
+ * dell'andamento confronta l'avanzamento dichiarato (riempimento) con il tempo passato fra inizio e
+ * fine (tacca verticale): rossa se il tempo supera il lavoro di oltre 10 punti. I numeri vengono
+ * dalla Dashboard (src/andamento.ts), senza rotte nuove.
  */
 import { useState } from 'react';
+import { usaAndamento, type AndamentoProgetto } from '../andamento';
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { formattaData } from '../../comune/date';
 import { formattaOre } from '../../comune/orari';
 import { STATI_PROGETTO } from '../../comune/schemi';
 import { useAuth } from '../auth';
 import { coloreProgetto } from '../colori';
+import { tempoTrascorso } from '../componenti/IndicatoriProgetto';
 import { Tabella, type Colonna } from '../componenti/Tabella';
 import { Avviso, Caricamento, Etichetta, IntestazionePagina, Pulsante } from '../componenti/ui';
 import type { Progetto } from '../tipi';
@@ -31,6 +38,8 @@ export function Progetti() {
   // Il dipendente vede solo i suoi progetti (il server rifiuta comunque quelli degli altri).
   const { dati, errore, caricamento } = usaDati<Progetto[]>(admin ? '/api/progetti' : `/api/progetti?assegnatiA=${utente?.dipendenteId ?? 0}`);
   const [filtroStato, setFiltroStato] = useState<Progetto['stato'] | ''>(admin ? '' : 'ATTIVO');
+  // Ore del mese e avanzamento (solo HR): arrivano dopo l'elenco, le colonne restano vuote finché servono.
+  const andamento = usaAndamento(admin);
 
   const daAprire = Number(parametri.get('apri')) || null;
   if (daAprire) return <Navigate to={`/progetti/${daAprire}`} replace />;
@@ -41,8 +50,8 @@ export function Progetti() {
       titolo: 'Codice',
       valore: (p) => p.codice,
       render: (p) => (
-        <span className="inline-flex items-center gap-2 font-medium">
-          <span className="h-3 w-3 rounded-sm" style={{ backgroundColor: coloreProgetto(p) }} />
+        <span className="inline-flex items-center gap-2 whitespace-nowrap font-medium">
+          <span className="h-3 w-3 shrink-0 rounded-sm" style={{ backgroundColor: coloreProgetto(p) }} />
           {p.codice}
         </span>
       ),
@@ -66,6 +75,23 @@ export function Progetti() {
             valore: (p) => p.assegnati ?? 0,
             render: (p) => (p.assegnati ? p.assegnati : <span className="text-[#8e2a1f]" title="Nessuno può registrare ore">nessuno</span>),
             allinea: 'destra',
+          },
+          {
+            chiave: 'oreMese',
+            titolo: 'Ore del mese',
+            valore: (p) => andamento?.progetti.get(p.id)?.minutiMese ?? 0,
+            render: (p) => {
+              const minuti = andamento?.progetti.get(p.id)?.minutiMese ?? 0;
+              return minuti ? formattaOre(minuti) : <span className="text-gray-400">—</span>;
+            },
+            allinea: 'destra',
+          },
+          {
+            chiave: 'andamento',
+            titolo: 'Andamento',
+            // Ordinando per andamento vengono prima i più indietro (tempo − avanzamento più alto).
+            valore: (p) => ritardo(p, andamento?.progetti.get(p.id), andamento?.oggi) ?? -1000,
+            render: (p) => <BarraAndamento progetto={p} andamento={andamento?.progetti.get(p.id)} oggi={andamento?.oggi} />,
           },
         ] satisfies Colonna<Progetto>[])
       : []),
@@ -114,5 +140,35 @@ export function Progetti() {
         />
       )}
     </>
+  );
+}
+
+/** Punti di ritardo: tempo trascorso − avanzamento dichiarato; null se manca uno dei due o il progetto è chiuso. */
+function ritardo(p: Progetto, a: AndamentoProgetto | undefined, oggi: string | undefined): number | null {
+  if (!oggi || p.stato === 'CHIUSO' || !a?.avanzamento) return null;
+  const tempo = tempoTrascorso(p.dataInizio, p.dataFine, oggi);
+  return tempo == null ? null : tempo - a.avanzamento.percentuale;
+}
+
+/**
+ * Barra dell'andamento: riempimento = avanzamento dichiarato, tacca = tempo trascorso.
+ * Verde se il lavoro tiene il passo col tempo, rossa se è indietro di oltre 10 punti.
+ * Senza avanzamento dichiarato mostra solo il tempo; senza data di fine solo l'avanzamento.
+ */
+function BarraAndamento({ progetto: p, andamento: a, oggi }: { progetto: Progetto; andamento?: AndamentoProgetto; oggi?: string }) {
+  if (!oggi || p.stato === 'CHIUSO') return <span className="text-gray-400">—</span>;
+  const tempo = tempoTrascorso(p.dataInizio, p.dataFine, oggi);
+  const fatto = a?.avanzamento?.percentuale ?? null;
+  if (tempo == null && fatto == null) return <span className="text-xs text-gray-400">non dichiarato</span>;
+  const indietro = (ritardo(p, a, oggi) ?? 0) > 10;
+  const testo = [fatto != null ? `${fatto}%` : null, tempo != null ? `tempo ${tempo}%` : null].filter(Boolean).join(' · ');
+  return (
+    <span className="inline-flex items-center gap-2 whitespace-nowrap" title={`Avanzamento dichiarato ${fatto != null ? `${fatto}%` : 'non indicato'}${tempo != null ? `, tempo trascorso ${tempo}%` : ''}${indietro ? ': indietro' : ''}`}>
+      <span className="relative h-2 w-20 shrink-0 overflow-hidden rounded-full bg-gray-100">
+        {fatto != null && <span className={`absolute inset-y-0 left-0 rounded-full ${indietro ? 'bg-[#c0392b]' : 'bg-[#65bc7b]'}`} style={{ width: `${fatto}%` }} />}
+        {tempo != null && <span className="absolute inset-y-[-2px] w-0.5 bg-testo-forte" style={{ left: `calc(${tempo}% - 1px)` }} />}
+      </span>
+      <span className={`cifre text-xs ${indietro ? 'font-semibold text-[#8e2a1f]' : 'text-gray-600'}`}>{testo}</span>
+    </span>
   );
 }
