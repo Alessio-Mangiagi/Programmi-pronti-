@@ -1603,6 +1603,7 @@ convalida HR, giorni non convalidati elencati in Dashboard, prima solo su questo
     colonna, aggiungi persona, Dashboard, pagina del progetto, telefono, 0 errori in console.
 - Guida: README (regole delle ore, Dashboard HR, Presenze partendo dal progetto, Progetti), foto
   78-81; guida amministratori, «Ogni giorno» punto 6.
-- **Solo sul ramo** `feat/estrazione-dms`: online richiede la migrazione (su Vercel `prisma db
-  push` la crea da sola alla build) e va portato solo su richiesta.
+- **Pubblicata online lo stesso giorno** su richiesta («sì, portala online»): cherry-pick dei 4
+  commit su `main` dal worktree, senza conflitti; tabelle nuove su Neon create da `prisma db push`
+  durante la build di Vercel (scripts/prepara-db.ts).
 
