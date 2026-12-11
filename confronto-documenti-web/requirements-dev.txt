@@ -1,0 +1,6 @@
+# "><(((º> sabusabu <º)))><"
+# Solo per le prove su questo PC (non va su Vercel): test e confronto di parità con il tesseract.exe dell'originale.
+# Uso:  .venv\Scripts\python.exe -m pip install -r requirements.txt -r requirements-dev.txt
+pytest>=8.0
+pytesseract==0.3.13
+pyflakes>=3.2

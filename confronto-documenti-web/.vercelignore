@@ -1,0 +1,11 @@
+# "><(((º> sabusabu <º)))><"
+# Cosa NON va su Vercel con `npx vercel deploy` (pubblica.bat). tessdata/, firma/cache/ e ui/js/vendor/ invece
+# servono online anche se non stanno in git: li prepara strumenti/prepara.py prima di ogni pubblicazione.
+.venv
+tests
+strumenti
+__pycache__
+*.pyc
+.pytest_cache
+.env
+.env.*

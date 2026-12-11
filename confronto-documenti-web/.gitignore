@@ -1,0 +1,17 @@
+# "><(((º> sabusabu <º)))><"
+# Collegamento della cartella al progetto Vercel (npx vercel link) e variabili scaricate: password e token dello
+# store stanno in .env.local, mai in git.
+.vercel
+.env*
+# Ambiente Python locale per i test e cache
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+# Preparati da strumenti/prepara.py prima di pubblicare (binari o generati, come nell'originale):
+#   modelli di Tesseract copiati dall'installazione del PC, elenchi eIDAS da shared/firma/cache,
+#   client di Vercel Blob impacchettato con esbuild
+tessdata/
+firma/cache/
+ui/js/vendor/
+strumenti/node_modules/

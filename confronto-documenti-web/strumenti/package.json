@@ -1,0 +1,9 @@
+{
+  "name": "confronto-documenti-web-strumenti",
+  "private": true,
+  "description": "Solo per impacchettare il client di caricamento di Vercel Blob in ui/js/vendor (vedi prepara.py). Non va su Vercel.",
+  "devDependencies": {
+    "@vercel/blob": "2.4.0",
+    "esbuild": "0.25.12"
+  }
+}
