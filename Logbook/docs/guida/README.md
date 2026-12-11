@@ -290,6 +290,11 @@ in quelli futuri.
 - Se il progetto ha **ore massime al giorno**, sotto le righe compare per ogni progetto
   "ore del giorno / max": oltre il limite il riquadro diventa rosso e **Salva giornata** si
   disattiva (il limite vale per ciascun dipendente).
+- Dall'11/12/2026 c'è anche il **massimo da contratto**: ogni dipendente lavora al massimo le sue
+  ore settimanali diviso 5 al giorno (40 ore → 8, part-time 30 → 6), **sommando tutti i
+  progetti**. Accanto al totale del giorno compare "/ max 8:00 da contratto"; oltre, il totale
+  diventa rosso e **Salva giornata** si spegne. Vale ovunque si scrivono ore: pannello del
+  calendario, caposquadra, timbrature confermate, import Excel, convalida dell'orario generale.
 - **Salva giornata** salva tutte le righe insieme.
 - La **✕** di una fascia già salvata la **elimina subito** (dopo la conferma), senza
   toccare le altre righe; il calendario si aggiorna e la finestra resta aperta. La ✕ di una
@@ -322,6 +327,11 @@ documentazione»); se non c'è nulla, una riga verde dice **Tutto in ordine**. L
 - **Segnalazioni aperte**: cosa i dipendenti segnalano sulle loro ore.
 - **Attestati da rinnovare**: scaduti o in scadenza entro 30 giorni.
 - **Documentazione da vedere**: documenti di progetto rimessi «da vedere».
+- **Orari da convalidare** (dall'11/12/2026): giorni degli ultimi due mesi proposti
+  dall'orario generale e non ancora convalidati né scartati. Il clic apre Presenze sul progetto e
+  sul mese del giorno più vecchio. La voce c'è solo se qualcuno usa l'orario generale.
+
+![Orari da convalidare in Da fare](img/81-dashboard-orari.png)
 
 **Riepilogo del mese**, in una fascia: ore lavorate su quelle attese, dipendenti **in linea**,
 **indietro** (clic: si vedono solo loro) e **assenti oggi**. Le ore attese contano i giorni
@@ -427,6 +437,48 @@ giorni vuoti e il collegamento alle richieste in attesa. Il clic su una casella 
 calendario di quel dipendente su quel giorno, il clic sul nome la sua scheda.
 
 ![Presenze del mese](img/72-presenze.png)
+
+#### Presenze partendo dal progetto: orario generale e convalida
+
+Dall'11/12/2026, in alto in **Presenze** si sceglie un **progetto** (oppure, nella pagina del
+progetto, il pulsante **Presenze** porta alla stessa griglia in fondo alla pagina). Sulle righe
+ci sono **solo le persone assegnate a quel progetto**, sulle colonne i giorni del mese.
+
+![Presenze del progetto](img/78-presenze-progetto.png)
+
+**Orario generale di una persona.** **+ Orario** (oppure **Orario**, se c'è già) apre il giorno
+tipo: fasce orarie, **Dal giorno** e una nota facoltativa. Da quel giorno in poi, ogni giorno
+lavorativo l'orario compare nella griglia **da convalidare** (bordo tratteggiato): **non conta
+nelle ore né nei costi** finché non lo convalidi. Sabati, domeniche, festivi, ferie e malattia si
+saltano da soli; i giorni futuri si vedono in grigio chiaro (previsti).
+
+![Orario generale](img/79-orario-generale.png)
+
+**Il massimo non si supera mai.** Una persona lavora al massimo le sue ore settimanali diviso 5
+al giorno (40 ore → 8, part-time 30 → 6), sommando tutti i progetti:
+- l'orario generale non si salva se le sue ore, più quelle degli orari della stessa persona sugli
+  altri progetti, superano il massimo; non può nemmeno sovrapporsi a quegli orari;
+- il giorno da convalidare **si riduce da solo** se la persona ha già ore su altri progetti o un
+  permesso (pallino giallo nella casella): per esempio 08–12 e 13–17 con già 08–11 su un altro
+  progetto diventa 11–12 e 13–17, 5 ore;
+- alla convalida il server ricontrolla tutto, come per ogni ora inserita.
+
+**Convalidare.** Tre modi:
+- clic su una casella tratteggiata: si vedono le fasce proposte, si possono **correggere**, poi
+  **Convalida** (nascono le ore vere) oppure **Scarta il giorno** (quel giorno l'orario non vale:
+  nessuna ora, e non viene più proposto). **Apri nel calendario** porta alla giornata;
+- **✓** sopra una colonna: convalida tutte le persone di quel giorno;
+- **Convalida tutti**, in alto: tutti i giorni da convalidare del mese.
+
+![Convalida di un giorno](img/80-convalida-giorno.png)
+
+I giorni con problemi (per esempio ore inserite a mano nel frattempo) restano da convalidare e il
+messaggio sopra la griglia dice chi, quale giorno e perché. Un giorno con ore già registrate su
+quel progetto non viene proposto. Le ore convalidate sono normali fasce orarie: si correggono dal
+calendario e restano anche se l'orario generale viene tolto.
+
+**Aggiungi una persona** sceglie un dipendente attivo non ancora sul progetto, lo assegna e apre
+subito il suo orario generale.
 
 ### Dipendenti
 
@@ -555,6 +607,10 @@ Dall'11/12/2026:
   modulo, **Salva modifiche** o **Annulla** lo richiudono.
 
 ![Indicatori del progetto](img/69-indicatori-progetto.png)
+
+- in fondo alla pagina del progetto, a tutta larghezza, **Presenze del progetto**: la griglia delle
+  persone assegnate con l'orario generale e i giorni da convalidare (vedi «Presenze partendo dal
+  progetto»). Il pulsante **Presenze** in alto ci porta.
 
 ![Pagina del progetto per HR](img/26-progetto-hr.png)
 

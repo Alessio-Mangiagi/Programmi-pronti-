@@ -211,10 +211,19 @@ clic porta all'elenco giusto. Se è tutto a posto c'è scritto **Tutto in ordine
 5. **Ore mancanti**: dal **Calendario**, clic su un giorno (Ctrl + clic per più giorni) → nel pannello
    a destra progetto, dipendenti e fasce → **Inserisci**. Tutto o niente: se una giornata non va,
    il pannello dice chi, quale giorno e perché.
+6. **Orari da convalidare** (dall'11/12/2026): per chi ha un **orario generale** su un progetto,
+   **Presenze** → scegliere il progetto (oppure il clic sulla voce in **Da fare**) → **✓** sopra il
+   giorno, oppure **Convalida tutti**. Clic su una casella per correggere le fasce o **Scarta il
+   giorno** se quel giorno la persona non c'era. L'orario si imposta una volta sola, dalla stessa
+   griglia: **+ Orario** sulla riga della persona.
+
+Nessuno supera mai le sue ore da contratto in un giorno (ore settimanali diviso 5, sommando tutti i
+progetti): oltre, le ore non si salvano da nessuna parte.
 
 ![Dashboard HR](img/02-dashboard-hr.png)
 
-Dettagli: [Registrare le ore](README.md#registrare-le-ore), [Dashboard HR](README.md#dashboard-hr).
+Dettagli: [Registrare le ore](README.md#registrare-le-ore), [Dashboard HR](README.md#dashboard-hr),
+[Presenze partendo dal progetto](README.md#presenze-partendo-dal-progetto-orario-generale-e-convalida).
 
 ---
 

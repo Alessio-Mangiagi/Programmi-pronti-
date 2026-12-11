@@ -1560,3 +1560,49 @@ successivamente solo se approvate», sulle 14 proposte di visualizzazione e UI/U
   - cherry-pick dei 16 commit su `main` dal worktree, senza conflitti;
   - tolto «versione su questo PC» dalla guida;
   - typecheck, test e build nel worktree, poi prova del sito pubblicato.
+
+### Presenze partendo dal progetto: orario generale, convalida giornaliera e massimo da contratto (11/12/2026)
+
+Richieste: «dalla visualizzazione del calendario devo poter aggiungere la persona singolarmente con
+la possibilità di settare quello come orario generale per tutti i giorni ma convalidandolo
+giornalmente» e «inserisci la possibilità di inserire le presenze partendo dal progetto con solo le
+persone relative al medesimo e con il target orario che non può superare mai le ore massime anche se
+sono presenti in altri progetti». Risposte alle domande: 1c (in Presenze e nella pagina del
+progetto), 2b (ore massime = ore settimanali / 5, su tutti i progetti). Il resto come da proposta:
+convalida HR, giorni non convalidati elencati in Dashboard, prima solo su questo PC.
+
+- **Database** (migrazione `20261211150000_orario_generale`): `OrarioGenerale` (uno per dipendente
+  e progetto: fasce in testo, `dataInizio`, nota, chi l'ha salvato), `ConvalidaOrario` (decisione
+  di HR per giorno: CONVALIDATA o SCARTATA, minuti), origine `ORARIO_GENERALE` delle ore.
+- **Massimo da contratto** su ogni ora scritta (`minutiMassimiGiorno`, `superamentoTettoGiorno`,
+  `messaggioTettoGiorno` in `comune/registrazioni.ts`; `erroreTettoGiorno` in
+  `server/servizi/regole-ore.ts`): giornata e blocco del calendario, caposquadra, timbrature
+  confermate, import Excel, convalida. L'editor della giornata mostra "/ max 8:00 da contratto" e
+  spegne Salva oltre il massimo. Le ore già salvate prima non si toccano.
+- **Proposte** (`server/servizi/orari-generali.ts`, mai salvate): ogni giorno lavorativo dal
+  `dataInizio`, saltando quelli che non passano le regole di ogni ora, i giorni già decisi, quelli
+  con ore già sul progetto e i mesi chiusi. Le fasce si adattano (`adattaFasce` in
+  `comune/orario-generale.ts`): via i tratti già occupati, taglio dalla fine oltre il massimo
+  (meno ore già fatte e permessi) o il massimo del progetto.
+- **Rotte** `/api/orari-generali` (solo HR): GET, PUT, DELETE, `GET /griglia`, `GET /proposte`,
+  `POST /convalida` (parziale: i giorni a posto si salvano, gli altri tornano con il motivo),
+  `POST /scarta`. Voci nuove nel registro attività.
+- **Interfaccia**:
+  - `src/componenti/PresenzeProgetto.tsx`: griglia persone × giorni, finestre orario, giorno
+    da convalidare e aggiungi persona;
+  - in Presenze con la scelta del progetto (`?progetto=&mese=`) e in fondo alla pagina del progetto
+    (pulsante Presenze);
+  - in Dashboard la voce «Orari da convalidare».
+- **Test**:
+  - `server/__tests__/orari-generali.test.ts` (7);
+  - due test vecchi provavano 9-13 ore al giorno per un 40 ore: lì Mario ha più ore settimanali,
+    con il motivo scritto, così provano ancora la loro regola (massimo del progetto, assegnazioni);
+  - typecheck, 61 file e 392 test, build;
+  - giro dal vivo su Copilota di prova (`scratchpad/prova_orari.mts`): tetto respinto per il
+    part-time, proposta ridotta il giorno con 3 ore altrove, festivo saltato, convalida singola e di
+    colonna, aggiungi persona, Dashboard, pagina del progetto, telefono, 0 errori in console.
+- Guida: README (regole delle ore, Dashboard HR, Presenze partendo dal progetto, Progetti), foto
+  78-81; guida amministratori, «Ogni giorno» punto 6.
+- **Solo sul ramo** `feat/estrazione-dms`: online richiede la migrazione (su Vercel `prisma db
+  push` la crea da sola alla build) e va portato solo su richiesta.
+
