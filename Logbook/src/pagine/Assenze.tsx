@@ -10,6 +10,9 @@
  *
  * Collegamenti dalla Dashboard (24/11/2026): `?apri=<id>` porta alla pagina di quella
  * richiesta, `?scheda=festivita|tutte` sceglie la scheda.
+ *
+ * 11/12/2026 (proposte di interfaccia, miglioria 1): nella scheda "Da approvare" ogni riga ha
+ * Approva / Rifiuta (componenti/DecisioneRapida.tsx), senza aprire la richiesta.
  */
 import { useMemo, useState, type FormEvent } from 'react';
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
@@ -20,6 +23,7 @@ import { api, ErroreApi } from '../api';
 import { useAuth } from '../auth';
 import { COLORE_FESTIVITA } from '../colori';
 import { Icona } from '../componenti/icone';
+import { DecisioneRapida } from '../componenti/DecisioneRapida';
 import { Tabella, type Colonna } from '../componenti/Tabella';
 import { SaldiAssenze } from '../componenti/SaldiAssenze';
 import { Avviso, Caricamento, Campo, classiInput, Etichetta, IntestazionePagina, Pulsante } from '../componenti/ui';
@@ -37,7 +41,9 @@ export function Assenze() {
     if (admin && richiesta === 'festivita') return 'festivita';
     return richiesta === 'tutte' || !admin ? 'tutte' : 'attesa';
   });
-  const { dati, errore, caricamento } = usaDati<AssenzaConGiorni[]>('/api/assenze');
+  const { dati, errore, caricamento, ricarica } = usaDati<AssenzaConGiorni[]>('/api/assenze');
+  // Esito dell'ultima decisione rapida, mostrato sopra la tabella.
+  const [esito, setEsito] = useState<string | null>(null);
   const { dati: dipendenti } = usaDati<Dipendente[]>(admin ? '/api/dipendenti' : null);
   const [filtroTipo, setFiltroTipo] = useState('');
   // Nomi senza ambiguità (omonimi distinti dal codice fiscale) e codici fiscali per la ricerca.
@@ -67,6 +73,29 @@ export function Assenze() {
     { chiave: 'stato', titolo: 'Stato', valore: (a) => a.stato, render: (a) => <Etichetta colore={COLORE_STATO_ASSENZA[a.stato]}>{ETICHETTE_STATO_ASSENZA[a.stato]}</Etichetta> },
     { chiave: 'hr', titolo: 'Note HR', valore: (a) => a.noteHr, classe: 'max-w-64 truncate text-gray-600' },
     { chiave: 'richiesta', titolo: 'Richiesta il', valore: (a) => a.creatoIl, render: (a) => formattaData(a.creatoIl.slice(0, 10)) },
+    // Decisione rapida: solo HR, solo nella scheda delle richieste in attesa.
+    ...(admin && scheda === 'attesa'
+      ? [
+          {
+            chiave: 'decisione',
+            titolo: 'Decisione',
+            render: (a: AssenzaConGiorni) => {
+              const chi = nomi.get(a.dipendenteId) ?? `${a.dipendente.cognome} ${a.dipendente.nome}`;
+              const descrizione = `${ETICHETTE_ASSENZA[a.tipo]} di ${chi}, ${periodoAssenza(a)}`;
+              return (
+                <DecisioneRapida
+                  id={a.id}
+                  descrizione={descrizione}
+                  onFatto={(stato) => {
+                    setEsito(`${descrizione}: ${stato === 'APPROVATA' ? 'approvata' : 'rifiutata'}`);
+                    ricarica();
+                  }}
+                />
+              );
+            },
+          } satisfies Colonna<AssenzaConGiorni>,
+        ]
+      : []),
   ];
 
   return (
@@ -113,6 +142,7 @@ export function Assenze() {
       ) : (
         <>
           {errore && <Avviso tipo="errore">{errore}</Avviso>}
+          {esito && scheda === 'attesa' && <Avviso tipo="successo" className="mb-2">{esito}</Avviso>}
           {caricamento && !dati && <Caricamento />}
           {dati && (
             <Tabella
