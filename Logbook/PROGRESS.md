@@ -1524,3 +1524,39 @@ progetto con tutti i dati e i costi».
   A4 verticali, Riepiloghi in PDF con le colonne nuove, dipendente senza pulsante e rimandato alla Dashboard.
 - Guida: README «Stampa del progetto» (foto `68-stampa-progetto.png`) e colonna nei Riepiloghi; amministratori.md
   «A fine mese».
+
+### Migliorie di interfaccia, solo sulla versione di questo PC (11/12/2026)
+
+Richiesta: «implementa nella versione offline e scrivi un documento per fare la stessa implementazione
+successivamente solo se approvate», sulle 14 proposte di visualizzazione e UI/UX del 10/12.
+- Fatte, un commit ciascuna:
+  - 1 Approva/Rifiuta sulla riga (`DecisioneRapida`);
+  - 5 colonne vuote nascoste;
+  - 12 aggiornamento automatico della Dashboard;
+  - 11 timbratura veloce;
+  - 10 barra in basso sul telefono, fuori dalle stampe;
+  - 13 ricerca Ctrl+K;
+  - 2 indicatori della pagina del progetto e dati dietro Modifica;
+  - 3 elenco progetti con ore del mese e andamento;
+  - 4 elenco dipendenti con ore del mese, ferie residue e attestati;
+  - 6 elenchi vuoti che spiegano (`StatoVuoto`);
+  - 7 pagina Presenze;
+  - 8 Cronoprogramma;
+  - 9 grafici della Dashboard con la rotta nuova `GET /api/andamento/mesi`.
+- La 14 (segnaposto di caricamento) c'era già.
+- Nessuna migrazione e nessuna libreria nuova. L'unica rotta nuova è di sola lettura, solo HR; il
+  resto legge rotte esistenti (`/api/dashboard`, `/api/saldi`, `/api/riepiloghi/dati`).
+- **Non online.** Come portarle su Vercel, solo se approvate, anche in parte:
+  `docs/migliorie-interfaccia-2026-12.md`. Contiene l'elenco dei commit, le dipendenze fra commit,
+  le prove da fare e la procedura con worktree e cherry-pick.
+- Prove:
+  - `server/__tests__/andamento.test.ts`;
+  - typecheck, 60 file di test e 385 test, build;
+  - giro dal vivo su un Copilota di prova, con database temporaneo: tutte le pagine nuove, telefono,
+    dipendente senza le pagine di HR, nessun errore in console.
+- Guida: README con le novità segnate «versione su questo PC» e le foto da 69 a 77.
+- **Pubblicate online lo stesso giorno, tutte e 13**, su richiesta («implementa anche la
+  visualizzazione nuova che adesso esiste solo nel locale»):
+  - cherry-pick dei 16 commit su `main` dal worktree, senza conflitti;
+  - tolto «versione su questo PC» dalla guida;
+  - typecheck, test e build nel worktree, poi prova del sito pubblicato.
