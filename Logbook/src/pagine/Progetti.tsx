@@ -24,6 +24,7 @@ import { formattaOre } from '../../comune/orari';
 import { STATI_PROGETTO } from '../../comune/schemi';
 import { useAuth } from '../auth';
 import { coloreProgetto } from '../colori';
+import { Icona } from '../componenti/icone';
 import { tempoTrascorso } from '../componenti/IndicatoriProgetto';
 import { Tabella, type Colonna } from '../componenti/Tabella';
 import { Avviso, Caricamento, Etichetta, IntestazionePagina, Pulsante, StatoVuoto } from '../componenti/ui';
@@ -110,9 +111,15 @@ export function Progetti() {
         sottotitolo={admin ? 'Progetti e commesse: dati, dipendenti assegnati, documentazione e note' : 'I progetti a cui sei assegnato: sono quelli su cui HR registra le tue ore'}
         azioni={
           admin && (
-            <Pulsante variante="primario" onClick={() => naviga('/progetti/nuovo')}>
-              + Nuovo progetto
-            </Pulsante>
+            <>
+              {/* 11/12/2026: i progetti nel tempo (pagine/Cronoprogramma.tsx). */}
+              <Pulsante onClick={() => naviga('/cronoprogramma')}>
+                <Icona nome="cronoprogramma" dimensione={15} /> Cronoprogramma
+              </Pulsante>
+              <Pulsante variante="primario" onClick={() => naviga('/progetti/nuovo')}>
+                + Nuovo progetto
+              </Pulsante>
+            </>
           )
         }
       />
