@@ -551,6 +551,27 @@ Da sapere:
   orario dice **varia nel periodo** quando le sue ore cadono in periodi con paghe diverse;
 - i dipendenti non vedono né questo riquadro né il preventivo.
 
+#### Stampa del progetto
+
+Dal 11/12/2026 la scheda del progetto ha il pulsante **Stampa progetto** (solo amministratori).
+Apre la **scheda da stampare**, in verticale su fogli A4, con tutto quello che Copilota sa del
+progetto:
+
+- **dati del progetto**: codice, cliente, stato, commessa SkyTower, date di inizio e fine, ore
+  massime al giorno, avanzamento dichiarato, periodo delle ore registrate e descrizione;
+- **riepilogo dei costi**: ore lavorate, manodopera lorda e netta (con la percentuale del
+  preventivo), note spese e **costo totale** (manodopera lorda + note spese approvate o
+  rimborsate; quelle in attesa sono indicate a parte e non contate);
+- i **dipendenti assegnati**, la manodopera **per dipendente** e **per mese**, l'elenco delle
+  **note spese** (le rifiutate barrate);
+- in fondo la **documentazione** e le **note** del progetto: due spunte in alto le tolgono dalla
+  stampa quando non servono.
+
+**Stampa / PDF** apre la finestra di stampa: per il PDF scegliete «Salva come PDF». In testa al
+foglio ci sono il logo, la data e chi l'ha stampata.
+
+![Stampa del progetto](img/68-stampa-progetto.png)
+
 ### Assenze
 
 Il clic su una richiesta (o **+ Nuova assenza**) apre la **pagina dell'assenza**: a sinistra
@@ -767,7 +788,9 @@ i dipendenti e i progetti (nessuna spunta = tutti), e Copilota mostra quattro vi
 
 - **Viste**: quali delle quattro vedere (e mettere nell'Excel e in stampa).
 - **Colonne**: assenze e ore attese, reparto/mansione/cliente, costo lordo e preventivo, costo
-  netto, note delle fasce; **Colonne di tempo**: solo il totale, oppure una colonna per
+  netto, note delle fasce, **dati del progetto** (nella vista per progetto: cliente, inizio,
+  fine, stato e commessa SkyTower; accesa di partenza, anche nell'Excel e in stampa);
+  **Colonne di tempo**: solo il totale, oppure una colonna per
   settimana o per mese.
 - **Raggruppa e ordina**: dipendenti per reparto o mansione, progetti per cliente o stato, con i
   subtotali di ogni gruppo; ordine per nome o per ore. **Dettaglio** mette sotto ogni dipendente
