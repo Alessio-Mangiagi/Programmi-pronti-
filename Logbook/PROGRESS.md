@@ -1505,3 +1505,22 @@ non direttamente nelle impostazioni».
   10 immagini su 10, 15 capitoli, indice ancora in vista dopo il salto a un capitolo, Impostazioni senza guida, da Aiuto
   la pagina parte in cima, nessun errore in console; il dipendente non ha la voce e, scrivendo l'indirizzo a mano,
   torna alla Dashboard.
+
+### Stampa del progetto e dati del progetto nei Riepiloghi (11/12/2026)
+
+Richiesta: «Per entrambe le versioni nelle stampe aggiungi i dati del progetto e la possibilità di stampare il
+progetto con tutti i dati e i costi».
+- `GET /api/costi-progetti/:id/scheda` (solo amministratori, `server/rotte/costi-progetti.ts`): in una risposta dati
+  del progetto, assegnati, manodopera (lorda, netta, per dipendente, per mese), preventivo, note spese con i totali per
+  stato, costo totale (manodopera lorda + note spese approvate o rimborsate), avanzamento, documentazione e note.
+- `src/pagine/StampaProgetto.tsx`, pagina `/progetti/:id/stampa` dentro `<SoloAdmin>`, pulsante **Stampa progetto**
+  nella scheda del progetto. Foglio A4 verticale (`@page scheda` in `src/index.css`, le altre stampe restano in
+  orizzontale); spunte per togliere documentazione e note dalla stampa. L'intestazione è un `div`: la stampa nasconde
+  ogni `<header>` della pagina.
+- Riepiloghi: colonna **Dati del progetto** (`colonne.datiProgetto`, accesa di partenza) nella vista per progetto, a
+  schermo, in stampa e nel foglio «Per progetto» dell'Excel: cliente, inizio, fine, stato, commessa SkyTower.
+- Prove: `server/__tests__/stampa-progetto.test.ts` (numeri calcolati a mano, 403 al dipendente, 404; colonne
+  nell'Excel e senza con la spunta tolta); typecheck, 384 test, build; dal vivo su Copilota di prova: PDF di 2 pagine
+  A4 verticali, Riepiloghi in PDF con le colonne nuove, dipendente senza pulsante e rimandato alla Dashboard.
+- Guida: README «Stampa del progetto» (foto `68-stampa-progetto.png`) e colonna nei Riepiloghi; amministratori.md
+  «A fine mese».

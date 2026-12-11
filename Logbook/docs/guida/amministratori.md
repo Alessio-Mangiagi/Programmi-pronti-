@@ -233,7 +233,8 @@ Dal primo giorno del mese dopo:
 4. **Esporta → Presenze per il consulente paghe**: **Scarica Excel** o **Scarica CSV** e mandarlo al
    consulente. A mese chiuso i numeri non cambiano più.
 5. Se servono: estratti mensili (Excel o **Stampa / PDF**), **Riepiloghi**, **Costo della
-   manodopera** nella pagina di ogni progetto.
+   manodopera** nella pagina di ogni progetto e, dalla stessa pagina, **Stampa progetto**: un PDF
+   con i dati del progetto, le ore, la manodopera, le note spese e il costo totale.
 6. Una correzione su un mese chiuso: **Riapri mese**, correzione, di nuovo **Chiudi mese**. Restano
    entrambe nel registro attività.
 
