@@ -77,12 +77,17 @@ Le credenziali non vanno mai in git né in chat. Sono tutte escluse dal `.gitign
   `CRON_SECRET`, `BLOB_READ_WRITE_TOKEN`. L'ultima l'ha creata il collegamento con lo store.
 - **`.env.local`**: generato da `npx vercel link`. Serve solo alla CLI.
 
-Per cambiare la password:
+Dall'11/12/2026 l'accesso usa l'utente di Alessio Mangiagi, `alessio_mangiagi`, con la sua password. È impostata
+qui a parte: se la cambia nel Portale, qui non cambia da sola.
 
-1. Scrivi quella nuova in `.env.accesso`.
-2. Aggiorna la variabile con `npx vercel env rm CONFRONTO_PASSWORD production`, poi con
-   `npx vercel env add CONFRONTO_PASSWORD production --sensitive`.
-3. Ripubblica con `pubblica.bat`.
+Per cambiare l'utente o la password:
+
+1. Scrivi i valori nuovi in `.env.accesso`.
+2. Aggiorna la variabile del progetto senza cancellarla. In Git Bash, dalla cartella:
+   `grep '^CONFRONTO_PASSWORD=' .env.accesso | cut -d= -f2- | tr -d '\r\n' | npx vercel env update CONFRONTO_PASSWORD -e production --sensitive --yes`.
+   Per l'utente il comando è lo stesso, con `CONFRONTO_UTENTE` al posto di `CONFRONTO_PASSWORD`.
+3. Ripubblica con `npx vercel redeploy confronto-documenti.vercel.app --target production`: basta questo, il
+   codice non cambia. In alternativa usa `pubblica.bat`.
 
 ## Prove in locale
 
