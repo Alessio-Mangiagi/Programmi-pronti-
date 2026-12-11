@@ -40,12 +40,18 @@
  * 11/12/2026 (miglioria 12): la pagina si aggiorna da sola tornando su Copilota e ogni 5 minuti
  * (usaAggiornamentoAutomatico in usaDati.ts); sotto il titolo l'ora dell'ultimo aggiornamento.
  * Lo stesso vale per le timbrature da confermare (componenti/Timbratura.tsx).
+ *
+ * 11/12/2026 (orario generale): in «Da fare» la voce «Orari da convalidare» conta i giorni degli
+ * ultimi 62 giorni proposti dall'orario generale e non ancora convalidati né scartati
+ * (GET /api/orari-generali/proposte) e porta a Presenze sul progetto e sul mese del più vecchio.
+ * Se nessuno usa l'orario generale la voce non compare nemmeno fra quelle «in ordine».
  */
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { ETICHETTE_ASSENZA } from '../../comune/assenze';
 import { aggiungiGiorni, formattaData } from '../../comune/date';
 import { formattaOre } from '../../comune/orari';
+import type { PropostaOrario } from '../../comune/orario-generale';
 import { ETICHETTE_ATTESTATO } from '../../comune/documenti';
 import { useAuth } from '../auth';
 import { COLORE_FESTIVITA, COLORI_ASSENZA, coloreProgetto } from '../colori';
@@ -456,6 +462,13 @@ function DashboardHr({ dati, ricarica, aggiornata }: { dati: DatiDashboard; rica
   const indietro = dati.perDipendente.filter((d) => statoDi(d) === 'indietro' || statoDi(d) === 'molto-indietro').length;
   const scaduti = dati.attestatiDaRinnovare.filter((a) => a.stato === 'SCADUTO').length;
   const progettiConAvanzamento = dati.avanzamentoProgetti.filter((p) => p.punti.length > 0);
+  // Giorni dell'orario generale da convalidare (fino a oggi), riletti a ogni aggiornamento della pagina.
+  const { dati: orari, ricarica: ricaricaOrari } = usaDati<{ proposte: PropostaOrario[] }>(`/api/orari-generali/proposte?da=${aggiungiGiorni(dati.oggi, -61)}&a=${dati.oggi}`);
+  useEffect(() => {
+    if (aggiornata) ricaricaOrari();
+  }, [aggiornata]);
+  const daConvalidare = (orari?.proposte ?? []).filter((p) => !p.futura);
+  const piuVecchia = daConvalidare[0];
   const mostraDaSistemare = () => {
     setFiltro('da-sistemare');
     scorriA('ore-dipendenti')();
@@ -467,6 +480,18 @@ function DashboardHr({ dati, ricarica, aggiornata }: { dati: DatiDashboard; rica
     { chiave: 'giorni', numero: giorniMancanti, titolo: 'Giorni senza ore', testo: `${plurale(conGiorniMancanti.length, 'dipendente', 'dipendenti')}, fino a ieri`, vai: mostraDaSistemare, nomeInOrdine: 'giorni senza ore' },
     { chiave: 'segnalazioni', numero: dati.segnalazioni.length, titolo: 'Segnalazioni aperte', testo: 'dai dipendenti, da verificare', vai: scorriA('segnalazioni'), nomeInOrdine: 'segnalazioni' },
     { chiave: 'attestati', numero: dati.attestatiDaRinnovare.length, titolo: 'Attestati da rinnovare', testo: scaduti ? `${scaduti} già scaduti, gli altri entro 30 giorni` : 'in scadenza entro 30 giorni', vai: scorriA('attestati-da-rinnovare'), nomeInOrdine: 'attestati' },
+    ...(daConvalidare.length
+      ? [
+          {
+            chiave: 'orari',
+            numero: daConvalidare.length,
+            titolo: 'Orari da convalidare',
+            testo: `orario generale, ${plurale(new Set(daConvalidare.map((p) => p.progettoId)).size, 'progetto', 'progetti')}`,
+            a: `/presenze?progetto=${piuVecchia.progettoId}&mese=${piuVecchia.data.slice(0, 7)}`,
+            nomeInOrdine: 'orari generali',
+          },
+        ]
+      : []),
     { chiave: 'documentazione', numero: dati.documentazioneDaVedere.length, titolo: 'Documentazione da vedere', testo: `su ${plurale(new Set(dati.documentazioneDaVedere.map((d) => d.progetto.id)).size, 'progetto', 'progetti')}`, vai: scorriA('documentazione-da-vedere'), nomeInOrdine: 'documentazione' },
   ];
   const azioni = voci.filter((v) => v.numero > 0);
