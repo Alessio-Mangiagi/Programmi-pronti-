@@ -1555,3 +1555,8 @@ successivamente solo se approvate», sulle 14 proposte di visualizzazione e UI/U
   - giro dal vivo su un Copilota di prova, con database temporaneo: tutte le pagine nuove, telefono,
     dipendente senza le pagine di HR, nessun errore in console.
 - Guida: README con le novità segnate «versione su questo PC» e le foto da 69 a 77.
+- **Pubblicate online lo stesso giorno, tutte e 13**, su richiesta («implementa anche la
+  visualizzazione nuova che adesso esiste solo nel locale»):
+  - cherry-pick dei 16 commit su `main` dal worktree, senza conflitti;
+  - tolto «versione su questo PC» dalla guida;
+  - typecheck, test e build nel worktree, poi prova del sito pubblicato.

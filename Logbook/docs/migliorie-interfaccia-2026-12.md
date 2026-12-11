@@ -6,6 +6,11 @@ Le migliorie di visualizzazione e di interfaccia proposte il 10/12/2026 sono sta
 **solo sul Copilota di questo PC** (ramo `feat/estrazione-dms`). Il sito online
 (copilota-cosedil.vercel.app) **non le ha**.
 
+> **Aggiornamento dell'11/12/2026: pubblicate online tutte e 13.** L'utente le ha approvate tutte
+> («implementa anche la visualizzazione nuova che adesso esiste solo nel locale») e sono state
+> portate su `main` con la procedura qui sotto, cherry-pick dei 16 commit nell'ordine indicato. La guida non
+> dice più «versione su questo PC». Il documento resta come traccia di cosa è stato portato e come.
+
 Questo documento serve a portarle online **solo dopo averle provate e approvate**. Si possono
 approvare tutte insieme oppure solo alcune.
 

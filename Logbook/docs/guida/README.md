@@ -74,7 +74,7 @@ Da sapere:
 
 ### Ricerca veloce (Ctrl+K)
 
-Dall'11/12/2026 (versione su questo PC) il pulsante **Cerca** in alto, oppure **Ctrl+K** (⌘K sul
+Dall'11/12/2026 il pulsante **Cerca** in alto, oppure **Ctrl+K** (⌘K sul
 Mac), apre una casella che trova pagine, progetti e, per HR, dipendenti mentre si scrive (nome,
 matricola, codice, cliente). Frecce per scegliere, **Invio** per aprire, **Esc** per chiudere.
 
@@ -100,7 +100,7 @@ Sotto: i **giorni passati senza ore** (il clic apre il giorno, da cui si può se
 per progetto; a destra le richieste in attesa, i **prossimi giorni** (assenze e festività
 raggruppate per data) e **Le mie segnalazioni**, con lo stato e la risposta di HR.
 
-Dall'11/12/2026 (versione su questo PC) la dashboard **si aggiorna da sola** ogni 5 minuti e quando
+Dall'11/12/2026 la dashboard **si aggiorna da sola** ogni 5 minuti e quando
 si torna su Copilota (es. riaprendo il telefono); il sottotitolo dice a che ora è stata aggiornata.
 
 ### Timbrare entrata e uscita
@@ -108,7 +108,7 @@ si torna su Copilota (es. riaprendo il telefono); il sottotitolo dice a che ora 
 Dal 26/11/2026 in cima alla dashboard c'è il riquadro **Timbratura**, pensato per il telefono.
 
 1. All'arrivo: scegliere il progetto (se ne hai uno solo è già scelto) e premere **Timbra entrata**.
-   Dall'11/12/2026 (versione su questo PC) è già proposto il progetto dell'ultima timbratura e,
+   Dall'11/12/2026 è già proposto il progetto dell'ultima timbratura e,
    con 2-4 progetti, la scelta è fatta di pulsanti grandi, comodi col pollice.
 
 ![Timbra entrata](img/55-timbratura-entrata.png)
@@ -225,7 +225,7 @@ materiale) la inserisce da **Le mie note spese**, anche dal telefono:
 Finché è in attesa si può **modificare** o **ritirare**. Poi diventa *Approvata, da
 rimborsare*, *Rifiutata* (con il motivo scritto da HR) o *Rimborsata*.
 
-Dall'11/12/2026 (versione su questo PC) un elenco vuoto spiega cosa ci andrà e ha il pulsante per
+Dall'11/12/2026 un elenco vuoto spiega cosa ci andrà e ha il pulsante per
 cominciare; in tutti gli elenchi una ricerca senza risultati offre **Cancella la ricerca**.
 
 ![Elenco vuoto che spiega cosa fare](img/77-stato-vuoto.png)
@@ -359,7 +359,7 @@ percentuale; il clic sulla riga apre il progetto. I progetti senza percentuali l
 
 ![Avanzamento dei progetti in dashboard](img/41-avanzamento-progetti.png)
 
-**Novità dell'11/12/2026 (versione su questo PC):**
+**Novità dell'11/12/2026:**
 
 - nel pannello **Richieste da approvare** ogni richiesta ha **Approva** e **Rifiuta**: si decide
   senza aprirla (Rifiuta chiede il motivo, che arriva al dipendente);
@@ -413,7 +413,7 @@ serve riaprirlo.
 
 ### Presenze (solo HR)
 
-Dall'11/12/2026 (versione su questo PC), voce di menu **Presenze**: tutti i dipendenti sulle
+Dall'11/12/2026, voce di menu **Presenze**: tutti i dipendenti sulle
 righe e i giorni del mese (lunedì-venerdì) sulle colonne. Ogni casella dice com'è andata la
 giornata:
 
@@ -435,7 +435,7 @@ calendario di quel dipendente su quel giorno, il clic sul nome la sua scheda.
 Ricerca per nome, matricola, codice fiscale, mansione o reparto; clic sulle intestazioni
 per ordinare; filtro attivi/cessati. Clic su una riga per aprire la scheda.
 
-Dall'11/12/2026 (versione su questo PC) l'elenco ha anche:
+Dall'11/12/2026 l'elenco ha anche:
 - **Ore del mese**: lavorate su attese con la percentuale, in verde, giallo o rosso come nella
   dashboard, e «N gg vuoti» se mancano giorni fino a ieri;
 - **Ferie residue**, dal saldo ferie e permessi («—» se la quota non è scritta);
@@ -536,7 +536,7 @@ clic su una riga aprono la **pagina del progetto**, con tutto nella stessa pagin
 sinistra dati, dipendenti assegnati e note interne, a destra avanzamento e documentazione.
 Un progetto nuovo mostra solo i dati: il resto compare dopo **Crea progetto**.
 
-Dall'11/12/2026 (versione su questo PC):
+Dall'11/12/2026:
 - nell'elenco, **Ore del mese** e **Andamento**: la barra è l'avanzamento dichiarato, la tacca il
   tempo passato fra inizio e fine. Rossa quando il tempo supera il lavoro di oltre 10 punti
   (progetto indietro); ordinando per Andamento vengono prima i più indietro;
@@ -660,7 +660,7 @@ vedendo il resto dell'anno. La ricerca dell'elenco trova anche matricola e codic
 
 - Scheda **Da approvare**: clic sulla richiesta → **Approva** o **Rifiuta** (il motivo va
   scritto nelle note HR). Si possono anche cambiare le date prima di approvare. Dall'11/12/2026
-  (versione su questo PC) **Approva** e **Rifiuta** sono anche sulla riga, senza aprirla; le
+  **Approva** e **Rifiuta** sono anche sulla riga, senza aprirla; le
   colonne vuote (note, allegato, note HR) non si vedono.
 - Non si approvano ferie o malattia su giorni che hanno già ore registrate: prima vanno
   tolte o spostate (Copilota indica quali giorni).
@@ -1126,7 +1126,7 @@ con tutte le voci sempre visibili; su uno schermo molto basso scorrono solo le v
 **Sul cellulare**
 
 - Il menu si apre col pulsante **☰ Copilota** in alto a sinistra.
-- Dall'11/12/2026 (versione su questo PC) in basso c'è una **barra fissa** con le pagine di tutti
+- Dall'11/12/2026 in basso c'è una **barra fissa** con le pagine di tutti
   i giorni (Home, Calendario, Assenze, Note spese o La mia squadra; per HR Dipendenti al posto di
   Note spese) e **Menu** per tutte le altre.
 
