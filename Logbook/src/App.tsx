@@ -19,6 +19,7 @@ import { Dipendenti } from './pagine/Dipendenti';
 import { Esporta } from './pagine/Esporta';
 import { Importa } from './pagine/Importa';
 import { Riepiloghi } from './pagine/Riepiloghi';
+import { Presenze } from './pagine/Presenze';
 import { Aiuto } from './pagine/Aiuto';
 import { GuidaAmministratori } from './pagine/GuidaAmministratori';
 import { Impostazioni } from './pagine/Impostazioni';
@@ -63,6 +64,8 @@ function Rotte() {
         <Route path="importa" element={<SoloAdmin><Importa /></SoloAdmin>} />
         <Route path="esporta" element={<SoloAdmin><Esporta /></SoloAdmin>} />
         <Route path="riepiloghi" element={<SoloAdmin><Riepiloghi /></SoloAdmin>} />
+        {/* 11/12/2026: presenze del mese, dipendenti × giorni (proposta di interfaccia 7). */}
+        <Route path="presenze" element={<SoloAdmin><Presenze /></SoloAdmin>} />
         {/* 04/12/2026: manuale dei problemi comuni, per tutti. */}
         <Route path="aiuto" element={<Aiuto />} />
         <Route path="impostazioni" element={<SoloAdmin><Impostazioni /></SoloAdmin>} />
