@@ -27,7 +27,7 @@ Vercel mette dei limiti che il programma in rete aziendale non ha. Ecco come li 
 | Il disco della funzione è temporaneo e ogni istanza ha il suo | Lo Storico (`storico.py`) e le anteprime stanno nello store, in `storico/<id>/`: `job.json`, `riassunto.json` e `anteprime-<n>.zip` (uno zip per giro). I file caricati stanno in `caricati/<32 hex>/` e si cancellano a fine confronto. |
 | Non c'è Tesseract installato | Si usa `tesserocr`: la sua wheel contiene già Tesseract 5.5. I modelli `ita`, `eng` e `osd` sono in `tessdata/`. Con gli stessi parametri dell'originale (`--oem 1 --psm 3`) la lettura è uguale o leggermente migliore (Tesseract 5.5 invece di 5.4). |
 | Un solo cron al giorno | `/api/pulizia` gira alle 03:15 UTC e chiede l'header `Authorization: Bearer CRON_SECRET`. Cancella i confronti più vecchi di 30 giorni, quelli rimasti a metà da più di 24 ore e i caricamenti rimasti nello store da più di 24 ore. |
-| Nessun Portale né SSO | L'accesso è con utente e password del browser (HTTP Basic, variabili `CONFRONTO_UTENTE` e `CONFRONTO_PASSWORD`). Online, senza password il programma risponde 503: non resta mai aperto a tutti. |
+| Nessun Portale né SSO | L'accesso è con utente e password del browser (HTTP Basic). Vale la password del Portale, controllata con la sua impronta (`CONFRONTO_PASSWORD_SCRYPT`); in alternativa vale `CONFRONTO_PASSWORD`. Online, senza nessuna delle due il programma risponde 503: non resta mai aperto a tutti. |
 
 Lo Storico che compare nella lista è quello del browser: i riassunti stanno nel `localStorage` per 30 giorni. Il
 server non tiene un elenco per utente, perché l'utente è uno solo.
@@ -77,10 +77,20 @@ Le credenziali non vanno mai in git né in chat. Sono tutte escluse dal `.gitign
   `CRON_SECRET`, `BLOB_READ_WRITE_TOKEN`. L'ultima l'ha creata il collegamento con lo store.
 - **`.env.local`**: generato da `npx vercel link`. Serve solo alla CLI.
 
-Dall'11/12/2026 l'accesso usa l'utente di Alessio Mangiagi, `alessio_mangiagi`, con la sua password. È impostata
-qui a parte: se la cambia nel Portale, qui non cambia da sola.
+Dall'11/12/2026 si entra con l'utente `alessio_mangiagi` e **la sua password del Portale**. Maiuscole e minuscole
+nel nome utente non contano.
 
-Per cambiare l'utente o la password:
+Il controllo funziona così. Su Vercel c'è soltanto l'impronta scrypt della password, presa da `utenti.json` del
+Portale (variabile `CONFRONTO_PASSWORD_SCRYPT`, `salt:hash`). `server.py` (`_password_giusta`) la confronta con
+quello che si scrive nel browser, con lo stesso calcolo di `hashPw` in `portale/server.js`. La password in chiaro
+non sta da nessuna parte.
+
+Se la password cambia nel Portale, lancia
+`.venv\Scripts\python.exe strumenti\sincronizza_password.py`. Lo script copia la nuova impronta e ripubblica;
+finché non lo lanci, online resta valida quella vecchia. Vale anche la password di `CONFRONTO_PASSWORD`, se c'è:
+basta che una delle due corrisponda.
+
+Per cambiare `CONFRONTO_PASSWORD` o l'utente a mano:
 
 1. Scrivi i valori nuovi in `.env.accesso`.
 2. Aggiorna la variabile del progetto senza cancellarla. In Git Bash, dalla cartella:

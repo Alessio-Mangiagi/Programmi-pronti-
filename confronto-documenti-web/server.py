@@ -132,10 +132,10 @@ CODA_MAX_PER_UTENTE = max(1, int(os.environ.get("CONFRONTO_CODA_MAX_PER_UTENTE",
 def _identita() -> tuple[str, bool]:
     """(username, è admin) di chi chiama.
 
-    ONLINE: c'è un solo utente, quello di CONFRONTO_UTENTE con la password CONFRONTO_PASSWORD, ed è admin (come
-    nell'originale con la password HTTP Basic o il login spento).
+    ONLINE: c'è un solo utente, quello di CONFRONTO_UTENTE con la password CONFRONTO_PASSWORD o quella del Portale
+    (CONFRONTO_PASSWORD_SCRYPT), ed è admin, come nell'originale con la password HTTP Basic o il login spento.
     """
-    return (_UTENTE if _PASSWORD else "locale"), True
+    return (_UTENTE if _login_configurato() else "locale"), True
 
 
 def _puo_gestire(job: dict | None) -> bool:
@@ -158,7 +158,7 @@ def _coda_piena(username: str) -> bool:
     return in_coda >= CODA_MAX_PER_UTENTE
 
 
-def _controlla_esposizione(host: str, sso_spento: bool, password: str) -> None:
+def _controlla_esposizione(host: str, sso_spento: bool, password: bool) -> None:
     """In ascolto sulla rete (HOST diverso da loopback) senza alcun login l'app sarebbe aperta a
     chiunque in LAN: upload, storico e cancellazioni. Meglio non partire che partire così."""
     if host not in ("127.0.0.1", "localhost", "::1") and sso_spento and not password:
@@ -175,6 +175,38 @@ def _controlla_esposizione(host: str, sso_spento: bool, password: str) -> None:
 # internet l'app aperta sarebbe di chiunque.
 _PASSWORD = os.environ.get("CONFRONTO_PASSWORD", "")
 _UTENTE = os.environ.get("CONFRONTO_UTENTE", "cosedil")
+# ONLINE, password del Portale: CONFRONTO_PASSWORD_SCRYPT = "<salt>:<hash>" copiati da utenti.json del Portale
+# (portale/server.js, hashPw: scrypt N=16384 r=8 p=1, 64 byte, salt usato come stringa). Così si entra con la
+# STESSA password del Portale ("password unica" della suite) senza che il testo in chiaro stia su Vercel. La
+# copia la fa strumenti/sincronizza_password.py; se la password cambia nel Portale va rilanciato.
+# Vale insieme a CONFRONTO_PASSWORD: basta che una delle due corrisponda.
+_PASSWORD_SCRYPT = os.environ.get("CONFRONTO_PASSWORD_SCRYPT", "")
+# Password già verificate da questa istanza (HMAC con chiave casuale del processo, mai il testo): HTTP Basic
+# rimanda la password a OGNI richiesta e lo scrypt costa ~50 ms, troppo per ogni file della pagina.
+_CHIAVE_VERIFICATE = os.urandom(32)
+_VERIFICATE: set[str] = set()
+
+
+def _login_configurato() -> bool:
+    return bool(_PASSWORD or _PASSWORD_SCRYPT)
+
+
+def _password_giusta(password: str) -> bool:
+    """True se la password è CONFRONTO_PASSWORD oppure quella del Portale (CONFRONTO_PASSWORD_SCRYPT)."""
+    if _PASSWORD and hmac.compare_digest(password, _PASSWORD):
+        return True
+    if not _PASSWORD_SCRYPT or ":" not in _PASSWORD_SCRYPT:
+        return False
+    impronta = hmac.new(_CHIAVE_VERIFICATE, password.encode("utf-8"), "sha256").hexdigest()
+    if impronta in _VERIFICATE:
+        return True
+    salt, atteso = _PASSWORD_SCRYPT.split(":", 1)
+    calcolato = hashlib.scrypt(password.encode("utf-8"), salt=salt.encode("utf-8"),
+                               n=16384, r=8, p=1, dklen=64, maxmem=64 * 1024 * 1024).hex()
+    if hmac.compare_digest(calcolato, atteso.strip().lower()):
+        _VERIFICATE.add(impronta)
+        return True
+    return False
 # Il cron giornaliero di Vercel (vercel.json → /api/pulizia) non conosce la password: si presenta con
 # "Authorization: Bearer <CRON_SECRET>", variabile che Vercel stesso manda se è impostata nel progetto.
 _CRON_SECRET = os.environ.get("CRON_SECRET", "")
@@ -192,14 +224,16 @@ def _password_gate():
         return None
     if _e_il_cron():
         return None
-    if not _PASSWORD:
+    if not _login_configurato():
         if ambiente.ONLINE:
             return Response("Confronto Documenti online: manca CONFRONTO_PASSWORD nelle variabili del progetto.",
                             503)
         return None                          # prove in locale (127.0.0.1): come l'originale con il login spento
     auth = request.authorization
-    if (auth and hmac.compare_digest(auth.username or "", _UTENTE)
-            and hmac.compare_digest(auth.password or "", _PASSWORD)):
+    # L'utente si confronta senza maiuscole/minuscole e senza spazi ai lati, come nel Portale si scrive a mano
+    # (Alessio_Mangiagi = alessio_mangiagi); la password invece deve essere identica.
+    if (auth and hmac.compare_digest((auth.username or "").strip().casefold(), _UTENTE.strip().casefold())
+            and _password_giusta(auth.password or "")):
         return None
     return Response("Accesso riservato.", 401,
                     {"WWW-Authenticate": 'Basic realm="Confronto Documenti", charset="UTF-8"'})
@@ -1837,7 +1871,7 @@ def avvia():
     # che avvia, così i PC della rete raggiungono l'app invece di trovarsi un
     # link morto. L'accesso resta protetto dal gate SSO.
     HOST = os.environ.get("HOST", "127.0.0.1")
-    _controlla_esposizione(HOST, SSO_SPENTO, _PASSWORD)
+    _controlla_esposizione(HOST, SSO_SPENTO, _login_configurato())
     PORT = int(os.environ.get("PORT", "5001"))
     indirizzo = f"http://{'localhost' if HOST == '0.0.0.0' else HOST}:{PORT}"
     print(f"Confronta documenti — {indirizzo}" + (" (e in LAN)" if HOST == "0.0.0.0" else ""))
@@ -1851,7 +1885,7 @@ def avvia():
             ips = []
         for a in [socket.gethostname()] + ips:
             print(f"  in rete: http://{a}:{PORT}")
-        login = ("password (CONFRONTO_PASSWORD)" if _PASSWORD else
+        login = ("password (CONFRONTO_PASSWORD)" if _login_configurato() else
                  "nessuno (rete interna)" if SSO_SPENTO else "portale Suite Cosedil")
         print(f"  login: {login}"
               f" · confronti in parallelo: {MAX_PARALLELI} · dati: {storico.DATI}", flush=True)

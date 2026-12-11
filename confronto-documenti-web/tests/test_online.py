@@ -251,8 +251,35 @@ def test_password_e_cron(monkeypatch):
     assert c.get("/api/storico", headers={"Authorization": "Bearer segreto-cron"}).status_code == 401
 
 
+def test_password_del_portale(monkeypatch):
+    """Con CONFRONTO_PASSWORD_SCRYPT (salt:hash copiati da utenti.json del Portale) si entra con la password del
+    Portale; l'hash è calcolato come portale/server.js hashPw (scrypt, salt come stringa, 64 byte)."""
+    salt = "0123456789abcdef0123456789abcdef"
+    hash_portale = hashlib.scrypt(b"Portale-123", salt=salt.encode(), n=16384, r=8, p=1, dklen=64).hex()
+    monkeypatch.setattr(server, "_PASSWORD", "")
+    monkeypatch.setattr(server, "_UTENTE", "alessio_mangiagi")
+    monkeypatch.setattr(server, "_PASSWORD_SCRYPT", f"{salt}:{hash_portale}")
+    monkeypatch.setattr(server, "_VERIFICATE", set())
+    c = server.app.test_client()
+
+    def accesso(utente, password):
+        return {"Authorization": "Basic " + base64.b64encode(f"{utente}:{password}".encode()).decode()}
+
+    assert c.get("/").status_code == 401
+    assert c.get("/", headers=accesso("alessio_mangiagi", "Portale-123")).status_code == 200
+    assert len(server._VERIFICATE) == 1 and "Portale-123" not in str(server._VERIFICATE)   # solo l'HMAC
+    assert c.get("/", headers=accesso(" Alessio_Mangiagi ", "Portale-123")).status_code == 200
+    assert c.get("/", headers=accesso("alessio_mangiagi", "portale-123")).status_code == 401
+    assert c.get("/", headers=accesso("altro", "Portale-123")).status_code == 401
+    # con anche CONFRONTO_PASSWORD valgono tutte e due
+    monkeypatch.setattr(server, "_PASSWORD", "parola-di-prova")
+    assert c.get("/", headers=accesso("alessio_mangiagi", "parola-di-prova")).status_code == 200
+    assert c.get("/", headers=accesso("alessio_mangiagi", "Portale-123")).status_code == 200
+
+
 def test_online_senza_password_non_serve_niente(monkeypatch):
     monkeypatch.setattr(server, "_PASSWORD", "")
+    monkeypatch.setattr(server, "_PASSWORD_SCRYPT", "")
     monkeypatch.setattr(server.ambiente, "ONLINE", True)
     c = server.app.test_client()
     assert c.get("/").status_code == 503
