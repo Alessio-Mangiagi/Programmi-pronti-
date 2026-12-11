@@ -23,8 +23,9 @@ browser. Il programma è lo stesso descritto negli altri capitoli:
 ## Entrare
 
 Apri l'indirizzo qui sopra. Il browser chiede **nome utente e password**:
-chiedili a chi gestisce i programmi. Questa password **non** è quella del
-Portale. Se spunti *Ricorda la password*, il browser non la chiede più.
+chiedili a chi gestisce i programmi. Sono impostati a parte: anche quando
+coincidono con quelli del Portale, se cambi la password nel Portale qui resta
+quella di prima. Se spunti *Ricorda la password*, il browser non la chiede più.
 
 ## Fare un confronto
 
