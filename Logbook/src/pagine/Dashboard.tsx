@@ -51,6 +51,7 @@ import { useAuth } from '../auth';
 import { COLORE_FESTIVITA, COLORI_ASSENZA, coloreProgetto } from '../colori';
 import { AvanzamentoProgetti, type AvanzamentoProgetto } from '../componenti/AvanzamentoProgetti';
 import { DecisioneRapida } from '../componenti/DecisioneRapida';
+import { GraficiAndamento } from '../componenti/GraficiAndamento';
 import { Icona } from '../componenti/icone';
 import { linkGiorno } from '../componenti/Segnalazioni';
 import { TimbraturaDipendente, TimbratureDaConfermare } from '../componenti/Timbratura';
@@ -510,6 +511,8 @@ function DashboardHr({ dati, ricarica, aggiornata }: { dati: DatiDashboard; rica
               )}
             </Pannello>
           )}
+          {/* 11/12/2026 (proposta di interfaccia 9): ore lavorate e attese e ore per progetto sugli ultimi 12 mesi. */}
+          <GraficiAndamento />
         </div>
 
         {/* Colonna laterale: cosa gestire, poi i prossimi giorni e i progetti. */}
