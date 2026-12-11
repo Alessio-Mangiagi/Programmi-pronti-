@@ -1,0 +1,1872 @@
+# "><(((º> sabusabu <º)))><"
+# -*- coding: utf-8 -*-
+"""
+Web app (Flask) per il confronto di documenti (PDF, immagini, Word, testo).
+Il grosso della logica sta in confronta_pdf.py; qui c'è solo il layer HTTP:
+serve la UI statica in ui/ e orchestra i confronti.
+
+Modello di esecuzione (ASINCRONO):
+  - POST /api/compare avvia il confronto in un THREAD separato e risponde subito
+    con un job_id; il lavoro pesante (OCR, diff) non blocca la richiesta.
+  - Lo stato di ogni job vive in RAM nel dict JOBS (protetto da JOBS_LOCK); il
+    front-end fa polling su GET /api/jobs/<id> per avanzamento ed esito.
+  - Le anteprime pagina (JPEG) stanno in PREVIEWS finché il job è in RAM.
+  - A fine confronto job e anteprime vanno anche su disco (storico.py): dopo
+    un riavvio, o quando escono dalla RAM (MAX_JOBS_KEPT), si rileggono da lì.
+  - I file caricati vanno in una cartella temporanea e sono cancellati a fine job.
+
+OCR: testo embedded quando c'è, altrimenti Tesseract o PaddleOCR (scelta via
+campo 'model'), con preprocessing scansioni e confronto tollerante al rumore
+OCR. I modelli vision via Ollama restano solo nella CLI di confronta_pdf.py.
+
+Documenti firmati digitalmente: buste .p7m (CAdES), .tsd e .m7m (con la marca
+temporale accanto) e PDF firmati dentro (PAdES). Il worker apre la busta col motore
+comune shared/firma (apri_busta), confronta il documento contenuto (per i PDF
+firmati dentro, il PDF stesso) e mette nel job firma_a / firma_b (esito, riepilogo,
+firmatari, marche) e firma_nota (confronto fra le firme). Una firma non valida si
+segnala, non blocca il confronto. Le firme staccate .p7s si rifiutano (serve il
+documento a parte, e il confronto prende un file per lato).
+
+Confronti contemporanei limitati (CONFRONTO_MAX_PARALLELI, default 2): l'OCR
+usa già tutti i core, oltre si va in coda invece di rallentare tutti.
+
+Avvio:
+    python server.py
+Poi apri http://localhost:5001
+
+==========================================================================
+VERSIONE ONLINE (Vercel): copia di confronto-documenti/server.py come
+programma singolo, fuori dalla suite. Stesso confronto, stessa pagina,
+stessi report; cambia solo come i dati arrivano e dove restano, perché su
+Vercel una richiesta dura al massimo 300 s, accetta al massimo 4,5 MB e può
+finire su un'istanza diversa dalla precedente (niente thread che lavorano
+"dopo", niente RAM o disco condivisi):
+
+  - i documenti il browser li manda allo store Vercel Blob (client upload,
+    /api/blob/token) e /api/compare riceve solo i loro pathname;
+  - /api/compare lavora DENTRO la richiesta e manda l'avanzamento in
+    streaming (una riga JSON per aggiornamento, al posto del polling);
+  - se il lavoro non sta in un giro (BUDGET_S), il giro finisce con
+    "continua" e lo stato raggiunto (pagine già lette con l'OCR, anteprime
+    già fatte); il browser rilancia con quello stato e il giro dopo riparte
+    da lì (ui/js/carica.js);
+  - storico e anteprime stanno nel Blob (storico.py), il login è utente e
+    password (CONFRONTO_PASSWORD, obbligatoria online).
+Niente portale, niente token di suite, niente avvisi: le parti relative sono
+tolte. Le modifiche rispetto all'originale sono marcate "ONLINE".
+==========================================================================
+"""
+
+import ambiente  # noqa: F401  ONLINE: variabili d'ambiente prima di confronta_pdf/storico/firma (vedi ambiente.py)
+
+import hashlib
+import hmac
+import io
+import json
+import os
+import re
+import shutil
+import sys
+import threading
+import time
+import uuid
+from collections import deque
+from datetime import datetime
+from pathlib import Path
+
+import numpy as np
+from flask import Flask, Response, jsonify, request, send_from_directory
+from PIL import Image
+
+import blob_store
+import storico
+
+from confronta_pdf import (CACHE_DIR, DocumentError, OcrCancelled, MIN_EMBEDDED_CHARS,
+                           PADDLE_WORKER, align_pages, apply_ignore,
+                           collect_texts, compile_ignore, find_tesseract,
+                           letture_in_cache, line_ops, nome_cache, normalize_lines,
+                           numeri_cambiati, ocr_needed_count, righe_ripetute,
+                           semina_cache, togli_ripetute, open_document,
+                           preprocess_for_ocr, prune_cache, _needs_ocr,
+                           _paddle_python)
+
+if getattr(sys, "frozen", False):
+    UI_DIR = Path(getattr(sys, "_MEIPASS", ".")) / "ui"   # bundle PyInstaller
+else:
+    UI_DIR = Path(__file__).parent / "ui"
+
+app = Flask(__name__)
+app.config["MAX_CONTENT_LENGTH"] = 200 * 1024 * 1024  # 200 MB
+
+# ONLINE: niente gate SSO del portale né token di servizio della suite (shared/sso, shared/suite): questo è un
+# programma singolo, fuori dalla rete Cosedil. Il login è utente e password (_password_gate più sotto).
+SSO_SPENTO = True
+cosedil_sso = None
+suite_link = None
+PERCORSI_SUITE = ("/api/compare", "/api/jobs/")
+
+# Documenti firmati digitalmente (.p7m, .tsd, .m7m, PDF firmati dentro): li apre e ne verifica la firma lo stesso
+# motore della suite, copiato in firma/ (copia di shared/firma: README lì e CONTRATTI.md §10). busta.py lancia
+# firma.py come processo separato con FIRMA_PYTHON, che online è questo stesso interprete (ambiente.py): le
+# librerie di verifica stanno in requirements.txt insieme alle altre. Senza il modulo le buste danno un messaggio
+# chiaro e i PDF firmati dentro si confrontano come PDF qualunque, come nell'originale.
+sys.path.insert(0, os.environ.get("FIRMA_DIR") or str(Path(__file__).resolve().parent / "firma"))
+try:
+    import busta as firma_busta
+except ImportError:
+    firma_busta = None
+
+
+def _token_suite_valido():
+    return False                # ONLINE: nessuna altra app della suite chiama questa copia
+
+
+# ---------------------------------------------------------------------------
+# Chi sta chiamando e cosa può fare sui confronti (revisione di sicurezza del 03/11/2026).
+# Prima chiunque avesse una sessione poteva annullare, cancellare o annotare qualunque confronto
+# conoscendone l'id (passa negli URL e nei report): ora ogni job ricorda il proprietario.
+
+CODA_MAX_PER_UTENTE = max(1, int(os.environ.get("CONFRONTO_CODA_MAX_PER_UTENTE", "3")))
+
+
+def _identita() -> tuple[str, bool]:
+    """(username, è admin) di chi chiama.
+
+    ONLINE: c'è un solo utente, quello di CONFRONTO_UTENTE con la password CONFRONTO_PASSWORD, ed è admin (come
+    nell'originale con la password HTTP Basic o il login spento).
+    """
+    return (_UTENTE if _PASSWORD else "locale"), True
+
+
+def _puo_gestire(job: dict | None) -> bool:
+    """Annullare, eliminare o annotare un confronto può farlo chi l'ha avviato o un admin.
+    I confronti fatti prima di questa regola non hanno proprietario: restano gestibili da tutti,
+    come prima, finché scadono dallo storico (CONFRONTO_STORICO_GIORNI)."""
+    if job is None:
+        return False
+    username, admin = _identita()
+    proprietario = job.get("proprietario")
+    return admin or not proprietario or proprietario == username
+
+
+def _coda_piena(username: str) -> bool:
+    """Più di CODA_MAX_PER_UTENTE confronti in coda per lo stesso utente: si aspetta che finiscano.
+    Senza questo tetto un utente intasa il motore (OCR su file da 200 MB) per tutti gli altri."""
+    with JOBS_LOCK:
+        in_coda = sum(1 for j in JOBS.values()
+                      if j.get("status") == "queued" and j.get("proprietario") == username)
+    return in_coda >= CODA_MAX_PER_UTENTE
+
+
+def _controlla_esposizione(host: str, sso_spento: bool, password: str) -> None:
+    """In ascolto sulla rete (HOST diverso da loopback) senza alcun login l'app sarebbe aperta a
+    chiunque in LAN: upload, storico e cancellazioni. Meglio non partire che partire così."""
+    if host not in ("127.0.0.1", "localhost", "::1") and sso_spento and not password:
+        raise SystemExit(
+            f"HOST={host}: l'app sarebbe raggiungibile dalla rete senza login. Impostare CONFRONTO_PASSWORD "
+            "oppure lasciare attivo il gate del portale (COSEDIL_SSO non a off), o ascoltare solo su 127.0.0.1.")
+
+
+# Password semplice per l'uso fuori dall'ufficio (Docker / cloud, sempre dietro
+# HTTPS): con CONFRONTO_PASSWORD impostata ogni richiesta chiede utente e
+# password (HTTP Basic). Utente: CONFRONTO_UTENTE, default "cosedil".
+# ONLINE: la password sta solo nelle variabili del progetto Vercel (sensitive) e, per chi amministra, nel .env.local
+# di questa cartella; mai in git. Senza password online NON si serve niente (_password_gate risponde 503): su
+# internet l'app aperta sarebbe di chiunque.
+_PASSWORD = os.environ.get("CONFRONTO_PASSWORD", "")
+_UTENTE = os.environ.get("CONFRONTO_UTENTE", "cosedil")
+# Il cron giornaliero di Vercel (vercel.json → /api/pulizia) non conosce la password: si presenta con
+# "Authorization: Bearer <CRON_SECRET>", variabile che Vercel stesso manda se è impostata nel progetto.
+_CRON_SECRET = os.environ.get("CRON_SECRET", "")
+
+
+def _e_il_cron() -> bool:
+    attesa = f"Bearer {_CRON_SECRET}"
+    return bool(_CRON_SECRET) and request.path == "/api/pulizia" and hmac.compare_digest(
+        request.headers.get("Authorization", ""), attesa)
+
+
+@app.before_request
+def _password_gate():
+    if request.path == "/healthz":          # controllo di salute: niente dati
+        return None
+    if _e_il_cron():
+        return None
+    if not _PASSWORD:
+        if ambiente.ONLINE:
+            return Response("Confronto Documenti online: manca CONFRONTO_PASSWORD nelle variabili del progetto.",
+                            503)
+        return None                          # prove in locale (127.0.0.1): come l'originale con il login spento
+    auth = request.authorization
+    if (auth and hmac.compare_digest(auth.username or "", _UTENTE)
+            and hmac.compare_digest(auth.password or "", _PASSWORD)):
+        return None
+    return Response("Accesso riservato.", 401,
+                    {"WWW-Authenticate": 'Basic realm="Confronto Documenti", charset="UTF-8"'})
+
+
+# Content Security Policy: l'app è interamente self-hosted (font, css, js locali),
+# quindi 'self' basta. 'unsafe-inline' su style serve solo per gli attributi
+# style="transition-delay" nel markup; img data: per le freccine SVG in CSS e le
+# anteprime. Difesa in profondità contro XSS (il testo OCR è comunque escapato).
+# ONLINE: connect-src apre https://vercel.com, dove il client di Vercel Blob (ui/js/vendor) manda i documenti.
+_CSP = ("default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; "
+        "script-src 'self'; font-src 'self'; connect-src 'self' https://vercel.com; object-src 'none'; "
+        "base-uri 'none'; frame-ancestors 'none'")
+
+
+@app.after_request
+def _security_headers(resp):
+    resp.headers.setdefault("Content-Security-Policy", _CSP)
+    resp.headers.setdefault("X-Content-Type-Options", "nosniff")   # niente MIME sniffing
+    resp.headers.setdefault("X-Frame-Options", "DENY")             # anti-clickjacking (browser vecchi)
+    resp.headers.setdefault("Referrer-Policy", "no-referrer")
+    return resp
+
+JOBS: dict[str, dict] = {}
+PREVIEWS: dict[str, dict[str, bytes]] = {}  # job_id -> {"<pagina><a|b>[p]": jpeg}
+JOBS_LOCK = threading.Lock()
+# Confronti eseguiti insieme: gli altri aspettano in coda ("In coda...").
+MAX_PARALLELI = max(1, int(os.environ.get("CONFRONTO_MAX_PARALLELI", "2")))
+_SLOT_CONFRONTO = threading.BoundedSemaphore(MAX_PARALLELI)
+MAX_JOBS_KEPT = 2   # job FINITI tenuti in RAM (sono comunque su disco)
+PREVIEW_MAX_W = 1100
+
+# ONLINE: tempo di un giro di /api/compare, contato dall'arrivo della richiesta. Vercel (piano Hobby) chiude la
+# funzione a 300 s; 270 lasciano margine all'avvio a freddo e alla risposta. RISERVA_FINE_S è il tempo tenuto da
+# parte per il calcolo delle differenze, il salvataggio nello storico e l'ultima riga: OCR e anteprime si
+# fermano prima. Si possono cambiare dalle variabili del progetto (es. con un piano che concede di più).
+BUDGET_S = float(os.environ.get("CONFRONTO_BUDGET_S", "270"))
+RISERVA_FINE_S = float(os.environ.get("CONFRONTO_RISERVA_FINE_S", "35"))
+# Ogni quanto lo streaming manda una riga anche se non è cambiato niente (OCR di una pagina lunga, verifica della
+# firma che aspetta un ente di certificazione): una connessione muta troppo a lungo rischia di essere chiusa.
+BATTITO_S = 8.0
+
+# Stati di revisione di una differenza (revisione.js / PUT .../revisione).
+_STATI_REVISIONE = {"vista": "vista", "ok": "accettata", "dubbio": "da chiarire"}
+
+ALLOWED_EXTS = {".pdf", ".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp",
+                ".webp", ".gif", ".docx", ".txt", ".md", ".csv"}
+# Buste firmate col documento dentro: "contratto.pdf.p7m" (CAdES), "contratto.pdf.p7m.tsd" (RFC 5544: il .p7m, o
+# il documento solo marcato, con la marca temporale accanto), "contratto.pdf.m7m" (messaggio MIME di Dike/ArubaSign
+# col .p7m e la marca). Si accettano se dentro c'è un formato di ALLOWED_EXTS (o se il nome non lo dice: lo
+# stabilisce il motore dal contenuto, dopo l'apertura). Stesso elenco di ESTENSIONI_BUSTA in shared/firma/busta.py.
+EXT_BUSTE = (".p7m", ".tsd", ".m7m")
+# Firma staccata: nel .p7s ci sono solo le firme, il documento firmato è un altro file. Il confronto prende UN file
+# per lato e non ha dove mettere il secondo: si rifiuta subito dicendo cosa caricare al suo posto (stesso testo in
+# ui/js/dropzones.js, che lo dice già quando si trascina il file).
+EXT_STACCATA = ".p7s"
+MSG_STACCATA = "Firma staccata .p7s: serve anche il documento firmato. Caricare la busta .p7m oppure il PDF"
+# Testa del file letta per riconoscere una busta anche senza estensione (DER, base64, MIME: vedi busta.py) e un PDF.
+TESTA_BUSTA = 64 * 1024
+
+# Codici lingua Tesseract validi: token minuscoli (es. ita, eng, chi_sim) uniti
+# da '+'. Validare a monte evita che valori arbitrari dalla form finiscano nella
+# riga di comando dell'OCR (difesa in profondità, la form ne offre già di fissi).
+_LANG_RE = re.compile(r"^[a-z]{2,}(_[a-z]+)?(\+[a-z]{2,}(_[a-z]+)?)*$")
+
+
+# --------------------------------------------------------------------------
+# Validazione input dalla form (whitelist lato server)
+# --------------------------------------------------------------------------
+
+def _allowed_models() -> set[str]:
+    """Motori OCR accettati: gli stessi esposti da /api/models."""
+    engines = {"tesseract"}
+    if PADDLE_WORKER.is_file() and _paddle_python() is not None:
+        engines.add("paddle")
+    return engines
+
+
+def _clean_model(raw: str) -> str:
+    """Riconduce il motore a uno consentito; sconosciuto -> 'tesseract'."""
+    m = (raw or "").strip().lower()
+    return m if m in _allowed_models() else "tesseract"
+
+
+def _clean_lang(raw: str) -> str:
+    """Valida il formato dei codici lingua; non valido -> 'ita+eng'."""
+    lang = (raw or "").strip().lower()
+    return lang if _LANG_RE.match(lang) else "ita+eng"
+
+
+def _form_int(raw: str, default: int, lo: int, hi: int) -> int:
+    """int robusto e limitato: input non numerico -> default, poi clamp [lo,hi]."""
+    try:
+        val = int(raw)
+    except (TypeError, ValueError):
+        val = default
+    return max(lo, min(val, hi))
+
+
+# --------------------------------------------------------------------------
+# Anteprime e confronto visuale pixel
+# --------------------------------------------------------------------------
+
+def make_preview(png: bytes) -> Image.Image:
+    """Anteprima ridotta di una pagina per la finestra di confronto visuale."""
+    img = Image.open(io.BytesIO(png)).convert("RGB")
+    if img.width > PREVIEW_MAX_W:
+        ratio = PREVIEW_MAX_W / img.width
+        img = img.resize((PREVIEW_MAX_W, int(img.height * ratio)),
+                         Image.Resampling.LANCZOS)
+    return img
+
+
+def to_jpeg_bytes(img: Image.Image) -> bytes:
+    """JPEG q85: ~5-10x più leggero del PNG per pagine scansionate."""
+    buf = io.BytesIO()
+    img.save(buf, format="JPEG", quality=85)
+    return buf.getvalue()
+
+
+def diff_boxes(img1: Image.Image, img2: Image.Image,
+               tile: int = 18, thresh: int = 45, min_px: int = 25) -> list[dict]:
+    """
+    Confronto pixel tra due pagine: restituisce i riquadri (coordinate
+    normalizzate 0-1) delle zone in cui le immagini differiscono.
+    """
+    if img2.size != img1.size:
+        img2 = img2.resize(img1.size, Image.Resampling.LANCZOS)
+    a = np.asarray(img1, dtype=np.int16)
+    b = np.asarray(img2, dtype=np.int16)
+    mask = (np.abs(a - b).sum(axis=2) // 3) > thresh
+
+    h, w = mask.shape
+    rows = (h + tile - 1) // tile
+    cols = (w + tile - 1) // tile
+    # somma per tile vettoriale: pad a multipli di tile, reshape 4D, sum
+    padded = np.zeros((rows * tile, cols * tile), dtype=np.int32)
+    padded[:h, :w] = mask
+    tile_sums = padded.reshape(rows, tile, cols, tile).sum(axis=(1, 3))
+    hot_np = tile_sums >= min_px
+    hot = hot_np.tolist()
+
+    # raggruppa i tile adiacenti in riquadri (BFS su griglia)
+    boxes = []
+    seen = [[False] * cols for _ in range(rows)]
+    for r in range(rows):
+        for c in range(cols):
+            if not hot[r][c] or seen[r][c]:
+                continue
+            r0, r1, c0, c1 = r, r, c, c
+            queue = deque([(r, c)])
+            seen[r][c] = True
+            while queue:
+                cr, cc = queue.popleft()
+                r0, r1 = min(r0, cr), max(r1, cr)
+                c0, c1 = min(c0, cc), max(c1, cc)
+                for dr in (-1, 0, 1):
+                    for dc in (-1, 0, 1):
+                        nr, nc = cr + dr, cc + dc
+                        if (0 <= nr < rows and 0 <= nc < cols
+                                and hot[nr][nc] and not seen[nr][nc]):
+                            seen[nr][nc] = True
+                            queue.append((nr, nc))
+            pad = tile // 2
+            x0 = max(0, c0 * tile - pad)
+            y0 = max(0, r0 * tile - pad)
+            x1 = min(w, (c1 + 1) * tile + pad)
+            y1 = min(h, (r1 + 1) * tile + pad)
+            boxes.append({"x": round(x0 / w, 4), "y": round(y0 / h, 4),
+                          "w": round((x1 - x0) / w, 4), "h": round((y1 - y0) / h, 4)})
+    return boxes
+
+
+def prune_old_jobs():
+    """Tiene in RAM solo gli ultimi MAX_JOBS_KEPT job finiti (anteprime
+    incluse): quelli in coda o in corso restano sempre."""
+    with JOBS_LOCK:
+        # ONLINE: anche "continua" (giro finito, il resto lo fa un'altra richiesta, magari su un'altra istanza)
+        finiti = [k for k, j in JOBS.items()
+                  if j.get("status") in ("done", "error", "cancelled", "continua")]
+        for k in finiti[:max(0, len(finiti) - MAX_JOBS_KEPT)]:
+            JOBS.pop(k, None)
+            PREVIEWS.pop(k, None)
+
+
+def get_job(job_id: str) -> dict | None:
+    """Copia del job: dalla RAM se c'è, altrimenti dallo storico su disco."""
+    with JOBS_LOCK:
+        job = JOBS.get(job_id)
+        if job is not None:
+            return dict(job)
+    return storico.carica(job_id)
+
+
+# --------------------------------------------------------------------------
+# Job di confronto
+# --------------------------------------------------------------------------
+
+def update_job(job_id: str, **fields):
+    with JOBS_LOCK:
+        if job_id in JOBS:
+            JOBS[job_id].update(fields)
+    if "message" in fields:
+        print(f"[{job_id}] {fields['message']}", flush=True)
+
+
+def is_cancelled(job_id: str) -> bool:
+    with JOBS_LOCK:
+        return bool(JOBS.get(job_id, {}).get("cancel"))
+
+
+def _scanned_page(doc, i: int) -> bool:
+    """La pagina richiederà OCR (ha immagine e niente testo embedded utile)."""
+    return doc.has_images and len(doc.embedded_text(i)) < MIN_EMBEDDED_CHARS
+
+
+def _anteprime_pagina(doc, i: int, side: str, previews: dict[str, bytes]) -> Image.Image | None:
+    """
+    Genera le anteprime JPEG di UNA pagina (originale + 'vista OCR' per le
+    scansioni) mettendole in previews, e restituisce l'immagine PIL per il
+    confronto pixel. Pagina senza immagine (Word/testo) -> None.
+    ONLINE: è il corpo del ciclo di _build_previews dell'originale, che qui
+    va a pezzi: le anteprime di un documento lungo non stanno in un giro
+    (vedi _fase_anteprime).
+    """
+    raw = doc.render_preview(i)
+    if raw is None:
+        return None
+    pil = make_preview(raw)
+    previews[f"{i + 1}{side}"] = to_jpeg_bytes(pil)
+    if _scanned_page(doc, i):
+        proc = preprocess_for_ocr(raw, upscale=False)
+        previews[f"{i + 1}{side}p"] = to_jpeg_bytes(make_preview(proc))
+    return pil
+
+
+def _posizioni(ops: list[dict], n_a: int, n_b: int):
+    """Posizione verticale approssimata (0-1) di ogni riga sulle due pagine,
+    per portare l'anteprima sul punto della differenza cliccata. Stima dalla
+    posizione della riga nel testo, con i margini tipici di una pagina."""
+    ia = ib = 0
+
+    def y(i: int, n: int) -> float:
+        return round(0.06 + 0.88 * (i + 0.5) / max(n, 1), 4)
+
+    for op in ops:
+        t = op["type"]
+        if t in ("equal", "change"):
+            op["ya"], op["yb"] = y(ia, n_a), y(ib, n_b)
+            ia, ib = ia + 1, ib + 1
+        elif t in ("del", "moved"):
+            op["ya"], op["yb"] = y(ia, n_a), y(ib, n_b)
+            ia += 1
+        else:  # add
+            op["ya"], op["yb"] = y(ia, n_a), y(ib, n_b)
+            ib += 1
+
+
+# --------------------------------------------------------------------------
+# Documenti firmati digitalmente: buste .p7m / .tsd / .m7m e PDF firmati dentro (PAdES)
+# --------------------------------------------------------------------------
+
+def _e_busta_per_nome(nome: str) -> bool:
+    """Vero se il nome finisce con l'estensione di una busta col documento dentro (.p7m, .tsd, .m7m)."""
+    return (nome or "").lower().rstrip().endswith(EXT_BUSTE)
+
+
+def _e_firma_staccata(nome: str) -> bool:
+    """Vero per un .p7s (solo firme, senza il documento): il confronto lo rifiuta con MSG_STACCATA."""
+    return (nome or "").lower().rstrip().endswith(EXT_STACCATA)
+
+
+def _senza_busta(nome: str) -> str:
+    """"offerta.pdf.p7m.p7m" → "offerta.pdf", "offerta.pdf.p7m.tsd" → "offerta.pdf" (buste annidate o marcate)."""
+    base = Path(nome or "").name
+    while _e_busta_per_nome(base):
+        base = base.rstrip()[:-4]           # .p7m, .tsd e .m7m sono tutte di 4 caratteri
+    return base
+
+
+# Come si chiama, nei report, il modo in cui il documento è firmato. Il .p7m è il caso di sempre e resta senza
+# etichetta (le righe dei report sono quelle di prima); gli altri si nominano perché chi legge sappia cosa ha
+# davanti (la marca della .tsd/.m7m vale anche per le firme dentro, la firma PAdES sta nel PDF stesso).
+# Stesse etichette in ui/js/render.js (FORMATI_FIRMA), per la scheda in pagina.
+_FORMATI_FIRMA = {"tsd": "busta .tsd con marca temporale", "m7m": "busta .m7m con marca temporale",
+                  "pades": "firma dentro il PDF"}
+
+
+def _riassunto_firma(rapporto: dict) -> dict:
+    """Il rapporto del motore ridotto a quello che serve a pagina, report e storico (niente dati superflui):
+    esito della busta, riga di riepilogo, formato (p7m/tsd/m7m/pades), marche esterne (della busta .tsd/.m7m o del
+    documento PDF) e, per ogni firmatario, chi è, ente, tipo, esito, motivi, note e date."""
+    firme = []
+    for f in rapporto.get("firme") or []:
+        marca = f.get("marca_temporale") or {}
+        firme.append({
+            "firmatario": f.get("firmatario"), "codice_fiscale": f.get("codice_fiscale"),
+            "organizzazione": f.get("organizzazione"), "ente": f.get("ente_certificatore"),
+            "tipo": f.get("tipo"), "esito": f.get("esito"), "motivi": f.get("motivi") or [],
+            # note = informazioni che non cambiano l'esito (PDF firmato di nuovo dopo, dati per la verifica nel
+            # tempo aggiunti dopo la firma); i motivi invece spiegano perché l'esito non è "valida"
+            "note": f.get("note") or [],
+            "data_firma": f.get("data_firma_dichiarata"),
+            "marca_temporale": marca.get("data") if marca.get("valida") else None,
+            # la marca non è della firma ma della busta .tsd/.m7m o del documento PDF: vale anche per questa firma
+            "marca_esterna": bool(marca.get("valida") and marca.get("esterna")),
+            "certificato_valido_al": f.get("certificato_valido_al"),
+        })
+    marche = [{"data": m.get("data"), "esito": m.get("esito"), "ente": m.get("ente"), "motivo": m.get("motivo")}
+              for m in rapporto.get("marche") or []]
+    formato = rapporto.get("formato") or "p7m"      # motore di prima della voce 122: solo .p7m
+    elenchi = rapporto.get("elenchi") or {}
+    return {"esito": rapporto.get("esito"), "riepilogo": rapporto.get("riepilogo") or "",
+            "livelli": rapporto.get("livelli") or 1, "formato": formato,
+            # per un PDF firmato dentro il documento confrontato è il file stesso: niente "→ contenuto" in pagina
+            "documento": None if formato == "pades" else rapporto.get("nome_contenuto"),
+            "firme": firme, "marche": marche, "elenchi_del": elenchi.get("aggiornati_il"), "avviso": None}
+
+
+def apri_busta(path: Path, nome: str, avvisa=None) -> tuple[Path, dict | None]:
+    """Se il file caricato è una busta (.p7m, .tsd, .m7m) ne estrae il documento (accanto, nella stessa cartella
+    temporanea) e rende (percorso del documento, riassunto della firma); un PDF firmato dentro (PAdES) torna com'è
+    col riassunto; un file non firmato torna com'è con None. `avvisa(messaggio)`, facoltativo: per dire nel job
+    che si sta verificando la firma (qualche secondo, di più se gli enti per la revoca rispondono piano).
+
+    Una firma non valida NON blocca: il confronto si fa e la firma si segnala. Bloccano solo le buste che non si
+    possono aprire (DocumentError con un messaggio per l'utente): motore non installato, busta rotta o con la
+    firma staccata, contenuto in un formato che il confronto non legge, .p7s senza il documento. Se la sola
+    verifica non riesce (rete, processo che non risponde) il documento si estrae senza verifica e la firma resta
+    "da verificare". Per i PDF firmati dentro non blocca mai niente: il PDF si legge comunque (_firma_del_pdf)."""
+    if _e_firma_staccata(nome):
+        # di solito lo ferma già /api/compare (e la pagina, al trascinamento): qui per chi arriva al worker da altre vie
+        raise DocumentError(f"«{nome}» — {MSG_STACCATA}.")
+    with open(path, "rb") as fh:
+        testa = fh.read(TESTA_BUSTA)
+    if firma_busta is None:
+        if _e_busta_per_nome(nome):
+            # busta.py non importato: exe senza la cartella shared\firma accanto, o Docker fuori dalla suite
+            raise DocumentError(f"«{nome}» è firmato digitalmente ({Path(nome.rstrip()).suffix.lower()}) ma questa "
+                                "installazione non ha il componente della firma digitale: copiare la cartella "
+                                "shared\\firma della suite accanto al programma (o indicarla con FIRMA_DIR) e "
+                                "riavviarlo.")
+        return path, None                   # anche un PDF firmato dentro: senza motore è un PDF qualunque
+    if firma_busta.e_busta_firmata(testa, nome):
+        return _apri_busta_col_documento(path, nome, avvisa)
+    # PDF firmato dentro: la firma (/ByteRange) può stare ovunque nel file, di solito in fondo, quindi la testa non
+    # basta e si legge tutto, ma solo per i PDF. getattr: un motore di prima della voce 122 (FIRMA_DIR verso
+    # un'installazione vecchia) non ha e_pdf_firmato, e allora i PDF restano PDF qualunque come prima.
+    e_pdf_firmato = getattr(firma_busta, "e_pdf_firmato", None)
+    if e_pdf_firmato is not None and b"%PDF-" in testa[:1024]:
+        dati = path.read_bytes()
+        if e_pdf_firmato(dati):
+            return path, _firma_del_pdf(dati, nome, avvisa)
+    return path, None
+
+
+def _apri_busta_col_documento(path: Path, nome: str, avvisa) -> tuple[Path, dict]:
+    """Busta .p7m / .tsd / .m7m: estrae il documento accanto al file caricato e ne verifica la firma."""
+    if avvisa:
+        avvisa(f"Verifica della firma digitale di «{nome}»...")
+    # per i messaggi: l'estensione vera, o .p7m se la busta è stata riconosciuta dal contenuto
+    tipo = Path(nome.rstrip()).suffix.lower() if _e_busta_per_nome(nome) else ".p7m"
+    dati = path.read_bytes()
+    try:
+        contenuto, nome_doc, rapporto = firma_busta.apri(dati, nome)
+    except firma_busta.FirmaNonInstallata as exc:
+        # il messaggio del client dice già cosa fare: "in installazione, riprovare fra qualche minuto" (la prima
+        # busta avvia da sola installa.bat in disparte) oppure quale installa.bat lanciare a mano
+        raise DocumentError(f"«{nome}» è firmato digitalmente ({tipo}) ma il componente della firma digitale non è "
+                            f"pronto. {exc}") from None
+    except firma_busta.BustaIllegibile as exc:
+        raise DocumentError(f"«{nome}»: {exc}") from None
+    except Exception as exc:                         # noqa: BLE001 - verifica fallita (rete, tempo scaduto)
+        try:
+            contenuto, nome_doc, rapporto = firma_busta.apri(dati, nome, verifica=False)
+        except firma_busta.BustaIllegibile as exc2:
+            raise DocumentError(f"«{nome}»: {exc2}") from None
+        except Exception as exc2:                    # noqa: BLE001 - nemmeno l'estrazione: busta inservibile
+            raise DocumentError(f"«{nome}»: busta firmata non apribile ({exc2}).") from None
+        rapporto["esito"] = "da verificare"
+        rapporto["riepilogo"] = f"Firma non verificata ({str(exc)[:120]}): " + (rapporto.get("riepilogo") or "")
+    ext = Path(nome_doc).suffix.lower()
+    if ext not in ALLOWED_EXTS:
+        raise DocumentError(f"«{nome}» contiene un file {ext or 'senza estensione'} che il confronto non legge "
+                            "(ammessi PDF, immagini, Word .docx, testo).")
+    estratto = path.with_name(f"{path.stem}_contenuto{ext}")
+    estratto.write_bytes(contenuto)
+    return estratto, _riassunto_firma(rapporto)
+
+
+def _firma_del_pdf(dati: bytes, nome: str, avvisa) -> dict | None:
+    """Riassunto della firma di un PDF firmato dentro (PAdES), None se il motore dice che non è firmato.
+
+    Il PDF si confronta comunque, così com'è: qui un errore del motore non blocca mai il confronto (al contrario
+    delle buste, dove senza motore il documento non si potrebbe nemmeno estrarre). Verifica non riuscita (rete,
+    tempo scaduto): si rilegge senza verifica per avere almeno i firmatari, "da verificare". Motore non pronto,
+    PDF che il motore non legge o altro errore: la scheda dice solo che il PDF è firmato e perché la firma non è
+    stata letta (_firma_non_letta), senza firmatari."""
+    if avvisa:
+        avvisa(f"Verifica della firma digitale di «{nome}»...")
+    try:
+        _, _, rapporto = firma_busta.apri(dati, nome)
+    except (firma_busta.FirmaNonInstallata, firma_busta.BustaIllegibile) as exc:
+        return _firma_non_letta(exc)
+    except Exception as exc:                         # noqa: BLE001 - verifica fallita (rete, tempo scaduto)
+        try:
+            _, _, rapporto = firma_busta.apri(dati, nome, verifica=False)
+        except Exception:                            # noqa: BLE001 - nemmeno la lettura: si confronta senza
+            return _firma_non_letta(exc)
+        rapporto["esito"] = "da verificare"
+        rapporto["riepilogo"] = f"Firma non verificata ({str(exc)[:120]}): " + (rapporto.get("riepilogo") or "")
+    if not rapporto.get("firmato"):
+        return None                                  # /ByteRange c'era ma nessuna firma leggibile: PDF qualunque
+    return _riassunto_firma(rapporto)
+
+
+def _firma_non_letta(exc: Exception) -> dict:
+    """Riassunto di un PDF firmato dentro la cui firma il motore non ha potuto leggere: niente firmatari, esito
+    None ("Firma non verificata" in pagina), il motivo in `avviso` (scheda in pagina) e nel riepilogo (report)."""
+    motivo = str(exc)[:300] or exc.__class__.__name__
+    return {"esito": None, "riepilogo": f"PDF firmato digitalmente, firma non verificata: {motivo}",
+            "livelli": 1, "formato": "pades", "documento": None, "firme": [], "marche": [], "elenchi_del": None,
+            "avviso": f"Firma non letta: {motivo}"}
+
+
+def _chi_firma(firma: dict) -> set[str]:
+    """Firmatari di una busta, per riconoscerli fra A e B: codice fiscale se c'è, altrimenti il nome."""
+    return {(f.get("codice_fiscale") or f.get("firmatario") or "?").upper() for f in firma.get("firme") or []}
+
+
+def nota_firme(firma_a: dict | None, firma_b: dict | None) -> str | None:
+    """Una frase che mette a confronto le firme dei due documenti (None se nessuno dei due è firmato)."""
+    if not firma_a and not firma_b:
+        return None
+    if firma_a and not firma_b:
+        return f"Solo A è firmato digitalmente (firma {firma_a['esito'] or 'non verificata'}); B non è firmato."
+    if firma_b and not firma_a:
+        return f"Solo B è firmato digitalmente (firma {firma_b['esito'] or 'non verificata'}); A non è firmato."
+    nomi = lambda f: ", ".join(x.get("firmatario") or "?" for x in f["firme"]) or "?"   # noqa: E731
+    if not (firma_a.get("firme") and firma_b.get("firme")):
+        # uno dei due senza firmatari letti (PDF firmato dentro che il motore non ha potuto leggere, busta senza
+        # firmatari): due insiemi vuoti non vogliono dire "stessi firmatari"
+        frase = "A e B firmati digitalmente (firmatari non confrontabili: di uno dei due non sono stati letti)"
+    elif _chi_firma(firma_a) == _chi_firma(firma_b):
+        frase = f"A e B firmati digitalmente dagli stessi firmatari ({nomi(firma_a)})"
+    else:
+        frase = f"Firmatari diversi: A da {nomi(firma_a)}, B da {nomi(firma_b)}"
+    if firma_a["esito"] != firma_b["esito"]:
+        frase += f"; firma di A {firma_a['esito'] or 'non verificata'}, di B {firma_b['esito'] or 'non verificata'}"
+    return frase + "."
+
+
+def _righe_firme(job: dict) -> list[str]:
+    """Righe "firma digitale" per i report scaricabili (Word, PDF, Excel): una per documento firmato + la nota."""
+    righe = []
+    for lato in ("a", "b"):
+        f = job.get(f"firma_{lato}")
+        if f:
+            # "Firma digitale A (firma dentro il PDF): …": il formato solo se non è il solito .p7m (vedi _FORMATI_FIRMA)
+            etichetta = _FORMATI_FIRMA.get(f.get("formato"))
+            formato = f" ({etichetta})" if etichetta else ""
+            righe.append(f"Firma digitale {lato.upper()}{formato}: {f.get('riepilogo') or f.get('esito') or ''}")
+    if job.get("firma_nota"):
+        righe.append(job["firma_nota"])
+    return righe
+
+
+class _FineGiro(Exception):
+    """ONLINE: il giro ha esaurito il suo tempo (BUDGET_S) prima di finire il confronto. Non è un errore: il job
+    passa a "continua" con lo stato raggiunto e il browser rilancia il giro dopo da lì."""
+
+
+def _stato_pulito(grezzo) -> dict:
+    """ONLINE: lo stato che il browser rimanda a ogni giro (vedi ui/js/carica.js), ripulito: solo i campi
+    previsti, con i tipi giusti e limiti ragionevoli. Il browser lo tiene solo fra un giro e l'altro e lo
+    rimanda così com'era; qui non ci si fida comunque di un invio artefatto.
+
+      ocr    {nome file della cache OCR: testo} pagine già lette (confronta_pdf.letture_in_cache)
+      fatte  quante coppie di pagine hanno già le anteprime (salvate nello store, zip "parti")
+      boxes  {indice coppia: riquadri del confronto pixel} delle coppie fatte
+      parti  quanti zip di anteprime sono già nello store per questo confronto
+      creato data e ora del primo giro (quella che resta nello storico)
+      gia_in_cache  nomi delle letture che erano in cache prima del confronto (per la fonte "cache")
+    """
+    s = grezzo if isinstance(grezzo, dict) else {}
+    boxes = {}
+    boxes_grezzi = s.get("boxes") if isinstance(s.get("boxes"), dict) else {}
+    for k, v in boxes_grezzi.items():
+        if str(k).isdigit() and isinstance(v, list):
+            boxes[str(int(k))] = [{c: float(b[c]) for c in ("x", "y", "w", "h")}
+                                  for b in v[:500] if isinstance(b, dict)
+                                  and all(isinstance(b.get(c), (int, float)) for c in ("x", "y", "w", "h"))]
+    creato = s.get("creato") if isinstance(s.get("creato"), str) and len(s.get("creato")) <= 25 else None
+    return {
+        "ocr": s.get("ocr") if isinstance(s.get("ocr"), dict) else {},
+        "fatte": max(0, int(s["fatte"])) if isinstance(s.get("fatte"), int) else 0,
+        "boxes": boxes,
+        "parti": min(1000, max(0, int(s["parti"]))) if isinstance(s.get("parti"), int) else 0,
+        "creato": creato or datetime.now().isoformat(timespec="seconds"),
+        "gia_in_cache": {n for n in (s.get("gia_in_cache") or []) if isinstance(n, str)}
+        if isinstance(s.get("gia_in_cache"), list) else set(),
+    }
+
+
+def _stato_da_mandare(stato: dict) -> dict:
+    """ONLINE: lo stato com'è da mandare al browser (JSON: l'insieme gia_in_cache diventa una lista)."""
+    return {**stato, "gia_in_cache": sorted(stato["gia_in_cache"])}
+
+
+def run_compare_in_coda(job_id: str, path1: Path, path2: Path, *args, stato: dict, fine: float):
+    """Aspetta uno slot libero (MAX_PARALLELI) e poi esegue run_compare.
+    Annullato mentre è in coda: niente lavoro, file caricati cancellati.
+    ONLINE: anche l'attesa consuma il tempo del giro (fine = istante monotonic oltre cui il giro chiude); se
+    finisce in coda il giro chiude con "continua" e lo stato di prima, e il giro dopo riprova."""
+    while not _SLOT_CONFRONTO.acquire(timeout=1):
+        if is_cancelled(job_id):
+            update_job(job_id, status="cancelled", message="Confronto annullato.")
+            for p in (path1, path2):
+                p.unlink(missing_ok=True)
+            return
+        if time.monotonic() > fine - RISERVA_FINE_S:
+            update_job(job_id, status="continua", stato=_stato_da_mandare(_stato_pulito(stato)),
+                       message="In coda: si riprova...")
+            return
+    try:
+        run_compare(job_id, path1, path2, *args, stato=stato, fine=fine)
+    finally:
+        _SLOT_CONFRONTO.release()
+
+
+def run_compare(job_id: str, path1: Path, path2: Path, name1: str, name2: str,
+                model: str, dpi: int, lang: str, tolerant: bool,
+                preprocess: bool, ignore_raw: list[str], ripetute: bool = True,
+                *, stato: dict | None = None, fine: float | None = None):
+    """Worker del confronto, eseguito in un thread separato (vedi /api/compare).
+
+    Non ritorna niente: comunica solo aggiornando il job via update_job()
+    (status: rendering -> ocr -> done|error|cancelled), che il front-end legge in
+    polling. Fasi: apri documenti -> anteprime -> OCR/estrazione testo ->
+    allineamento pagine -> diff per riga/parola -> salva i risultati nel job.
+
+    ONLINE: le fasi sono in un altro ordine e riprendibili, perché un giro dura al massimo BUDGET_S:
+      1. apri documenti (e buste firmate) — a ogni giro, i documenti si riprendono dallo store;
+      2. OCR delle pagine scansionate — le pagine lette nei giri prima arrivano in stato["ocr"] e tornano in
+         cache (semina_cache), si leggono solo le altre; a tempo scaduto: status "continua";
+      3. allineamento pagine (veloce, si rifà a ogni giro: con gli stessi testi viene uguale);
+      4. anteprime e confronto pixel, coppia per coppia, dalla stato["fatte"]: ogni giro salva le sue in un zip
+         dello store (storico.salva_parte) e passa i riquadri in stato["boxes"]; a tempo scaduto: "continua";
+      5. differenze, riepilogo e salvataggio: come l'originale, con le anteprime già nello store.
+    Lo stato aggiornato per il giro dopo va nel job (campo "stato"), che /api/compare manda al browser.
+    `fine` = istante (time.monotonic) oltre cui il giro deve aver chiuso.
+    """
+    stato = _stato_pulito(stato)
+    fine = fine if fine is not None else time.monotonic() + 365 * 86400   # senza limite (prove in locale)
+    scadenza = fine - RISERVA_FINE_S
+    doc1 = doc2 = None
+    estratti: list[Path] = []          # documenti tirati fuori dalle buste .p7m/.tsd/.m7m: da cancellare a fine job
+    try:
+        ignore = compile_ignore(ignore_raw)
+
+        update_job(job_id, status="rendering", message="Apertura documenti...")
+        try:
+            # Documenti firmati (buste .p7m/.tsd/.m7m, PDF firmati dentro): prima si apre la busta e si verifica
+            # la firma, poi si confronta il documento contenuto come qualunque altro. firma_a/firma_b restano nel
+            # job (e nello storico). Il messaggio "Verifica della firma..." lo mette apri_busta solo se il file è
+            # davvero firmato: un PDF firmato dentro non lo si riconosce dal nome.
+            firme, documenti = {}, {"a": path1, "b": path2}
+            for lato, nome in (("a", name1), ("b", name2)):
+                nuovo, firme[lato] = apri_busta(documenti[lato], nome,
+                                                avvisa=lambda m: update_job(job_id, message=m))
+                if nuovo != documenti[lato]:
+                    estratti.append(nuovo)
+                    documenti[lato] = nuovo
+            firma_nota = nota_firme(firme["a"], firme["b"])
+            update_job(job_id, firma_a=firme["a"], firma_b=firme["b"], firma_nota=firma_nota)
+            doc1 = open_document(documenti["a"])
+            doc2 = open_document(documenti["b"])
+        except DocumentError as exc:
+            update_job(job_id, status="error", message=str(exc))
+            return
+
+        if is_cancelled(job_id):
+            raise OcrCancelled()
+
+        # --- fase 2: OCR. Le pagine lette nei giri prima tornano in cache; la barra conta tutte le pagine
+        # scansionate, così l'avanzamento continua da un giro all'altro invece di ripartire da zero.
+        seminate = semina_cache(stato["ocr"])
+        # pagine che erano già nella cache di questa istanza prima del confronto (stessi file confrontati da
+        # poco): per l'originale sono "cache"; quelle lette nei giri prima di questo confronto restano "ocr"
+        for d in (doc1, doc2):
+            for i in range(d.count):
+                if _needs_ocr(d, i):
+                    nome = nome_cache(d, i, dpi, model, lang, preprocess)
+                    if nome not in seminate and (CACHE_DIR / f"{nome}.txt").is_file():
+                        stato["gia_in_cache"].add(nome)
+        tot_scansionate = sum(1 for d in (doc1, doc2) for i in range(d.count) if _needs_ocr(d, i))
+        da_leggere = (ocr_needed_count(doc1, model, dpi, lang, preprocess)
+                      + ocr_needed_count(doc2, model, dpi, lang, preprocess))
+        gia_lette = tot_scansionate - da_leggere
+        update_job(job_id, total_pages=tot_scansionate, current_page=gia_lette,
+                   pages_a=doc1.count, pages_b=doc2.count, status="ocr",
+                   message=("Lettura testo embedded..." if da_leggere == 0
+                            else f"OCR di {da_leggere} pagina/e scansionate..."))
+        progress_state = {"done": 0}
+
+        def prog(_done, _total):
+            progress_state["done"] += 1
+            update_job(job_id, current_page=gia_lette + progress_state["done"],
+                       message=f"OCR: pagina {gia_lette + progress_state['done']} di {tot_scansionate}...")
+
+        def basta_ocr() -> bool:
+            # tempo scaduto conta solo dopo almeno una pagina letta in questo giro: ogni giro fa un passo avanti
+            # anche se l'apertura (verifica della firma, documenti grossi) si è mangiata quasi tutto il tempo
+            return is_cancelled(job_id) or (time.monotonic() > scadenza and progress_state["done"] > 0)
+
+        common = dict(timeout=600, dpi=dpi, lang=lang,
+                      preprocess=preprocess, progress=prog, cancel=basta_ocr)
+        try:
+            texts1, src1 = collect_texts(doc1, model, **common)
+            texts2, src2 = collect_texts(doc2, model, **common)
+        except OcrCancelled:
+            if is_cancelled(job_id):
+                raise
+            stato["ocr"] = {**letture_in_cache(doc1, model, dpi, lang, preprocess),
+                            **letture_in_cache(doc2, model, dpi, lang, preprocess)}
+            raise _FineGiro() from None
+        # pagine lette: da qui in poi lo stato le porta con sé (servono a ogni giro per rifare l'allineamento)
+        stato["ocr"] = {**letture_in_cache(doc1, model, dpi, lang, preprocess),
+                        **letture_in_cache(doc2, model, dpi, lang, preprocess)}
+        # fonte come nell'originale, che legge tutto in un colpo: "cache" solo per le pagine già in cache prima
+        # del confronto, "ocr" per quelle lette in questo confronto anche se in un giro precedente
+        for d, src in ((doc1, src1), (doc2, src2)):
+            for i, fonte in enumerate(src):
+                if fonte == "cache" and nome_cache(d, i, dpi, model, lang, preprocess) not in stato["gia_in_cache"]:
+                    src[i] = "ocr"
+
+        pairs = align_pages(texts1, texts2, tolerant=tolerant)
+
+        # --- fase 4: anteprime e confronto pixel, a pezzi
+        if stato["fatte"] < len(pairs):
+            _fase_anteprime(job_id, doc1, doc2, pairs, stato, scadenza)
+
+        update_job(job_id, message="Allineamento pagine e calcolo differenze...")
+
+        # righe di ogni pagina dopo i filtri "ignora" dell'utente
+        righe1 = [apply_ignore(normalize_lines(t), ignore) for t in texts1]
+        righe2 = [apply_ignore(normalize_lines(t), ignore) for t in texts2]
+        chiavi = righe_ripetute(righe1, righe2) if ripetute else set()
+
+        results = []
+        diff_count = 0
+        uncertain_count = 0   # pagine con sole differenze "incerte" (probabile rumore OCR)
+        visual_count = 0      # pagine con testo uguale ma grafica diversa (PDF nativi)
+        ripetute_tolte = 0
+        riepilogo = []        # numeri e date cambiati, per il riquadro in cima al report
+        for n_coppia, (idx_a, idx_b) in enumerate(pairs):
+            if is_cancelled(job_id):
+                raise OcrCancelled()
+
+            if idx_a is None or idx_b is None:
+                only_in = name2 if idx_a is None else name1
+                results.append({
+                    "page_a": None if idx_a is None else idx_a + 1,
+                    "page_b": None if idx_b is None else idx_b + 1,
+                    "status": "missing", "only_in": only_in,
+                    "ops": [], "boxes": [],
+                    "source_a": None if idx_a is None else src1[idx_a],
+                    "source_b": None if idx_b is None else src2[idx_b],
+                    "text_a": None if idx_a is None else texts1[idx_a],
+                    "text_b": None if idx_b is None else texts2[idx_b],
+                })
+                diff_count += 1
+                continue
+
+            lines1, tolte1 = togli_ripetute(righe1[idx_a], chiavi)
+            lines2, tolte2 = togli_ripetute(righe2[idx_b], chiavi)
+            ripetute_tolte += tolte1 + tolte2
+            ops = line_ops(lines1, lines2, tolerant=tolerant)
+            _posizioni(ops, len(lines1), len(lines2))
+            has_diff = any(op["type"] not in ("equal", "moved") and not op.get("incerta")
+                           for op in ops)
+            only_uncertain = not has_diff and any(op.get("incerta") for op in ops)
+
+            # ONLINE: i riquadri li ha calcolati _fase_anteprime (anche in un giro prima), con le stesse immagini
+            boxes = stato["boxes"].get(str(n_coppia), [])
+            # Testo uguale ma immagine diversa: timbro, firma, disegno. Solo con
+            # testo embedded da entrambe le parti: sulle scansioni i pixel
+            # differiscono sempre un po' e sarebbe solo rumore.
+            only_visual = (not has_diff and not only_uncertain and bool(boxes)
+                           and src1[idx_a] == src2[idx_b] == "testo")
+            if has_diff:
+                diff_count += 1
+            elif only_uncertain:
+                uncertain_count += 1
+            elif only_visual:
+                visual_count += 1
+
+            numeri = numeri_cambiati(ops)
+            label_pag = (f"{idx_a + 1}" if idx_a == idx_b else f"{idx_a + 1}↔{idx_b + 1}")
+            riepilogo += [dict(n, pagina=label_pag, risultato=len(results)) for n in numeri]
+            results.append({
+                "page_a": idx_a + 1, "page_b": idx_b + 1,
+                "status": ("diff" if has_diff else
+                           "uncertain" if only_uncertain else
+                           "visual" if only_visual else "equal"),
+                "ops": ops, "boxes": boxes,
+                "source_a": src1[idx_a], "source_b": src2[idx_b],
+                "text_a": texts1[idx_a], "text_b": texts2[idx_b],
+            })
+            label = (f"pagina {idx_a + 1}" if idx_a == idx_b
+                     else f"pagina {idx_a + 1}<->{idx_b + 1}")
+            print(f"[{job_id}]   {label}: "
+                  f"{'DIFFERENZE' if has_diff else 'incerte' if only_uncertain else 'identica'}",
+                  flush=True)
+
+        message = ("Nessuna differenza rilevata." if diff_count == 0
+                   else f"Differenze in {diff_count} pagina/e.")
+        if uncertain_count:
+            message += (f" {uncertain_count} pagina/e con sole differenze incerte"
+                        " (probabili errori di lettura).")
+        if visual_count:
+            message += (f" {visual_count} pagina/e con testo uguale ma grafica diversa"
+                        " (timbri, firme, disegni).")
+        if ripetute_tolte:
+            message += f" Ignorate {ripetute_tolte} righe di intestazione/piè di pagina ripetute."
+        if firma_nota:                  # anche nel riassunto dello storico, non solo nel riquadro delle firme
+            message += f" {firma_nota}"
+        update_job(job_id, results=results, diff_count=diff_count,
+                   uncertain_count=uncertain_count, visual_count=visual_count,
+                   riepilogo=riepilogo, message=message, creato=stato["creato"],
+                   total_pages=tot_scansionate, current_page=tot_scansionate)
+        with JOBS_LOCK:
+            snap = {k: v for k, v in JOBS.get(job_id, {}).items() if k != "stato"}
+        snap["status"] = "done"
+        # ONLINE: lo storico sta nello store ed è l'unico modo di riaprire il confronto (report, anteprime,
+        # revisione): se il salvataggio non riesce il confronto non si dà per fatto, a differenza dell'originale
+        # dove il disco pieno lasciava comunque il risultato in RAM, sulla stessa macchina.
+        try:
+            storico.salva(job_id, snap, nuovo=True)
+        except Exception as exc:  # noqa: BLE001 - store non raggiungibile, quota esaurita
+            print(f"[{job_id}] storico non salvato: {exc}", flush=True)
+            update_job(job_id, status="error",
+                       message=f"Confronto fatto ma non salvato nello storico ({str(exc)[:200]}): riprovare.")
+            return
+        update_job(job_id, status="done")
+        prune_old_jobs()
+    except _FineGiro:
+        update_job(job_id, status="continua", stato=_stato_da_mandare(stato),
+                   message="Il confronto continua: documento lungo, si riparte da dove si era arrivati...")
+    except OcrCancelled:
+        update_job(job_id, status="cancelled", message="Confronto annullato.")
+    except Exception as exc:  # pragma: no cover
+        update_job(job_id, status="error", message=f"Errore: {exc}")
+    finally:
+        for d in (doc1, doc2):
+            try:
+                if d is not None:
+                    d.close()
+            except Exception:
+                pass
+        # ONLINE: solo i documenti estratti dalle buste. path1/path2 sono le copie su /tmp dei documenti caricati
+        # (_procura): servono ai giri dopo se capitano su questa istanza; le toglie _lavora a confronto finito.
+        for p in estratti:
+            try:
+                p.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+
+def _fase_anteprime(job_id: str, doc1, doc2, pairs: list, stato: dict, scadenza: float):
+    """ONLINE, fase 4 di run_compare: anteprime JPEG e confronto pixel coppia per coppia, da stato["fatte"].
+
+    Le anteprime del giro vanno in UN zip nello store (storico.salva_parte, parte numero stato["parti"]), i
+    riquadri in stato["boxes"]. Si ferma alla scadenza (dopo almeno una coppia, perché ogni giro avanzi) e allora
+    solleva _FineGiro. Le anteprime sono le stesse dell'originale (_build_previews): stessa pagina, stesse
+    dimensioni, stessi JPEG; cambia solo che si fanno in ordine di coppia invece che di documento."""
+    parte: dict[str, bytes] = {}
+    inizio = stato["fatte"]
+    totale = len(pairs)
+    update_job(job_id, status="rendering", total_pages=totale, current_page=inizio,
+               message=f"Rendering anteprime: pagina {inizio + 1} di {totale}...")
+    idx = inizio
+    while idx < totale:
+        if is_cancelled(job_id):
+            raise OcrCancelled()
+        if time.monotonic() > scadenza and idx > inizio:
+            break
+        idx_a, idx_b = pairs[idx]
+        img_a = _anteprime_pagina(doc1, idx_a, "a", parte) if idx_a is not None else None
+        img_b = _anteprime_pagina(doc2, idx_b, "b", parte) if idx_b is not None else None
+        stato["boxes"][str(idx)] = diff_boxes(img_a, img_b) if (img_a and img_b) else []
+        idx += 1
+        update_job(job_id, current_page=idx, message=f"Rendering anteprime: pagina {idx} di {totale}...")
+    if parte:
+        storico.salva_parte(job_id, stato["parti"], parte)
+        stato["parti"] += 1
+    stato["fatte"] = idx
+    if idx < totale:
+        raise _FineGiro()
+
+
+# --------------------------------------------------------------------------
+# Report scaricabile (Word .docx)
+# --------------------------------------------------------------------------
+
+def _rows_a(p: dict, colors: dict) -> list:
+    """Righe del lato A (originale): testo semplice, nessun markup."""
+    INK, GREY = colors["INK"], colors["GREY"]
+    if p.get("text_a") is None:
+        return [[("(pagina non presente in A)", GREY, False)]]
+    return [[(line, INK, False)] for line in (p["text_a"] or "").splitlines()]
+
+
+def _rows_b(p: dict, colors: dict) -> list:
+    """Righe del lato B con le differenze: verde modificato, rosso mancante,
+    blu aggiunto."""
+    INK, GREY = colors["INK"], colors["GREY"]
+    RED, GREEN, BLUE = colors["RED"], colors["GREEN"], colors["BLUE"]
+
+    if p["status"] == "missing" and p["page_b"] is None:
+        return [[("- " + line, RED, True)]
+                for line in (p.get("text_a") or "").splitlines()]
+    if p["status"] == "missing":
+        return [[("+ " + line, BLUE, True)]
+                for line in (p.get("text_b") or "").splitlines()]
+    if p["status"] == "equal":
+        return [[(line, GREY, False)] for line in (p.get("text_b") or "").splitlines()]
+
+    rows = []
+    for op in p["ops"]:
+        if op["type"] == "equal":
+            rows.append([("  " + op["text"], INK, False)])
+        elif op["type"] == "del":
+            rows.append([("- " + op["text"], RED, True)])
+        elif op["type"] == "add":
+            rows.append([("+ " + op["text"], BLUE, True)])
+        elif op["type"] == "moved":                # stessa riga, altra posizione
+            rows.append([("  " + op["text"] + "   [spostata]", GREY, False)])
+        elif op.get("incerta"):                    # probabile errore di lettura
+            row = [("? ", GREY, False)]
+            row += [(s["s"] + " ", GREY if not s["eq"] else INK, not s["eq"])
+                    for s in op["b"]]
+            rows.append(row)
+        else:
+            row = [("~ ", INK, False)]
+            row += [(s["s"] + " ", GREEN if not s["eq"] else INK, not s["eq"])
+                    for s in op["b"]]
+            rows.append(row)
+    return rows
+
+
+def _righe_riepilogo(job: dict) -> list[str]:
+    """Righe del riepilogo "numeri e date cambiati" per i report scaricabili."""
+    out = []
+    for n in job.get("riepilogo") or []:
+        a, b = n.get("a") or "(assente)", n.get("b") or "(assente)"
+        out.append(f'Pag. {n["pagina"]} - {n["tipo"]}: {a}  ->  {b}')
+    return out
+
+
+def _side_titles(p: dict) -> tuple[str, str]:
+    """Titolo della colonna sinistra (A) e destra (B) per una pagina."""
+    left = ("pagina assente" if p.get("text_a") is None
+            else f'pagina {p["page_a"]}')
+    if p["status"] == "missing" and p["page_b"] is None:
+        right = "pagina assente - mancante in B"
+    elif p["status"] == "missing":
+        right = f'pagina {p["page_b"]} - aggiunta'
+    elif p["status"] == "equal":
+        right = f'pagina {p["page_b"]} - identica'
+    elif p["status"] == "uncertain":
+        right = f'pagina {p["page_b"]} - solo differenze incerte'
+    elif p["status"] == "visual":
+        right = f'pagina {p["page_b"]} - testo uguale, grafica diversa'
+    else:
+        right = f'pagina {p["page_b"]} - differenze'
+    return left, right
+
+
+def build_report_docx(job: dict) -> bytes:
+    """Report Word affiancato: tabella a due colonne, A originale | B differenze.
+
+    Una riga di tabella per pagina confrontata. Colori del lato B: verde =
+    parti modificate, rosso = parti mancanti (in A e non in B), blu = parti
+    aggiunte (solo in B).
+    """
+    from io import BytesIO
+
+    from docx import Document
+    from docx.enum.section import WD_ORIENT
+    from docx.enum.text import WD_BREAK
+    from docx.shared import Pt, RGBColor
+
+    RED, GREEN, BLUE, GREY, INK = (RGBColor(0xA0, 0x20, 0x40),
+                                   RGBColor(0x1A, 0x7A, 0x50),
+                                   RGBColor(0x1A, 0x4F, 0xBF),
+                                   RGBColor(0x99, 0x99, 0x99),
+                                   RGBColor(0x18, 0x22, 0x2E))
+    colors = {"RED": RED, "GREEN": GREEN, "BLUE": BLUE, "GREY": GREY, "INK": INK}
+
+    doc = Document()
+    sec = doc.sections[0]                       # orizzontale: due colonne larghe
+    sec.orientation = WD_ORIENT.LANDSCAPE
+    sec.page_width, sec.page_height = sec.page_height, sec.page_width
+    sec.left_margin = sec.right_margin = Pt(28)
+
+    doc.add_heading("Report confronto documenti", level=0)
+    when = datetime.now().strftime("%d/%m/%Y %H:%M")
+    meta = doc.add_paragraph()
+    mr = meta.add_run(f'A: {job.get("name_a", "")}    B: {job.get("name_b", "")}    {when}')
+    mr.italic = True
+    mr.font.color.rgb = GREY
+    doc.add_paragraph().add_run(job.get("message", "")).bold = True
+    for riga in _righe_firme(job):                    # firma digitale dei documenti firmati (buste, PAdES)
+        par = doc.add_paragraph(riga)
+        par.paragraph_format.space_after = Pt(0)
+        for run in par.runs:
+            run.font.size = Pt(9)
+    righe_num = _righe_riepilogo(job)
+    if righe_num:
+        doc.add_heading("Numeri e date cambiati", level=2)
+        for riga in righe_num:
+            par = doc.add_paragraph(riga)
+            par.paragraph_format.space_after = Pt(0)
+            for run in par.runs:
+                run.font.size = Pt(9)
+
+    leg = doc.add_paragraph()
+    for text, color in (("modificato   ", GREEN), ("mancante   ", RED), ("aggiunto   ", BLUE),
+                        ("? incerto (probabile errore di lettura)", GREY)):
+        run = leg.add_run(text)
+        run.font.size = Pt(9)
+        run.font.color.rgb = color
+        run.bold = True
+
+    def fill(cell, rows, title, color):
+        cell.text = ""
+        head = cell.paragraphs[0]
+        head.paragraph_format.space_after = Pt(4)
+        hr = head.add_run(title)
+        hr.bold = True
+        hr.font.size = Pt(9)
+        hr.font.color.rgb = color
+        for row in rows:
+            para = cell.add_paragraph()
+            para.paragraph_format.space_after = Pt(0)
+            for text, rgb, bold in row:
+                run = para.add_run(text)
+                run.font.name = "Consolas"
+                run.font.size = Pt(8)
+                run.font.color.rgb = rgb
+                run.bold = bold
+
+    results = job.get("results", [])
+    for idx, p in enumerate(results):
+        page = p["page_a"] or p["page_b"]
+        doc.add_heading(f"Pagina {page}", level=2)
+
+        table = doc.add_table(rows=1, cols=2)
+        table.style = "Table Grid"
+        left, right = table.rows[0].cells
+        t_left, t_right = _side_titles(p)
+        fill(left, _rows_a(p, colors), f'A - {job.get("name_a", "")} ({t_left})', INK)
+        fill(right, _rows_b(p, colors), f'B - {job.get("name_b", "")} ({t_right})', INK)
+
+        if idx < len(results) - 1:
+            doc.add_paragraph().add_run().add_break(WD_BREAK.PAGE)
+
+    buf = BytesIO()
+    doc.save(buf)
+    return buf.getvalue()
+
+
+# --------------------------------------------------------------------------
+# Elenco differenze Excel (.xlsx)
+# --------------------------------------------------------------------------
+
+_TIPO_OP = {"change": "modificata", "del": "solo in A", "add": "solo in B",
+            "moved": "spostata"}
+
+
+def righe_differenze(job: dict) -> list[dict]:
+    """Una riga per differenza (anche pagine mancanti), base dell'export Excel.
+    Le righe uguali non ci sono; le spostate sì, segnate come tali."""
+    numeri = {(n["risultato"], n["idx"]) for n in job.get("riepilogo") or []}
+    out = []
+    for r, p in enumerate(job.get("results", [])):
+        base = {"pag_a": p.get("page_a"), "pag_b": p.get("page_b"), "risultato": r}
+        if p["status"] == "missing":
+            out.append(dict(base, op=None, tipo=f'pagina solo in {p.get("only_in", "")}',
+                            a="", b="", parole_a="", parole_b="", numeri=False))
+            continue
+        if p["status"] == "visual":
+            out.append(dict(base, op=None, tipo="grafica diversa (timbri, firme, disegni)",
+                            a="", b="", parole_a="", parole_b="", numeri=False))
+        for o, op in enumerate(p.get("ops", [])):
+            if op["type"] == "equal":
+                continue
+            if op["type"] == "change":
+                a = " ".join(s["s"] for s in op["a"])
+                b = " ".join(s["s"] for s in op["b"])
+                pa = " ".join(s["s"] for s in op["a"] if not s["eq"])
+                pb = " ".join(s["s"] for s in op["b"] if not s["eq"])
+                tipo = "incerta (probabile errore di lettura)" if op.get("incerta") else "modificata"
+            else:
+                a = op["text"] if op["type"] in ("del", "moved") else ""
+                b = op["text"] if op["type"] in ("add", "moved") else ""
+                pa = pb = ""
+                tipo = _TIPO_OP[op["type"]]
+            out.append(dict(base, op=o, tipo=tipo, a=a, b=b, parole_a=pa, parole_b=pb,
+                            numeri=(r, o) in numeri))
+    return out
+
+
+def build_report_xlsx(job: dict) -> bytes:
+    """Elenco Excel delle differenze: filtri attivi, intestazione bloccata,
+    colonna "Numeri/date" per isolare gli importi cambiati."""
+    from io import BytesIO
+
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Font, PatternFill
+
+    revisione = job.get("revisione") or {}
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Differenze"
+    head = ["Pag. A", "Pag. B", "Tipo", "Numeri/date", "Testo A", "Testo B",
+            "Parole cambiate A", "Parole cambiate B", "Revisione", "Nota"]
+    ws.append(head)
+    for cell in ws[1]:
+        cell.font = Font(bold=True, color="FFFFFF")
+        cell.fill = PatternFill("solid", fgColor="104070")
+    for d in righe_differenze(job):
+        rev = revisione.get(f'{d["risultato"]}:{d["op"]}', {}) if d["op"] is not None else {}
+        ws.append([d["pag_a"], d["pag_b"], d["tipo"], "sì" if d["numeri"] else "",
+                   d["a"], d["b"], d["parole_a"], d["parole_b"],
+                   _STATI_REVISIONE.get(rev.get("stato"), ""), rev.get("nota", "")])
+    for col, w in zip("ABCDEFGHIJ", (8, 8, 22, 12, 60, 60, 25, 25, 14, 40)):
+        ws.column_dimensions[col].width = w
+    for row in ws.iter_rows(min_row=2):
+        for cell in row[4:8]:
+            cell.alignment = Alignment(wrap_text=True, vertical="top")
+    ws.freeze_panes = "A2"
+    ws.auto_filter.ref = ws.dimensions
+
+    info = wb.create_sheet("Confronto")
+    # firma digitale (buste .p7m/.tsd/.m7m, PDF firmati dentro): riepilogo per documento e confronto fra le firme
+    # (vedi apri_busta); il formato nell'intestazione solo se non è il solito .p7m, come in _righe_firme
+    firme = []
+    for lato in ("a", "b"):
+        f = job.get(f"firma_{lato}")
+        if f:
+            etichetta = _FORMATI_FIRMA.get(f.get("formato"))
+            firme.append((f"Firma {lato.upper()}" + (f" ({etichetta})" if etichetta else ""), f.get("riepilogo", "")))
+    if job.get("firma_nota"):
+        firme.append(("Firme", job["firma_nota"]))
+    for k, v in (("Documento A", job.get("name_a", "")), ("Documento B", job.get("name_b", "")),
+                 ("Esito", job.get("message", "")), *firme,
+                 ("Data", datetime.now().strftime("%d/%m/%Y %H:%M"))):
+        info.append([k, v])
+        info.cell(info.max_row, 1).font = Font(bold=True)
+    info.column_dimensions["A"].width = 14
+    info.column_dimensions["B"].width = 100
+
+    buf = BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+def build_report_pdf(job: dict) -> bytes:
+    """Report PDF affiancato (PyMuPDF): A4 orizzontale, due colonne per pagina.
+
+    Colonna sinistra = pagina originale di A, colonna destra = stessa pagina di
+    B con le differenze: verde = parti modificate, rosso = parti mancanti (in A
+    e non in B), blu = parti aggiunte (solo in B).
+    """
+    import pymupdf as fitz
+
+    RED, GREEN, GREY = (0.63, 0.13, 0.25), (0.10, 0.48, 0.31), (0.45, 0.50, 0.55)
+    BLUE = (0.10, 0.31, 0.75)
+    INK, NAVY = (0.09, 0.13, 0.18), (0.06, 0.25, 0.44)
+    RULE = (0.80, 0.83, 0.86)
+    colors = {"RED": RED, "GREEN": GREEN, "BLUE": BLUE, "GREY": GREY, "INK": INK}
+
+    W, H, M = 842, 595, 34          # A4 orizzontale, margine
+    GAP = 22                        # spazio fra le due colonne
+    COLW = (W - 2 * M - GAP) / 2
+    SIZE, LH = 7.4, 9.6             # corpo
+    TOP = M + 46                    # prima riga di testo, sotto le intestazioni
+
+    def latin(t: str) -> str:
+        # i font base-14 coprono solo latin-1: traduco i simboli comuni
+        t = (t.replace("—", "-").replace("–", "-").replace("−", "-")
+              .replace("<->", "/").replace("↔", "/")
+              .replace("‘", "'").replace("’", "'")
+              .replace("“", '"').replace("”", '"'))
+        return t.encode("latin-1", "replace").decode("latin-1")
+
+    def wrap(rows) -> list:
+        """Spezza le righe logiche in righe visive larghe al massimo COLW.
+
+        rows: liste di run (testo, colore, bold) -> liste di parole
+        (parola, colore, bold, larghezza).
+        """
+        out = []
+        for row in rows:
+            words = []
+            for text, color, bold in row:
+                font = "hebo" if bold else "helv"
+                for wd in latin(text).split():
+                    w = fitz.get_text_length(wd + " ", fontname=font, fontsize=SIZE)
+                    words.append((wd, color, bold, w))
+            if not words:
+                out.append([])
+                continue
+            line, used, indent = [], 0.0, 0.0
+            for wd in words:
+                if line and used + wd[3] > COLW - indent:
+                    out.append(line)
+                    line, used, indent = [], 0.0, 10.0     # rientro del seguito
+                line.append(wd)
+                used += wd[3]
+            out.append(line)
+        return out
+
+    doc = fitz.open()
+    cap = int((H - M - TOP) // LH)                 # righe visive per colonna
+
+    def draw_column(page, lines, x0: float):
+        y = TOP
+        for line in lines:
+            x = x0
+            for wd, color, bold, w in line:
+                page.insert_text((x, y), wd, fontname="hebo" if bold else "helv",
+                                 fontsize=SIZE, color=color)
+                x += w
+            y += LH
+
+    def header(page, text: str, x0: float, color=NAVY, size=9.5):
+        page.insert_text((x0, M + 22), latin(text), fontname="hebo",
+                         fontsize=size, color=color)
+
+    # ---- copertina --------------------------------------------------------
+    cover = doc.new_page(width=W, height=H)
+    when = datetime.now().strftime("%d/%m/%Y %H:%M")
+    cover.insert_text((M, M + 30), latin("Report confronto documenti"),
+                      fontname="hebo", fontsize=18, color=INK)
+    cover.insert_text((M, M + 52),
+                      latin(f'A: {job.get("name_a", "")}    '
+                            f'B: {job.get("name_b", "")}    {when}'),
+                      fontname="helv", fontsize=9, color=GREY)
+    cover.insert_text((M, M + 72), latin(job.get("message", "")),
+                      fontname="hebo", fontsize=10, color=INK)
+    x = M
+    for lbl, col in (("modificato", GREEN), ("mancante", RED), ("aggiunto", BLUE),
+                     ("? incerto", GREY)):
+        cover.insert_text((x, M + 94), lbl, fontname="hebo", fontsize=9, color=col)
+        x += fitz.get_text_length(lbl + "     ", fontname="hebo", fontsize=9)
+    cover.insert_text((M, M + 114),
+                      latin("Sinistra: documento A originale. "
+                            "Destra: documento B con le differenze."),
+                      fontname="helv", fontsize=9, color=GREY)
+    y_firme = M + 114
+    for riga in _righe_firme(job):                    # firma digitale dei documenti firmati, sotto la legenda
+        y_firme += 13
+        cover.insert_text((M, y_firme), latin(riga[:170]), fontname="helv", fontsize=8.5, color=INK)
+    righe_num = _righe_riepilogo(job)
+    if righe_num:
+        y = y_firme + 28
+        cover.insert_text((M, y), latin("Numeri e date cambiati"),
+                          fontname="hebo", fontsize=11, color=INK)
+        massimo = int((H - M - y - 14) // 13)
+        for riga in righe_num[:massimo]:
+            y += 13
+            cover.insert_text((M, y), latin(riga[:150]), fontname="helv",
+                              fontsize=8.5, color=INK)
+        if len(righe_num) > massimo:
+            cover.insert_text((M, y + 13), latin(f"... e altre {len(righe_num) - massimo}"
+                                                 " (vedi le pagine)"),
+                              fontname="helv", fontsize=8.5, color=GREY)
+
+    # ---- una pagina (o piu') per ogni pagina confrontata -------------------
+    x_left, x_right = M, M + COLW + GAP
+    for p in job.get("results", []):
+        page_no = p["page_a"] or p["page_b"]
+        t_left, t_right = _side_titles(p)
+        col_a = wrap(_rows_a(p, colors))
+        col_b = wrap(_rows_b(p, colors))
+        sheets = max(1, -(-max(len(col_a), len(col_b)) // cap))
+
+        for k in range(sheets):
+            page = doc.new_page(width=W, height=H)
+            suffix = "" if sheets == 1 else f" ({k + 1}/{sheets})"
+            page.insert_text((M, M + 6), latin(f"Pagina {page_no}{suffix}"),
+                             fontname="hebo", fontsize=11, color=INK)
+            header(page, f'A - originale, {t_left}', x_left)
+            header(page, f'B - da visionare, {t_right}', x_right)
+            page.draw_line(fitz.Point(M + COLW + GAP / 2, M + 30),
+                           fitz.Point(M + COLW + GAP / 2, H - M),
+                           color=RULE, width=0.6)
+            draw_column(page, col_a[k * cap:(k + 1) * cap], x_left)
+            draw_column(page, col_b[k * cap:(k + 1) * cap], x_right)
+
+    data = doc.tobytes()
+    doc.close()
+    return data
+
+
+# --------------------------------------------------------------------------
+# Endpoint
+# --------------------------------------------------------------------------
+
+@app.get("/")
+def index():
+    return send_from_directory(UI_DIR, "index.html")
+
+
+@app.get("/<path:filename>")
+def ui_asset(filename: str):
+    """Serve gli asset statici della UI (styles.css, js/*.js)."""
+    resp = send_from_directory(UI_DIR, filename)
+    if filename.endswith(".js"):
+        resp.headers["Content-Type"] = "text/javascript; charset=utf-8"
+    elif filename.endswith(".css"):
+        resp.headers["Content-Type"] = "text/css; charset=utf-8"
+    return resp
+
+
+@app.get("/healthz")
+def healthz():
+    """Controllo di salute (Docker HEALTHCHECK, piattaforme cloud): niente dati."""
+    return jsonify({"ok": True, "tesseract": find_tesseract() is not None})
+
+
+@app.get("/api/models")
+def models():
+    """Motori OCR locali disponibili: Tesseract sempre, PaddleOCR se installato."""
+    if find_tesseract() is None:
+        return jsonify({"models": [], "error": "tesseract_missing"})
+    engines = ["tesseract"]
+    # PaddleOCR opzionale: mostrato solo se worker + venv sono presenti
+    if PADDLE_WORKER.is_file() and _paddle_python() is not None:
+        engines.append("paddle")
+    return jsonify({"models": engines})
+
+
+def _estensione_ammessa(nome: str) -> str | None:
+    """L'estensione del documento se il confronto lo legge, altrimenti None. Stesse regole di _save_upload
+    dell'originale: una busta firmata (.p7m, .tsd, .m7m) è ammessa se dentro c'è un formato ammesso o se il nome
+    non lo dice ("documento.p7m", "busta.tsd"): la apre e la controlla apri_busta nel worker. I .p7s (firme
+    staccate) li ferma prima compare() col messaggio che spiega cosa caricare."""
+    ext = Path((nome or "").rstrip()).suffix.lower()
+    if ext in EXT_BUSTE:
+        # "contratto.pdf.p7m.tsd" → ".pdf"; "contratto.pdf.p7s.p7m" → ".p7s", che non è ammesso
+        interna = Path(_senza_busta(nome)).suffix.lower()
+        if interna and interna not in ALLOWED_EXTS:
+            return None
+        return ext
+    return ext if ext in ALLOWED_EXTS else None
+
+
+# ONLINE: copie su /tmp dei documenti caricati, per l'istanza che fa il giro. Un confronto lungo fa più giri e,
+# se capitano sulla stessa istanza, il documento non si riscarica dallo store.
+DOC_LOCALI = ambiente.DATI / "documenti"
+DOC_LOCALI_ORE = 1          # copie più vecchie (confronti abbandonati a metà) si tolgono al giro successivo
+
+
+def _procura(pathname: str, ext: str) -> Path:
+    """ONLINE: il documento caricato dal browser, come file su /tmp di questa istanza. Lo scarica dallo store
+    (blob_store.scarica_in) se l'istanza non l'ha già. Senza store (prove in locale) il pathname è relativo a
+    <DATI>/caricati-locali, dove i test mettono i file. FileNotFoundError se il documento non c'è più."""
+    DOC_LOCALI.mkdir(parents=True, exist_ok=True)
+    limite = time.time() - DOC_LOCALI_ORE * 3600
+    for f in DOC_LOCALI.iterdir():
+        try:
+            if f.stat().st_mtime < limite:
+                f.unlink()
+        except OSError:
+            pass
+    # nome della copia dall'hash del pathname: il nome del file caricato non finisce mai in un percorso locale
+    copia = DOC_LOCALI / (hashlib.sha256(pathname.encode()).hexdigest()[:32] + ext)
+    if copia.is_file():
+        copia.touch()                      # in uso: non la toglie la pulizia qui sopra
+        return copia
+    tmp = copia.with_name(copia.name + ".tmp")
+    if blob_store.attivo():
+        blob_store.scarica_in(pathname, tmp)
+    else:
+        sorgente = ambiente.DATI / "caricati-locali" / pathname
+        if not sorgente.is_file():
+            raise FileNotFoundError(pathname)
+        shutil.copyfile(sorgente, tmp)
+    tmp.replace(copia)
+    return copia
+
+
+def _lavora(job_id: str, doc_a: dict, doc_b: dict, opzioni: tuple, stato: dict, fine: float):
+    """ONLINE: il thread di un giro. Prende i due documenti dallo store, fa il giro (run_compare_in_coda) e, se il
+    confronto è finito (fatto, errore o annullato), cancella i documenti caricati: nello store restano solo
+    risultato e anteprime, come la versione da PC tiene solo quelli nello storico."""
+    copie = []
+    try:
+        update_job(job_id, status="rendering", message="Lettura dei documenti caricati...")
+        try:
+            for d in (doc_a, doc_b):
+                copie.append(_procura(d["pathname"], d["ext"]))
+        except FileNotFoundError:
+            update_job(job_id, status="error",
+                       message="Documento caricato non più disponibile (scaduto o già usato): ricaricarlo.")
+            return
+        except Exception as exc:  # noqa: BLE001 - store non raggiungibile
+            update_job(job_id, status="error", message=f"Documenti caricati non leggibili: {str(exc)[:200]}")
+            return
+        run_compare_in_coda(job_id, copie[0], copie[1], doc_a["nome"], doc_b["nome"], *opzioni,
+                            stato=stato, fine=fine)
+    except Exception as exc:  # noqa: BLE001 - il thread non deve morire senza dire niente al browser
+        update_job(job_id, status="error", message=f"Errore: {exc}")
+    finally:
+        with JOBS_LOCK:
+            finale = JOBS.get(job_id, {}).get("status") in ("done", "error", "cancelled")
+        if finale:
+            for c in copie:
+                c.unlink(missing_ok=True)
+            try:
+                if blob_store.attivo():
+                    blob_store.elimina([doc_a["pathname"], doc_b["pathname"]])
+            except Exception as exc:  # noqa: BLE001 - li toglie comunque /api/pulizia entro un giorno
+                print(f"[{job_id}] documenti caricati non cancellati: {exc}", flush=True)
+
+
+# Campi del job mandati a ogni aggiornamento dello streaming: quelli che compare.js usava dal polling.
+_CAMPI_AVANZAMENTO = ("status", "message", "total_pages", "current_page", "pages_a", "pages_b")
+
+
+def _riga_finale(job_id: str) -> dict:
+    """L'ultima riga dello streaming: il job completo se fatto (come GET /api/jobs/<id>), lo stato per il giro
+    dopo se "continua", stato e messaggio se errore o annullato."""
+    with JOBS_LOCK:
+        job = dict(JOBS.get(job_id) or {})
+    status = job.get("status")
+    if status == "done":
+        return {k: v for k, v in job.items() if k not in ("cancel", "stato")}
+    if status == "continua":
+        return {"id": job_id, "status": "continua", "message": job.get("message"), "stato": job.get("stato"),
+                "total_pages": job.get("total_pages"), "current_page": job.get("current_page")}
+    return {"id": job_id, "status": status or "error", "message": job.get("message") or "Confronto interrotto."}
+
+
+def _flusso(job_id: str):
+    """ONLINE: la risposta di /api/compare, in streaming (NDJSON: una riga JSON per aggiornamento). Al posto del
+    polling su /api/jobs/<id> dell'originale, che online non funziona: la richiesta dopo può arrivare a
+    un'istanza che quel job non l'ha mai visto. Prima riga: {"id", "status": "queued"}; poi i campi di
+    _CAMPI_AVANZAMENTO quando cambiano (o ogni BATTITO_S); ultima: _riga_finale.
+    Se il browser chiude la connessione (Annulla, pagina chiusa) il generatore viene chiuso prima della fine e
+    il lavoro si ferma (cancel), come con POST /api/jobs/<id>/cancel nell'originale."""
+    finito = False
+    try:
+        yield json.dumps({"id": job_id, "status": "queued", "message": "In coda..."}) + "\n"
+        ultimo, ultimo_invio = None, time.monotonic()
+        while True:
+            with JOBS_LOCK:
+                job = JOBS.get(job_id)
+                vista = {k: job.get(k) for k in _CAMPI_AVANZAMENTO} if job else None
+            if vista is None or vista["status"] in ("done", "error", "cancelled", "continua"):
+                finito = True
+                yield json.dumps(_riga_finale(job_id), ensure_ascii=False) + "\n"
+                return
+            adesso = time.monotonic()
+            if vista != ultimo or adesso - ultimo_invio > BATTITO_S:
+                yield json.dumps(vista, ensure_ascii=False) + "\n"
+                ultimo, ultimo_invio = vista, adesso
+            time.sleep(0.4)
+    finally:
+        if not finito:
+            with JOBS_LOCK:
+                if job_id in JOBS:
+                    JOBS[job_id]["cancel"] = True
+
+
+@app.post("/api/compare")
+def compare():
+    """ONLINE: avvia (o continua) un confronto e ne manda l'avanzamento in streaming (_flusso).
+
+    Corpo JSON (lo scrive ui/js/carica.js):
+      {"a": {"pathname": "caricati/<32 hex>/<nome>", "nome": "<nome originale>"}, "b": {...},
+       "opzioni": {"model", "dpi", "lang", "tolerant", "preprocess", "ripetute", "ignore"},   stessi valori
+                  della FormData dell'originale ('1'/'0' per le caselle), validati allo stesso modo;
+       "job_id": "<12 hex>" e "stato": {...}   solo nei giri dopo il primo (riga "continua" del giro prima)}
+    I documenti li ha già caricati il browser nello store (/api/blob/token); qui arrivano solo i pathname, che
+    devono essere quelli dei caricamenti (blob_store.CARICATI_RE): nessun altro file dello store è raggiungibile.
+    """
+    inizio = time.monotonic()
+    username, _ = _identita()
+    if _coda_piena(username):
+        return jsonify({"error": f"Hai già {CODA_MAX_PER_UTENTE} confronti in coda: aspetta che finiscano."}), 429
+    dati = request.get_json(silent=True)
+    if not isinstance(dati, dict):
+        return jsonify({"error": "Richiesta non valida."}), 400
+    documenti = []
+    for lato in ("a", "b"):
+        d = dati.get(lato) if isinstance(dati.get(lato), dict) else {}
+        pathname, nome = str(d.get("pathname") or ""), str(d.get("nome") or "")[:255]
+        if not blob_store.CARICATI_RE.match(pathname) or not nome.strip():
+            return jsonify({"error": "Servono due documenti."}), 400
+        documenti.append({"pathname": pathname, "nome": nome})
+
+    # Firma staccata .p7s: non è un formato "sbagliato" ma un file incompleto. Lo si dice con le parole giuste
+    # invece del generico "Formato non supportato".
+    for d in documenti:
+        if _e_firma_staccata(d["nome"]):
+            return jsonify({"error": f"«{d['nome']}» — {MSG_STACCATA}."}), 400
+        d["ext"] = _estensione_ammessa(d["nome"])
+        if d["ext"] is None:
+            return jsonify({"error": "Formato non supportato. Ammessi: PDF (anche firmati: .p7m, .tsd, .m7m o firma "
+                                     "dentro il PDF), immagini, Word (.docx), testo."}), 400
+
+    # Tutti i valori delle opzioni sono validati/whitelistati lato server: la UI ne
+    # offre di fissi, ma una POST artigianale potrebbe inviarne di arbitrari.
+    opz = dati.get("opzioni") if isinstance(dati.get("opzioni"), dict) else {}
+    model = _clean_model(str(opz.get("model") or ""))
+    dpi = _form_int(opz.get("dpi"), default=200, lo=72, hi=400)
+    lang = _clean_lang(str(opz.get("lang") or ""))
+    tolerant = str(opz.get("tolerant", "0")) in ("1", "true", "on")
+    preprocess = str(opz.get("preprocess", "1")) not in ("0", "false", "off")
+    ignore_raw = str(opz.get("ignore") or "").splitlines()
+    ripetute = str(opz.get("ripetute", "1")) not in ("0", "false", "off")
+
+    job_id = dati.get("job_id") if isinstance(dati.get("job_id"), str) and re.fullmatch(
+        r"[0-9a-f]{12}", dati.get("job_id")) else uuid.uuid4().hex[:12]
+    stato = _stato_pulito(dati.get("stato"))
+
+    with JOBS_LOCK:
+        JOBS[job_id] = {
+            "id": job_id, "creato": stato["creato"],
+            "status": "queued", "message": "In coda...", "cancel": False,
+            "proprietario": username,   # chi può annullarlo, eliminarlo, annotarlo (oltre agli admin)
+            "name_a": documenti[0]["nome"], "name_b": documenti[1]["nome"],
+            "total_pages": 0, "current_page": 0, "results": [],
+        }
+    prune_old_jobs()
+
+    threading.Thread(
+        target=_lavora,
+        args=(job_id, documenti[0], documenti[1],
+              (model, dpi, lang, tolerant, preprocess, ignore_raw, ripetute), stato, inizio + BUDGET_S),
+        daemon=True,
+    ).start()
+    return Response(_flusso(job_id), mimetype="application/x-ndjson",
+                    headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+
+
+@app.post("/api/blob/token")
+def blob_token():
+    """ONLINE: il client di Vercel Blob (upload() in ui/js/vendor, usato da ui/js/carica.js) chiede qui il permesso
+    di caricare UN documento. Richiesta e risposta sono quelle di handleUpload di @vercel/blob 2.4.0:
+    {"type": "blob.generate-client-token", "payload": {"pathname": ...}} → {"type": ..., "clientToken": ...}.
+    Il token vale solo per un pathname caricati/<32 esadecimali>/<nome> con un formato che il confronto legge,
+    fino a 200 MB e per un'ora: il resto dello store (lo storico) dal browser non si tocca. Chi chiama ha già
+    passato _password_gate: è l'autorizzazione che la documentazione di Vercel chiede prima di dare il token."""
+    dati = request.get_json(silent=True) or {}
+    if dati.get("type") != "blob.generate-client-token" or not isinstance(dati.get("payload"), dict):
+        return jsonify({"error": "Richiesta non valida."}), 400
+    pathname = str(dati["payload"].get("pathname") or "")
+    if not blob_store.CARICATI_RE.match(pathname):
+        return jsonify({"error": "Percorso di caricamento non valido."}), 400
+    nome = pathname.rsplit("/", 1)[1]
+    if _e_firma_staccata(nome):
+        return jsonify({"error": f"«{nome}» — {MSG_STACCATA}."}), 400
+    if _estensione_ammessa(nome) is None:
+        return jsonify({"error": "Formato non supportato."}), 400
+    if not blob_store.attivo():
+        return jsonify({"error": "Store dei documenti non configurato (BLOB_READ_WRITE_TOKEN)."}), 503
+    return jsonify({"type": "blob.generate-client-token", "clientToken": blob_store.token_cliente(pathname)})
+
+
+@app.post("/api/blob/elimina")
+def blob_elimina():
+    """ONLINE: il browser cancella i documenti che ha caricato per un confronto che non parte o che annulla
+    (quelli dei confronti finiti li cancella già _lavora). Solo pathname di caricamento, al massimo 10."""
+    dati = request.get_json(silent=True) or {}
+    pathnames = [p for p in (dati.get("pathnames") or []) if isinstance(p, str) and blob_store.CARICATI_RE.match(p)]
+    pathnames = pathnames[:10]
+    if pathnames and blob_store.attivo():
+        blob_store.elimina(pathnames)
+    return jsonify({"ok": True, "eliminati": len(pathnames)})
+
+
+@app.get("/api/pulizia")
+def pulizia():
+    """ONLINE: toglie dallo store i confronti più vecchi di 30 giorni e i documenti caricati e abbandonati.
+    La chiama ogni giorno il cron di Vercel (vercel.json, con CRON_SECRET); a mano chi ha la password."""
+    esito = storico.pulisci()
+    print(f"pulizia dello store: {esito}", flush=True)
+    return jsonify({"ok": True, **esito})
+
+
+@app.post("/api/jobs/<job_id>/cancel")
+def cancel_job(job_id: str):
+    with JOBS_LOCK:
+        if job_id not in JOBS:
+            return jsonify({"error": "Job non trovato."}), 404
+        if not _puo_gestire(JOBS[job_id]):
+            return jsonify({"error": "Puoi annullare solo i confronti che hai avviato tu."}), 403
+        JOBS[job_id]["cancel"] = True
+    return jsonify({"ok": True})
+
+
+def _done_snapshot(job_id: str) -> dict | None:
+    job = get_job(job_id)
+    return job if job and job.get("status") == "done" else None
+
+
+@app.get("/api/jobs/<job_id>/report.docx")
+def job_report_docx(job_id: str):
+    snap = _done_snapshot(job_id)
+    if snap is None:
+        return jsonify({"error": "Report non disponibile."}), 404
+    try:
+        data = build_report_docx(snap)
+    except ImportError:
+        return jsonify({"error": "Modulo 'python-docx' mancante. Esegui: pip install python-docx"}), 500
+    return Response(data,
+        mimetype="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        headers={"Content-Disposition": 'attachment; filename="report_confronto.docx"'})
+
+
+@app.get("/api/jobs/<job_id>/report.xlsx")
+def job_report_xlsx(job_id: str):
+    snap = _done_snapshot(job_id)
+    if snap is None:
+        return jsonify({"error": "Report non disponibile."}), 404
+    try:
+        data = build_report_xlsx(snap)
+    except ImportError:
+        return jsonify({"error": "Modulo 'openpyxl' mancante. Esegui: pip install openpyxl"}), 500
+    return Response(data,
+        mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": 'attachment; filename="differenze_confronto.xlsx"'})
+
+
+@app.get("/api/jobs/<job_id>/report.pdf")
+def job_report_pdf(job_id: str):
+    snap = _done_snapshot(job_id)
+    if snap is None:
+        return jsonify({"error": "Report non disponibile."}), 404
+    data = build_report_pdf(snap)
+    return Response(data, mimetype="application/pdf",
+        headers={"Content-Disposition": 'attachment; filename="report_confronto.pdf"'})
+
+
+@app.get("/api/jobs/<job_id>/page/<int:page>/<side>")
+def page_preview(job_id: str, page: int, side: str):
+    """Anteprima JPEG di una pagina (side: 'a' o 'b'; ?v=proc = vista OCR)."""
+    if side not in ("a", "b"):
+        return jsonify({"error": "side deve essere 'a' o 'b'."}), 400
+    key = f"{page}{side}" + ("p" if request.args.get("v") == "proc" else "")
+    # ONLINE: le anteprime stanno solo nello store (zip a parti, storico.anteprima), mai nella RAM dell'istanza:
+    # vista OCR assente (pagina non scansionata) → l'originale, come nella versione da PC
+    img = (storico.anteprima(job_id, key)
+           or (storico.anteprima(job_id, f"{page}{side}") if key.endswith("p") else None))
+    if img is None:
+        return jsonify({"error": "Anteprima non disponibile."}), 404
+    return Response(img, mimetype="image/jpeg")
+
+
+@app.get("/api/jobs/<job_id>")
+def job_status(job_id: str):
+    job = get_job(job_id)
+    if job is None:
+        return jsonify({"error": "Confronto non trovato (forse eliminato o scaduto)."}), 404
+    job.pop("stato", None)          # ONLINE: lo stato per il giro dopo (testi OCR) serve solo allo streaming
+    job.pop("cancel", None)
+    return jsonify(job)
+
+
+@app.delete("/api/jobs/<job_id>")
+def job_delete(job_id: str):
+    """Elimina un confronto dallo storico (e dalla RAM se finito): solo chi l'ha avviato o un admin."""
+    if not _puo_gestire(get_job(job_id)):
+        return jsonify({"error": "Puoi eliminare solo i confronti che hai avviato tu."}), 403
+    with JOBS_LOCK:
+        job = JOBS.get(job_id)
+        if job and job.get("status") not in ("done", "error", "cancelled", "continua"):
+            return jsonify({"error": "Confronto in corso: annullalo prima."}), 409
+        JOBS.pop(job_id, None)
+        PREVIEWS.pop(job_id, None)
+    storico.elimina(job_id)
+    return jsonify({"ok": True})
+
+
+@app.get("/api/storico")
+def storico_lista():
+    """Riassunti dei confronti di cui il browser conosce l'id (?ids=a,b,c)."""
+    ids = [i for i in request.args.get("ids", "").split(",") if i]
+    return jsonify({"confronti": storico.riassunti(ids)})
+
+
+@app.put("/api/jobs/<job_id>/revisione")
+def job_revisione(job_id: str):
+    """Stato di revisione di una differenza: {"chiave": "r:o", "stato":
+    "vista"|"ok"|"dubbio"|"", "nota": "..."}. Stato vuoto e nota vuota =
+    tolta. Salvato nel job (RAM e storico), finisce nell'export Excel."""
+    dati = request.get_json(silent=True) or {}
+    chiave = str(dati.get("chiave", ""))
+    stato = str(dati.get("stato") or "")
+    nota = str(dati.get("nota") or "")[:1000]
+    if not re.fullmatch(r"\d{1,5}:\d{1,6}", chiave) or (stato and stato not in _STATI_REVISIONE):
+        return jsonify({"error": "Dati di revisione non validi."}), 400
+    job = get_job(job_id)
+    if job is None or job.get("status") != "done":
+        return jsonify({"error": "Confronto non trovato."}), 404
+    if not _puo_gestire(job):
+        return jsonify({"error": "Puoi annotare solo i confronti che hai avviato tu."}), 403
+    rev = dict(job.get("revisione") or {})
+    if stato or nota:
+        rev[chiave] = {"stato": stato, "nota": nota}
+    else:
+        rev.pop(chiave, None)
+    with JOBS_LOCK:
+        if job_id in JOBS:
+            JOBS[job_id]["revisione"] = rev
+    storico.aggiorna(job_id, revisione=rev)
+    return jsonify({"ok": True, "revisione": rev})
+
+
+def avvia():
+    """Fa partire il server e non torna finché il processo non viene chiuso.
+
+    È il corpo di `python server.py`, messo in una funzione perché lo richiama anche autonomo.py (la versione
+    autonoma da inviare, costruita da build-autonomo.bat): quello prepara le variabili d'ambiente (login spento,
+    porta, cartella dei dati) PRIMA di importare questo modulo, poi chiama avvia(). HOST e PORT si leggono qui e
+    non all'import proprio per questo.
+    """
+    # Ascolto locale di default; in LAN il portale passa il proprio HOST alle app
+    # che avvia, così i PC della rete raggiungono l'app invece di trovarsi un
+    # link morto. L'accesso resta protetto dal gate SSO.
+    HOST = os.environ.get("HOST", "127.0.0.1")
+    _controlla_esposizione(HOST, SSO_SPENTO, _PASSWORD)
+    PORT = int(os.environ.get("PORT", "5001"))
+    indirizzo = f"http://{'localhost' if HOST == '0.0.0.0' else HOST}:{PORT}"
+    print(f"Confronta documenti — {indirizzo}" + (" (e in LAN)" if HOST == "0.0.0.0" else ""))
+    if HOST == "0.0.0.0":
+        # indirizzi da dare ai colleghi (server in rete, installa-server-rete.ps1)
+        import socket
+        try:
+            ips = sorted({a for a in socket.gethostbyname_ex(socket.gethostname())[2]
+                          if not a.startswith(("127.", "169.254."))})
+        except OSError:
+            ips = []
+        for a in [socket.gethostname()] + ips:
+            print(f"  in rete: http://{a}:{PORT}")
+        login = ("password (CONFRONTO_PASSWORD)" if _PASSWORD else
+                 "nessuno (rete interna)" if SSO_SPENTO else "portale Suite Cosedil")
+        print(f"  login: {login}"
+              f" · confronti in parallelo: {MAX_PARALLELI} · dati: {storico.DATI}", flush=True)
+    prune_cache(max_age_days=30)
+    storico.pulisci()
+    if getattr(sys, "frozen", False) and os.environ.get("CONFRONTO_BROWSER", "on").lower() != "off":
+        # exe standalone: apri il browser da solo dopo l'avvio (CONFRONTO_BROWSER=off per le prove automatiche)
+        import webbrowser
+        threading.Timer(1.5, lambda: webbrowser.open(indirizzo)).start()
+    try:
+        from waitress import serve
+        serve(app, host=HOST, port=PORT, threads=8)
+    except ImportError:
+        app.run(host=HOST, port=PORT, debug=False)
+
+
+if __name__ == "__main__":
+    avvia()
