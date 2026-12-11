@@ -26,7 +26,7 @@ import { useAuth } from '../auth';
 import { coloreProgetto } from '../colori';
 import { tempoTrascorso } from '../componenti/IndicatoriProgetto';
 import { Tabella, type Colonna } from '../componenti/Tabella';
-import { Avviso, Caricamento, Etichetta, IntestazionePagina, Pulsante } from '../componenti/ui';
+import { Avviso, Caricamento, Etichetta, IntestazionePagina, Pulsante, StatoVuoto } from '../componenti/ui';
 import type { Progetto } from '../tipi';
 import { usaDati } from '../usaDati';
 import { ETICHETTE_STATO_PROGETTO } from './SchedaProgetto';
@@ -126,7 +126,22 @@ export function Progetti() {
           testoRicerca={(p) => `${p.codice} ${p.nome} ${p.cliente ?? ''} ${p.descrizione ?? ''} ${p.commessaSkytower ?? ''}`}
           onRiga={(p) => naviga(`/progetti/${p.id}`)}
           ordinamentoIniziale={{ chiave: 'codice', verso: 1 }}
-          vuoto={admin ? 'Nessun progetto' : 'Non sei assegnato a nessun progetto: rivolgiti a HR'}
+          // 11/12/2026: stato vuoto che spiega e propone la prima azione (proposta di interfaccia 6).
+          vuoto={
+            filtroStato && dati.length > 0 ? (
+              <StatoVuoto compatto icona="progetti" titolo={`Nessun progetto ${ETICHETTE_STATO_PROGETTO[filtroStato].testo.toLowerCase()}`} azione={<Pulsante variante="leggero" onClick={() => setFiltroStato('')}>Mostra tutti</Pulsante>} />
+            ) : admin ? (
+              <StatoVuoto
+                compatto
+                icona="progetti"
+                titolo="Nessun progetto"
+                testo="I progetti (o commesse) sono le voci su cui si registrano le ore. Create il primo, poi assegnate i dipendenti che ci lavorano."
+                azione={<Pulsante variante="primario" onClick={() => naviga('/progetti/nuovo')}>+ Nuovo progetto</Pulsante>}
+              />
+            ) : (
+              <StatoVuoto compatto icona="progetti" titolo="Non sei assegnato a nessun progetto" testo="HR ti assegna ai progetti su cui lavori: se ne manca uno, rivolgiti all'ufficio del personale." />
+            )
+          }
           strumenti={
             <select aria-label="Filtra per stato" className="rounded border border-gray-300 bg-white px-2 py-1.5 text-sm" value={filtroStato} onChange={(e) => setFiltroStato(e.target.value as typeof filtroStato)}>
               <option value="">Tutti gli stati</option>

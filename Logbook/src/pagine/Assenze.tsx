@@ -26,7 +26,7 @@ import { Icona } from '../componenti/icone';
 import { DecisioneRapida } from '../componenti/DecisioneRapida';
 import { Tabella, type Colonna } from '../componenti/Tabella';
 import { SaldiAssenze } from '../componenti/SaldiAssenze';
-import { Avviso, Caricamento, Campo, classiInput, Etichetta, IntestazionePagina, Pulsante } from '../componenti/ui';
+import { Avviso, Caricamento, Campo, classiInput, Etichetta, IntestazionePagina, Pulsante, StatoVuoto } from '../componenti/ui';
 import { nomiSenzaOmonimie } from '../../comune/omonimi';
 import type { Dipendente, Festivita } from '../tipi';
 import { usaDati } from '../usaDati';
@@ -153,7 +153,22 @@ export function Assenze() {
               chiaveRiga={(a) => a.id}
               testoRicerca={(a) => `${a.dipendente.nome} ${a.dipendente.cognome} ${a.dipendente.matricola} ${codiciFiscali.get(a.dipendenteId) ?? ''} ${ETICHETTE_ASSENZA[a.tipo]} ${a.noteDipendente ?? ''}`}
               onRiga={(a) => naviga(`/assenze/${a.id}`)}
-              vuoto={scheda === 'attesa' ? 'Nessuna richiesta da approvare' : 'Nessuna assenza'}
+              // 11/12/2026: stato vuoto che spiega (proposta di interfaccia 6).
+              vuoto={
+                filtroTipo ? (
+                  <StatoVuoto compatto icona="assenze" titolo="Nessuna assenza di questo tipo" azione={<Pulsante variante="leggero" onClick={() => setFiltroTipo('')}>Mostra tutti i tipi</Pulsante>} />
+                ) : scheda === 'attesa' ? (
+                  <StatoVuoto compatto icona="spunta" titolo="Nessuna richiesta da approvare" testo="Quando un dipendente chiede ferie, permessi o malattia, la richiesta compare qui con i pulsanti Approva e Rifiuta." />
+                ) : (
+                  <StatoVuoto
+                    compatto
+                    icona="assenze"
+                    titolo={admin ? 'Nessuna assenza registrata' : 'Non hai ancora richieste di assenza'}
+                    testo={admin ? 'Le richieste dei dipendenti e le assenze inserite da HR compaiono qui.' : 'Ferie, permessi e malattia si chiedono da qui: HR approva e ricevi l\'esito.'}
+                    azione={<Pulsante variante="primario" onClick={() => naviga('/assenze/nuova')}>{admin ? '+ Nuova assenza' : '+ Nuova richiesta'}</Pulsante>}
+                  />
+                )
+              }
               strumenti={
                 <select aria-label="Filtra per tipo" className="rounded border border-gray-300 bg-white px-2 py-1.5 text-sm" value={filtroTipo} onChange={(e) => setFiltroTipo(e.target.value)}>
                   <option value="">Tutti i tipi</option>

@@ -19,7 +19,7 @@ import { centesimiDaEuro, euroDaCentesimi, formattaEuro } from '../../comune/imp
 import { api, ErroreApi } from '../api';
 import { useAuth } from '../auth';
 import { CaricaFile, LinkFile } from '../componenti/File';
-import { Avviso, Caricamento, Campo, classiInput, Etichetta, IntestazionePagina, Modale, Pulsante } from '../componenti/ui';
+import { Avviso, Caricamento, Campo, classiInput, Etichetta, IntestazionePagina, Modale, Pulsante, StatoVuoto } from '../componenti/ui';
 import type { Dipendente, Progetto, VistaFile } from '../tipi';
 import { usaDati } from '../usaDati';
 
@@ -238,7 +238,22 @@ export function NoteSpese() {
             </p>
           )}
           {dati.note.length === 0 ? (
-            <Avviso tipo="info">{filtro ? 'Nessuna nota spese in questo stato.' : admin ? 'Nessuna nota spese.' : 'Non hai ancora inserito note spese.'}</Avviso>
+            // 11/12/2026: stato vuoto che spiega e propone la prima azione (proposta di interfaccia 6).
+            <div className="scheda px-3">
+              {filtro ? (
+                <StatoVuoto compatto icona="scontrino" titolo="Nessuna nota spese in questo stato" azione={<Pulsante variante="leggero" onClick={() => setFiltro('')}>Mostra tutte</Pulsante>} />
+              ) : admin ? (
+                <StatoVuoto compatto icona="scontrino" titolo="Nessuna nota spese" testo="Le spese anticipate dai dipendenti compaiono qui: si approvano e poi si segnano rimborsate." />
+              ) : (
+                <StatoVuoto
+                  compatto
+                  icona="scontrino"
+                  titolo="Non hai ancora note spese"
+                  testo="Hai anticipato una spesa per lavoro? Inseriscila con la foto dello scontrino: HR la approva e te la rimborsa."
+                  azione={<Pulsante variante="primario" onClick={() => setModulo({ nota: null })}>+ Nuova nota spese</Pulsante>}
+                />
+              )}
+            </div>
           ) : (
             <ul className="space-y-2">
               {dati.note.map((n) => (
