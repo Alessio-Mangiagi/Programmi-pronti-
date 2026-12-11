@@ -82,6 +82,8 @@ export async function caricaRiepilogo(prisma: PrismaClient, filtri: FiltriReport
       r = {
         id, codice: p.codice, nome: p.nome, cliente: p.cliente, stato: p.stato, minuti: 0, perDipendente: {}, perTempo: {}, costoLordo: 0, costoNetto: 0,
         preventivoOre: p.preventivoOre ?? null, preventivoEuro: p.preventivoManodoperaCent == null ? null : p.preventivoManodoperaCent / 100,
+        // 11/12/2026: dati del progetto per stampe ed Excel (colonne.datiProgetto).
+        dataInizio: p.dataInizio, dataFine: p.dataFine, commessaSkytower: p.commessaSkytower,
       };
       righeProg.set(id, r);
     }
