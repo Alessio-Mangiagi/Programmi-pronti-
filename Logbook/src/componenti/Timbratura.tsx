@@ -16,7 +16,7 @@ import { useState } from 'react';
 import { formattaData } from '../../comune/date';
 import { api } from '../api';
 import { coloreProgetto } from '../colori';
-import { usaDati } from '../usaDati';
+import { usaAggiornamentoAutomatico, usaDati } from '../usaDati';
 import { Avviso, classiInput, Etichetta, Pulsante } from './ui';
 
 type Stato = 'APERTA' | 'DA_CONFERMARE' | 'CONFERMATA' | 'RIFIUTATA';
@@ -45,6 +45,8 @@ const Pallino = ({ p }: { p: { id: number; colore: string | null } }) => (
 
 export function TimbraturaDipendente() {
   const { dati, errore: erroreDati, ricarica } = usaDati<Mie>('/api/timbrature/mie');
+  // 11/12/2026 (miglioria 12): riaprendo il telefono la timbratura in corso è quella vera.
+  usaAggiornamentoAutomatico(ricarica);
   const [progettoId, setProgettoId] = useState('');
   const [errore, setErrore] = useState<string | null>(null);
   const [lavoro, setLavoro] = useState(false);
@@ -194,6 +196,8 @@ function RigaDaConfermare({ t, onFatto }: { t: Timbratura; onFatto: () => void }
 
 export function TimbratureDaConfermare({ onCambio }: { onCambio?: () => void }) {
   const { dati, ricarica } = usaDati<Timbratura[]>('/api/timbrature');
+  // 11/12/2026 (miglioria 12): le timbrature nuove compaiono da sole, come il resto della Dashboard.
+  usaAggiornamentoAutomatico(ricarica);
   if (!dati || dati.length === 0) return null;
   return (
     <section className="scheda mb-4 p-3 sm:p-4" aria-labelledby="titolo-timbrature-hr">
