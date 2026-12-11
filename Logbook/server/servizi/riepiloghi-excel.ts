@@ -20,7 +20,7 @@ import ExcelJS from 'exceljs';
 import { formattaData } from '../../comune/date';
 import { formattaOre } from '../../comune/orari';
 import {
-  dipendentiDelProgetto, ETICHETTE_VISTE, gruppiDipendenti, gruppiProgetti, progettiDelDipendente, SIGLE_ASSENZA,
+  dipendentiDelProgetto, ETICHETTE_STATO_PROGETTO_OUTPUT, ETICHETTE_VISTE, gruppiDipendenti, gruppiProgetti, progettiDelDipendente, SIGLE_ASSENZA,
   type ConfigOutput, type Gruppo, type RigaDipendente, type RigaProgetto,
 } from '../../comune/riepiloghi-output';
 import { stileIntestazione } from './excel';
@@ -465,7 +465,16 @@ function foglioPerProgetto(
       { titolo: 'Codice', larghezza: 13, scrivi: (c) => (c.value = p?.codice ?? null) },
       { titolo: 'Progetto', larghezza: 30, scrivi: (c) => (c.value = d ? `  ${d.nome}` : (p?.nome ?? null)) },
       ...(config.dettaglio ? [{ titolo: 'Matricola', larghezza: 11, totale: 'nessuno' as const, scrivi: (c: ExcelJS.Cell) => (c.value = d?.matricola ?? '') }] : []),
-      ...(config.colonne.anagrafica ? [{ titolo: 'Cliente', larghezza: 20, totale: 'nessuno' as const, scrivi: (c: ExcelJS.Cell) => (c.value = d ? '' : (p?.cliente ?? '')) }] : []),
+      ...(config.colonne.anagrafica || config.colonne.datiProgetto ? [{ titolo: 'Cliente', larghezza: 20, totale: 'nessuno' as const, scrivi: (c: ExcelJS.Cell) => (c.value = d ? '' : (p?.cliente ?? '')) }] : []),
+      // 11/12/2026: dati del progetto (colonne.datiProgetto), come nella stampa; date come testo gg/mm/aaaa.
+      ...(config.colonne.datiProgetto
+        ? [
+            { titolo: 'Inizio', larghezza: 11, totale: 'nessuno' as const, scrivi: (c: ExcelJS.Cell) => (c.value = d || !p ? '' : formattaData(p.dataInizio)) },
+            { titolo: 'Fine', larghezza: 11, totale: 'nessuno' as const, scrivi: (c: ExcelJS.Cell) => (c.value = d || !p?.dataFine ? '' : formattaData(p.dataFine)) },
+            { titolo: 'Stato', larghezza: 10, totale: 'nessuno' as const, scrivi: (c: ExcelJS.Cell) => (c.value = d || !p ? '' : (ETICHETTE_STATO_PROGETTO_OUTPUT[p.stato] ?? p.stato)) },
+            { titolo: 'Commessa', larghezza: 12, totale: 'nessuno' as const, scrivi: (c: ExcelJS.Cell) => (c.value = d ? '' : (p?.commessaSkytower ?? '')) },
+          ]
+        : []),
       ...dati.colonneTempo.map((t) => ({
         titolo: t.etichetta, larghezza: 11, formato: FORMATO_ORE_SENZA_ZERO,
         scrivi: (c: ExcelJS.Cell, n: number) => {

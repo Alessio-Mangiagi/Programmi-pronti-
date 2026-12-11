@@ -10,6 +10,11 @@
  *
  * API: POST /api/riepiloghi/dati | /excel, GET/PUT/DELETE /api/riepiloghi/modelli (server/rotte/riepiloghi.ts).
  * Righe, gruppi e ordine vengono da comune/riepiloghi-output.ts, gli stessi dell'Excel.
+ *
+ * 11/12/2026 (richiesta «nelle stampe aggiungi i dati del progetto»): con la spunta "Dati del
+ * progetto", di serie accesa, la vista per progetto mostra anche cliente, inizio, fine, stato e
+ * commessa SkyTower, a schermo, in stampa/PDF e nell'Excel. La scheda completa di un progetto
+ * (dati, costi, note spese) si stampa dalla pagina del progetto: pagine/StampaProgetto.tsx.
  */
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
@@ -18,7 +23,7 @@ import { formattaEuro } from '../../comune/importi';
 import { nomiSenzaOmonimie } from '../../comune/omonimi';
 import { formattaOre } from '../../comune/orari';
 import {
-  CONFIG_PREDEFINITA, dipendentiDelProgetto, ETICHETTE_VISTE, gruppiDipendenti, gruppiProgetti, progettiDelDipendente, SIGLE_ASSENZA, VISTE,
+  CONFIG_PREDEFINITA, dipendentiDelProgetto, ETICHETTE_STATO_PROGETTO_OUTPUT, ETICHETTE_VISTE, gruppiDipendenti, gruppiProgetti, progettiDelDipendente, SIGLE_ASSENZA, VISTE,
   type ConfigOutput, type DatiRiepilogo, type Gruppo, type RigaDipendente, type RigaProgetto, type Vista,
 } from '../../comune/riepiloghi-output';
 import { api, scaricaFile } from '../api';
@@ -87,6 +92,7 @@ function PannelloScelte({ config, setConfig }: { config: ConfigOutput; setConfig
         <div className="space-y-1">
           <Spunta etichetta="Assenze e ore attese" valore={config.colonne.assenze} onCambia={(v) => colonna('assenze', v)} />
           <Spunta etichetta="Reparto, mansione, cliente" valore={config.colonne.anagrafica} onCambia={(v) => colonna('anagrafica', v)} />
+          <Spunta etichetta="Dati del progetto (cliente, date, stato, commessa)" valore={config.colonne.datiProgetto} onCambia={(v) => colonna('datiProgetto', v)} />
           <Spunta etichetta="Costo lordo e preventivo" valore={config.colonne.costi} onCambia={(v) => colonna('costi', v)} />
           <Spunta etichetta="Costo netto" valore={config.colonne.costiNetti} onCambia={(v) => colonna('costiNetti', v)} />
           <Spunta etichetta="Note delle fasce (Excel)" valore={config.colonne.note} onCambia={(v) => colonna('note', v)} />
@@ -376,7 +382,16 @@ function VistaPerProgetto({ dati, config, gruppi }: { dati: DatiRiepilogo; confi
   const perId = new Map(dati.dipendenti.map((d) => [d.id, d]));
   const colonne: ColonnaTabella<RigaProgetto, RigaDipendente>[] = [
     { titolo: 'Progetto', valore: (p, d) => (d ? d.nome : `${p.codice} · ${p.nome}`) },
-    ...(c.anagrafica ? [{ titolo: 'Cliente', valore: (p: RigaProgetto, d: RigaDipendente | null) => (d ? '' : (p.cliente ?? '')) }] : []),
+    ...(c.anagrafica || c.datiProgetto ? [{ titolo: 'Cliente', valore: (p: RigaProgetto, d: RigaDipendente | null) => (d ? '' : (p.cliente ?? '')) }] : []),
+    // 11/12/2026: dati del progetto (spunta "Dati del progetto"); vuoti sulle righe di dettaglio dei dipendenti.
+    ...(c.datiProgetto
+      ? [
+          { titolo: 'Inizio', valore: (p: RigaProgetto, d: RigaDipendente | null) => (d ? '' : formattaData(p.dataInizio)) },
+          { titolo: 'Fine', valore: (p: RigaProgetto, d: RigaDipendente | null) => (d ? '' : p.dataFine ? formattaData(p.dataFine) : '—') },
+          { titolo: 'Stato', valore: (p: RigaProgetto, d: RigaDipendente | null) => (d ? '' : (ETICHETTE_STATO_PROGETTO_OUTPUT[p.stato] ?? p.stato)) },
+          { titolo: 'Commessa', valore: (p: RigaProgetto, d: RigaDipendente | null) => (d ? '' : (p.commessaSkytower ?? '')) },
+        ]
+      : []),
     ...dati.colonneTempo.map((t) => ({
       titolo: t.etichetta, destra: true,
       valore: (p: RigaProgetto, d: RigaDipendente | null) => ore(d ? (perId.get(d.id)!.perProgettoTempo[`${p.id}|${t.chiave}`] ?? 0) : (p.perTempo[t.chiave] ?? 0)),

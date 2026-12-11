@@ -44,8 +44,12 @@ export const schemaConfigOutput = z.object({
       costi: z.boolean().default(false), // costo lordo (e preventivo dei progetti)
       costiNetti: z.boolean().default(false),
       note: z.boolean().default(true), // note delle fasce nel foglio Dati
+      // 11/12/2026, richiesta «nelle stampe aggiungi i dati del progetto»: nella vista per progetto
+      // cliente, inizio, fine, stato e commessa SkyTower. Di serie sì: anche i modelli salvati prima
+      // (senza questa voce) li mostrano; si tolgono con la spunta.
+      datiProgetto: z.boolean().default(true),
     })
-    .default({ anagrafica: false, assenze: true, costi: false, costiNetti: false, note: true }),
+    .default({ anagrafica: false, assenze: true, costi: false, costiNetti: false, note: true, datiProgetto: true }),
 });
 export type ConfigOutput = z.output<typeof schemaConfigOutput>;
 export const CONFIG_PREDEFINITA: ConfigOutput = schemaConfigOutput.parse({});
@@ -108,7 +112,14 @@ export type RigaProgetto = {
   costoNetto: number;
   preventivoOre: number | null;
   preventivoEuro: number | null;
+  /** 11/12/2026: dati del progetto per la vista per progetto (colonne.datiProgetto). */
+  dataInizio: string;
+  dataFine: string | null;
+  commessaSkytower: string | null;
 };
+
+/** Stato del progetto a parole, per stampe ed Excel. */
+export const ETICHETTE_STATO_PROGETTO_OUTPUT: Record<string, string> = { ATTIVO: 'Attivo', SOSPESO: 'Sospeso', CHIUSO: 'Chiuso' };
 
 export type DatiRiepilogo = {
   da: string;
