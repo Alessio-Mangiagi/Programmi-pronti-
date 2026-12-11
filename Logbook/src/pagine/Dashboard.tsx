@@ -32,6 +32,10 @@
  * - progetti → pagina del progetto (HR) o Calendario filtrato sul progetto (dipendente);
  * - documentazione da vedere (HR, Giorno 17) → pagina del progetto;
  * - festività → scheda Festività (HR) o Calendario su quel giorno (dipendente).
+ *
+ * 11/12/2026 (proposte di interfaccia, miglioria 1): nel riquadro "Richieste da approvare" ogni
+ * richiesta ha Approva / Rifiuta (componenti/DecisioneRapida.tsx); il nome porta ancora alla
+ * pagina della richiesta per i dettagli.
  */
 import { useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
@@ -42,6 +46,7 @@ import { ETICHETTE_ATTESTATO } from '../../comune/documenti';
 import { useAuth } from '../auth';
 import { COLORE_FESTIVITA, COLORI_ASSENZA, coloreProgetto } from '../colori';
 import { AvanzamentoProgetti, type AvanzamentoProgetto } from '../componenti/AvanzamentoProgetti';
+import { DecisioneRapida } from '../componenti/DecisioneRapida';
 import { Icona } from '../componenti/icone';
 import { linkGiorno } from '../componenti/Segnalazioni';
 import { TimbraturaDipendente, TimbratureDaConfermare } from '../componenti/Timbratura';
@@ -499,13 +504,18 @@ function DashboardHr({ dati, ricarica }: { dati: DatiDashboard; ricarica: () => 
             <Pannello titolo="Richieste da approvare" conteggio={dati.richiesteInAttesa.length} id="richieste" azione={<Link className={LINK_AZIONE} to="/assenze">Assenze →</Link>}>
               <ul className="divide-y divide-gray-100 text-sm">
                 {dati.richiesteInAttesa.map((a) => (
-                  <RigaLink key={a.id} a={`/assenze?apri=${a.id}`}>
-                    <ChipAssenza tipo={a.tipo} />
-                    <span className="font-medium text-testo-forte">{a.dipendente}</span>
-                    <span className="basis-full text-xs text-gray-500">
-                      {periodo(a)} · chiesta il {formattaData(a.creatoIl.slice(0, 10))}
-                    </span>
-                  </RigaLink>
+                  // Riga divisa in due: a sinistra il collegamento alla richiesta, a destra la decisione
+                  // rapida (un pulsante dentro un collegamento non è valido e aprirebbe la pagina).
+                  <li key={a.id} className="flex flex-wrap items-center justify-between gap-2 py-1">
+                    <Link to={`/assenze?apri=${a.id}`} className="-mx-1 flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5 rounded px-1 py-0.5 transition-colors hover:bg-ghiaccio focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-marchio-chiaro">
+                      <ChipAssenza tipo={a.tipo} />
+                      <span className="font-medium text-testo-forte">{a.dipendente}</span>
+                      <span className="basis-full text-xs text-gray-500">
+                        {periodo(a)} · chiesta il {formattaData(a.creatoIl.slice(0, 10))}
+                      </span>
+                    </Link>
+                    <DecisioneRapida id={a.id} descrizione={`${ETICHETTE_ASSENZA[a.tipo]} di ${a.dipendente}, ${periodo(a)}`} onFatto={ricarica} />
+                  </li>
                 ))}
               </ul>
             </Pannello>
