@@ -64,4 +64,4 @@ FirmaCerta…) oppure il Confronto documenti della suite.
 
 Per gli altri casi vedi [Se qualcosa non va](05-problemi.md).
 
-[← Per l'amministratore di sistema](06-amministratore.md)
+[← Per l'amministratore di sistema](06-amministratore.md) · [Versione online →](08-versione-online.md)
