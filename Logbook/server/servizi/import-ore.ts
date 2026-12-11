@@ -29,7 +29,7 @@ import { inTransazione, type ClientDb } from './transazioni';
 import { aggiungiGiorni, DATA_MINIMA, formattaData, isFineSettimana, MESSAGGIO_DATA_MINIMA } from '../../comune/date';
 import { numeroMatricola } from '../../comune/matricola';
 import { durataMinuti } from '../../comune/orari';
-import { messaggioMassimo, siSovrappongono } from '../../comune/registrazioni';
+import { messaggioMassimo, messaggioTettoGiorno, minutiMassimiGiorno, siSovrappongono } from '../../comune/registrazioni';
 import { caricaContestoOre, erroriRegole } from './regole-ore';
 import { caricaLibro, dataCella, orarioCella, stileIntestazione, testoCella } from './excel';
 import { controllaMesiAperti, nomeMese } from './mesi-chiusi';
@@ -434,6 +434,18 @@ export async function analizzaFoglio(prisma: ClientDb, foglio: ExcelJS.Worksheet
           .reduce((s, x) => s + (x.minuti ?? 0), 0);
         const totale = giaInDbMinuti + precedentiNelFile + r.minuti;
         if (totale > prog.maxMinutiGiorno) r.errori.push(messaggioMassimo(prog.codice, totale, prog.maxMinutiGiorno));
+      }
+
+      // Tetto giornaliero da contratto (11/12/2026, risposta 2b): come sopra ma su TUTTI i progetti del
+      // dipendente in quel giorno (ore che restano nel database + righe precedenti del file + questa riga).
+      const persona = contesto.dipendenti.get(dip);
+      const massimoGiorno = minutiMassimiGiorno(persona?.oreSettimanali);
+      if (persona && massimoGiorno != null) {
+        const totaleGiorno =
+          restantiOggi.reduce((s, e) => s + durataMinuti(e.oraInizio, e.oraFine), 0) +
+          fileOggi.filter((x) => x.riga < r.riga && x.minuti).reduce((s, x) => s + (x.minuti ?? 0), 0) +
+          r.minuti;
+        if (totaleGiorno > massimoGiorno) r.errori.push(messaggioTettoGiorno(`${persona.nome} ${persona.cognome}`, totaleGiorno, massimoGiorno));
       }
     }
   }

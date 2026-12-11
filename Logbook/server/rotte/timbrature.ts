@@ -32,7 +32,7 @@ import { messaggioMassimo, siSovrappongono, superamentiMassimo } from '../../com
 import { ErroreHttp, nonTrovato, richiestaNonValida, vietato } from '../errori';
 import { idDaParametro, richiediAdmin } from '../middleware';
 import { controllaMesiAperti } from '../servizi/mesi-chiusi';
-import { caricaContestoOre, erroriRegole } from '../servizi/regole-ore';
+import { caricaContestoOre, erroreTettoGiorno, erroriRegole } from '../servizi/regole-ore';
 
 /** "HH:MM" nel fuso italiano per un istante (millisecondi dall'epoca). */
 export function oraMinutiItalia(istante: number): string {
@@ -154,6 +154,9 @@ export function rotteTimbrature(prisma: PrismaClient, oggi: () => string, adesso
     }
     const oltre = superamentiMassimo([...delGiorno, nuova], new Map(progetti.map((p) => [p.id, p.maxMinutiGiorno])));
     if (oltre.length) throw richiestaNonValida(messaggioMassimo(progetti.find((p) => p.id === oltre[0].progettoId)?.codice ?? '?', oltre[0].minuti, oltre[0].massimo));
+    // Tetto da contratto (11/12/2026): una timbratura lunga va corretta da HR prima di confermarla.
+    const tetto = erroreTettoGiorno(ctx, t.dipendenteId, [...delGiorno, nuova]);
+    if (tetto) throw richiestaNonValida(tetto);
 
     const corretta = oraInizio !== t.oraInizio || oraFine !== t.oraFine;
     const [, confermata] = await prisma.$transaction([

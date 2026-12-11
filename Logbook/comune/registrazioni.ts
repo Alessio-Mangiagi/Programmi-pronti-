@@ -66,6 +66,33 @@ export function messaggioMassimo(codice: string, minuti: number, massimo: number
   return `Sul progetto ${codice} il massimo è ${formattaOre(massimo)} ore al giorno per dipendente: così sarebbero ${formattaOre(minuti)}`;
 }
 
+/**
+ * Tetto giornaliero del dipendente (11/12/2026, risposta 2b dell'utente: "il target orario non può
+ * superare mai le ore massime anche se sono presenti in altri progetti"): ore settimanali da
+ * contratto diviso 5 giorni, su TUTTI i progetti insieme. 40 → 8 ore, part-time 30 → 6 ore.
+ * Vale per ogni ora che si scrive (calendario, inserimento a blocchi, caposquadra, timbratura
+ * confermata, import Excel, convalida dell'orario generale), non per quelle già salvate prima.
+ * Restituisce i minuti, o null se il contratto non ha ore settimanali (nessun tetto).
+ */
+export function minutiMassimiGiorno(oreSettimanali: number | null | undefined): number | null {
+  return oreSettimanali && oreSettimanali > 0 ? Math.round((oreSettimanali * 60) / 5) : null;
+}
+
+/**
+ * Minuti totali di UN dipendente in UN giorno (fasce già salvate più le nuove, tutti i progetti)
+ * se superano il tetto, altrimenti null. Le fasce non valide sono ignorate: hanno il loro errore.
+ */
+export function superamentoTettoGiorno(fasce: Fascia[], massimo: number | null): number | null {
+  if (massimo == null) return null;
+  const minuti = fasce.reduce((s, f) => (isOrarioValido(f.oraInizio) && isOrarioValido(f.oraFine) && f.oraFine > f.oraInizio ? s + durataMinuti(f.oraInizio, f.oraFine) : s), 0);
+  return minuti > massimo ? minuti : null;
+}
+
+/** Messaggio del tetto giornaliero, uguale in tutti i punti in cui si scrivono ore. */
+export function messaggioTettoGiorno(nome: string, minuti: number, massimo: number): string {
+  return `${nome} può lavorare al massimo ${formattaOre(massimo)} ore al giorno da contratto, sommando tutti i progetti: così sarebbero ${formattaOre(minuti)}`;
+}
+
 const orario = (etichetta: string) =>
   z.string({ error: `${etichetta}: campo obbligatorio` }).refine(isOrarioValido, `${etichetta}: usa il formato HH:MM (24 ore)`);
 

@@ -28,6 +28,10 @@
  * sui progetti delle fasce GIÀ SALVATE, che finiscono nella documentazione del progetto
  * (componenti/DocumentazioneGiorno.tsx). Si salva col suo pulsante, non con "Salva giornata".
  *
+ * 11/12/2026 (risposta 2b): accanto al totale del giorno il massimo da contratto (ore settimanali / 5,
+ * su tutti i progetti); oltre quel tetto la riga diventa rossa e "Salva" si spegne. Il server
+ * ricontrolla comunque (servizi/regole-ore.ts, erroreTettoGiorno).
+ *
  * `nonLavorativo` (dal 24/11/2026): motivo per cui il giorno non accetta ore (sabato,
  * domenica, festività). La finestra si apre solo se il giorno ha già ore registrate da
  * prima della regola: si possono togliere, non aggiungere né cambiare (lo stesso controllo
@@ -36,11 +40,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { formattaData, giornoSettimana } from '../../comune/date';
 import { durataMinuti, formattaOre, isOrarioValido, minutiDaOrario, orarioDaMinuti } from '../../comune/orari';
-import { coppieSovrapposte, messaggioMassimo, schemaGiornata, superamentiMassimo } from '../../comune/registrazioni';
+import { coppieSovrapposte, messaggioMassimo, messaggioTettoGiorno, minutiMassimiGiorno, schemaGiornata, superamentiMassimo } from '../../comune/registrazioni';
 import { erroriPerCampo } from '../../comune/schemi';
 import { api, ErroreApi } from '../api';
 import { coloreProgetto } from '../colori';
-import type { Progetto, Registrazione } from '../tipi';
+import type { Dipendente, Progetto, Registrazione } from '../tipi';
 import { Avviso, Caricamento, classiInput, Modale, Pulsante } from './ui';
 import { Icona } from './icone';
 import { DocumentazioneGiorno } from './DocumentazioneGiorno';
@@ -96,6 +100,15 @@ export function EditorGiornata({
   const [messaggio, setMessaggio] = useState<string | null>(null);
   const [invio, setInvio] = useState(false);
   const [fatto, setFatto] = useState<string | null>(null);
+  // Tetto giornaliero da contratto: serve la scheda del dipendente (solo HR la legge; in sola lettura non serve).
+  const [tetto, setTetto] = useState<number | null>(null);
+  useEffect(() => {
+    if (soloVista) return;
+    api
+      .get<Dipendente>(`/api/dipendenti/${dipendenteId}`)
+      .then((d) => setTetto(minutiMassimiGiorno(d.oreSettimanali)))
+      .catch(() => setTetto(null));
+  }, [dipendenteId, soloVista]);
 
   useEffect(() => {
     Promise.all([
@@ -160,6 +173,7 @@ export function EditorGiornata({
   };
 
   const totale = righe.reduce((s, r) => s + (durataRiga(r) ?? 0), 0);
+  const oltreTetto = tetto != null && totale > tetto;
 
   const salva = async () => {
     setMessaggio(null);
@@ -312,7 +326,8 @@ export function EditorGiornata({
             </Pulsante>
             <span>
               <span className="mr-2 text-gray-500">totale del giorno</span>
-              <span className="font-semibold text-marchio">{formattaOre(totale)}</span>
+              <span className={`font-semibold ${oltreTetto ? 'text-errore' : 'text-marchio'}`}>{formattaOre(totale)}</span>
+              {tetto != null && <span className={`ml-1 text-xs ${oltreTetto ? 'font-semibold text-errore' : 'text-gray-500'}`}>/ max {formattaOre(tetto)} da contratto</span>}
             </span>
           </div>
         </div>
@@ -338,6 +353,7 @@ export function EditorGiornata({
             {messaggioMassimo(progetti.find((p) => p.id === o.progettoId)?.codice ?? '?', o.minuti, o.massimo)}
           </Avviso>
         ))}
+        {oltreTetto && tetto != null && <Avviso tipo="errore">{messaggioTettoGiorno(nomeDipendente, totale, tetto)}</Avviso>}
 
         {/* Solo chi può scrivere (HR, giorno non futuro): progetti delle fasce salvate e non chiusi. */}
         {!soloVista && (
@@ -354,7 +370,7 @@ export function EditorGiornata({
           <Pulsante onClick={onChiudi}>{soloVista ? 'Chiudi' : 'Annulla'}</Pulsante>
           {/* Giorno non lavorativo: si salva solo per togliere tutte le ore rimaste da prima. */}
           {!soloVista && (
-            <Pulsante variante="primario" onClick={salva} disabled={invio || sovrapposte.size > 0 || perProgetto.oltre.length > 0 || (bloccato && righe.length > 0)}>
+            <Pulsante variante="primario" onClick={salva} disabled={invio || sovrapposte.size > 0 || perProgetto.oltre.length > 0 || oltreTetto || (bloccato && righe.length > 0)}>
               {invio ? 'Salvataggio…' : 'Salva giornata'}
             </Pulsante>
           )}

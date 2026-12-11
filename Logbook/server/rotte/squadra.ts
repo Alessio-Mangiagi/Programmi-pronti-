@@ -37,7 +37,7 @@ import { coppieSovrapposte, messaggioMassimo, siSovrappongono, superamentiMassim
 import { ErroreHttp, richiestaNonValida, vietato } from '../errori';
 import { idDaParametro } from '../middleware';
 import { controllaMesiAperti } from '../servizi/mesi-chiusi';
-import { caricaContestoOre, erroriRegole } from '../servizi/regole-ore';
+import { caricaContestoOre, erroreTettoGiorno, erroriRegole } from '../servizi/regole-ore';
 
 /** Quanti giorni indietro, oltre a oggi, il caposquadra può scrivere. */
 export const GIORNI_INDIETRO = 7;
@@ -168,6 +168,9 @@ export function rotteSquadra(prisma: PrismaClient, oggi: () => string) {
     const nuove = g.fasce.map((f) => ({ ...f, progettoId: g.progettoId }));
     const oltre = superamentiMassimo([...altre, ...nuove], new Map([[progetto.id, progetto.maxMinutiGiorno]]));
     if (oltre.length) throw richiestaNonValida(messaggioMassimo(progetto.codice, oltre[0].minuti, oltre[0].massimo));
+    // Tetto da contratto (11/12/2026): anche il caposquadra non fa superare le ore del giorno su tutti i progetti.
+    const tetto = erroreTettoGiorno(ctx, g.dipendenteId, [...altre, ...nuove]);
+    if (tetto) throw richiestaNonValida(tetto);
 
     // Sostituzione atomica delle sole fasce del caposquadra. Quelle rimaste uguali (stesso
     // orario) non si cancellano e ricreano: tengono id, nota e data di creazione.
