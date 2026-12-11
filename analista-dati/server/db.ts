@@ -494,6 +494,11 @@ export interface MongoSpec {
   pipeline?: Record<string, unknown>[] // aggregazione (read-only)
 }
 
+// Driver `mongodb` 7.10 dall'11/12/2026 (prima 6.22): chiude le vulnerabilità sul controllo degli host SRV
+// (mongodb+srv://) e sui token OIDC. Quello che usiamo qui (find/aggregate/listCollections, maxTimeMS,
+// serverSelectionTimeoutMS) non cambia. Da sapere col 7.x: serve Node ≥ 20.19; il login AWS (MONGODB-AWS)
+// vuole il pacchetto @aws-sdk/credential-providers, non installato, e non accetta più chiavi nell'URI;
+// `timeoutMS` non ha più effetto, quindi i limiti di tempo restano maxTimeMS e serverSelectionTimeoutMS.
 class MongoConnector implements Connector {
   kind = 'mongodb' as const
   lang = 'mongo' as const
