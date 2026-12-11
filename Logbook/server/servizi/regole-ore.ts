@@ -19,8 +19,9 @@
 import type { Assenza, Dipendente, Progetto } from '../../generated/prisma/client';
 import type { ClientDb } from './transazioni';
 import { formattaData, isFineSettimana } from '../../comune/date';
+import { messaggioTettoGiorno, minutiMassimiGiorno, superamentoTettoGiorno } from '../../comune/registrazioni';
 
-type ContestoOre = {
+export type ContestoOre = {
   dipendenti: Map<number, Dipendente>;
   progetti: Map<number, Progetto>;
   /** Ferie e malattie APPROVATE dei dipendenti nel periodo: giorni senza ore. */
@@ -126,4 +127,17 @@ export function erroriRegole(
     }
   }
   return errori;
+}
+
+/**
+ * Tetto giornaliero da contratto (11/12/2026, risposta 2b): `fasceDelGiorno` sono TUTTE le fasce che
+ * il dipendente avrebbe quel giorno dopo il salvataggio, su qualunque progetto. Restituisce il
+ * messaggio d'errore, o null se si sta sotto il tetto (o se il contratto non ha ore settimanali).
+ */
+export function erroreTettoGiorno(ctx: ContestoOre, dipendenteId: number, fasceDelGiorno: { oraInizio: string; oraFine: string }[]): string | null {
+  const dip = ctx.dipendenti.get(dipendenteId);
+  if (!dip) return null;
+  const massimo = minutiMassimiGiorno(dip.oreSettimanali);
+  const minuti = superamentoTettoGiorno(fasceDelGiorno, massimo);
+  return minuti != null && massimo != null ? messaggioTettoGiorno(`${dip.nome} ${dip.cognome}`, minuti, massimo) : null;
 }

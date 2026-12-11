@@ -21,6 +21,9 @@
  * ore non lavorate che finirebbero nei pagamenti. Ogni scrittura controlla forma e sovrapposizioni (comune/registrazioni.ts) e le
  * regole di contesto (servizi/regole-ore.ts). Una sovrapposizione risponde 409 con il
  * messaggio che indica la fascia in conflitto.
+ *
+ * Dall'11/12/2026 (risposta 2b) giornata e blocco controllano anche il tetto giornaliero da
+ * contratto (ore settimanali / 5) sommando le ore di tutti i progetti del dipendente.
  */
 import { Router } from 'express';
 import type { PrismaClient } from '../../generated/prisma/client';
@@ -30,7 +33,7 @@ import { formattaData } from '../../comune/date';
 import { messaggioMassimo, schemaBlocco, schemaGiornata, siSovrappongono, superamentiMassimo, type ProblemaBlocco } from '../../comune/registrazioni';
 import { nonTrovato, richiestaNonValida } from '../errori';
 import { dipendenteAmmesso, idDaParametro, richiediAdmin } from '../middleware';
-import { caricaContestoOre, erroriRegole } from '../servizi/regole-ore';
+import { caricaContestoOre, erroreTettoGiorno, erroriRegole } from '../servizi/regole-ore';
 import { controllaMesiAperti } from '../servizi/mesi-chiusi';
 
 /** Legge un parametro data opzionale; 400 se presente ma non "AAAA-MM-GG". */
@@ -49,7 +52,10 @@ export function rotteRegistrazioni(prisma: PrismaClient, oggi: () => string) {
   const fasceDelGiorno = (dipendenteId: number, data: string) =>
     prisma.registrazioneOraria.findMany({ where: { dipendenteId, data }, include: conProgetto, orderBy: { oraInizio: 'asc' } });
 
-  /** Controlla le regole di contesto; al primo gruppo di errori risponde 400 per campo. */
+  /**
+   * Controlla le regole di contesto; al primo gruppo di errori risponde 400 per campo.
+   * Restituisce il contesto caricato, che serve ancora per il tetto giornaliero.
+   */
   async function controllaRegole(dipendenteId: number, data: string, progettoIds: number[], giaPresenti: Set<number>) {
     const ctx = await caricaContestoOre(prisma, { dipendenteIds: [dipendenteId], da: data, a: data, oggi: oggi() });
     for (const [i, progettoId] of progettoIds.entries()) {
@@ -60,6 +66,7 @@ export function rotteRegistrazioni(prisma: PrismaClient, oggi: () => string) {
         throw richiestaNonValida(errori[0].messaggio, campi);
       }
     }
+    return ctx;
   }
 
   /**
@@ -99,8 +106,11 @@ export function rotteRegistrazioni(prisma: PrismaClient, oggi: () => string) {
     // Giorno 37: in un mese chiuso da HR le ore non si toccano (né aggiunte né tolte).
     await controllaMesiAperti(prisma, [g.data]);
     const esistenti = await fasceDelGiorno(g.dipendenteId, g.data);
-    await controllaRegole(g.dipendenteId, g.data, g.fasce.map((f) => f.progettoId), new Set(esistenti.map((e) => e.progettoId)));
+    const ctx = await controllaRegole(g.dipendenteId, g.data, g.fasce.map((f) => f.progettoId), new Set(esistenti.map((e) => e.progettoId)));
     await controllaMassimi(g.fasce);
+    // Tetto da contratto: la giornata salvata sostituisce tutte le fasce del giorno, quindi conta solo `g.fasce`.
+    const tetto = erroreTettoGiorno(ctx, g.dipendenteId, g.fasce);
+    if (tetto) throw richiestaNonValida(tetto);
     // Sostituzione atomica: o tutte le fasce nuove o nessuna modifica.
     await prisma.$transaction([
       prisma.registrazioneOraria.deleteMany({ where: { dipendenteId: g.dipendenteId, data: g.data } }),
@@ -144,6 +154,9 @@ export function rotteRegistrazioni(prisma: PrismaClient, oggi: () => string) {
           if (conflitto) aggiungi(`La fascia ${f.oraInizio}-${f.oraFine} si sovrappone a quella già registrata ${conflitto.oraInizio}-${conflitto.oraFine} (${conflitto.progetto.codice})`);
         }
         for (const o of superamentiMassimo([...delGiorno, ...nuove], massimi)) aggiungi(messaggioMassimo(codice.get(o.progettoId) ?? '?', o.minuti, o.massimo));
+        // Tetto da contratto: ore già registrate su qualunque progetto più le nuove.
+        const tetto = erroreTettoGiorno(ctx, dipendenteId, [...delGiorno, ...nuove]);
+        if (tetto) aggiungi(tetto);
       }
     }
     if (problemi.length) {

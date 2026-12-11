@@ -71,6 +71,17 @@ describe('data minima 01/01/2020', () => {
 });
 
 describe('ore massime giornaliere del progetto', () => {
+  // Dall'11/12/2026 vale anche il tetto giornaliero da contratto (ore settimanali / 5, su tutti i
+  // progetti): con le 40 ore del seed Mario si fermerebbe a 8. Qui si prova solo il massimo del
+  // progetto, quindi Mario ha 70 ore (tetto 14) finché girano questi test; il tetto ha i suoi in
+  // orari-generali.test.ts.
+  beforeAll(async () => {
+    await db.prisma.dipendente.update({ where: { id: idMario }, data: { oreSettimanali: 70 } });
+  });
+  afterAll(async () => {
+    await db.prisma.dipendente.update({ where: { id: idMario }, data: { oreSettimanali: 40 } });
+  });
+
   it('la giornata oltre il massimo viene bloccata con l\'errore sulle righe del progetto', async () => {
     const r = await admin.chiama('PUT', '/api/registrazioni/giornata', {
       dipendenteId: idMario,

@@ -102,6 +102,9 @@ describe('assegnazioni dei dipendenti ai progetti', () => {
   });
 
   it('HR assegna un dipendente alla volta; dopo, le ore passano', async () => {
+    // Il 20/11 Mario ha già 8 ore dal seed: dall'11/12/2026 il tetto da contratto (ore settimanali / 5)
+    // fermerebbe l'ora in più. Con 45 ore settimanali il tetto è 9 e qui si prova solo l'assegnazione.
+    await db.prisma.dipendente.update({ where: { id: idMario }, data: { oreSettimanali: 45 } });
     expect((await mario.chiama('POST', `/api/progetti/${prg2}/dipendenti`, { dipendenteId: idMario })).stato).toBe(403);
     const r = await admin.chiama('POST', `/api/progetti/${prg2}/dipendenti`, { dipendenteId: idMario });
     expect(r.stato).toBe(201);
@@ -123,6 +126,7 @@ describe('assegnazioni dei dipendenti ai progetti', () => {
     expect((await admin.chiama('PUT', '/api/registrazioni/giornata', { dipendenteId: idMario, data: '2026-11-20', fasce })).stato).toBe(200);
     // Un altro giorno: bloccato
     expect((await aggiungiFascia('2026-11-19', prg2, '18:00', '19:00')).stato).toBe(400);
+    await db.prisma.dipendente.update({ where: { id: idMario }, data: { oreSettimanali: 40 } });
   });
 
   it('un dipendente cessato non si assegna', async () => {
