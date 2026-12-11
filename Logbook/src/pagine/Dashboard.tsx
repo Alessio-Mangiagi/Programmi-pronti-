@@ -36,8 +36,12 @@
  * 11/12/2026 (proposte di interfaccia, miglioria 1): nel riquadro "Richieste da approvare" ogni
  * richiesta ha Approva / Rifiuta (componenti/DecisioneRapida.tsx); il nome porta ancora alla
  * pagina della richiesta per i dettagli.
+ *
+ * 11/12/2026 (miglioria 12): la pagina si aggiorna da sola tornando su Copilota e ogni 5 minuti
+ * (usaAggiornamentoAutomatico in usaDati.ts); sotto il titolo l'ora dell'ultimo aggiornamento.
+ * Lo stesso vale per le timbrature da confermare (componenti/Timbratura.tsx).
  */
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { ETICHETTE_ASSENZA } from '../../comune/assenze';
 import { aggiungiGiorni, formattaData } from '../../comune/date';
@@ -52,7 +56,7 @@ import { linkGiorno } from '../componenti/Segnalazioni';
 import { TimbraturaDipendente, TimbratureDaConfermare } from '../componenti/Timbratura';
 import { Avviso, Caricamento, classiInput, IntestazionePagina, Pulsante } from '../componenti/ui';
 import type { Festivita, StatoAttestato, TipoAssenza, TipoAttestato } from '../tipi';
-import { usaDati } from '../usaDati';
+import { usaAggiornamentoAutomatico, usaDati } from '../usaDati';
 
 type AssenzaBreve = { id: number; tipo: TipoAssenza; dataInizio: string; dataFine: string; minutiPermesso: number | null; dipendente: string };
 type RigaDipendente = { id: number; nome: string; oreSettimanali: number; minutiLavorati: number; minutiAttesi: number; giorniSenzaOre: string[] };
@@ -425,14 +429,24 @@ function ProssimiGiorni({ dati, admin }: { dati: DatiDashboard; admin: boolean }
 export function Dashboard() {
   const { admin } = useAuth();
   const { dati, errore, caricamento, ricarica } = usaDati<DatiDashboard>('/api/dashboard');
+  usaAggiornamentoAutomatico(ricarica);
+  // Ora dell'ultimo caricamento riuscito, mostrata sotto il titolo.
+  const [aggiornata, setAggiornata] = useState<string | null>(null);
+  useEffect(() => {
+    if (dati) setAggiornata(new Intl.DateTimeFormat('it-IT', { hour: '2-digit', minute: '2-digit' }).format(new Date()));
+  }, [dati]);
 
   if (errore) return <Avviso tipo="errore">Impossibile caricare la dashboard: {errore}</Avviso>;
   if (caricamento && !dati) return <Caricamento />;
   if (!dati) return null;
-  return admin ? <DashboardHr dati={dati} ricarica={ricarica} /> : <DashboardDipendente dati={dati} ricarica={ricarica} />;
+  return admin ? <DashboardHr dati={dati} ricarica={ricarica} aggiornata={aggiornata} /> : <DashboardDipendente dati={dati} ricarica={ricarica} aggiornata={aggiornata} />;
 }
 
-function DashboardHr({ dati, ricarica }: { dati: DatiDashboard; ricarica: () => void }) {
+/** "Situazione di dicembre 2026 al 11/12/2026 · aggiornata alle 10:32". */
+const sottotitolo = (dati: DatiDashboard, aggiornata: string | null) =>
+  `Situazione di ${nomeMese(dati.oggi)} al ${formattaData(dati.oggi)}${aggiornata ? ` · aggiornata alle ${aggiornata}` : ''}`;
+
+function DashboardHr({ dati, ricarica, aggiornata }: { dati: DatiDashboard; ricarica: () => void; aggiornata: string | null }) {
   const [filtro, setFiltro] = useState<Filtro>('tutti');
   const conGiorniMancanti = dati.perDipendente.filter((d) => d.giorniSenzaOre.length);
   const giorniMancanti = conGiorniMancanti.reduce((s, d) => s + d.giorniSenzaOre.length, 0);
@@ -459,7 +473,7 @@ function DashboardHr({ dati, ricarica }: { dati: DatiDashboard; ricarica: () => 
 
   return (
     <>
-      <IntestazionePagina titolo="Dashboard HR" sottotitolo={`Situazione di ${nomeMese(dati.oggi)} al ${formattaData(dati.oggi)}`} azioni={<Pulsante onClick={ricarica}>Aggiorna</Pulsante>} />
+      <IntestazionePagina titolo="Dashboard HR" sottotitolo={sottotitolo(dati, aggiornata)} azioni={<Pulsante onClick={ricarica}>Aggiorna</Pulsante>} />
 
       {/* Giorno 42: HR conferma o rifiuta le timbrature. */}
       <TimbratureDaConfermare onCambio={ricarica} />
@@ -607,7 +621,7 @@ function DashboardHr({ dati, ricarica }: { dati: DatiDashboard; ricarica: () => 
   );
 }
 
-function DashboardDipendente({ dati, ricarica }: { dati: DatiDashboard; ricarica: () => void }) {
+function DashboardDipendente({ dati, ricarica, aggiornata }: { dati: DatiDashboard; ricarica: () => void; aggiornata: string | null }) {
   const { utente } = useAuth();
   const io = dati.perDipendente[0];
   const stato = io ? statoDi(io) : 'nessuna-attesa';
@@ -616,7 +630,7 @@ function DashboardDipendente({ dati, ricarica }: { dati: DatiDashboard; ricarica
 
   return (
     <>
-      <IntestazionePagina titolo={`Ciao, ${utente?.nomeVisualizzato}`} sottotitolo={`Situazione di ${nomeMese(dati.oggi)} al ${formattaData(dati.oggi)}`} azioni={<Pulsante onClick={ricarica}>Aggiorna</Pulsante>} />
+      <IntestazionePagina titolo={`Ciao, ${utente?.nomeVisualizzato}`} sottotitolo={sottotitolo(dati, aggiornata)} azioni={<Pulsante onClick={ricarica}>Aggiorna</Pulsante>} />
 
       {/* Giorno 42: il dipendente timbra entrata e uscita. */}
       <TimbraturaDipendente />
