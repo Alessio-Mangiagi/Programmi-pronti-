@@ -31,6 +31,7 @@ import { NoteSpese } from './pagine/NoteSpese';
 import { SchedaAssenza } from './pagine/SchedaAssenza';
 import { SchedaDipendente } from './pagine/SchedaDipendente';
 import { SchedaProgetto } from './pagine/SchedaProgetto';
+import { StampaProgetto } from './pagine/StampaProgetto';
 
 function SoloAdmin({ children }: { children: ReactNode }) {
   const { admin } = useAuth();
@@ -54,6 +55,8 @@ function Rotte() {
         {/* Dal Giorno 17 anche il dipendente: "I miei progetti" e la loro documentazione (il server filtra). */}
         <Route path="progetti" element={<Progetti />} />
         <Route path="progetti/:id" element={<SchedaProgetto />} />
+        {/* 11/12/2026: stampa del progetto con tutti i dati e i costi, solo HR. */}
+        <Route path="progetti/:id/stampa" element={<SoloAdmin><StampaProgetto /></SoloAdmin>} />
         <Route path="assenze" element={<Assenze />} />
         {/* Giorno 18: l'assenza si inserisce e si decide in una pagina, come le anagrafiche. */}
         <Route path="assenze/:id" element={<SchedaAssenza />} />

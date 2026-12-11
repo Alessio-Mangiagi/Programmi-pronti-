@@ -198,6 +198,10 @@ h3 {
     size: A4 landscape;
     margin: 8mm;
   }
+  @page scheda {
+    size: A4 portrait;
+    margin: 12mm;
+  }
   body {
     background: #fff;
     print-color-adjust: exact;
@@ -228,6 +232,27 @@ h3 {
   }
   .stampa-riepilogo table.cifre td.pl-5 {
     padding-left: 12px !important;
+  }
+  /* Stampa del progetto (11/12/2026, pagine/StampaProgetto.tsx): foglio A4 verticale tutto suo
+     (@page scheda), senza ombra né margini dello schermo; le sezioni corte non si spezzano fra due
+     pagine e le intestazioni delle tabelle si ripetono in cima a ogni pagina. */
+  .stampa-scheda {
+    page: scheda;
+    max-width: none !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+  }
+  .stampa-scheda .sezione-stampa {
+    break-inside: avoid-page;
+  }
+  .stampa-scheda .sezione-stampa:has(tbody tr:nth-child(12)) {
+    break-inside: auto;
+  }
+  .stampa-scheda thead {
+    display: table-header-group;
+  }
+  .stampa-scheda tr {
+    break-inside: avoid;
   }
   .pagina-stampa {
     break-after: page;
