@@ -181,6 +181,8 @@ model Dipendente {
   /// Quote annue e residuo di partenza per il saldo ferie e permessi (Giorno 38).
   quotaAssenze         QuotaAssenze?
   timbrature           Timbratura[]
+  /// Orari generali sui progetti, da convalidare giorno per giorno (11/12/2026).
+  orariGenerali        OrarioGenerale[]
   noteSpese            NotaSpesa[]
   documenti            DocumentoDipendente[]
   /// Progetti a cui HR ha assegnato il dipendente: solo su questi può registrare ore.
@@ -251,6 +253,7 @@ model Progetto {
   /// Dipendenti assegnati (sezione "Dipendenti" della pagina del progetto).
   assegnazioni     AssegnazioneProgetto[]
   timbrature       Timbratura[]
+  orariGenerali    OrarioGenerale[]
   noteSpese        NotaSpesa[]
   creatoIl         DateTime               @default(now())
   aggiornatoIl     DateTime               @updatedAt
@@ -289,6 +292,8 @@ enum OrigineRegistrazione {
   TIMBRATURA
   /// Inserita dal caposquadra per un dipendente della sua squadra (Giorno 43).
   CAPOSQUADRA
+  /// Nata dalla convalida di HR di un giorno dell'orario generale (11/12/2026).
+  ORARIO_GENERALE
 }
 
 /// Una fascia oraria lavorata: un dipendente, un giorno, un progetto, dalle-alle.
@@ -759,4 +764,63 @@ model ModelloRiepilogo {
   salvatoDa    String
   creatoIl     DateTime @default(now())
   aggiornatoIl DateTime @updatedAt
+}
+
+// ---------------------------------------------------------------------------
+// Orario generale e convalida giornaliera (11/12/2026)
+// ---------------------------------------------------------------------------
+
+/// Orario generale di un dipendente su un progetto (richieste dell'11/12/2026: "aggiungere la persona
+/// singolarmente con la possibilità di settare quello come orario generale per tutti i giorni ma
+/// convalidandolo giornalmente" e "inserire le presenze partendo dal progetto con solo le persone
+/// relative"). Non sono ore: dal giorno `dataInizio` in poi, ogni giorno lavorativo in cui il dipendente
+/// può lavorare sul progetto diventa una PROPOSTA che HR convalida (e allora nascono le fasce in
+/// RegistrazioneOraria, origine ORARIO_GENERALE) o scarta. Le proposte non si salvano: le calcola
+/// server/servizi/orari-generali.ts; qui restano solo l'orario e le decisioni (ConvalidaOrario).
+/// Uno per dipendente e progetto. Il tetto giornaliero da contratto (risposta 2b) vale anche qui.
+model OrarioGenerale {
+  id           Int               @id @default(autoincrement())
+  dipendente   Dipendente        @relation(fields: [dipendenteId], references: [id], onDelete: Cascade)
+  dipendenteId Int
+  progetto     Progetto          @relation(fields: [progettoId], references: [id], onDelete: Cascade)
+  progettoId   Int
+  /// Fasce del giorno tipo in ordine, "HH:MM-HH:MM" separate da virgola (es. "08:00-12:00,13:00-17:00").
+  /// Formato letto e scritto solo da comune/orario-generale.ts.
+  fasce        String
+  /// Primo giorno da proporre (AAAA-MM-GG).
+  dataInizio   String
+  /// Nota copiata sulle fasce che nascono dalla convalida.
+  note         String?
+  /// Nome utente di HR che l'ha salvato l'ultima volta.
+  salvatoDa    String
+  creatoIl     DateTime          @default(now())
+  aggiornatoIl DateTime          @updatedAt
+  convalide    ConvalidaOrario[]
+
+  @@unique([dipendenteId, progettoId])
+  @@index([progettoId])
+}
+
+enum EsitoConvalida {
+  /// HR ha confermato il giorno: le fasce sono state create.
+  CONVALIDATA
+  /// HR ha detto che quel giorno l'orario non vale (es. assente senza richiesta): nessuna fascia.
+  SCARTATA
+}
+
+/// Decisione di HR su un giorno di un orario generale. Un giorno deciso non si propone più, anche se poi
+/// le fasce create vengono corrette o tolte dal calendario.
+model ConvalidaOrario {
+  id       Int            @id @default(autoincrement())
+  orario   OrarioGenerale @relation(fields: [orarioId], references: [id], onDelete: Cascade)
+  orarioId Int
+  /// Giorno deciso (AAAA-MM-GG).
+  data     String
+  esito    EsitoConvalida
+  /// Minuti inseriti con la convalida (0 se scartata o se la giornata era già piena).
+  minuti   Int            @default(0)
+  decisoDa String
+  decisoIl DateTime       @default(now())
+
+  @@unique([orarioId, data])
 }
