@@ -19,8 +19,13 @@
  *
  * 11/12/2026: per HR il pulsante "Stampa progetto" apre /progetti/:id/stampa
  * (pagine/StampaProgetto.tsx), la scheda da stampare o salvare in PDF con tutti i dati e i costi.
+ *
+ * 11/12/2026, interfaccia: in testa una striscia di indicatori (componenti/IndicatoriProgetto.tsx:
+ * ore, manodopera, costo totale, dipendenti, avanzamento, giorni alla fine) e, per un progetto già
+ * salvato, i dati in sola lettura con il pulsante "Modifica": il modulo si apre solo quando serve,
+ * così la pagina si legge prima di tutto come cruscotto del progetto.
  */
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { DATA_MINIMA, formattaData, oggiIso } from '../../comune/date';
 import { formattaOre } from '../../comune/orari';
@@ -31,6 +36,7 @@ import { coloreProgetto } from '../colori';
 import { CostoManodopera } from '../componenti/CostoManodopera';
 import { DocumentazioneProgetto } from '../componenti/DocumentazioneProgetto';
 import { Icona } from '../componenti/icone';
+import { IndicatoriProgetto } from '../componenti/IndicatoriProgetto';
 import { SceltaColore } from '../componenti/SceltaColore';
 import { corrisponde, SceltaConRicerca } from '../componenti/SceltaConRicerca';
 import { Avviso, Caricamento, Campo, classiInput, Etichetta, IntestazionePagina, Pulsante } from '../componenti/ui';
@@ -68,6 +74,12 @@ export function SchedaProgetto() {
   const [progetto, setProgetto] = useState<Progetto | null>(null);
   const [errore, setErrore] = useState<string | null>(null);
   const [caricamento, setCaricamento] = useState(!nuovo);
+  // Modulo dei dati aperto (solo HR, progetto già salvato) ed esito dell'ultimo salvataggio,
+  // mostrato sopra i dati in sola lettura dopo che il modulo si è chiuso.
+  const [modifica, setModifica] = useState(false);
+  const [esito, setEsito] = useState<string | null>(null);
+  // Cambia a ogni salvataggio dei dati: fa rileggere gli indicatori in testa (date, stato).
+  const [versione, setVersione] = useState<number | undefined>(undefined);
   // Collegamento a SkyTower: serve a mostrare "Invia a SkyTower" e il menu delle commesse (solo HR).
   const { dati: impostazioni } = usaDati<Impostazioni>(admin ? '/api/impostazioni' : null);
   const skytowerAttivo = Boolean(impostazioni?.skytower.attivo);
@@ -80,6 +92,8 @@ export function SchedaProgetto() {
     }
     setCaricamento(true);
     setErrore(null);
+    setModifica(false);
+    setEsito(null);
     api
       .get<Progetto>(`/api/progetti/${id}`)
       .then(setProgetto)
@@ -116,12 +130,43 @@ export function SchedaProgetto() {
         }
       />
 
+      {/* 11/12/2026: indicatori del progetto in una fascia sola, solo HR (ci sono i costi). */}
+      {admin && progetto && <IndicatoriProgetto progettoId={progetto.id} aggiorna={versione} />}
+
       {/* Due colonne flex: a sinistra dati, dipendenti e note; a destra avanzamento, documentazione e
           (dal 04/12/2026, per equilibrare le colonne) il costo della manodopera. */}
       <div className="flex flex-wrap items-start gap-4">
         <div className="flex min-w-0 flex-[1_1_28rem] flex-col gap-4">
-          {admin ? <DatiProgetto key={progetto?.id ?? 'nuovo'} progetto={progetto} skytowerAttivo={skytowerAttivo} onSalvato={setProgetto} /> : <RiepilogoProgetto progetto={progetto!} />}
-          {admin && progetto && <DipendentiAssegnati progetto={progetto} />}
+          {/* HR: progetto nuovo o "Modifica" → modulo; altrimenti dati in sola lettura col pulsante Modifica. */}
+          {admin && (!progetto || modifica) ? (
+            <DatiProgetto
+              key={progetto?.id ?? 'nuovo'}
+              progetto={progetto}
+              skytowerAttivo={skytowerAttivo}
+              onAnnulla={progetto ? () => setModifica(false) : undefined}
+              onSalvato={(p, testo) => {
+                setProgetto(p);
+                setModifica(false);
+                setEsito(testo);
+                setVersione((v) => (v ?? 0) + 1);
+              }}
+            />
+          ) : (
+            <RiepilogoProgetto
+              progetto={progetto!}
+              completo={admin}
+              esito={esito}
+              onModifica={
+                admin
+                  ? () => {
+                      setEsito(null);
+                      setModifica(true);
+                    }
+                  : undefined
+              }
+            />
+          )}
+          {admin && progetto && <DipendentiAssegnati progetto={progetto} onCambio={() => setVersione((v) => (v ?? 0) + 1)} />}
           {admin && progetto && <NoteInterne progettoId={progetto.id} />}
         </div>
         <div className="flex min-w-0 flex-[1.3_1_32rem] flex-col gap-4">
@@ -140,11 +185,33 @@ export function SchedaProgetto() {
   );
 }
 
-/** Dati del progetto in sola lettura (vista del dipendente). */
-function RiepilogoProgetto({ progetto: p }: { progetto: Progetto }) {
+/**
+ * Dati del progetto in sola lettura. Per il dipendente sono gli unici dati; per HR (`completo`)
+ * mostrano anche stato, date e commessa SkyTower, con il pulsante "Modifica" che apre il modulo
+ * e, sopra, l'esito dell'ultimo salvataggio.
+ */
+function RiepilogoProgetto({ progetto: p, completo = false, esito, onModifica }: { progetto: Progetto; completo?: boolean; esito?: string | null; onModifica?: () => void }) {
+  const voce = (etichetta: string, valore: ReactNode, classe = '') => (
+    <div>
+      <dt className="text-xs text-gray-500">{etichetta}</dt>
+      <dd className={classe}>{valore}</dd>
+    </div>
+  );
   return (
     <section className="scheda p-3 sm:p-4">
-      <h2 className="mb-3 text-sm font-semibold uppercase text-gray-500">Dati del progetto</h2>
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <h2 className="text-sm font-semibold uppercase text-gray-500">Dati del progetto</h2>
+        {onModifica && (
+          <Pulsante onClick={onModifica}>
+            <Icona nome="modifica" dimensione={14} /> Modifica
+          </Pulsante>
+        )}
+      </div>
+      {esito && (
+        <Avviso tipo="successo" className="mb-3">
+          {esito}
+        </Avviso>
+      )}
       <dl className="flex flex-wrap gap-x-6 gap-y-2 text-sm [&>div]:min-w-0 [&>div]:flex-[1_1_10rem]">
         <div>
           <dt className="text-xs text-gray-500">Codice</dt>
@@ -153,22 +220,34 @@ function RiepilogoProgetto({ progetto: p }: { progetto: Progetto }) {
             {p.codice}
           </dd>
         </div>
-        <div>
-          <dt className="text-xs text-gray-500">Cliente</dt>
-          <dd>{p.cliente ?? '—'}</dd>
-        </div>
-        <div>
-          <dt className="text-xs text-gray-500">Ore massime al giorno</dt>
-          <dd className="cifre">{p.maxMinutiGiorno != null ? formattaOre(p.maxMinutiGiorno) : 'nessun limite'}</dd>
-        </div>
+        {voce('Cliente', p.cliente ?? '—')}
+        {completo && voce('Stato', ETICHETTE_STATO_PROGETTO[p.stato].testo)}
+        {completo && voce('Inizio', formattaData(p.dataInizio), 'cifre')}
+        {completo && voce('Fine', p.dataFine ? formattaData(p.dataFine) : 'non indicata', 'cifre')}
+        {voce('Ore massime al giorno', p.maxMinutiGiorno != null ? formattaOre(p.maxMinutiGiorno) : 'nessun limite', 'cifre')}
+        {completo && voce('Commessa SkyTower', p.commessaSkytower ?? '—', p.commessaSkytower ? 'font-mono' : '')}
       </dl>
       {p.descrizione && <p className="mt-3 whitespace-pre-line text-sm text-gray-700">{p.descrizione}</p>}
     </section>
   );
 }
 
-/** Modulo dei dati (HR): crea o salva, e "Chiudi progetto". */
-function DatiProgetto({ progetto, skytowerAttivo, onSalvato }: { progetto: Progetto | null; skytowerAttivo: boolean; onSalvato: (p: Progetto) => void }) {
+/**
+ * Modulo dei dati (HR): crea o salva, e "Chiudi progetto". `onSalvato` riceve il progetto
+ * salvato e il testo dell'esito (la pagina chiude il modulo e lo mostra sopra i dati);
+ * `onAnnulla`, solo per un progetto già salvato, richiude il modulo senza salvare.
+ */
+function DatiProgetto({
+  progetto,
+  skytowerAttivo,
+  onSalvato,
+  onAnnulla,
+}: {
+  progetto: Progetto | null;
+  skytowerAttivo: boolean;
+  onSalvato: (p: Progetto, testo: string) => void;
+  onAnnulla?: () => void;
+}) {
   const naviga = useNavigate();
   const [modulo, setModulo] = useState<Modulo>(progetto ? daProgetto(progetto) : VUOTO);
   const [errori, setErrori] = useState<Record<string, string>>({});
@@ -182,7 +261,8 @@ function DatiProgetto({ progetto, skytowerAttivo, onSalvato }: { progetto: Proge
     onChange: (e: { target: { value: string } }) => setModulo((m) => ({ ...m, [nome]: e.target.value })),
   });
 
-  const invia = async (valori: Modulo) => {
+  /** Salva i valori; `testo` è l'esito da mostrare ("Progetto salvato" o, da "Chiudi progetto", "Progetto chiuso"). */
+  const invia = async (valori: Modulo, testo = 'Progetto salvato') => {
     setMessaggio(null);
     const { maxOre, ...resto } = valori;
     const corpo = { ...resto, maxMinutiGiorno: minutiDaOre(maxOre) };
@@ -197,9 +277,8 @@ function DatiProgetto({ progetto, skytowerAttivo, onSalvato }: { progetto: Proge
     try {
       if (progetto) {
         const salvato = await api.put<Progetto>(`/api/progetti/${progetto.id}`, corpo);
-        setModulo(daProgetto(salvato));
-        onSalvato(salvato);
-        setMessaggio({ tipo: 'successo', testo: 'Progetto salvato' });
+        // La pagina chiude il modulo e mostra l'esito sopra i dati in sola lettura.
+        onSalvato(salvato, testo);
       } else {
         const creato = await api.post<Progetto>('/api/progetti', corpo);
         naviga(`/progetti/${creato.id}`, { replace: true });
@@ -287,13 +366,14 @@ function DatiProgetto({ progetto, skytowerAttivo, onSalvato }: { progetto: Proge
       <div className="flex flex-wrap justify-between gap-2 border-t border-gray-100 pt-3">
         <div>
           {progetto && progetto.stato !== 'CHIUSO' && (
-            <Pulsante variante="pericolo" onClick={() => window.confirm(`Chiudere il progetto ${progetto.codice}? Non si potranno più registrare ore.`) && invia({ ...modulo, stato: 'CHIUSO' })}>
+            <Pulsante variante="pericolo" onClick={() => window.confirm(`Chiudere il progetto ${progetto.codice}? Non si potranno più registrare ore.`) && invia({ ...modulo, stato: 'CHIUSO' }, `Progetto ${progetto.codice} chiuso: non si possono più registrare ore`)}>
               Chiudi progetto
             </Pulsante>
           )}
         </div>
         <div className="flex gap-2">
           {!progetto && <Pulsante onClick={() => naviga('/progetti')}>Annulla</Pulsante>}
+          {progetto && onAnnulla && <Pulsante onClick={onAnnulla}>Annulla</Pulsante>}
           <Pulsante type="submit" variante="primario" disabled={invio}>
             {invio ? 'Salvataggio…' : progetto ? 'Salva modifiche' : 'Crea progetto'}
           </Pulsante>
@@ -306,8 +386,9 @@ function DatiProgetto({ progetto, skytowerAttivo, onSalvato }: { progetto: Proge
 /**
  * Dipendenti assegnati (risposte 2a 3a): si aggiungono uno alla volta scegliendo da un
  * campo a ricerca (nome, matricola, codice fiscale); omonimi distinti dal codice fiscale.
+ * `onCambio` avvisa la pagina dopo ogni aggiunta, tolta o nomina, per aggiornare gli indicatori.
  */
-function DipendentiAssegnati({ progetto }: { progetto: Progetto }) {
+function DipendentiAssegnati({ progetto, onCambio }: { progetto: Progetto; onCambio?: () => void }) {
   const { dati: assegnati, errore, ricarica } = usaDati<Assegnato[]>(`/api/progetti/${progetto.id}/dipendenti`);
   const { dati: dipendenti } = usaDati<Dipendente[]>('/api/dipendenti');
   const [scelto, setScelto] = useState('');
@@ -328,6 +409,7 @@ function DipendentiAssegnati({ progetto }: { progetto: Progetto }) {
     try {
       setMessaggio({ tipo: 'successo', testo: await azione() });
       ricarica();
+      onCambio?.();
     } catch (e) {
       setMessaggio({ tipo: 'errore', testo: e instanceof Error ? e.message : String(e) });
     }

@@ -46,6 +46,8 @@ const TRATTI = {
   cerca: 'M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13ZM15.2 15.2 20 20',
   // 03/12/2026: riepiloghi (tabella a griglia).
   riepiloghi: 'M4 5.5A1.5 1.5 0 0 1 5.5 4h13A1.5 1.5 0 0 1 20 5.5v13a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18.5v-13ZM4 9.5h16M4 14.5h16M10 9.5V20',
+  // 11/12/2026: matita per "Modifica" (dati del progetto dietro il pulsante).
+  modifica: 'M4 20h4L18.5 9.5a2.1 2.1 0 0 0-3-3L5 17v3ZM13.5 8.5l3 3',
 } as const;
 
 export type NomeIcona = keyof typeof TRATTI;
