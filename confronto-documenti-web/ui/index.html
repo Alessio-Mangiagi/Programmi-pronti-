@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<!-- "><(((º> sabusabu <º)))><" -->
+<!--
+  index.html — unica pagina dell'app "Confronto Documenti" (SPA senza framework).
+  Struttura: nav (con il pulsante "Come funziona"), cassetto cartella, COME
+  FUNZIONA (guida in cima, nascosta finché non si preme il pulsante), hero,
+  sezione CARICA (upload + controlli), ELABORAZIONE (barra), REPORT
+  (risultati), footer e il #viewer (dialog a schermo intero per il confronto
+  visuale).
+  Tutta la logica è in js/app.js (module), caricato in fondo al <body>.
+  Il markup è statico: i moduli JS lo popolano/mostrano agganciandosi agli id.
+  ONLINE (copia confronto-documenti-web, su Vercel): stessa pagina dell'originale; cambiano solo i testi
+  che dicevano "elaborazione locale" (qui i documenti vanno su un server UE e si cancellano a fine
+  confronto) e il motore OCR senza "LOCALE".
+-->
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Confronto Documenti — Cosedil</title>
+<link rel="icon" type="image/x-icon" href="favicon.ico">
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body id="top">
+<div class="mesh"></div>
+
+<header class="nav">
+  <a class="brand" href="#top">
+    <img class="logo" src="favicon.ico" alt="Cosedil" width="34" height="34">
+    <span class="brand-text">COSEDIL<span class="brand-sub">Confronto Documenti</span></span>
+  </a>
+  <nav class="nav-links">
+    <button type="button" class="ghost-btn nav-sto" id="storicoBtn" aria-controls="storico" aria-expanded="false">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg>
+      Storico
+    </button>
+    <button type="button" class="help-btn" id="helpBtn" aria-controls="come" aria-expanded="false">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg>
+      Come funziona
+    </button>
+  </nav>
+  <a href="#carica" class="nav-cta">Avvia confronto</a>
+</header>
+
+<!-- ============ CASSETTO CARTELLA (folder.js) ============ -->
+<aside id="folderDrawer" class="drawer" aria-label="File della cartella" inert>
+  <div class="drawer-head">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+    <span class="drawer-title" id="folderName">Nessuna cartella</span>
+    <button type="button" class="v-btn drawer-close" id="folderClose" aria-label="Chiudi pannello cartella">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+    </button>
+  </div>
+  <div class="drawer-count" id="folderCount">Trascina un file sul riquadro A o B, oppure usa i pulsanti A/B.</div>
+  <div class="drawer-tools">
+    <input type="search" id="folderSearch" placeholder="Cerca per nome…" aria-label="Cerca file nella cartella">
+    <button type="button" class="ghost-btn" id="folderPick">Cambia cartella</button>
+  </div>
+  <div class="drawer-empty" id="folderEmpty">
+    <p id="folderEmptyMsg">Scegli una cartella per vedere i suoi documenti.</p>
+    <button type="button" class="cta" id="folderPickEmpty">Scegli cartella</button>
+  </div>
+  <div class="lotti-box" id="lottiBox" hidden>
+    <button type="button" class="ghost-btn" id="lottiVersioni" title="Raggruppa rev1/rev2, v1/v2, date e confronta le versioni">Abbina versioni</button>
+    <button type="button" class="ghost-btn" id="lottiAltra" title="Abbina per nome con i file di un'altra cartella">Con altra cartella…</button>
+  </div>
+  <ul class="drawer-list" id="folderList"></ul>
+  <input type="file" id="folderInput" webkitdirectory multiple hidden>
+  <input type="file" id="folderInputB" webkitdirectory multiple hidden>
+</aside>
+
+<main>
+
+  <!-- ============ STORICO (storico.js): confronti fatti, riapribili ============ -->
+  <section id="storico" class="block help-panel" hidden>
+    <div class="section-title">
+      <span class="kicker">Storico</span>
+      <h2>I tuoi confronti</h2>
+      <p>Restano disponibili per 30 giorni, anche dopo un riavvio. I file originali non vengono conservati: solo il risultato.</p>
+      <button type="button" class="ghost-btn help-close" id="storicoClose">Chiudi storico</button>
+    </div>
+    <div class="storico-lista" id="storicoLista"></div>
+  </section>
+
+  <!-- ============ COME FUNZIONA (guida, aperta dal pulsante in alto · app.js) ============ -->
+  <section id="come" class="block help-panel" hidden>
+    <div class="section-title">
+      <span class="kicker">Guida</span>
+      <h2>Come <em>funziona</em></h2>
+      <p>Quello che serve per fare un confronto e leggere il risultato.</p>
+      <button type="button" class="ghost-btn help-close" id="helpClose">Chiudi guida</button>
+    </div>
+    <div class="readme-grid">
+      <div class="shell" style="transition-delay:.05s"><div class="core">
+        <h3>Utilizzo</h3>
+        <ol>
+          <li>Scegli i <strong>due documenti</strong> da confrontare: PDF, immagini (JPG/PNG/TIFF), Word (.docx) o testo</li>
+          <li>Per prenderli da una cartella: <strong>Scegli cartella</strong> nel pannello a sinistra, poi trascina un file sul riquadro <strong>A</strong> o <strong>B</strong> oppure usa i pulsanti A/B della riga</li>
+          <li>In alternativa clicca un riquadro per scegliere il file dal PC, o trascinalo lì da Esplora risorse</li>
+          <li>Per più confronti insieme: con la cartella aperta usa <strong>Abbina versioni</strong> o <strong>Con altra cartella…</strong></li>
+          <li>Premi <strong>Avvia confronto</strong>: puoi annullarlo in ogni momento</li>
+          <li>Il report elenca le pagine: quelle con differenze sono già aperte sulle righe cambiate</li>
+          <li>I confronti fatti restano nello <strong>Storico</strong> per 30 giorni</li>
+        </ol>
+      </div></div>
+
+      <div class="shell" style="transition-delay:.12s"><div class="core">
+        <h3>Impostazioni</h3>
+        <ul>
+          <li><strong>Motore OCR</strong>: <code>tesseract</code> va bene per i documenti stampati; <code>paddle</code>, se presente, legge meglio le scansioni sporche o sbiadite ma è più lento</li>
+          <li><strong>Risoluzione</strong>: 200 DPI va bene quasi sempre; 300 per documenti fitti o caratteri piccoli (più lento)</li>
+          <li><strong>Lingua OCR</strong>: la lingua del documento</li>
+          <li><strong>Confronto tollerante</strong>: ignora gli errori tipici di lettura (0/O, l/1, punteggiatura, m²/m³) e segna in grigio come <em>incerte</em> le parole lette appena diverse; una cifra cambiata è sempre segnalata. Consigliato per le scansioni</li>
+          <li><strong>Migliora scansioni</strong>: raddrizza e pulisce le pagine scansionate prima di leggerle</li>
+          <li><strong>Righe da ignorare</strong> (opzioni avanzate): un testo per riga, le righe che lo contengono non vengono confrontate. <code>#</code> = un numero qualsiasi, <code>*</code> = testo qualsiasi (es. <code>Pagina # di #</code>)</li>
+          <li>Le impostazioni restano salvate per la volta dopo</li>
+        </ul>
+      </div></div>
+
+      <div class="shell" style="transition-delay:.19s"><div class="core">
+        <h3>Leggere il report</h3>
+        <ul>
+          <li>Righe <strong>rosse</strong> (<code>−</code>): presenti solo in A; righe <strong>verdi</strong> (<code>+</code>): presenti solo in B</li>
+          <li>Dentro la riga sono evidenziate le parole cambiate</li>
+          <li>Righe <strong>grigie</strong> “incerta”: probabile errore di lettura della scansione, da verificare con Anteprima se il punto è importante</li>
+          <li><strong>Numeri e date cambiati</strong> in cima: da controllare per primi. Tasti <strong>N</strong> / <strong>P</strong> per passare da una differenza all'altra</li>
+          <li>Clic su una differenza = anteprima su quel punto; ✓ / OK / ? / ✎ per segnare la revisione</li>
+          <li><strong>Anteprima</strong>: le due pagine affiancate, oppure sovrapposte con il cursore; <strong>Vista OCR</strong> mostra la pagina come l'ha letta il programma</li>
+          <li><strong>Report Word</strong> / <strong>Report PDF</strong>: il confronto da salvare o allegare; <strong>Elenco Excel</strong>: una riga per differenza, con la revisione</li>
+        </ul>
+      </div></div>
+
+      <div class="shell" style="transition-delay:.26s"><div class="core">
+        <h3>Da sapere</h3>
+        <ul>
+          <li>I file caricati vengono eliminati a fine confronto; il risultato resta nello Storico per 30 giorni</li>
+          <li>Le pagine con testo selezionabile sono lette subito; le scansioni richiedono qualche secondo a pagina</li>
+          <li>Riconfrontare subito gli stessi file è più veloce</li>
+          <li>Piccole differenze di spaziatura vengono ignorate</li>
+        </ul>
+      </div></div>
+    </div>
+  </section>
+
+  <!-- ============ HERO ============ -->
+  <section class="hero">
+    <div class="hero-inner reveal">
+      <span class="eyebrow">OCR Diff Engine · Server UE, file cancellati a fine confronto</span>
+      <h1>Confronta due PDF. <em>Trova ogni differenza.</em></h1>
+      <p class="lead">
+        Carica due documenti — PDF, immagini, Word o testo: il testo viene
+        estratto (dalle scansioni via OCR, con pulizia e raddrizzamento
+        automatici) ed evidenziato in ogni differenza.
+      </p>
+    </div>
+  </section>
+
+  <!-- ============ CARICA ============ -->
+  <section id="carica" class="block">
+    <div class="section-title reveal">
+      <span class="kicker">Passo 1</span>
+      <h2>Carica i documenti</h2>
+      <p>Trascina o seleziona i due PDF da mettere a confronto.</p>
+    </div>
+
+    <div class="deck-tools reveal">
+      <button type="button" class="ghost-btn" id="folderBtn" aria-controls="folderDrawer" aria-expanded="false">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+        Sfoglia cartella
+      </button>
+      <span class="deck-hint">oppure apri una cartella e trascina i file nei riquadri</span>
+    </div>
+
+    <div class="deck">
+      <div class="drop reveal" id="dropA" style="transition-delay:.05s">
+        <div class="shell"><div class="core">
+          <div class="tag">Documento A</div>
+          <div class="ab" aria-hidden="true">A</div>
+          <div class="fname">Trascina il primo documento</div>
+          <div class="fmeta">PDF · immagine · Word · testo</div>
+          <div class="frepl">Sostituisci</div>
+        </div></div>
+        <input type="file" accept=".pdf,.p7m,.tsd,.m7m,.png,.jpg,.jpeg,.tif,.tiff,.bmp,.webp,.gif,.docx,.txt,.md,.csv">
+      </div>
+
+      <div class="drop reveal" id="dropB" style="transition-delay:.12s">
+        <div class="shell"><div class="core">
+          <div class="tag">Documento B</div>
+          <div class="ab" aria-hidden="true">B</div>
+          <div class="fname">Trascina il secondo documento</div>
+          <div class="fmeta">PDF · immagine · Word · testo</div>
+          <div class="frepl">Sostituisci</div>
+        </div></div>
+        <input type="file" accept=".pdf,.p7m,.tsd,.m7m,.png,.jpg,.jpeg,.tif,.tiff,.bmp,.webp,.gif,.docx,.txt,.md,.csv">
+      </div>
+    </div>
+
+    <div class="controls reveal" style="transition-delay:.18s">
+      <div class="opts">
+        <div class="field">
+          <label for="model">Motore OCR</label>
+          <!-- Opzioni popolate da models.js via /api/models; questa è il fallback -->
+          <select id="model"><option value="tesseract">TESSERACT</option></select>
+        </div>
+        <div class="field">
+          <label for="dpi">Risoluzione</label>
+          <select id="dpi">
+            <option value="150">150 DPI · Veloce</option>
+            <option value="200" selected>200 DPI · Bilanciato</option>
+            <option value="300">300 DPI · Preciso</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="lang">Lingua OCR</label>
+          <select id="lang">
+            <option value="ita+eng" selected>Italiano + Inglese</option>
+            <option value="ita">Italiano</option>
+            <option value="eng">Inglese</option>
+            <option value="ita+eng+fra+deu">IT · EN · FR · DE</option>
+          </select>
+        </div>
+        <div class="field toggles">
+          <label class="chk"><input type="checkbox" id="tolerant"> Confronto tollerante <span class="chk-hint">(ignora rumore OCR)</span></label>
+          <label class="chk"><input type="checkbox" id="preprocess" checked> Migliora scansioni <span class="chk-hint">(deskew · pulizia)</span></label>
+          <label class="chk"><input type="checkbox" id="ripetute" checked> Ignora intestazioni ripetute <span class="chk-hint">(testa e piè di pagina)</span></label>
+        </div>
+      </div>
+      <button class="cta" id="go" disabled>
+        Avvia confronto
+        <span class="orb">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M13 6l6 6-6 6"/></svg>
+        </span>
+      </button>
+    </div>
+
+    <div class="profili reveal">
+      <label for="profilo">Profilo</label>
+      <select id="profilo"><option value="">— nessun profilo —</option></select>
+      <button type="button" class="ghost-btn" id="profiloSalva" title="Salva le impostazioni attuali con un nome">Salva come…</button>
+      <button type="button" class="ghost-btn danger" id="profiloElimina" disabled>Elimina</button>
+    </div>
+
+    <details class="adv reveal" style="transition-delay:.24s">
+      <summary>Opzioni avanzate · righe da ignorare</summary>
+      <textarea id="ignore" placeholder="Un testo per riga, es.:&#10;Pagina # di #&#10;Data #/#/#&#10;Rev. #&#10;Documento riservato"></textarea>
+      <div class="hint">Le righe del documento che contengono uno di questi testi vengono escluse dal
+      confronto (maiuscole e minuscole indifferenti). Per le parti che cambiano usa
+      <b>#</b> = un numero qualsiasi e <b>*</b> = testo qualsiasi: utile per numeri di pagina,
+      date, timbri di revisione.</div>
+    </details>
+  </section>
+
+  <!-- ============ ELABORAZIONE ============ -->
+  <section id="progress" class="block">
+    <div class="shell"><div class="core">
+      <div class="prog-head">
+        <div class="prog-msg" id="progMsg">In coda...</div>
+        <div class="prog-count" id="progCount"></div>
+      </div>
+      <div class="bar pulse"><i id="progBar"></i></div>
+      <div style="margin-top:1.3rem">
+        <button class="ghost-btn danger" id="cancelBtn">✕ Annulla confronto</button>
+      </div>
+    </div></div>
+  </section>
+
+  <!-- ============ REPORT ============ -->
+  <section id="results" class="block">
+    <div class="section-title">
+      <span class="kicker">Risultato</span>
+      <h2>Report differenze</h2>
+      <p>Righe rimosse in rosso, aggiunte in verde. Clicca una differenza per vederla nell'anteprima.</p>
+      <p class="res-names" id="resNames"></p>
+    </div>
+    <div class="summary-row">
+      <div class="summary" id="summary"></div>
+      <a class="ghost-btn" id="dlDocx" download>
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/></svg>
+        Report Word
+      </a>
+      <a class="ghost-btn" id="dlPdf" download>
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/></svg>
+        Report PDF
+      </a>
+      <a class="ghost-btn" id="dlXlsx" download>
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/></svg>
+        Elenco Excel
+      </a>
+    </div>
+    <!-- Firma digitale dei documenti firmati (buste .p7m/.tsd/.m7m, PDF firmati dentro; render.js, renderFirme):
+         esito, firmatari e marche temporali di A e B -->
+    <section class="firme shell" id="firme" aria-label="Firma digitale" hidden></section>
+    <!-- Numeri e date cambiati (render.js) -->
+    <section class="riepilogo shell" id="riepilogo" hidden></section>
+    <!-- Navigazione tra le differenze (diffnav.js): resta in vista scorrendo -->
+    <div class="diff-nav" id="diffNav" hidden>
+      <button type="button" class="ghost-btn" id="diffPrev" title="Differenza precedente (P)">↑ Precedente</button>
+      <span class="diff-count" id="diffCount"></span>
+      <button type="button" class="ghost-btn" id="diffNext" title="Differenza successiva (N)">Successiva ↓</button>
+      <label class="chk"><input type="checkbox" id="onlyNum"> Solo numeri e date</label>
+      <span class="chk-hint">tasti N / P</span>
+      <span class="rev-count" id="revCount"></span>
+    </div>
+    <div id="pages"></div>
+  </section>
+
+</main>
+
+<footer>
+  <div class="foot-brand">
+    <img class="logo" src="favicon.ico" alt="Cosedil" width="30" height="30">
+    <span>COSEDIL S.p.A.</span>
+  </div>
+  <div class="foot-meta">
+    <span>Elaborazione su server UE (Francoforte)</span><span class="sep">·</span>
+    <span>Tesseract + PyMuPDF</span><span class="sep">·</span>
+    <span>© Confronto Documenti</span>
+  </div>
+</footer>
+
+<!-- ============ LOTTI (lotti.js): più confronti in un colpo ============ -->
+<dialog id="lotti" class="lotti" aria-labelledby="lottiTitolo">
+  <div class="lotti-head">
+    <h2 id="lottiTitolo">Confronti in lotto</h2>
+    <button type="button" class="v-btn" id="lottiChiudi" aria-label="Chiudi">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
+    </button>
+  </div>
+  <p class="lotti-help">Spunta le coppie da confrontare (A = versione precedente, B = nuova). Partono con le impostazioni attuali; avanzamento e risultati nello <b>Storico</b>.</p>
+  <ul class="lotti-lista" id="lottiLista"></ul>
+  <div id="lottiSoli" class="lotti-soli"></div>
+  <div class="lotti-foot">
+    <span id="lottiEsito" class="lotti-esito"></span>
+    <button type="button" class="cta" id="lottiVia">Avvia</button>
+  </div>
+</dialog>
+
+<!-- ============ VIEWER (confronto visuale) ============
+     Dialog a schermo intero, nascosto finché viewer.js non aggiunge .open.
+     Due layout mutuamente esclusivi: .viewer-panes (A|B affiancati) e
+     .viewer-overlay (onion skin con slider). Gestito da viewer.js. -->
+<div id="viewer" role="dialog" aria-modal="true">
+  <div class="viewer-bar">
+    <div class="viewer-title">
+      Confronto visuale <span class="page-num" id="vPage"></span>
+    </div>
+    <div class="viewer-nav">
+      <button class="v-btn" id="vZoomOut" title="Riduci">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round"><path d="M5 12h14"/></svg>
+      </button>
+      <button class="ghost-btn" id="vZoomReset" title="Zoom 100%">100%</button>
+      <button class="v-btn" id="vZoomIn" title="Ingrandisci">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+      </button>
+      <button class="ghost-btn" id="vMode">Sovrapponi</button>
+      <button class="ghost-btn" id="vProc" title="Mostra la pagina pulita come la vede l'OCR">Vista OCR</button>
+      <button class="v-btn" id="vPrev" title="Pagina precedente">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+      </button>
+      <button class="v-btn" id="vNext" title="Pagina successiva">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>
+      </button>
+      <button class="v-btn" id="vClose" title="Chiudi (Esc)">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+      </button>
+    </div>
+  </div>
+  <div class="viewer-panes">
+    <div class="pane">
+      <div class="pane-label">Doc A · <b id="vNameA"></b></div>
+      <div class="shell"><div class="core" id="vPaneA"></div></div>
+    </div>
+    <div class="pane">
+      <div class="pane-label">Doc B · <b id="vNameB"></b></div>
+      <div class="shell"><div class="core" id="vPaneB"></div></div>
+    </div>
+  </div>
+  <div class="viewer-overlay" id="vOverlayWrap">
+    <div class="ov-slider-row">
+      <span class="lab">A</span>
+      <input type="range" id="ovSlider" min="0" max="100" value="50">
+      <span class="lab">B</span>
+    </div>
+    <div class="shell"><div class="core" id="vOverlay"></div></div>
+  </div>
+</div>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

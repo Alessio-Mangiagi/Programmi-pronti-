@@ -1,0 +1,31 @@
+/* fonts.css — font self-hosted (woff2 in ui/fonts/), zero richieste esterne:
+   coerente con l'app "100% locale/offline". Le famiglie caricate qui
+   (Archivo display, Inter body, JetBrains Mono) sono referenziate via i token
+   --display/--body/--mono in styles.css. font-display: swap = testo subito
+   visibile col fallback finché il woff2 non è pronto.
+   Un solo file variabile per famiglia: il range di font-weight copre tutti
+   i pesi usati, niente copie identiche per peso. */
+@font-face {
+  font-family: 'Archivo';
+  font-style: normal;
+  font-weight: 600 900;
+  font-display: swap;
+  /* "><(((º> sabusabu <º)))><" */
+  src: url('fonts/Archivo-var.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 400 800;
+  font-display: swap;
+  src: url('fonts/Inter-var.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-weight: 400 800;
+  font-display: swap;
+  src: url('fonts/JetBrainsMono-var.woff2') format('woff2');
+}
