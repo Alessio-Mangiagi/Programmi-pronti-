@@ -84,12 +84,15 @@ function vociBarra(admin: boolean, caposquadra: boolean): { a: string; etichetta
   ];
 }
 
-/** Barra fissa in basso, solo sotto i 768px: un tocco per le pagine di tutti i giorni. z-[15]: sopra il contenuto, sotto il velo (z-20) e il menu aperto (z-30). */
+/**
+ * Barra fissa in basso, solo sotto i 768px: un tocco per le pagine di tutti i giorni. z-[15]: sopra il contenuto, sotto il velo (z-20) e il menu aperto (z-30).
+ * `no-print`: stampando dal telefono la barra fissa finirebbe in fondo a ogni foglio (la stampa nasconde solo il menu laterale e l'intestazione).
+ */
 function BarraInBasso({ admin, caposquadra, onMenu }: { admin: boolean; caposquadra: boolean; onMenu: () => void }) {
   const classe = (attiva: boolean) =>
     `flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 py-1.5 font-ui text-[0.68rem] font-semibold transition-colors ${attiva ? 'text-marchio' : 'text-gray-500'}`;
   return (
-    <nav aria-label="Barra rapida" className="fixed inset-x-0 bottom-0 z-[15] flex border-t border-bordo bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden">
+    <nav aria-label="Barra rapida" className="no-print fixed inset-x-0 bottom-0 z-[15] flex border-t border-bordo bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden">
       {vociBarra(admin, caposquadra).map((v) => (
         <NavLink key={v.a} to={v.a} end={v.a === '/'} className={({ isActive }) => classe(isActive)}>
           {({ isActive }) => (
