@@ -250,6 +250,8 @@ Dal primo giorno del mese dopo:
    incollare da Excel) le **ore di presenza del cartellino**, controllare che la **quadratura** sia 0,
    **Scarica Excel** per il foglio con quadratura e pagamenti. Le **tariffe per progetto** si scrivono
    una volta nella stessa sezione. Prima di chiudere il mese: un mese chiuso non si modifica.
+   Per più mesi insieme (anche lo storico di prima di Copilota): **Scarica maschera**, compilarla in
+   Excel, **Importa da Excel**, controllare l'anteprima e **Conferma import**.
 
 Dettagli: [Chiusura del mese](README.md#chiusura-del-mese-solo-amministratori),
 [Presenze per il consulente](README.md#presenze-per-il-consulente-paghe),

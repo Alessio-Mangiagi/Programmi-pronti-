@@ -647,7 +647,61 @@ non si inserisce a mano (il timesheet le prende da lì), un mese chiuso non si m
 - *Archivio Mesi* e *Archivio Anni*: li riempie Copilota, non si compilano più a mano.
 
 Cambiando nel file un'ora o una tariffa si ricalcolano totali, quadratura, pagamenti, sintesi e
-archivi. Le ore sono in decimali come nel foglio originale (7,50 = sette ore e mezza).
+archivi. Le ore sono in decimali come nel foglio originale (7,50 = sette ore e mezza). Il foglio
+*Timesheet Mensile* si può anche **reimportare** (vedi sotto).
+
+**Maschera e import da Excel** (dal 12/12/2026). Per scrivere in Excel i dati di più mesi e
+riportarli in Copilota tutti insieme.
+
+![Scarica maschera: da che mese a che mese](img/86-timesheet-maschera.png)
+
+1. **Scarica maschera**: si sceglie **dal mese** e **al mese** (al massimo 36 mesi, fino al mese in
+   corso) e **Scarica la maschera**. Il file ha:
+   - un foglio per mese (nome *AAAA-MM*), con le righe del *Timesheet Mensile*: **PRES**, un
+     progetto per riga, **ASS-01** ferie e permessi, **ASS-02** malattia, più tre righe vuote per
+     aggiungere un progetto. È **già compilato** con i dati di oggi; in giallo le celle da
+     compilare, in grigio quelle che in quel mese non si importano. La riga 2 dice come verrà
+     importato il mese;
+   - **Tariffe**: i periodi di tariffa del dipendente, uno per riga (codice progetto, dal mese, al
+     mese, €/h);
+   - **Progetti**: i codici validi, con l'indicazione di quelli assegnati;
+   - **Istruzioni**.
+2. In Excel si scrivono le ore (8, 7,5 oppure 7:30). **Cella vuota = il dato resta com'è; 0 = lo
+   toglie.** Si importa solo quello che è scritto.
+3. **Importa da Excel** e si sceglie il file (la maschera, oppure l'Excel di *Scarica Excel*).
+   Copilota mostra l'**anteprima** mese per mese, senza salvare nulla: presenze (prima → dopo), ore
+   dei progetti con le fasce che creerà, righe dei mesi a mano, tariffe. **Conferma import** salva
+   tutto insieme; con anche un solo errore non si salva nulla.
+
+![Anteprima dell'import](img/87-timesheet-import-anteprima.png)
+
+Come si importa ogni mese:
+- **Mesi gestiti da Copilota** (il dipendente ha ore registrate, o il mese viene dopo la prima ora
+  mai registrata in Copilota), etichetta **Ore in calendario**: le ore dei progetti **diventano ore
+  in calendario**. Copilota crea le fasce **dalle 08:00** (08:00–12:00, poi dalle 13:00) attorno
+  alle ore degli altri progetti, che restano dove sono; cambiare le ore di un progetto in un giorno
+  sostituisce le fasce di quel progetto in quel giorno. Valgono **tutte le regole** del calendario:
+  progetto assegnato e aperto, niente sabato, domenica, festivi, ferie o malattia, niente giorni
+  futuri, ore massime del progetto, **tetto giornaliero da contratto**. Ferie, permessi e malattia
+  vengono dalle richieste approvate e qui non si importano (avviso), la tariffa si cambia nel foglio
+  *Tariffe*.
+- **Mesi di prima di Copilota**: diventano **inseriti a mano** (etichetta *Diventa «inserito a
+  mano»*), come con *Inserisci questo mese a mano*; un mese già inserito a mano si corregge cella per
+  cella. Un progetto che in Copilota non c'è si scrive in una riga vuota con **codice e nome**. La
+  tariffa scritta sulla riga si importa per questi progetti e per le assenze; per i progetti di
+  Copilota si cambia nel foglio *Tariffe*.
+- **Foglio Tariffe**: per i progetti scritti nel foglio i periodi diventano quelli del foglio; i
+  progetti che non compaiono restano come sono.
+- **Mesi chiusi**: non si toccano; l'anteprima dice quante differenze sono rimaste fuori.
+
+Gli errori indicano **foglio e cella** (es. *Foglio 2026-12, cella D8*), da correggere in Excel prima
+di scegliere di nuovo il file.
+
+![Anteprima con errori: non si salva nulla](img/88-timesheet-import-errori.png)
+
+Conviene **scaricare una maschera nuova prima di ogni giro di modifiche**: un file vecchio riporta i
+valori di quando è stato scaricato e, reimportato, li rimetterebbe (l'anteprima mostra sempre prima
+e dopo).
 
 ### Progetti
 

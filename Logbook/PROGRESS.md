@@ -1643,3 +1643,47 @@ passate per costruire lo storico»; 2 (le presenze le scrive sempre HR); 3b (tip
   incollate, Excel scaricato, marzo 2025 inserito a mano, telefono, 0 errori in console.
 - Guida: README (sezione «Timesheet e pagamenti»), foto 82-85; guida amministratori, «A fine mese»
   punto 7. Solo su questo PC: online si porta su richiesta.
+
+### Timesheet: maschera da compilare e import da Excel (12/12/2026)
+
+Richiesta: «l'esportazione deve dare un foglio excel con i dati inseriti e devo poter scaricare la
+maschera da usare come import per i medesimi dati». Risposte: 1b (si importano presenze, mesi a mano
+con la tariffa della riga e tariffe per progetto; nei mesi gestiti da Copilota le ore dei progetti del
+file diventano ore in calendario, fasce dalle 08:00 con tutte le regole); 2a (un file per dipendente da
+un mese a un altro, un foglio per mese già compilato, più Tariffe, Progetti, Istruzioni; si reimporta
+anche il «Timesheet Mensile» esportato); 3b (cella vuota = dato invariato, si importa solo lo scritto).
+
+- **Servizio** `server/servizi/timesheet-import.ts`: `creaMaschera` (fogli mese con lo schema del
+  «Timesheet Mensile», `foglioTimesheet` di `timesheet-excel.ts` ora esportato con opzioni per la
+  maschera: nome, righe vuote, colori, nota sul modo del mese); lettura dei fogli (`leggiOre`: numero
+  decimale, orario di Excel, testo 8/7,5/7:30; matricola in B2; righe fino a TOTALE); `modoMese`
+  (inserito a mano se lo è già o se il mese viene prima della prima ora mai registrata in Copilota,
+  altrimenti calendario); `fasceDaMinuti` (giornata tipo 08–12, 13–23:59, poi pausa e notte, intorno
+  alle ore degli altri progetti, con `adattaFasce`); `analizzaImportTimesheet` (anteprima e piano) e
+  `salvaImportTimesheet` (una transazione, origine IMPORT_EXCEL per le fasce, controllo mesi chiusi).
+  Regole sulle fasce nuove: `erroriRegole`, `erroreTettoGiorno`, `superamentiMassimo` sulla giornata
+  come sarà dopo l'import. Mesi chiusi: differenze segnalate e lasciate fuori, senza bloccare il resto.
+- **Rotte** in `server/rotte/timesheet.ts`: GET `/:id/maschera?da&a` (al massimo 36 mesi, fino al mese
+  in corso), POST `/:id/importa/anteprima` e `/:id/importa/conferma` (file grezzo, come `/api/importa`).
+  Voci nuove nel registro attività. `valoreGrezzo` (excel.ts) e `tariffaRiga` (comune/timesheet.ts)
+  ora esportate.
+- **Interfaccia** `src/componenti/ImportTimesheet.tsx` nella barra della sezione: «Scarica maschera»
+  (dal mese, al mese), «Importa da Excel» con anteprima mese per mese (presenze, ore con fasce nuove,
+  righe dei mesi a mano, tariffe, errori con foglio e cella, avvisi) e «Conferma import».
+- **Correzione dalla prova dal vivo**: una maschera scaricata prima di cambiare le tariffe ha in colonna
+  C quelle di allora; reimportata creava un mese a mano fatto solo di una tariffa vecchia. Ora la tariffa
+  della riga non conta su righe senza ore, e per i progetti di Copilota si cambia solo dal foglio
+  Tariffe (avviso). Le istruzioni consigliano una maschera nuova per ogni giro di modifiche.
+- **Test** `server/__tests__/timesheet-import.test.ts` (15): fasce dalle 08:00, maschera e limiti,
+  file rimandato senza modifiche, calendario (fasce, presenze, tetto, giorno futuro, progetto non
+  assegnato, nulla salvato con errori), assenze e tariffa solo avviso, mese a mano nuovo e corretto
+  cella per cella, tariffa della riga, foglio Tariffe con sovrapposizioni, mese chiuso, altro
+  dipendente, file non Excel, «Timesheet Mensile» reimportato. Suite completa 64 file, 432 test;
+  typecheck. **LibreOffice con ricalcolo forzato** (profilo con `OOXMLRecalcMode` = sempre: la
+  conversione normale tiene i risultati salvati e non ricalcola): maschera 344 formule, 0 errori, 0
+  differenze; rifatto anche sull'Excel del timesheet (534 e 482 formule, 0 errori, 0 differenze).
+  Giro dal vivo (`scratchpad/prova_import_ts.mts`): maschera settembre-dicembre, settembre a mano,
+  novembre in calendario (08:00–12:00, 13:00–17:00), tariffa, anteprima con errori, telefono 390 px
+  senza sbordi, 0 errori in console.
+- Guida: README («Maschera e import da Excel»), foto 86-88; guida amministratori punto 7. Solo su
+  questo PC: online si porta su richiesta.
