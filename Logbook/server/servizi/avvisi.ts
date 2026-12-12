@@ -87,7 +87,16 @@ export async function leggiScelteAvvisi(prisma: PrismaClient, emailProprietario?
   };
 }
 
+/**
+ * Email «nuova richiesta» che un dipendente può far partire verso HR in 24 ore (controllo di sicurezza del
+ * 12/12/2026). Il tetto alle richieste in attesa non bastava: chiedendo e ritirando la richiesta in ciclo un account
+ * mandava email senza fine alla casella di HR, dalla stessa posta che spedisce i codici di accesso. Oltre il tetto
+ * la richiesta si salva lo stesso (HR la vede in Copilota), solo l'email non parte.
+ */
+export const EMAIL_RICHIESTA_AL_GIORNO = 10;
+
 type AssenzaAvviso = {
+  dipendenteId?: number;
   tipo: string;
   dataInizio: string;
   dataFine: string;
@@ -156,11 +165,21 @@ export function creaAvvisi(prisma: PrismaClient, opzioni: OpzioniAvvisi = {}) {
     async nuovaRichiesta(a: AssenzaAvviso): Promise<number> {
       const s = await scelte();
       if (!invia || !s.richieste) return 0;
+      if (a.dipendenteId != null) {
+        // tetto per dipendente: le righe contate scadono da sole dopo 24 ore e restano anche se la richiesta è ritirata
+        const prefisso = `avviso:richiesta-da:${a.dipendenteId}:`;
+        const recenti = await prisma.statoTemporaneo.count({ where: { chiave: { startsWith: prefisso }, scadeIl: { gte: new Date(adesso()) } } });
+        if (recenti >= EMAIL_RICHIESTA_AL_GIORNO) return 0;
+        await prisma.statoTemporaneo.create({ data: { chiave: `${prefisso}${adesso()}:${Math.random().toString(36).slice(2, 10)}`, valore: '1', scadeIl: new Date(adesso() + GIORNO_MS) } }).catch(() => undefined);
+      }
       const chi = `${a.dipendente.cognome} ${a.dipendente.nome}`;
       const tipo = NOMI_TIPO[a.tipo] ?? a.tipo.toLowerCase();
+      // La nota è testo del dipendente: su una riga sola e fra virgolette, così non può imitare il piede
+      // dell'email («-- Copilota…») o aggiungere finti paragrafi con un link.
+      const nota = a.noteDipendente?.replace(/\s+/g, ' ').trim();
       const testo =
         `${chi} ha ${a.tipo === 'MALATTIA' ? 'comunicato una malattia' : a.tipo === 'INFORTUNIO' ? 'comunicato un infortunio' : `chiesto ${tipo}`}: ${periodo(a)}.` +
-        (a.noteDipendente ? `\n\nNota del dipendente: ${a.noteDipendente}` : '') +
+        (nota ? `\n\nNota del dipendente: «${nota}»` : '') +
         `\n\nPer approvare o rifiutare: Copilota → Assenze.`;
       let mandate = 0;
       for (const indirizzo of s.emailHr) if (await spedisci(indirizzo, `richiesta di ${tipo} da ${chi}`, testo)) mandate++;

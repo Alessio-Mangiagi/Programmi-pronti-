@@ -17,7 +17,7 @@ import { schemaFestivita } from '../../comune/assenze';
 import { formattaData } from '../../comune/date';
 import { ErroreHttp, nonTrovato } from '../errori';
 import { idDaParametro, richiediAdmin } from '../middleware';
-import { aggiungiFestivitaNazionali } from '../servizi/festivita';
+import { aggiungiFestivitaNazionaliAperte } from '../servizi/festivita';
 import { controllaMesiAperti } from '../servizi/mesi-chiusi';
 
 export function rotteFestivita(prisma: PrismaClient) {
@@ -57,8 +57,8 @@ export function rotteFestivita(prisma: PrismaClient) {
   /** Aggiunge le festività nazionali dell'anno che mancano; non tocca quelle già presenti. */
   router.post('/carica-nazionali', richiediAdmin, async (req, res) => {
     const { anno } = z.object({ anno: z.coerce.number().int().min(2020, 'Non si possono inserire anni precedenti al 2020').max(2100, 'Anno non valido') }).parse(req.body);
-    // Stessa funzione che prepara-db usa per il database appena creato.
-    res.json({ aggiunte: await aggiungiFestivitaNazionali(prisma, anno) });
+    // Stessa funzione che prepara-db usa per il database appena creato; i mesi chiusi restano come sono (`saltate`).
+    res.json(await aggiungiFestivitaNazionaliAperte(prisma, anno));
   });
 
   return router;
