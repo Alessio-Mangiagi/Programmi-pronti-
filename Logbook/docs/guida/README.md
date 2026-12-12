@@ -596,7 +596,7 @@ dipendente li vede solo HR.
 
 #### Timesheet e pagamenti (dal 12/12/2026, solo HR)
 
-In fondo alla scheda di ogni dipendente c'è il **timesheet del mese con quadratura e pagamenti**,
+In cima alla scheda di ogni dipendente c'è il **timesheet del mese con quadratura e pagamenti**,
 come il foglio Excel che HR usava a mano. Si collega da solo ai dati del dipendente: ore registrate
 (calendario, timbrature, caposquadra, orario generale, import), assenze approvate, contratto, paga
 oraria per periodo, progetti assegnati, festività. Non toglie niente al resto della scheda.
@@ -612,7 +612,8 @@ oraria per periodo, progetti assegnati, festività. Non toglie niente al resto d
     **Salva presenze**. Si può anche **incollare una riga copiata da Excel**: i valori riempiono i
     giorni da quella cella in poi. Una cella svuotata toglie la presenza di quel giorno;
   - una riga per **progetto** con la sua **tariffa** (€/h) e le ore registrate; ci sono anche i
-    progetti assegnati senza ore nel mese, come le righe vuote del foglio;
+    progetti assegnati nella scheda senza ore nel mese, come le righe vuote del foglio. Dal 12/12/2026
+    sera le **ore dei progetti si scrivono qui** (vedi «Ore sui progetti dalla griglia» sotto);
   - **TOT-PRJ**: totale ore sui progetti;
   - **Quadratura** (presenze − ore sui progetti): **0:00 grigio = giornata in ordine**; in giallo
     presenze non ancora messe su un progetto, in rosso più ore sui progetti che presenze;
@@ -631,6 +632,32 @@ oraria per periodo, progetti assegnati, festività. Non toglie niente al resto d
 
 ![Andamento dell'anno mese per mese](img/84-timesheet-andamento.png)
 
+**Ore sui progetti dalla griglia** (dal 12/12/2026 sera). Nei mesi gestiti da Copilota (con l'etichetta
+**Dati di Copilota**, aperti e già cominciati) anche le righe dei progetti hanno le celle da scrivere,
+come la riga PRES. Le righe sono i progetti **assegnati al dipendente nella sua scheda**, più quelli su cui
+ha già ore.
+- Si scrive in ogni cella quante ore il progetto ha quel giorno (8, 7,5 o 7:30), o si incolla una riga
+  da Excel. **0** o la cella svuotata tolgono le ore di quel progetto quel giorno.
+- Mentre si scrive, le ore **si scalano dalle presenze**: la **quadratura** del giorno scende e a 0:00
+  la giornata è in ordine. Il totale della riga si aggiorna subito; l'importo («…») si ricalcola al
+  salvataggio.
+- Si scrivono solo i giorni lavorativi fino a oggi: fine settimana, festivi, giorni futuri e quelli
+  fuori dal rapporto di lavoro restano in sola lettura.
+- **Salva le ore** salva presenze e ore insieme. Le ore entrano nel **calendario del dipendente** come
+  se le avesse registrate HR: fasce dalle 08:00 (pausa 12–13 saltata), intorno alle ore degli altri
+  progetti del giorno. Valgono **le stesse regole del calendario** e dell'import: progetto assegnato
+  e aperto, niente ferie o malattia approvate, **massimo giornaliero da contratto** sommando tutti i
+  progetti, ore massime del progetto.
+- Se una cella non va bene **non si salva nulla**: il messaggio dice quale cella e perché, e le celle
+  sbagliate si colorano di rosso. **Annulla** torna ai valori salvati.
+
+![Ore scritte nei progetti: la quadratura scende mentre si scrive](img/90-timesheet-ore-progetti.png)
+
+![Cella oltre il massimo da contratto: in rosso, nulla salvato](img/91-timesheet-ore-errore.png)
+
+Nei mesi inseriti a mano le ore dei progetti si cambiano con **Modifica il mese a mano**. Nei mesi di
+prima di Copilota si usa **Inserisci questo mese a mano**, che dal 12/12/2026 sera compare solo lì.
+
 **Tariffe per progetto** (in fondo alla sezione): una riga per periodo, come la paga oraria
 (progetto, dal mese, al mese vuoto = in corso, tariffa €/h). Lo stesso progetto può avere più
 periodi che non si sovrappongono: un aumento da gennaio non cambia i mesi prima. **Salva tariffe** e
@@ -640,8 +667,9 @@ Le assenze retribuite valgono la paga lorda del mese.
 
 ![Tariffe per progetto](img/85-tariffe-progetto.png)
 
-**Mesi passati inseriti a mano, per costruire lo storico.** In un mese passato in cui il dipendente
-non ha ore in Copilota compare **Inserisci questo mese a mano**: la griglia diventa un modulo.
+**Mesi passati inseriti a mano, per costruire lo storico.** In un mese di prima di Copilota (prima della
+prima ora mai registrata) in cui il dipendente non ha ore compare **Inserisci questo mese a mano**: la
+griglia diventa un modulo.
 - Si scrivono (o si incollano da Excel, anche più righe di fila) presenze, ore per progetto, ferie e
   permessi, malattia;
 - **+ Aggiungi un progetto…**: un progetto di Copilota oppure **un progetto che non è in Copilota**
