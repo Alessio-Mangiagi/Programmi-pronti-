@@ -605,55 +605,66 @@ oraria per periodo, progetti assegnati, festività. Non toglie niente al resto d
 
 - **Mese**: frecce ‹ › e **Mese di oggi**. L'etichetta dice da dove vengono i numeri: **Dati di
   Copilota** oppure **Inserito a mano** (mese passato scritto da HR, vedi sotto).
-- **Indicatori** del mese: presenze, ore su progetti, **quadratura**, assenze, compenso sui progetti,
-  assenze retribuite, totale del mese (lordo).
+- **Indicatori** del mese: ore da contratto, ore su progetti, **quadratura**, assenze, compenso sui
+  progetti, assenze retribuite, totale del mese (lordo).
 - **Ore del mese**, una colonna per giorno da lunedì a venerdì (festivi in arancio):
-  - **PRES – Ore presenza (cartellino)**: le scrive HR, cella per cella (8, 7,5 o 7:30), poi
-    **Salva presenze**. Si può anche **incollare una riga copiata da Excel**: i valori riempiono i
-    giorni da quella cella in poi. Una cella svuotata toglie la presenza di quel giorno;
+  - **PRES – Ore giornaliere da contratto (meno assenze)** (dal 12/12/2026 sera, al posto delle
+    presenze da cartellino): la calcola Copilota e **non si scrive**. È l'orario del contratto diviso
+    5 giorni (40 ore → 8:00 al giorno, accanto c'è «8:00/g»), meno ferie, permessi e malattia
+    approvati: con un permesso di 2 ore resta 6:00, con un giorno di ferie la cella è vuota. Sabati,
+    domeniche, festivi e giorni fuori dal rapporto di lavoro sono vuoti. È **il massimo di ore da
+    mettere sui progetti quel giorno**;
   - una riga per **progetto** con la sua **tariffa** (€/h) e le ore registrate; ci sono anche i
-    progetti assegnati nella scheda senza ore nel mese, come le righe vuote del foglio. Dal 12/12/2026
-    sera le **ore dei progetti si scrivono qui** (vedi «Ore sui progetti dalla griglia» sotto);
+    progetti assegnati nella scheda senza ore nel mese, come le righe vuote del foglio. Le **ore dei
+    progetti si scrivono qui** (vedi «Ore sui progetti dalla griglia» sotto);
   - **TOT-PRJ**: totale ore sui progetti;
-  - **Quadratura** (presenze − ore sui progetti): **0:00 grigio = giornata in ordine**; in giallo
-    presenze non ancora messe su un progetto, in rosso più ore sui progetti che presenze;
+  - **Quadratura** (PRES − ore sui progetti): **0:00 grigio = giornata in ordine**; in giallo ore da
+    contratto non ancora messe su un progetto, in rosso più ore sui progetti che ore da contratto (si
+    vede solo con ore salvate prima del massimo giornaliero o arrivate da un'assenza approvata dopo);
   - **Ferie e permessi** e **Malattia**: ferie e malattia valgono le ore del contratto del giorno,
     un permesso la sua durata (come negli estratti mensili);
   - **Totale giornata** (progetti + assenze) e, a destra, totale ore e importo di ogni riga.
 - **Pagamento del mese, giorno per giorno**: la stessa griglia in euro (ore × tariffa), il totale e
-  il **progressivo cumulato**.
+  il **progressivo cumulato**. Mentre si scrivono le ore **si aggiorna da solo**, insieme agli
+  indicatori, prima ancora di salvare.
 - **Progetti del mese**: tariffa, ore, importo e **% sul pagamento** (assenze comprese, come nel
   foglio).
-- **Andamento dell'anno, mese per mese**: importi per voce, totale, progressivo, ore (presenze,
+- **Andamento dell'anno, mese per mese**: importi per voce, totale, progressivo, ore (ore da contratto,
   progetti, quadratura, assenze) e **costo medio orario** dei progetti, con il totale dell'anno e la
-  **media** sui mesi con un importo. Clic su un mese per aprirlo.
+  **media** sui mesi con un importo. Le ore da contratto contano solo nei mesi con dati. Clic su un
+  mese per aprirlo.
 - **Riepilogo per anno**: le stesse voci, un anno per colonna, dal primo anno con dati a oggi, con la
   tariffa di oggi accanto.
 
 ![Andamento dell'anno mese per mese](img/84-timesheet-andamento.png)
 
 **Ore sui progetti dalla griglia** (dal 12/12/2026 sera). Nei mesi gestiti da Copilota (con l'etichetta
-**Dati di Copilota**, aperti e già cominciati) anche le righe dei progetti hanno le celle da scrivere,
-come la riga PRES. Le righe sono i progetti **assegnati al dipendente nella sua scheda**, più quelli su cui
-ha già ore.
+**Dati di Copilota**, aperti e già cominciati) le righe dei progetti hanno le celle da scrivere. Le
+righe sono i progetti **assegnati al dipendente nella sua scheda**, più quelli su cui ha già ore.
 - Si scrive in ogni cella quante ore il progetto ha quel giorno (8, 7,5 o 7:30), o si incolla una riga
   da Excel. **0** o la cella svuotata tolgono le ore di quel progetto quel giorno.
-- Mentre si scrive, le ore **si scalano dalle presenze**: la **quadratura** del giorno scende e a 0:00
-  la giornata è in ordine. Il totale della riga si aggiorna subito; l'importo («…») si ricalcola al
-  salvataggio.
-- Si scrivono solo i giorni lavorativi fino a oggi: fine settimana, festivi, giorni futuri e quelli
-  fuori dal rapporto di lavoro restano in sola lettura.
-- **Salva le ore** salva presenze e ore insieme. Le ore entrano nel **calendario del dipendente** come
-  se le avesse registrate HR: fasce dalle 08:00 (pausa 12–13 saltata), intorno alle ore degli altri
-  progetti del giorno. Valgono **le stesse regole del calendario** e dell'import: progetto assegnato
-  e aperto, niente ferie o malattia approvate, **massimo giornaliero da contratto** sommando tutti i
-  progetti, ore massime del progetto.
+- Mentre si scrive, le ore **si scalano dalla riga PRES**: la **quadratura** del giorno scende e a 0:00
+  la giornata è in ordine. Totale e importo della riga, indicatori e **pagamento del mese giorno per
+  giorno** si aggiornano subito (sotto il titolo del pagamento c'è scritto «Con le ore scritte e non
+  ancora salvate»).
+- **Non si va oltre il massimo**: i progetti del giorno insieme arrivano al massimo alla riga PRES. Se
+  si scrive di più, Copilota mette **solo le ore che restano** e un avviso giallo lo dice (es. «al
+  massimo 6:00 ore… scritto 6:00 al posto di 8:00»); a giornata piena la cella resta vuota. Vale anche
+  incollando una riga da Excel.
+- **Sabati, domeniche e festivi sono bloccati** (celle grigie, passandoci sopra col mouse si legge il
+  motivo), come i giorni futuri e quelli fuori dal rapporto di lavoro.
+- **Salva le ore**: le ore entrano nel **calendario del dipendente** come se le avesse registrate HR:
+  fasce dalle 08:00 (pausa 12–13 saltata), intorno alle ore degli altri progetti del giorno. Valgono
+  **le stesse regole del calendario** e dell'import: progetto assegnato e aperto, niente ferie o
+  malattia approvate, massimo del giorno, ore massime del progetto. Il server ricontrolla tutto.
 - Se una cella non va bene **non si salva nulla**: il messaggio dice quale cella e perché, e le celle
   sbagliate si colorano di rosso. **Annulla** torna ai valori salvati.
 
 ![Ore scritte nei progetti: la quadratura scende mentre si scrive](img/90-timesheet-ore-progetti.png)
 
-![Cella oltre il massimo da contratto: in rosso, nulla salvato](img/91-timesheet-ore-errore.png)
+![Oltre il massimo del giorno: Copilota scrive solo le ore che restano e lo dice](img/91-timesheet-ore-massimo.png)
+
+![Pagamento del mese aggiornato mentre si scrivono le ore](img/92-timesheet-pagamento-dal-vivo.png)
 
 Nei mesi inseriti a mano le ore dei progetti si cambiano con **Modifica il mese a mano**. Nei mesi di
 prima di Copilota si usa **Inserisci questo mese a mano**, che dal 12/12/2026 sera compare solo lì.
@@ -670,8 +681,11 @@ Le assenze retribuite valgono la paga lorda del mese.
 **Mesi passati inseriti a mano, per costruire lo storico.** In un mese di prima di Copilota (prima della
 prima ora mai registrata) in cui il dipendente non ha ore compare **Inserisci questo mese a mano**: la
 griglia diventa un modulo.
-- Si scrivono (o si incollano da Excel, anche più righe di fila) presenze, ore per progetto, ferie e
-  permessi, malattia;
+- Si scrivono (o si incollano da Excel, anche più righe di fila) ore per progetto, ferie e permessi,
+  malattia. La riga PRES la calcola Copilota (ore da contratto meno le assenze scritte); progetti e
+  assenze del giorno insieme **non superano le ore giornaliere da contratto** (oltre, Copilota scrive
+  solo le ore che restano e lo dice) e **sabati, domeniche e festivi sono bloccati**. Pagamento e
+  indicatori si aggiornano mentre si scrive;
 - **+ Aggiungi un progetto…**: un progetto di Copilota oppure **un progetto che non è in Copilota**
   (si scrivono codice e nome);
 - la **tariffa** sulla riga è facoltativa: vuota = tariffa del progetto in quel mese, o paga lorda;
@@ -699,13 +713,23 @@ riportarli in Copilota tutti insieme.
 
 ![Scarica maschera: da che mese a che mese](img/86-timesheet-maschera.png)
 
+![La maschera: in giallo le celle da compilare, in grigio i giorni bloccati (qui il festivo dell'8 e i giorni futuri)](img/93-maschera-celle.png)
+
 1. **Scarica maschera**: si sceglie **dal mese** e **al mese** (al massimo 36 mesi, fino al mese in
    corso) e **Scarica la maschera**. Il file ha:
    - un foglio per mese (nome *AAAA-MM*), con le righe del *Timesheet Mensile*: **PRES**, un
      progetto per riga, **ASS-01** ferie e permessi, **ASS-02** malattia, più tre righe vuote per
-     aggiungere un progetto. È **già compilato** con i dati di oggi; in giallo le celle da
-     compilare, in grigio quelle che in quel mese non si importano. La riga 2 dice come verrà
-     importato il mese;
+     aggiungere un progetto. È **già compilato** con i dati di oggi. La riga 2 dice come verrà
+     importato il mese. Come nella griglia di Copilota:
+     - **C6** = ore giornaliere da contratto; la riga **PRES** è una formula (C6 meno le assenze del
+       giorno) e non si importa;
+     - **in giallo** le sole celle da compilare; **in grigio, bloccate**, sabati, domeniche,
+       festivi, giorni fuori dal rapporto di lavoro, giorni futuri dei mesi di Copilota e quello che
+       in quel mese non si importa. Il foglio è **protetto senza password** (*Revisione → Rimuovi
+       protezione* se serve);
+     - una **convalida** di Excel ferma chi scrive in un giorno più ore di C6 sommando progetti e
+       assenze («Troppe ore nel giorno»). Incollando, Excel non la applica: all'import Copilota
+       ricontrolla comunque;
    - **Tariffe**: i periodi di tariffa del dipendente, uno per riga (codice progetto, dal mese, al
      mese, €/h);
    - **Progetti**: i codici validi, con l'indicazione di quelli assegnati;
@@ -713,8 +737,9 @@ riportarli in Copilota tutti insieme.
 2. In Excel si scrivono le ore (8, 7,5 oppure 7:30). **Cella vuota = il dato resta com'è; 0 = lo
    toglie.** Si importa solo quello che è scritto.
 3. **Importa da Excel** e si sceglie il file (la maschera, oppure l'Excel di *Scarica Excel*).
-   Copilota mostra l'**anteprima** mese per mese, senza salvare nulla: presenze (prima → dopo), ore
-   dei progetti con le fasce che creerà, righe dei mesi a mano, tariffe. **Conferma import** salva
+   Copilota mostra l'**anteprima** mese per mese, senza salvare nulla: ore dei progetti con le fasce
+   che creerà, righe dei mesi a mano, tariffe. Una riga PRES diversa da quella di Copilota dà solo un
+   avviso: le ore da contratto non si importano. **Conferma import** salva
    tutto insieme; con anche un solo errore non si salva nulla.
 
 ![Anteprima dell'import](img/87-timesheet-import-anteprima.png)
@@ -726,7 +751,8 @@ Come si importa ogni mese:
   alle ore degli altri progetti, che restano dove sono; cambiare le ore di un progetto in un giorno
   sostituisce le fasce di quel progetto in quel giorno. Valgono **tutte le regole** del calendario:
   progetto assegnato e aperto, niente sabato, domenica, festivi, ferie o malattia, niente giorni
-  futuri, ore massime del progetto, **tetto giornaliero da contratto**. Ferie, permessi e malattia
+  futuri, ore massime del progetto, **massimo del giorno** (i progetti insieme non superano la riga
+  PRES: ore da contratto meno le assenze approvate). Ferie, permessi e malattia
   vengono dalle richieste approvate e qui non si importano (avviso), la tariffa si cambia nel foglio
   *Tariffe*.
 - **Mesi di prima di Copilota**: diventano **inseriti a mano** (etichetta *Diventa «inserito a
