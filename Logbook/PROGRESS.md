@@ -2012,3 +2012,40 @@ anche per il dipendente).
 - **Verifica**: typecheck e build ok; test nuovi in `progetti-giorno17.test.ts` (preventivo alla creazione e in
   modifica, salvataggio senza chiavi che non lo tocca, vuoto che lo toglie, 400 sui campi, dipendente 403 e senza
   preventivo). Giro dal vivo `scratchpad/prova_progetto_dati.mts` 20/20, 0 errori in console.
+
+### Malattia e infortunio dal timesheet con la password di HR; infortunio tipo a sé (12/12/2026 sera)
+
+Richiesta: «nei dipendenti malattie e infortuni devono poter essere inseriti dal timesheet ma alla chiusura chiedi la
+convalida con la password del hr che sta lavorando in quel momento», risposte 1c (password a «Salva le ore» quando
+malattia o infortunio cambiano e a «Chiudi mese»), 2a (protocollo facoltativo nella stessa finestra), 3a (ASS-02 e
+ASS-03 scrivibili anche nella maschera, password a «Conferma import»), 4b (infortunio tipo di assenza a sé, riga
+ASS-03 e conteggi suoi).
+
+- **Tipo INFORTUNIO** (`prisma/schema.prisma`, `comune/assenze.ts`): enum, etichetta, `assenzaSanitaria(tipo)` per
+  le regole comuni a malattia e infortunio (giornata intera, protocollo, niente note), `schemaProtocollo` condiviso.
+  Estratti, stampa riassuntiva, riepiloghi (sigla IN, viola), presenze, calendario, avvisi, import massivo e
+  report del consulente (colonna «Infortunio (giorni)» dopo la malattia: le colonne dopo si spostano di una).
+- **Griglia** (`comune/timesheet.ts`, `server/servizi/timesheet-assenze.ts`): righe ASS-02 Malattia e ASS-03
+  Infortunio; celle `M.<data>`/`I.<data>` con `voce` nel corpo di PUT /ore. `pianoAssenzeTimesheet` concatena le voci
+  con l'occupazione incrociata (un giorno sanitario non prende ore né altre assenze); sanitarie solo 0 o giornata
+  intera; giorni consecutivi in un periodo, il protocollo si copia sui pezzi di un periodo diviso.
+- **Convalida di HR** (`server/auth/convalida.ts`, nuovo): `creaConvalida(prisma, limitatore)` → senza password
+  428 `{serveConvalida, conferma:{cambi, periodi}}`, sbagliata 400 `passwordHr` + registro NEGATO (limitatore
+  `convalida|<id>`, lo stesso dell'accesso), giusta registro «Convalida HR con password» OK con cosa si convalida.
+  `ErroreHttp` ha `dati` aggiunti al corpo JSON. Griglia: `convalida:{password, protocolli}` nel corpo; import:
+  intestazione `X-Convalida-Hr` (JSON in `encodeURIComponent`) perché il corpo è il file; chiusura del mese:
+  `{mese, password}` sempre, con l'elenco `malattieInfortuni` nel controllo.
+- **Maschera e import** (`timesheet-excel.ts`, `timesheet-import.ts`): ASS-02/ASS-03 gialle nei mesi di Copilota,
+  convalida `AND(somma ≤ C6, OR(N(x)=0, N(x)=C6))`, rosso per sanitarie con altro; l'import le legge come la griglia,
+  errori sulle celle, `conferma` nell'esito per aprire la finestra.
+- **Interfaccia**: `ConvalidaHr.tsx` (nuovo: periodi nuovi con protocollo, giorni tolti, password; errore di password
+  nella finestra), `TimesheetDipendente.tsx` (celle sanitarie che diventano le ore da contratto con avviso, celle
+  ferme nei giorni occupati, celle vuote dei progetti ferme nei giorni di malattia/infortunio), `ImportTimesheet.tsx`,
+  `ChiusuraMese.tsx` (elenco e password), `SchedaAssenza.tsx` (tipo Infortunio col protocollo). Pagina Assenze e
+  mese a mano senza password (la convalida arriva alla chiusura del mese).
+- Guida: README (richiesta di infortunio foto 107, griglia foto 104 e 105, maschera, import foto 106, Assenze HR,
+  chiusura del mese foto 108, legende), amministratori (fine mese, timesheet, regole).
+- **Verifica**: typecheck e build ok; `server/__tests__/timesheet-malattia.test.ts` nuovo (428/400/200 con protocollo
+  e registro, regole, periodo diviso, solo HR, totali dell'estratto, maschera con l'intestazione, malattia parziale),
+  aggiornati mesi-chiusi (428/400/201 e registro), report-consulente, timesheet-import, comune — 68 file, 480 test.
+  Giro dal vivo `scratchpad/prova_malattia.mts` 30/30, 0 errori in console.

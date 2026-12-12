@@ -212,7 +212,8 @@ clic porta all'elenco giusto. Se è tutto a posto c'è scritto **Tutto in ordine
 2. **Segnalazioni** (campanella in alto): **Apri il giorno →**, correggere le ore, scrivere la
    risposta, **Segna risolta**.
 3. **Richieste di assenza**: **Assenze** → **Da approvare** → **Approva** o **Rifiuta** (motivo nelle
-   note HR). Ferie o malattia su giorni che hanno già ore non si approvano: prima si tolgono le ore.
+   note HR). Ferie, malattia o infortunio su giorni che hanno già ore non si approvano: prima si tolgono
+   le ore.
 4. **Note spese**: aprire lo scontrino, **Approva** o **Rifiuta**; quando è stata pagata, **Segna
    rimborsata**.
 5. **Ore mancanti**: dal **Calendario**, clic su un giorno (Ctrl + clic per più giorni) → nel pannello
@@ -241,8 +242,9 @@ Dal primo giorno del mese dopo:
 1. **Dashboard → Giorni senza ore**: sistemare i giorni lavorativi rimasti vuoti (ore o assenza).
 2. **Assenze → Da approvare**: decidere tutte le richieste del mese. Quelle in attesa **bloccano la
    chiusura**.
-3. **Esporta → Estratti mensili** → scegliere il mese → **Chiudi mese**. Da quel momento ore, assenze
-   e festività del mese non si modificano più.
+3. **Esporta → Estratti mensili** → scegliere il mese → **Chiudi mese**: la finestra elenca malattie e
+   infortuni del mese e chiede **la tua password** (convalida di HR, resta nel registro attività). Da
+   quel momento ore, assenze e festività del mese non si modificano più.
 
    ![Chiusura del mese](img/48-chiusura-mese.png)
 
@@ -260,15 +262,18 @@ Dal primo giorno del mese dopo:
    scrive); nella riga **Ferie e permessi** le ore da contratto del giorno = ferie, meno = permesso.
    Un giorno di **ferie** non prende ore lavorate; un **permesso** sì, ma ore e permesso insieme non
    passano le ore da contratto (le celle in rosso segnalano i giorni fuori regola; la pagina Assenze
-   ferma già la richiesta). Cliccando sul nome del mese si apre il **calendario dei mesi** (fino a
+   ferma già la richiesta). Nelle righe **Malattia** e **Infortunio** si scrive la giornata intera (ore da
+   contratto); al salvataggio Copilota chiede **la tua password** e, se c'è, il protocollo del
+   certificato: diventano assenze approvate convalidate da te. Cliccando sul nome del mese si apre il **calendario dei mesi** (fino a
    gennaio 2020).
    **Salva le ore** (le ore vanno nel calendario dalle 08:00 con le regole di Copilota, ferie e permessi
    diventano assenze approvate), controllare che la **quadratura** sia 0,
    **Scarica Excel** per il foglio con quadratura e pagamenti. Le **tariffe per progetto** si scrivono
    una volta nella stessa sezione. Prima di chiudere il mese: un mese chiuso non si modifica.
    Per più mesi insieme (anche lo storico di prima di Copilota): **Scarica maschera**, compilarla in
-   Excel (anche ferie e permessi), **Importa da Excel**, controllare l'anteprima (le celle da
-   correggere sono in rosso) e **Conferma import**.
+   Excel (anche ferie e permessi, malattia e infortunio), **Importa da Excel**, controllare
+   l'anteprima (le celle da correggere sono in rosso) e **Conferma import** (con malattia o infortunio
+   chiede la tua password).
 8. **Timesheet e costi del progetto** (dal 12/12/2026 sera), in fondo alla pagina di ogni progetto
    (pulsante **Timesheet** in alto): lo stesso timesheet letto per progetto, una riga per dipendente.
    Le ore si scrivono anche da qui, con lo stesso massimo del giorno e gli stessi giorni bloccati;
@@ -310,7 +315,7 @@ Dettagli: [Chiusura del mese](README.md#chiusura-del-mese-solo-amministratori),
   scrive chi ha fatto cosa.
 - **Email in scheda** per ogni amministratore: senza, il codice di accesso non viene chiesto.
 - Password provvisorie consegnate **a voce** o separate dal nome utente.
-- **Niente dati sanitari**: per la malattia solo il numero di protocollo del certificato; per le
+- **Niente dati sanitari**: per malattia e infortunio solo il numero di protocollo del certificato; per le
   visite mediche solo l'esito («idoneo»). Mai referti né diagnosi negli allegati.
 - Guardare ogni tanto il **Registro attività**, filtrando gli esiti negativi: accessi falliti e
   blocchi ripetuti sullo stesso nome vanno segnalati.
