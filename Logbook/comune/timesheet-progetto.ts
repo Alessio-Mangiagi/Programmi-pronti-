@@ -339,6 +339,11 @@ export function costruisciAnnoProgetto(d: DatiTimesheetProgetto, anno: number): 
   return riepilogaProgetto(d, mesiAnno(anno).map((m) => ({ periodo: m, mesi: [m] })));
 }
 
+/** Riepilogo di mesi qualsiasi del progetto, una colonna per mese (stampa riassuntiva di Esporta). */
+export function costruisciMesiProgetto(d: DatiTimesheetProgetto, mesi: readonly string[]): RiepilogoProgetto {
+  return riepilogaProgetto(d, mesi.map((m) => ({ periodo: m, mesi: [m] })));
+}
+
 /** Primo anno del progetto: inizio del progetto o prima ora di un suo dipendente sul progetto, mai prima del 2020. */
 export function primoAnnoProgetto(d: DatiTimesheetProgetto): number {
   let primo = d.progetto.dataInizio < d.oggi ? d.progetto.dataInizio : d.oggi;

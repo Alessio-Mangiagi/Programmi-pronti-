@@ -100,6 +100,7 @@ const ETICHETTE: [string, RegExp, string][] = [
   ['DELETE', /^festivita/, 'Festività eliminata'],
   ['POST', /^importa\/conferma/, 'Ore importate da Excel'],
   ['POST', /^importa\/anteprima/, 'Import da Excel: anteprima'],
+  ['POST', /^esporta\/stampa-riassuntiva/, 'Stampa riassuntiva scaricata'],
   ['POST', /^esporta/, 'Dati esportati'],
   ['POST', /^file/, 'File caricato'],
   ['POST', /^attestati/, 'Attestato inserito'],

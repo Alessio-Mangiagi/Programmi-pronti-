@@ -524,6 +524,14 @@ export function costruisciAnno(dati: DatiTimesheet, anno: number): RiepilogoPeri
 }
 
 /**
+ * Riepilogo di mesi qualsiasi, una colonna per mese (12/12/2026 sera, stampa riassuntiva di Esporta: il periodo
+ * scelto nei filtri, anche a cavallo di due anni). `mesi` "AAAA-MM" in ordine.
+ */
+export function costruisciMesi(dati: DatiTimesheet, mesi: readonly string[]): RiepilogoPeriodi {
+  return riepiloga(dati, mesi.map((mese) => ({ periodo: mese, mesi: [costruisciMese(dati, mese)] })));
+}
+
+/**
  * Primo anno con dati del dipendente: ore registrate, mesi inseriti a mano, assenze (il cartellino non conta più
  * dal 12/12/2026 sera: la riga PRES sono le ore da contratto). Senza dati l'anno di oggi. Mai prima del 2020
  * (prima data ammessa in Copilota).
