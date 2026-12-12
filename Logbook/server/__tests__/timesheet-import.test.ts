@@ -5,8 +5,11 @@
  * 23/11/2026. Si controlla:
  * - la maschera: fogli, mesi già compilati, come verrà importato ogni mese, limiti del periodo, solo HR;
  * - risposta 3b: la maschera rimandata così com'è non cambia nulla, una cella vuota lascia il dato com'è;
- * - risposta 1b, mesi di Copilota: ore del file → fasce in calendario dalle 08:00, con le regole (tetto da
- *   contratto, giorni futuri, progetto non assegnato); assenze e tariffa della riga non si importano;
+ * - risposta 1b, mesi di Copilota: ore del file → fasce in calendario dalle 08:00, con le regole (massimo del
+ *   giorno = riga PRES, giorni futuri, progetto non assegnato); assenze e tariffa della riga non si importano;
+ * - dal 12/12/2026 sera la riga PRES sono le ore giornaliere da contratto (C6) meno le assenze: non si importa
+ *   (solo un avviso se il foglio ne ha di diverse); nella maschera le celle gialle sono le sole sbloccate, con la
+ *   convalida «progetti + assenze del giorno ≤ C6», e i giorni bloccati sono grigi;
  * - mesi di prima di Copilota: diventano «inseriti a mano», poi si correggono cella per cella;
  * - foglio Tariffe, mese chiuso, foglio di un altro dipendente, file non Excel;
  * - il foglio «Timesheet Mensile» di «Scarica Excel» si reimporta.
@@ -136,6 +139,29 @@ describe('maschera', () => {
     expect(progetti.getColumn(1).values).toContain('PRG-002');
   });
 
+  it('PRES calcolata e bloccata; celle gialle sbloccate con la convalida delle ore da contratto; giorni futuri bloccati', async () => {
+    const libro = await maschera('2026-09', '2026-11');
+    const nov = libro.getWorksheet('2026-11')!;
+    // sheetProtection c'è in ExcelJS ma non nei suoi tipi
+    expect((nov as unknown as { sheetProtection?: { sheet?: boolean } }).sheetProtection?.sheet).toBe(true);
+    expect(Number(nov.getCell('C6').value)).toBe(8);
+    const pres = nov.getCell(riga(nov, 'PRES'), colonna(nov, '2026-11-20'));
+    expect((pres.value as ExcelJS.CellFormulaValue).formula).toMatch(/^MAX\(0,\$C\$6-SUM\(/);
+    expect(pres.protection?.locked).not.toBe(false);
+    // un giorno passato si scrive, con la convalida: somma della colonna (progetti e assenze) ≤ C6
+    const scrivibile = nov.getCell(riga(nov, 'PRG-001'), colonna(nov, '2026-11-20'));
+    expect(scrivibile.protection?.locked).toBe(false);
+    expect(scrivibile.dataValidation).toMatchObject({ type: 'custom', showErrorMessage: true });
+    expect(scrivibile.dataValidation.formulae?.[0]).toMatch(/^SUM\([A-Z]+\$7:[A-Z]+\$\d+\)\+SUM\([A-Z]+\$\d+:[A-Z]+\$\d+\)<=\$C\$6$/);
+    // dopo oggi (23/11) nei mesi gestiti da Copilota: bloccato; le assenze lì non si scrivono
+    expect(nov.getCell(riga(nov, 'PRG-001'), colonna(nov, '2026-11-24')).protection?.locked).not.toBe(false);
+    expect(nov.getCell(riga(nov, 'ASS-01'), colonna(nov, '2026-11-20')).protection?.locked).not.toBe(false);
+    // nel mese da inserire a mano le assenze e la tariffa della riga si scrivono
+    const set = libro.getWorksheet('2026-09')!;
+    expect(set.getCell(riga(set, 'ASS-01'), colonna(set, '2026-09-01')).protection?.locked).toBe(false);
+    expect(set.getCell(riga(set, 'ASS-01'), 3).protection?.locked).toBe(false);
+  });
+
   it('rimandata così com\'è non cambia nulla (cella vuota = dato com\'è)', async () => {
     const r = await anteprima(await maschera('2026-09', '2026-11'));
     expect(r.stato).toBe(200);
@@ -152,7 +178,7 @@ describe('mesi gestiti da Copilota: ore in calendario', () => {
     const nov = libro.getWorksheet('2026-11')!;
     scrivi(nov, 'PRG-001', giorno, 0);
     scrivi(nov, 'PRG-003', giorno, 8);
-    scrivi(nov, 'PRES', giorno, '8');
+    scrivi(nov, 'PRES', giorno, '7,5'); // la riga PRES non si importa: solo un avviso
     const a = await anteprima(libro);
     expect(a.corpo.riepilogo.errori).toBe(0);
     expect(a.corpo.importabile).toBe(true);
@@ -160,7 +186,8 @@ describe('mesi gestiti da Copilota: ore in calendario', () => {
     expect(mese.modo).toBe('calendario');
     const nuovo = mese.ore.find((o: { codice: string }) => o.codice === 'PRG-003');
     expect(nuovo).toMatchObject({ dopo: 480, fasce: '8–12 · 13–17' });
-    expect(mese.presenze).toEqual([{ data: giorno, prima: null, dopo: 480 }]);
+    expect(mese.presenze).toEqual([]);
+    expect(mese.avvisi.join(' ')).toMatch(/\(PRES\): sono le ore giornaliere da contratto .*il valore diverso del foglio non si importa/);
 
     const c = await conferma(libro);
     expect(c.stato).toBe(200);
@@ -169,22 +196,27 @@ describe('mesi gestiti da Copilota: ore in calendario', () => {
       [prg3, '08:00', '12:00', 'IMPORT_EXCEL'],
       [prg3, '13:00', '17:00', 'IMPORT_EXCEL'],
     ]);
-    expect((await db.prisma.presenzaCartellino.findUniqueOrThrow({ where: { dipendenteId_data: { dipendenteId: idMario, data: giorno } } })).minuti).toBe(480);
+    expect(await db.prisma.presenzaCartellino.count()).toBe(0);
   });
 
-  it('le regole delle ore valgono: tetto da contratto, giorni futuri, progetto non assegnato; nulla si salva', async () => {
+  it('le regole delle ore valgono: ore da contratto, giorni futuri, progetto non assegnato; nulla si salva', async () => {
     const giorno = await giornoConPrg1();
     const prima = await db.prisma.registrazioneOraria.count({ where: { dipendenteId: idMario } });
     const libro = await maschera('2026-11', '2026-11');
     const nov = libro.getWorksheet('2026-11')!;
     scrivi(nov, 'PRG-003', giorno, 9); // 9 ore: oltre le 8 del contratto da 40 settimanali
     scrivi(nov, 'PRG-001', '2026-11-25', 4); // dopo oggi (23/11)
+    // Mario non è assegnato a PRG-002: in un altro giorno, liberato dagli altri progetti per restare entro le
+    // ore da contratto (se no il massimo del giorno si fermerebbe prima della regola)
+    const altro = await giornoConPrg1([giorno]);
+    scrivi(nov, 'PRG-001', altro, 0);
+    scrivi(nov, 'PRG-003', altro, 0);
     const vuota = rigaVuota(nov);
-    nov.getCell(vuota, 1).value = 'PRG-002'; // Mario non è assegnato a PRG-002
-    nov.getCell(vuota, colonna(nov, '2026-11-02')).value = 2;
+    nov.getCell(vuota, 1).value = 'PRG-002';
+    nov.getCell(vuota, colonna(nov, altro)).value = 2;
     const a = await anteprima(libro);
     const errori: string[] = a.corpo.mesi[0].errori;
-    expect(errori.some((e) => /al massimo 8:00 ore al giorno da contratto/.test(e))).toBe(true);
+    expect(errori.some((e) => /i progetti insieme arrivano al massimo a 8:00 ore \(ore da contratto\)/.test(e))).toBe(true);
     expect(errori.some((e) => /giorni futuri/.test(e))).toBe(true);
     expect(errori.some((e) => /non è assegnato al progetto PRG-002/.test(e))).toBe(true);
     expect(errori.every((e) => /^Foglio 2026-11, cella [A-Z]+\d+/.test(e))).toBe(true);
@@ -204,7 +236,8 @@ describe('mesi gestiti da Copilota: ore in calendario', () => {
     expect(a.corpo.riepilogo.errori).toBe(0);
     expect(a.corpo.mesi[0].avvisi.join(' ')).toMatch(/richieste approvate/);
     expect(a.corpo.mesi[0].avvisi.join(' ')).toMatch(/foglio Tariffe/);
-    expect(a.corpo.mesi[0].presenze).toEqual([{ data: '2026-11-04', prima: null, dopo: 450 }]);
+    expect(a.corpo.mesi[0].avvisi.join(' ')).toMatch(/\(PRES\)/);
+    expect(a.corpo.mesi[0].presenze).toEqual([]);
   });
 });
 
@@ -215,10 +248,7 @@ describe('mesi di prima di Copilota: inseriti a mano', () => {
     // a giugno 2025 PRG-001 non era ancora aperto (nel seed comincia nel 2026): non ha una riga, si scrive in una vuota
     const r1 = rigaVuota(giu);
     giu.getCell(r1, 1).value = 'PRG-001';
-    for (const d of ['2025-06-03', '2025-06-04']) {
-      scrivi(giu, 'PRES', d, 8);
-      scrivi(giu, 'PRG-001', d, 6);
-    }
+    for (const d of ['2025-06-03', '2025-06-04']) scrivi(giu, 'PRG-001', d, 6);
     const vuota = rigaVuota(giu);
     giu.getCell(vuota, 1).value = 'OLD-9';
     giu.getCell(vuota, 2).value = 'Cantiere vecchio';
@@ -236,7 +266,8 @@ describe('mesi di prima di Copilota: inseriti a mano', () => {
 
     const t = await admin.chiama('GET', `/api/timesheet/${idMario}?mese=2025-06`);
     expect(t.corpo.mese.origine).toBe('storico');
-    expect(t.corpo.mese.totali).toMatchObject({ presenze: 960, progetti: 960, quadratura: 0, assenze: 480 });
+    // PRES = ore da contratto: 21 giorni feriali (le festività del 2025 non sono nel database di prova) meno le ferie del 5
+    expect(t.corpo.mese.totali).toMatchObject({ presenze: 20 * 480, progetti: 960, quadratura: 20 * 480 - 960, assenze: 480 });
     const old = t.corpo.mese.progetti.find((r: { codice: string }) => r.codice === 'OLD-9');
     expect(old).toMatchObject({ progettoId: null, descrizione: 'Cantiere vecchio', tariffaCent: 3000, origineTariffa: 'riga', totaleMinuti: 240 });
     // le righe del progetto assegnato senza ore non entrano nel mese a mano
@@ -257,7 +288,7 @@ describe('mesi di prima di Copilota: inseriti a mano', () => {
     expect(a.corpo.mesi[0].righe).toEqual([expect.objectContaining({ codice: 'PRG-001', prima: 720, dopo: 660, giorni: 1 })]);
     expect((await conferma(libro)).stato).toBe(200);
     const t = await admin.chiama('GET', `/api/timesheet/${idMario}?mese=2025-06`);
-    expect(t.corpo.mese.totali).toMatchObject({ presenze: 960, progetti: 900, assenze: 480 });
+    expect(t.corpo.mese.totali).toMatchObject({ presenze: 20 * 480, progetti: 900, assenze: 480 });
     expect(t.corpo.mese.progetti.find((r: { codice: string }) => r.codice === 'OLD-9').tariffaCent).toBe(3000);
   });
 
@@ -316,15 +347,20 @@ describe('tariffe, mesi chiusi, altri casi', () => {
   it('un mese chiuso non si tocca: avviso, e il resto del file si importa', async () => {
     await db.prisma.meseChiuso.create({ data: { mese: '2025-08', chiusoDa: 'prova' } });
     const libro = await maschera('2025-08', '2025-09');
-    scrivi(libro.getWorksheet('2025-08')!, 'PRES', '2025-08-04', 8);
-    scrivi(libro.getWorksheet('2025-09')!, 'PRES', '2025-09-01', 8);
+    for (const [mese, data] of [['2025-08', '2025-08-04'], ['2025-09', '2025-09-01']]) {
+      const f = libro.getWorksheet(mese)!;
+      const vuota = rigaVuota(f);
+      f.getCell(vuota, 1).value = 'OLD-8';
+      f.getCell(vuota, 2).value = 'Cantiere di fine estate';
+      f.getCell(vuota, colonna(f, data)).value = 4;
+    }
     const a = await anteprima(libro);
     expect(a.corpo.riepilogo.errori).toBe(0);
-    expect(a.corpo.mesi[0]).toMatchObject({ mese: '2025-08', chiuso: true, presenze: [] });
+    expect(a.corpo.mesi[0]).toMatchObject({ mese: '2025-08', chiuso: true, righe: [] });
     expect(a.corpo.mesi[0].avvisi[0]).toMatch(/è chiuso/);
     expect((await conferma(libro)).stato).toBe(200);
-    const presenze = await db.prisma.presenzaCartellino.findMany({ where: { dipendenteId: idMario, data: { in: ['2025-08-04', '2025-09-01'] } } });
-    expect(presenze.map((p) => p.data)).toEqual(['2025-09-01']);
+    const mesi = await db.prisma.meseStorico.findMany({ where: { dipendenteId: idMario, mese: { in: ['2025-08', '2025-09'] } } });
+    expect(mesi.map((x) => x.mese)).toEqual(['2025-09']);
   });
 
   it('il foglio di un altro dipendente e un file che non è Excel si fermano', async () => {
@@ -340,11 +376,15 @@ describe('tariffe, mesi chiusi, altri casi', () => {
     const libro = new ExcelJS.Workbook();
     await libro.xlsx.load(r.corpo);
     const ts = libro.getWorksheet('Timesheet Mensile')!;
-    scrivi(ts, 'PRES', '2026-11-10', 7.25);
+    const giorno = await giornoConPrg1();
+    scrivi(ts, 'PRG-001', giorno, 0); // togliere ore va sempre bene
+    scrivi(ts, 'PRES', '2026-11-10', 7.25); // non si importa
     const a = await anteprima(libro);
     expect(a.corpo.riepilogo.errori).toBe(0);
     expect(a.corpo.mesi).toHaveLength(1);
-    expect(a.corpo.mesi[0]).toMatchObject({ foglio: 'Timesheet Mensile', mese: '2026-11', presenze: [{ data: '2026-11-10', prima: null, dopo: 435 }] });
+    expect(a.corpo.mesi[0]).toMatchObject({ foglio: 'Timesheet Mensile', mese: '2026-11', presenze: [], ore: [expect.objectContaining({ codice: 'PRG-001', data: giorno, dopo: 0 })] });
+    expect(a.corpo.mesi[0].avvisi.join(' ')).toMatch(/\(PRES\)/);
     expect((await conferma(libro)).stato).toBe(200);
+    expect((await fasceDi(giorno)).some((f) => f.progettoId === prg1)).toBe(false);
   });
 });

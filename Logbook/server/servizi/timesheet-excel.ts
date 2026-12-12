@@ -4,8 +4,9 @@
  * di esportazione»). Stessi sette fogli del file dell'utente («timesheet progetti, quadratura e pagamenti»),
  * con le formule vive come gli altri Excel di Copilota (servizi/excel-formule.ts):
  *
- * 1. Timesheet Mensile   presenze (PRES), ore per progetto con tariffa, totale progetti, quadratura
- *                        (presenze − progetti), assenze, totale giornata; totali e importi con SUM e ore × tariffa;
+ * 1. Timesheet Mensile   ore giornaliere da contratto meno le assenze (PRES, formula sulla cella C6 dal
+ *                        12/12/2026 sera), ore per progetto con tariffa, totale progetti, quadratura
+ *                        (PRES − progetti), assenze, totale giornata; totali e importi con SUM e ore × tariffa;
  * 2. Riepilogo Pagamento la stessa griglia in euro (ore del foglio 1 × tariffa) e il progressivo cumulato;
  * 3. Riepilogo Sintetico indicatori del mese e peso di ogni progetto sul pagamento;
  * 4. Andamento Mensile   costi e ore dei 12 mesi dell'anno (formule sull'Archivio Mesi);
@@ -22,6 +23,7 @@ import type ExcelJS from 'exceljs';
 import { FORMATO_EURO, FORMATO_EURO_SENZA_ZERO, conFormula, dataExcel, foglioFormula, nuovoLibro } from './excel-formule';
 import { stileIntestazione } from './excel';
 import { costruisciAnni, costruisciAnno, costruisciMese, type DatiTimesheet, type RiepilogoPeriodi, type RigaMese, type TimesheetMese } from '../../comune/timesheet';
+import { formattaOre } from '../../comune/orari';
 import type { DipendenteTimesheet } from './timesheet';
 
 /** Nome del primo foglio: l'import (servizi/timesheet-import.ts) lo riconosce anche nel file esportato. */
@@ -117,9 +119,11 @@ type MappaTimesheet = {
  * - maschera.calendario: mese gestito da Copilota (le ore dei progetti diventano fasce in calendario, assenze e
  *   tariffa della riga non si importano e sono in grigio) o mese inserito a mano (si importa tutto);
  * - maschera.righeVuote: righe senza codice sotto i progetti, per aggiungerne uno;
- * - maschera.nota: testo della riga 2, che dice all'utente come verrà importato il mese.
+ * - maschera.nota: testo della riga 2, che dice all'utente come verrà importato il mese;
+ * - maschera.oggi: nei mesi gestiti da Copilota i giorni dopo questa data sono bloccati (le ore future non si
+ *   registrano).
  */
-export type OpzioniFoglioTimesheet = { nome?: string; maschera?: { calendario: boolean; righeVuote: number; nota: string } };
+export type OpzioniFoglioTimesheet = { nome?: string; maschera?: { calendario: boolean; righeVuote: number; nota: string; oggi: string } };
 
 // ── 1. Timesheet Mensile ─────────────────────────────────────────────────────────────────
 
@@ -151,8 +155,8 @@ export function foglioTimesheet(libro: ExcelJS.Workbook, dip: DipendenteTimeshee
     maschera
       ? maschera.nota
       : m.origine === 'storico'
-      ? 'Mese inserito a mano in Copilota (storico). Presenze scritte da HR. Quadratura = presenze − ore progetti: a mese in ordine fa 0.'
-      : 'Ore su progetti e assenze da Copilota; presenze (riga PRES) scritte da HR. Quadratura = presenze − ore progetti: a mese in ordine fa 0.',
+      ? 'Mese inserito a mano in Copilota (storico). PRES = ore giornaliere da contratto (C6) meno le assenze. Quadratura = PRES − ore progetti: a mese in ordine fa 0.'
+      : 'Ore su progetti e assenze da Copilota. PRES = ore giornaliere da contratto (C6) meno le assenze. Quadratura = PRES − ore progetti: a mese in ordine fa 0.',
   );
 
   intestazione(f, 4, ['Codice', 'Progetto / Voce', 'Tariffa oraria (€)', ...m.giorni.map((g) => dataExcel(g.data)), 'Totale ore (h)', 'Importo mese (€)']);
@@ -192,7 +196,15 @@ export function foglioTimesheet(libro: ExcelJS.Workbook, dip: DipendenteTimeshee
   };
 
   const mappa: MappaTimesheet = { c0, cTot, cImp, rPres: 6, righe: new Map(), progetti: [], assenze: [], rTotPrj: 0, rQuad: 0, rTot: 0 };
-  rigaOre(6, 'PRES', 'Ore presenza rilevate (cartellino)', null, (d) => m.presenze[d] ?? 0, false);
+  // Riga PRES (12/12/2026 sera, «sostituiscile con le ore giornaliere da contratto»): in C6 le ore del giorno da
+  // contratto (ore settimanali ÷ 5); i giorni lavorativi diventano una formula più sotto, quando le righe delle
+  // assenze hanno il loro posto (PRES = C6 − assenze del giorno).
+  rigaOre(6, 'PRES', 'Ore giornaliere da contratto (meno assenze)', null, (d) => m.presenze[d] ?? 0, false);
+  if (m.minutiGiorno != null) {
+    f.getCell('C6').value = ore(m.minutiGiorno);
+    f.getCell('C6').numFmt = FORMATO_ORE_DEC;
+    f.getCell('C6').note = 'Ore giornaliere da contratto: ore settimanali della scheda ÷ 5. È il massimo di progetti + assenze in un giorno.';
+  }
   let riga = 7;
   for (const r of m.progetti) {
     rigaOre(riga, r.codice, r.descrizione, r.tariffaCent, (d) => r.minuti[d] ?? 0, true);
@@ -216,10 +228,10 @@ export function foglioTimesheet(libro: ExcelJS.Workbook, dip: DipendenteTimeshee
   stileTotale(f, riga, cImp);
   riga++;
 
-  // Quadratura: presenze − ore su progetti (a mese in ordine fa 0).
+  // Quadratura: PRES (ore da contratto meno assenze) − ore su progetti (a mese in ordine fa 0).
   mappa.rQuad = riga;
   f.getCell(riga, 1).value = 'SUBTOT';
-  f.getCell(riga, 2).value = 'Quadratura (presenze − ore progetti = 0)';
+  f.getCell(riga, 2).value = 'Quadratura (PRES − ore progetti = 0)';
   m.giorni.forEach((g, i) => conFormula(f.getCell(riga, c0 + i), `${cella(c0 + i, 6)}-${cella(c0 + i, mappa.rTotPrj)}`, ore(m.perGiorno[g.data].quadratura), FORMATO_QUADRATURA));
   conFormula(f.getCell(riga, cTot), `${cella(cTot, 6)}-${cella(cTot, mappa.rTotPrj)}`, ore(m.totali.quadratura), FORMATO_QUADRATURA);
   stileTotale(f, riga, cImp);
@@ -234,6 +246,16 @@ export function foglioTimesheet(libro: ExcelJS.Workbook, dip: DipendenteTimeshee
   const primaAss = mappa.assenze[0].riga;
   const ultimaAss = mappa.assenze[mappa.assenze.length - 1].riga;
 
+  // PRES dei giorni lavorativi: ore da contratto (C6) meno le assenze del giorno, mai sotto zero. Nel file una
+  // correzione delle assenze (mese a mano) sposta subito PRES e quadratura; il risultato è quello di Copilota.
+  if (m.minutiGiorno != null) {
+    m.giorni.forEach((g, i) => {
+      if (!g.lavorativo) return;
+      const col = c0 + i;
+      conFormula(f.getCell(6, col), `MAX(0,$C$6-SUM(${cella(col, primaAss)}:${cella(col, ultimaAss)}))`, ore(m.presenze[g.data] ?? 0), FORMATO_ORE_DEC);
+    });
+  }
+
   // Totale della giornata: progetti + assenze.
   mappa.rTot = riga;
   f.getCell(riga, 1).value = 'TOTALE';
@@ -245,36 +267,80 @@ export function foglioTimesheet(libro: ExcelJS.Workbook, dip: DipendenteTimeshee
   stileTotale(f, riga, cImp);
 
   if (maschera) {
-    coloraMaschera(f, mappa, m, maschera.calendario);
-    nota(f, `A${riga + 2}`, 'Celle in giallo: da compilare (8, 7,5 o 7:30). Cella vuota = il dato in Copilota resta com\'è; 0 = lo toglie. Istruzioni complete nel foglio «Istruzioni».');
+    coloraMaschera(f, mappa, m, maschera);
+    nota(f, `A${riga + 2}`, 'Celle in giallo: da compilare (8, 7,5 o 7:30), progetti + assenze del giorno fino alle ore da contratto (C6). Cella vuota = il dato in Copilota resta com\'è; 0 = lo toglie. In grigio: bloccate. Istruzioni complete nel foglio «Istruzioni».');
     nota(f, `A${riga + 3}`, 'Non cambiare il nome del foglio, la colonna A (codici), la riga 4 (date) e la cella B2 (collaboratore): servono a Copilota per leggere il file.');
     return mappa;
   }
   nota(f, `A${riga + 2}`, 'Tariffa: quella del progetto nel periodo (scheda dipendente → Timesheet e pagamenti); dove manca, la paga oraria lorda del mese. Ferie e malattia valgono le ore del contratto del giorno, un permesso la sua durata.');
   nota(f, `A${riga + 3}`, 'Cambiando ore o tariffe in questo foglio si ricalcolano totali, quadratura, pagamenti, sintesi e archivi del mese.');
-  nota(f, `A${riga + 4}`, 'Questo foglio si può reimportare (Timesheet e pagamenti → Importa da Excel): presenze, ore e, nei mesi inseriti a mano, assenze e tariffe della riga.');
+  nota(f, `A${riga + 4}`, 'Questo foglio si può reimportare (Timesheet e pagamenti → Importa da Excel): ore e, nei mesi inseriti a mano, assenze e tariffe della riga. La riga PRES è calcolata e non si importa.');
   return mappa;
 }
 
 /**
- * Colori della maschera: giallo dove si scrive (presenze, ore dei progetti, righe vuote; nei mesi inseriti a
- * mano anche assenze e tariffa della riga), grigio dove il valore c'è ma non si importa (assenze e tariffa nei
- * mesi gestiti da Copilota: vengono dalle richieste approvate e dal foglio «Tariffe»).
+ * Colori, blocchi e controlli della maschera (colori dal 12/12/2026; blocchi e controlli dal 12/12/2026 sera,
+ * «rendi impossibile inserire più ore di quelle masime e blocca le celle dei giorni festivi, sabati e domeniche»,
+ * poi «fai le modifiche anche alla maschera excel che viene generata»):
+ * - giallo e sbloccato dove si scrive: ore dei progetti e righe vuote (codice e nome compresi) nei giorni che si
+ *   possono scrivere; nei mesi inseriti a mano anche le assenze e la tariffa della riga;
+ * - grigio e bloccato dove il valore c'è ma non si scrive: riga PRES (calcolata), assenze e tariffa nei mesi gestiti
+ *   da Copilota (vengono dalle richieste approvate e dal foglio «Tariffe») e i giorni bloccati: sabati, domeniche,
+ *   festivi, giorni fuori rapporto e, nei mesi gestiti da Copilota, i giorni dopo oggi (le ore future non si
+ *   registrano);
+ * - foglio protetto senza password (in Excel: Revisione, Rimuovi protezione foglio, se serve): si scrive solo nelle
+ *   celle gialle, colonne e righe si possono ancora allargare;
+ * - convalida dei dati sulle celle gialle dei giorni: progetti + assenze del giorno non oltre C6 (ore giornaliere da
+ *   contratto). Excel la applica a quello che si scrive, non a quello che si incolla: l'import ricontrolla comunque.
  */
-function coloraMaschera(f: ExcelJS.Worksheet, t: MappaTimesheet, m: TimesheetMese, calendario: boolean) {
+function coloraMaschera(f: ExcelJS.Worksheet, t: MappaTimesheet, m: TimesheetMese, maschera: NonNullable<OpzioniFoglioTimesheet['maschera']>) {
+  const { calendario, oggi } = maschera;
   const sfondo = (riga: number, col: number, argb: string) => (f.getCell(riga, col).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb } });
-  const giorni = (riga: number, argb: string) => m.giorni.forEach((_, i) => sfondo(riga, t.c0 + i, argb));
-  giorni(t.rPres, SFONDO_DA_COMPILARE);
+  /** Cella da scrivere: gialla e fuori dalla protezione del foglio. */
+  const daScrivere = (riga: number, col: number) => {
+    sfondo(riga, col, SFONDO_DA_COMPILARE);
+    f.getCell(riga, col).protection = { locked: false };
+  };
+  const bloccato = (g: TimesheetMese['giorni'][number]) => !g.lavorativo || (calendario && g.data > oggi);
+  const primaAss = t.assenze[0].riga;
+  const ultimaAss = t.assenze[t.assenze.length - 1].riga;
+  /** Convalida di una cella di un giorno: la somma della colonna (progetti e assenze) entro C6. */
+  const convalida = (col: number): ExcelJS.DataValidation | null => {
+    if (m.minutiGiorno == null) return null;
+    const l = lettera(col);
+    return {
+      type: 'custom',
+      allowBlank: true,
+      formulae: [`SUM(${l}$${t.rPres + 1}:${l}$${t.rTotPrj - 1})+SUM(${l}$${primaAss}:${l}$${ultimaAss})<=$C$${t.rPres}`],
+      showErrorMessage: true,
+      errorStyle: 'stop',
+      errorTitle: 'Troppe ore nel giorno',
+      error: `Progetti e assenze del giorno insieme arrivano al massimo alle ore giornaliere da contratto (cella C${t.rPres}: ${formattaOre(m.minutiGiorno)}).`,
+    };
+  };
+  const giorni = (riga: number, scrivibile: boolean) =>
+    m.giorni.forEach((g, i) => {
+      const col = t.c0 + i;
+      if (!scrivibile || bloccato(g)) return sfondo(riga, col, SFONDO_NON_SI_IMPORTA);
+      daScrivere(riga, col);
+      const v = convalida(col);
+      if (v) f.getCell(riga, col).dataValidation = v;
+    });
+  const tariffa = (riga: number) => (calendario ? sfondo(riga, 3, SFONDO_NON_SI_IMPORTA) : daScrivere(riga, 3));
+
+  giorni(t.rPres, false);
   for (let riga = t.rPres + 1; riga < t.rTotPrj; riga++) {
-    giorni(riga, SFONDO_DA_COMPILARE);
-    sfondo(riga, 3, calendario ? SFONDO_NON_SI_IMPORTA : SFONDO_DA_COMPILARE);
+    giorni(riga, true);
+    tariffa(riga);
     // righe vuote: si scrivono anche codice e nome
-    if (!f.getCell(riga, 1).value) [1, 2].forEach((c) => sfondo(riga, c, SFONDO_DA_COMPILARE));
+    if (!f.getCell(riga, 1).value) [1, 2].forEach((c) => daScrivere(riga, c));
   }
   for (const { riga } of t.assenze) {
-    giorni(riga, calendario ? SFONDO_NON_SI_IMPORTA : SFONDO_DA_COMPILARE);
-    sfondo(riga, 3, calendario ? SFONDO_NON_SI_IMPORTA : SFONDO_DA_COMPILARE);
+    giorni(riga, !calendario);
+    tariffa(riga);
   }
+  // Senza password protect() lavora subito (la promessa serve solo per l'hash della password).
+  void f.protect('', { selectLockedCells: true, selectUnlockedCells: true, formatColumns: true, formatRows: true });
 }
 
 // ── 2. Riepilogo Pagamento ───────────────────────────────────────────────────────────────
@@ -356,9 +422,9 @@ function foglioSintetico(libro: ExcelJS.Workbook, dip: DipendenteTimesheet, m: T
   const indicatori: [string, string, number | string | Date | null, string?][] = [
     ['Collaboratore', rif(F_TS, 2, 2), nomeCollaboratore(dip)],
     ['Mese di riferimento', rif(F_TS, 4, 2), dataExcel(`${m.mese}-01`), 'mmmm yyyy'],
-    ['Totale ore presenza rilevate', rif(F_TS, t.cTot, t.rPres), ore(m.totali.presenze), FORMATO_ORE_DEC],
+    ['Totale ore da contratto (PRES, meno assenze)', rif(F_TS, t.cTot, t.rPres), ore(m.totali.presenze), FORMATO_ORE_DEC],
     ['Totale ore allocate su progetti', rif(F_TS, t.cTot, t.rTotPrj), ore(m.totali.progetti), FORMATO_ORE_DEC],
-    ['Differenza quadratura (presenze − progetti)', rif(F_TS, t.cTot, t.rQuad), ore(m.totali.quadratura), FORMATO_QUADRATURA],
+    ['Differenza quadratura (PRES − progetti)', rif(F_TS, t.cTot, t.rQuad), ore(m.totali.quadratura), FORMATO_QUADRATURA],
     ['Totale ore assenze', sommaAss(t.cTot), ore(m.totali.assenze), FORMATO_ORE_DEC],
     ['Compenso maturato su progetti (€)', rif(F_TS, t.cImp, t.rTotPrj), euro(m.totali.importoProgetti), FORMATO_EURO],
     ['Compenso maturato assenze retribuite (€)', sommaAss(t.cImp), euro(m.totali.importoAssenze), FORMATO_EURO],
@@ -438,7 +504,7 @@ function foglioArchivio(
     if (tipo === 'ore') {
       mappa.rPresOre = riga;
       f.getCell(riga, 1).value = 'PRES';
-      f.getCell(riga, 2).value = 'Ore presenza rilevate (cartellino)';
+      f.getCell(riga, 2).value = 'Ore giornaliere da contratto (meno assenze)';
       riepilogo.periodi.forEach((p, i) => {
         const c = f.getCell(riga, 3 + i);
         if (collega && collega.indice === i) conFormula(c, collega.presenze(), ore(p.presenze), formato);
@@ -581,7 +647,7 @@ function foglioAndamento(libro: ExcelJS.Workbook, dip: DipendenteTimesheet, anno
   }) - 1;
   const rSubCosti = 4 + 1 + ra.voci.filter((v) => v.voce === 'PROGETTO').length;
 
-  // Ore mensili: presenze, ore su progetti, quadratura, assenze, costo medio orario.
+  // Ore mensili: ore da contratto (PRES), ore su progetti, quadratura, assenze, costo medio orario.
   const r0 = rTotale + 4;
   etichetta(f, `A${r0 - 1}`, 'ORE MENSILI (h)');
   const r = intestazione(f, r0, ['Codice', 'Voce', ...mesi, 'Totale anno (h)', 'Media mensile (h)']);
@@ -595,9 +661,9 @@ function foglioAndamento(libro: ExcelJS.Workbook, dip: DipendenteTimesheet, anno
   const contaSe = `COUNTIF(${cella(3, rTotale)}:${cella(14, rTotale)},">0")`;
   const conImporto = ra.periodi.filter((p) => p.importoTotale > 0).length;
   const righe: [string, string, (i: number) => string, (p: RiepilogoPeriodi['periodi'][number]) => number, number][] = [
-    ['PRES', 'Ore presenza rilevate', (i) => rif(F_ARC_M, arc.c0 + i, arc.rPresOre), (p) => p.presenze, ra.totale.presenze],
+    ['PRES', 'Ore da contratto (meno assenze)', (i) => rif(F_ARC_M, arc.c0 + i, arc.rPresOre), (p) => p.presenze, ra.totale.presenze],
     ['TOT-PRJ', 'Ore allocate su progetti', (i) => oreArc(chiaviPrj, i), (p) => p.progetti, ra.totale.progetti],
-    ['SUBTOT', 'Quadratura (presenze − progetti)', (i) => `${cella(3 + i, r0 + 1)}-${cella(3 + i, r0 + 2)}`, (p) => p.quadratura, ra.totale.quadratura],
+    ['SUBTOT', 'Quadratura (PRES − progetti)', (i) => `${cella(3 + i, r0 + 1)}-${cella(3 + i, r0 + 2)}`, (p) => p.quadratura, ra.totale.quadratura],
     ['ASS', 'Ore assenze', (i) => oreArc(chiaviAss, i), (p) => p.assenze, ra.totale.assenze],
   ];
   righe.forEach(([codice, testo, formula, valore, totale], k) => {
@@ -667,7 +733,7 @@ export function creaExcelTimesheet(dip: DipendenteTimesheet, dati: DatiTimesheet
     ra.periodi.map((p) => dataExcel(`${p.periodo}-01`)),
     'mmm yyyy',
     ra,
-    "Calcolati da Copilota (ore registrate, assenze approvate, presenze, mesi inseriti a mano). La colonna del mese del timesheet è collegata al foglio 'Timesheet Mensile'.",
+    "Calcolati da Copilota (ore registrate, assenze approvate, ore da contratto, mesi inseriti a mano). La colonna del mese del timesheet è collegata al foglio 'Timesheet Mensile'.",
     {
       indice: indiceMese,
       presenze: () => rif(F_TS, ts.cTot, ts.rPres),

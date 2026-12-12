@@ -10,7 +10,9 @@
  * l'Excel mostrano). Scelte dell'utente:
  * - tariffa per progetto a periodi da mese a mese (risposta 1b); senza tariffa nel mese vale la paga lorda
  *   del mese del dipendente (PagaOraria), senza neanche quella l'importo resta vuoto;
- * - le ore di presenza le scrive sempre HR (risposta 2, tabella PresenzaCartellino);
+ * - le ore di presenza le scriveva HR (risposta 2, tabella PresenzaCartellino); dal 12/12/2026 sera («le ore nel
+ *   riquadro Ore presenza (cartellino) sostituiscile con le ore giornaliere da contratto») la riga PRES sono le ore
+ *   da contratto del giorno meno le assenze (costruisciMese), e il cartellino salvato prima non si usa più;
  * - assenze con i tipi di oggi (risposta 3b): «Ferie e permessi» (FERIE + PERMESSO) e «Malattia», con la
  *   regola degli estratti (ferie e malattia = ore del contratto nei giorni lavorativi, permesso = la sua
  *   durata, comune/estratto-mese.ts#minutiAssenzaGiorno), pagate alla paga lorda del mese;
@@ -23,9 +25,11 @@
  * progressivo dell'ultimo giorno coincide col totale).
  */
 import { z } from 'zod';
-import { dataIso, giorniNelMese, giornoSettimana, isDataValida, isFineSettimana } from './date';
+import { dataIso, formattaData, giorniNelMese, giornoSettimana, isDataValida, isFineSettimana } from './date';
 import { minutiAssenzaGiorno, RE_MESE } from './estratto-mese';
+import { formattaOre } from './orari';
 import { meseLeggibile, pagaDelMese, periodoLeggibile, RE_MESE_PAGA, type PagaPeriodo } from './paghe';
+import { minutiMassimiGiorno } from './registrazioni';
 
 // ── Tipi ────────────────────────────────────────────────────────────────────────────────
 
@@ -72,7 +76,10 @@ export type DatiTimesheet = {
   /** Solo assenze APPROVATE. */
   assenze: AssenzaTimesheet[];
   festivita: Map<string, string>;
-  /** Ore di presenza da cartellino per giorno (minuti). */
+  /**
+   * Ore di presenza da cartellino per giorno (minuti), scritte da HR fino al 12/12/2026: restano nel database ma
+   * il timesheet non le usa più (la riga PRES sono le ore da contratto, vedi costruisciMese).
+   */
   presenze: Map<string, number>;
   /** Mesi inseriti a mano, per "AAAA-MM". */
   storico: Map<string, RigaStorico[]>;
@@ -130,7 +137,18 @@ export type TimesheetMese = {
   /** "copilota": righe dalle ore registrate e dalle assenze; "storico": mese inserito a mano. */
   origine: 'copilota' | 'storico';
   giorni: GiornoMese[];
+  /** Riga PRES: ore da contratto del giorno meno le assenze (solo giorni lavorativi con ore > 0). */
   presenze: Record<string, number>;
+  /**
+   * Ore giornaliere da contratto in minuti (ore settimanali ÷ 5, come il tetto di comune/registrazioni.ts), o null
+   * se il contratto non ha ore: il massimo di un giorno lavorativo per progetti + assenze insieme.
+   */
+  minutiGiorno: number | null;
+  /**
+   * Paga oraria lorda del mese in centesimi, o null: la tariffa di riserva delle righe senza tariffa propria. Serve
+   * all'interfaccia per rifare dal vivo gli importi del mese inserito a mano (chiudiMese).
+   */
+  pagaCent: number | null;
   progetti: RigaMese[];
   assenze: RigaMese[];
   perGiorno: Record<string, TotaliGiorno>;
@@ -249,12 +267,8 @@ export function costruisciMese(dati: DatiTimesheet, mese: string): TimesheetMese
     grezzeAssenze = { FERIE_PERMESSI: { minuti: assenze.FERIE_PERMESSI, tariffaCent: null }, MALATTIA: { minuti: assenze.MALATTIA, tariffaCent: null } };
   }
 
-  const finisci = (r: Omit<RigaMese, 'totaleMinuti' | 'importoCent' | 'tariffaCent' | 'origineTariffa'>, scritta: number | null): RigaMese => {
-    const minuti = Object.fromEntries(Object.entries(r.minuti).filter(([d, m]) => m > 0 && d.startsWith(mese)));
-    const totaleMinuti = Object.values(minuti).reduce((s, m) => s + m, 0);
-    const t = tariffaRiga(dati, mese, r.progettoId, scritta);
-    return { ...r, minuti, totaleMinuti, ...t, importoCent: importo(totaleMinuti, t.tariffaCent) };
-  };
+  const finisci = (r: Omit<RigaMese, 'totaleMinuti' | 'importoCent' | 'tariffaCent' | 'origineTariffa'>, scritta: number | null): RigaMese =>
+    rigaConMinuti({ ...r, ...tariffaRiga(dati, mese, r.progettoId, scritta) }, Object.fromEntries(Object.entries(r.minuti).filter(([d]) => d.startsWith(mese))));
   const progetti = grezzeProgetti
     .map((r) => finisci({ chiave: r.chiave, voce: 'PROGETTO', progettoId: r.progettoId, codice: r.codice, descrizione: r.descrizione, minuti: r.minuti }, r.tariffaCent))
     .sort((a, b) => a.codice.localeCompare(b.codice, 'it') || a.descrizione.localeCompare(b.descrizione, 'it'));
@@ -263,14 +277,8 @@ export function costruisciMese(dati: DatiTimesheet, mese: string): TimesheetMese
     finisci({ chiave: voce, voce, progettoId: null, ...RIGHE_ASSENZA[voce], minuti: grezzeAssenze[voce].minuti }, grezzeAssenze[voce].tariffaCent),
   );
 
-  const presenze: Record<string, number> = {};
-  for (const d of date) {
-    const m = dati.presenze.get(d);
-    if (m != null && m > 0) presenze[d] = m;
-  }
-
-  // Colonne: lunedì-venerdì, più un sabato o una domenica solo se hanno dati.
-  const conDati = (d: string) => presenze[d] != null || [...progetti, ...assenze].some((r) => r.minuti[d] != null);
+  // Colonne: lunedì-venerdì, più un sabato o una domenica solo se hanno ore (la riga PRES lì non c'è mai).
+  const conDati = (d: string) => [...progetti, ...assenze].some((r) => r.minuti[d] != null);
   const giorni: GiornoMese[] = date
     .filter((d) => !isFineSettimana(d) || conDati(d))
     .map((data) => {
@@ -279,14 +287,60 @@ export function costruisciMese(dati: DatiTimesheet, mese: string): TimesheetMese
       return { data, giornoSettimana: giornoSettimana(data), festivita, fuoriRapporto, lavorativo: !fuoriRapporto && !isFineSettimana(data) && !festivita };
     });
 
+  const base: BaseMese = {
+    mese,
+    origine: storico ? 'storico' : 'copilota',
+    giorni,
+    minutiGiorno: minutiMassimiGiorno(dati.dipendente.oreSettimanali),
+    pagaCent: pagaDelMese(dati.paghe, mese)?.lordoCent ?? null,
+    minutiCopilota,
+  };
+  return chiudiMese(base, progetti, assenze);
+}
+
+/** La parte del mese che non dipende dalle ore scritte: colonne dei giorni, ore da contratto, paga, ore di Copilota. */
+export type BaseMese = Pick<TimesheetMese, 'mese' | 'origine' | 'giorni' | 'minutiGiorno' | 'pagaCent' | 'minutiCopilota'>;
+
+/**
+ * Una riga con i minuti per giorno nuovi (gli zeri spariscono): totale e importo rifatti con la tariffa della riga.
+ * La usa costruisciMese e l'interfaccia, che rifà le righe con le ore scritte e non ancora salvate.
+ */
+export function rigaConMinuti<R extends Omit<RigaMese, 'minuti' | 'totaleMinuti' | 'importoCent'>>(r: R, minuti: Record<string, number>): R & Pick<RigaMese, 'minuti' | 'totaleMinuti' | 'importoCent'> {
+  const pieni = Object.fromEntries(Object.entries(minuti).filter(([, m]) => m > 0));
+  const totaleMinuti = Object.values(pieni).reduce((s, m) => s + m, 0);
+  return { ...r, minuti: pieni, totaleMinuti, importoCent: importo(totaleMinuti, r.tariffaCent) };
+}
+
+/**
+ * Chiude un mese dalle sue righe: riga PRES, totali di ogni giorno (quadratura, importo, progressivo) e del mese.
+ * Un solo calcolo per server e interfaccia (12/12/2026 sera, «Pagamento del mese, giorno per giorno si deve
+ * aggiornare in automatico all'inserimento delle ore»): la griglia di TimesheetDipendente.tsx la richiama a ogni
+ * cella scritta con le righe rifatte (rigaConMinuti), così importi e indicatori sono quelli che il server salverà.
+ *
+ * Riga PRES (12/12/2026 sera, «le ore nel riquadro Ore presenza (cartellino) sostituiscile con le ore giornaliere
+ * da contratto»): non più il cartellino scritto da HR ma le ore del contratto del giorno (ore settimanali ÷ 5, lo
+ * stesso numero del tetto giornaliero di comune/registrazioni.ts) nei giorni lavorativi, meno ferie, permessi e
+ * malattia di quel giorno: le ore da mettere sui progetti, che sono anche il massimo che i progetti possono avere
+ * quel giorno. Così la quadratura PRES − progetti a giornata in ordine fa 0 anche con un'assenza, e le formule
+ * degli Excel (SUBTOT = PRES − TOT-PRJ) restano le stesse. Fine settimana, festivi e giorni fuori rapporto: niente.
+ */
+export function chiudiMese(base: BaseMese, progetti: RigaMese[], assenze: RigaMese[]): TimesheetMese {
+  const minutiAssenze = (d: string) => assenze.reduce((s, r) => s + (r.minuti[d] ?? 0), 0);
+  const presenze: Record<string, number> = {};
+  for (const g of base.giorni) {
+    if (!base.minutiGiorno || !g.lavorativo) continue;
+    const daContratto = base.minutiGiorno - minutiAssenze(g.data);
+    if (daContratto > 0) presenze[g.data] = daContratto;
+  }
+
   // Importo di un giorno con i decimali: minuti × tariffa di ogni riga.
   const importoGiorno = (righe: RigaMese[], d: string) => righe.reduce((s, r) => s + (r.tariffaCent == null ? 0 : ((r.minuti[d] ?? 0) * r.tariffaCent) / 60), 0);
   const perGiorno: Record<string, TotaliGiorno> = {};
   let progressivo = 0;
-  for (const { data } of giorni) {
+  for (const { data } of base.giorni) {
     const pres = presenze[data] ?? 0;
     const prj = progetti.reduce((s, r) => s + (r.minuti[data] ?? 0), 0);
-    const ass = assenze.reduce((s, r) => s + (r.minuti[data] ?? 0), 0);
+    const ass = minutiAssenze(data);
     const imp = importoGiorno(progetti, data) + importoGiorno(assenze, data);
     progressivo += imp;
     perGiorno[data] = { presenze: pres, progetti: prj, quadratura: pres - prj, assenze: ass, generale: prj + ass, importo: imp, progressivo };
@@ -299,9 +353,7 @@ export function costruisciMese(dati: DatiTimesheet, mese: string): TimesheetMese
   const impPrj = somma(progetti, (r) => r.importoCent ?? 0);
   const impAss = somma(assenze, (r) => r.importoCent ?? 0);
   return {
-    mese,
-    origine: storico ? 'storico' : 'copilota',
-    giorni,
+    ...base,
     presenze,
     progetti,
     assenze,
@@ -317,7 +369,6 @@ export function costruisciMese(dati: DatiTimesheet, mese: string): TimesheetMese
       importoTotale: impPrj + impAss,
       importiIncompleti: [...progetti, ...assenze].some((r) => r.totaleMinuti > 0 && r.tariffaCent == null),
     },
-    minutiCopilota,
   };
 }
 
@@ -410,19 +461,24 @@ function riepiloga(dati: DatiTimesheet, gruppi: { periodo: string; mesi: Timeshe
     .sort((a, b) => (a.voce === 'PROGETTO' ? 0 : 1) - (b.voce === 'PROGETTO' ? 0 : 1) || (a.voce === 'PROGETTO' ? a.codice.localeCompare(b.codice, 'it') : VOCI_ASSENZA.indexOf(a.voce as VoceAssenza) - VOCI_ASSENZA.indexOf(b.voce as VoceAssenza)));
 
   let progressivo = 0;
+  // Un mese «ha dati» se è inserito a mano o ha ore (progetti o assenze). Dal 12/12/2026 sera la riga PRES sono le
+  // ore da contratto e c'è in ogni mese del rapporto, anche futuro o vuoto: nei riepiloghi conta solo nei mesi con
+  // dati, se no un anno mostrerebbe da allocare anche i mesi che non ci sono ancora o che non sono stati inseriti.
+  const conDati = (m: TimesheetMese) => m.origine === 'storico' || m.totali.generale > 0;
   const periodi: TotaliPeriodo[] = gruppi.map((g) => {
     const s = (f: (t: TotaliMese) => number) => g.mesi.reduce((x, m) => x + f(m.totali), 0);
+    const sConDati = (f: (t: TotaliMese) => number) => g.mesi.reduce((x, m) => x + (conDati(m) ? f(m.totali) : 0), 0);
     const importoTotale = s((t) => t.importoTotale);
     progressivo += importoTotale;
     const progetti = s((t) => t.progetti);
     const importoProgetti = s((t) => t.importoProgetti);
-    const conDati = g.mesi.some((m) => m.origine === 'storico' || m.totali.presenze || m.totali.generale);
+    const presenze = sConDati((t) => t.presenze);
     return {
       periodo: g.periodo,
-      ...(g.mesi.length === 1 ? { origine: conDati ? g.mesi[0].origine : ('vuoto' as const) } : {}),
-      presenze: s((t) => t.presenze),
+      ...(g.mesi.length === 1 ? { origine: conDati(g.mesi[0]) ? g.mesi[0].origine : ('vuoto' as const) } : {}),
+      presenze,
       progetti,
-      quadratura: s((t) => t.quadratura),
+      quadratura: presenze - progetti,
       assenze: s((t) => t.assenze),
       importoProgetti,
       importoAssenze: s((t) => t.importoAssenze),
@@ -468,11 +524,12 @@ export function costruisciAnno(dati: DatiTimesheet, anno: number): RiepilogoPeri
 }
 
 /**
- * Primo anno con dati del dipendente: ore registrate, presenze, mesi inseriti a mano. Senza dati l'anno di
- * oggi. Mai prima del 2020 (prima data ammessa in Copilota).
+ * Primo anno con dati del dipendente: ore registrate, mesi inseriti a mano, assenze (il cartellino non conta più
+ * dal 12/12/2026 sera: la riga PRES sono le ore da contratto). Senza dati l'anno di oggi. Mai prima del 2020
+ * (prima data ammessa in Copilota).
  */
 export function primoAnno(dati: DatiTimesheet): number {
-  const date = [...dati.fasce.map((f) => f.data), ...dati.presenze.keys(), ...[...dati.storico.keys()].map((m) => `${m}-01`), ...dati.assenze.map((a) => a.dataInizio)];
+  const date = [...dati.fasce.map((f) => f.data), ...[...dati.storico.keys()].map((m) => `${m}-01`), ...dati.assenze.map((a) => a.dataInizio)];
   const primo = date.reduce((min, d) => (d < min ? d : min), dati.oggi);
   return Math.max(2020, Number(primo.slice(0, 4)));
 }
@@ -551,36 +608,22 @@ function controllaGiorno(mese: string, data: string, ctx: z.RefinementCtx, path:
 
 const minutiGiorno = z.number({ error: 'Ore non valide' }).int('Ore non valide').min(0, 'Ore non valide').max(1440, 'Più di 24 ore in un giorno');
 
-/** Ore di presenza di un mese: per giorno i minuti, o null per togliere quelle scritte. */
-export const schemaPresenze = z
-  .object({
-    mese: z.string().regex(RE_MESE, 'Mese non valido (AAAA-MM)'),
-    giorni: z.record(z.string(), minutiGiorno.nullable()),
-  })
-  .superRefine((p, ctx) => {
-    if (Object.keys(p.giorni).length > 31) ctx.addIssue({ code: 'custom', path: ['giorni'], message: 'Troppi giorni' });
-    for (const d of Object.keys(p.giorni)) controllaGiorno(p.mese, d, ctx, ['giorni', d]);
-  });
-
 /**
  * Ore scritte nella griglia del timesheet di un mese gestito da Copilota (12/12/2026, rotta PUT
  * /api/timesheet/:id/ore; richiesta «le ore devo inserirle nei progetti e si devono scalare dal computo totale»):
- * - presenze cambiate, come schemaPresenze (null = togli);
- * - ore per progetto e giorno: i minuti che il progetto deve avere quel giorno (0 = togli le sue ore).
- * Le regole sul giorno (futuro, festivo, assenza, progetto assegnato e aperto, tetto) le controlla il server.
+ * ore per progetto e giorno, i minuti che il progetto deve avere quel giorno (0 = togli le sue ore). Le presenze
+ * non ci sono più (12/12/2026 sera): la riga PRES sono le ore da contratto e non si scrivono.
+ * Le regole sul giorno (futuro, festivo, assenza, progetto assegnato e aperto, ore da contratto) le controlla il server.
  */
 export const schemaOreGriglia = z
   .object({
     mese: z.string().regex(RE_MESE, 'Mese non valido (AAAA-MM)'),
-    presenze: z.record(z.string(), minutiGiorno.nullable()).default({}),
     ore: z
       .array(z.object({ progettoId: z.number().int().positive('Progetto non valido'), data: z.string(), minuti: minutiGiorno }))
       .max(1500, 'Troppe celle in una volta')
       .default([]),
   })
   .superRefine((p, ctx) => {
-    if (Object.keys(p.presenze).length > 31) ctx.addIssue({ code: 'custom', path: ['presenze'], message: 'Troppi giorni' });
-    for (const d of Object.keys(p.presenze)) controllaGiorno(p.mese, d, ctx, ['presenze', d]);
     const viste = new Set<string>();
     p.ore.forEach((o, i) => {
       controllaGiorno(p.mese, o.data, ctx, ['ore', i, 'data']);
@@ -588,7 +631,7 @@ export const schemaOreGriglia = z
       if (viste.has(chiave)) ctx.addIssue({ code: 'custom', path: ['ore', i], message: 'La stessa cella è scritta due volte' });
       viste.add(chiave);
     });
-    if (!Object.keys(p.presenze).length && !p.ore.length) ctx.addIssue({ code: 'custom', path: ['ore'], message: 'Nessuna ora da salvare' });
+    if (!p.ore.length) ctx.addIssue({ code: 'custom', path: ['ore'], message: 'Nessuna ora da salvare' });
   });
 export type OreGriglia = z.infer<typeof schemaOreGriglia>;
 
@@ -628,6 +671,43 @@ export function schemaMeseStorico(mese: string) {
         if (minuti > 1440) ctx.addIssue({ code: 'custom', path: ['righe'], message: `Il ${d.slice(8)}/${d.slice(5, 7)} le righe sommano più di 24 ore` });
       }
     });
+}
+
+/**
+ * Controlli sui giorni di un mese inserito a mano che dipendono dal dipendente (12/12/2026 sera, «rendi impossibile
+ * inserire più ore di quelle massime e blocca le celle dei giorni festivi, sabati e domeniche»; sabato e domenica li
+ * ferma già schemaMeseStorico):
+ * - niente ore in un festivo o in un giorno fuori dal rapporto di lavoro;
+ * - progetti e assenze del giorno insieme non oltre le ore giornaliere da contratto (ore settimanali ÷ 5).
+ * Si guardano solo i giorni che cambiano rispetto a `prima` (le righe già salvate, o null per un mese nuovo): un
+ * mese salvato prima di queste regole resta com'è finché non si toccano quei giorni. Usato dalla rotta PUT
+ * /api/timesheet/:id/storico/:mese e dall'import (servizi/timesheet-import.ts#analizzaStorico).
+ * Ritorna un errore per giorno sbagliato, con le righe (indici di `righe`) che hanno ore quel giorno.
+ */
+export function erroriGiorniMeseAMano(dati: DatiTimesheet, righe: readonly RigaStorico[], prima: readonly RigaStorico[] | null): { data: string; messaggio: string; righe: number[] }[] {
+  const chiave = (r: RigaStorico) => (r.voce !== 'PROGETTO' ? r.voce : r.progettoId != null ? `P:${r.progettoId}` : chiaveLibera(r.codice, r.descrizione));
+  const vecchie = new Map((prima ?? []).map((r) => [chiave(r), r.minuti]));
+  const nuove = new Map(righe.map((r) => [chiave(r), r.minuti]));
+  const cambiati = new Set<string>();
+  for (const [k, minuti] of nuove) for (const [d, x] of Object.entries(minuti)) if ((vecchie.get(k)?.[d] ?? 0) !== x) cambiati.add(d);
+  for (const [k, minuti] of vecchie) for (const [d, x] of Object.entries(minuti)) if ((nuove.get(k)?.[d] ?? 0) !== x) cambiati.add(d);
+
+  const massimo = minutiMassimiGiorno(dati.dipendente.oreSettimanali);
+  const errori: { data: string; messaggio: string; righe: number[] }[] = [];
+  for (const d of [...cambiati].sort()) {
+    const conOre = righe.flatMap((r, i) => ((r.minuti[d] ?? 0) > 0 ? [i] : []));
+    const totale = conOre.reduce((s, i) => s + righe[i].minuti[d], 0);
+    if (!totale) continue;
+    const giorno = formattaData(d);
+    const festivita = dati.festivita.get(d);
+    const fuori = d < dati.dipendente.dataAssunzione || (dati.dipendente.dataCessazione != null && d > dati.dipendente.dataCessazione);
+    if (festivita || fuori) {
+      errori.push({ data: d, righe: conOre, messaggio: `Il ${giorno} è ${festivita ? `festivo (${festivita})` : 'fuori dal rapporto di lavoro'}: non si scrivono ore` });
+    } else if (massimo != null && totale > massimo) {
+      errori.push({ data: d, righe: conOre, messaggio: `Il ${giorno} progetti e assenze insieme arrivano al massimo a ${formattaOre(massimo)} ore (ore giornaliere da contratto): così sarebbero ${formattaOre(totale)}` });
+    }
+  }
+  return errori;
 }
 
 /** Righe salvate in MeseStorico.righe → righe del calcolo (il JSON è già stato controllato al salvataggio). */

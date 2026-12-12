@@ -3,8 +3,9 @@
  * Maschera e import del timesheet di un dipendente (12/12/2026). Richiesta: «l'esportazione deve dare un foglio
  * excel con i dati inseriti e devo poter scaricare la maschera da usare come import per i medesimi dati».
  * Risposte dell'utente:
- * - 1b: si importano presenze da cartellino, mesi inseriti a mano (righe di progetti e assenze, con la tariffa
- *   della riga) e tariffe per progetto; nei mesi gestiti da Copilota le ore dei progetti del file diventano ore
+ * - 1b: si importano mesi inseriti a mano (righe di progetti e assenze, con la tariffa della riga) e tariffe per
+ *   progetto (le presenze da cartellino si importavano fino al 12/12/2026 sera: da allora la riga PRES sono le ore
+ *   giornaliere da contratto, calcolate, e non si importa); nei mesi gestiti da Copilota le ore dei progetti del file diventano ore
  *   in calendario: Copilota crea le fasce dalle 08:00 e applica tutte le regole delle ore (progetto assegnato e
  *   aperto, niente weekend, festivi, ferie e giorni futuri, ore massime del progetto, tetto da contratto);
  * - 2a: un file per dipendente da un mese a un altro, un foglio per mese («AAAA-MM») con le righe del foglio
@@ -26,7 +27,7 @@
  */
 import type ExcelJS from 'exceljs';
 import type { PrismaClient, Progetto } from '../../generated/prisma/client';
-import { formattaData, isFineSettimana } from '../../comune/date';
+import { formattaData } from '../../comune/date';
 import { centesimiDaEuro, formattaEuro } from '../../comune/importi';
 import { adattaFasce, fasceBrevi, minutiFasce, type FasciaOraria } from '../../comune/orario-generale';
 import { durataMinuti, formattaOre } from '../../comune/orari';
@@ -34,6 +35,7 @@ import { meseLeggibile, periodoLeggibile, RE_MESE_PAGA, spostaMese } from '../..
 import { messaggioMassimo, superamentiMassimo } from '../../comune/registrazioni';
 import {
   costruisciMese,
+  erroriGiorniMeseAMano,
   minutiDaTestoOre,
   RIGHE_ASSENZA,
   schemaMeseStorico,
@@ -134,11 +136,11 @@ export function fasceDaMinuti(minuti: number, occupate: FasciaOraria[]): FasciaO
 function notaMese(modo: ModoMese, chiuso: boolean, giaAMano: boolean): string {
   if (chiuso) return 'Mese chiuso (Esporta → Estratti mensili): questo foglio non si importa finché HR non lo riapre.';
   if (modo === 'calendario') {
-    return 'Mese gestito da Copilota: le ore dei progetti diventano ore in calendario (fasce dalle 08:00, con tutte le regole di Copilota). Assenze e tariffa della riga (in grigio) non si importano.';
+    return 'Mese gestito da Copilota: le ore dei progetti diventano ore in calendario (fasce dalle 08:00, con tutte le regole di Copilota), al massimo la riga PRES del giorno. Assenze e tariffa della riga (in grigio) non si importano.';
   }
   return giaAMano
-    ? 'Mese inserito a mano: si importano presenze, righe di progetti e assenze e la tariffa della riga.'
-    : 'Mese di prima di Copilota, da inserire a mano: si importano presenze, righe di progetti e assenze e la tariffa della riga.';
+    ? 'Mese inserito a mano: si importano righe di progetti e assenze e la tariffa della riga. Progetti + assenze del giorno fino alle ore da contratto (C6).'
+    : 'Mese di prima di Copilota, da inserire a mano: si importano righe di progetti e assenze e la tariffa della riga. Progetti + assenze del giorno fino alle ore da contratto (C6).';
 }
 
 /** Mese "AAAA-MM" → data del primo del mese, per le celle «mese» del foglio Tariffe. */
@@ -165,7 +167,7 @@ export function creaMaschera(opz: {
     const modo = modoMese(dati, mese, opz.meseInizio);
     foglioTimesheet(libro, dip, m, {
       nome: mese,
-      maschera: { calendario: modo === 'calendario', righeVuote: RIGHE_VUOTE, nota: notaMese(modo, opz.chiusi.has(mese), dati.storico.has(mese)) },
+      maschera: { calendario: modo === 'calendario', righeVuote: RIGHE_VUOTE, nota: notaMese(modo, opz.chiusi.has(mese), dati.storico.has(mese)), oggi: opz.oggi },
     });
   }
 
@@ -216,8 +218,10 @@ function foglioIstruzioni(libro: ExcelJS.Workbook, dip: DipendenteTimesheet, mes
     [`Collaboratore: ${dip.cognome} ${dip.nome} (${dip.matricola}). Mesi: da ${meseLeggibile(mesi[0])} a ${meseLeggibile(mesi[mesi.length - 1])}. Scaricata da Copilota il ${formattaData(oggi)}.`, 'testo'],
     ['', 'testo'],
     ['Come si compila', 'sezione'],
-    ['Un foglio per mese (nome AAAA-MM), con le righe del foglio «Timesheet Mensile»: PRES (presenze da cartellino), un progetto per riga (codice in colonna A), ASS-01 ferie e permessi, ASS-02 malattia.', 'testo'],
-    ['Nelle celle dei giorni si scrivono le ore: 8, 7,5 oppure 7:30. Cella vuota = il dato in Copilota resta com\'è. 0 = toglie il dato. I fogli sono già compilati con i dati di oggi.', 'testo'],
+    ['Un foglio per mese (nome AAAA-MM), con le righe del foglio «Timesheet Mensile»: PRES (ore giornaliere da contratto meno le assenze, calcolate: non si scrivono e non si importano), un progetto per riga (codice in colonna A), ASS-01 ferie e permessi, ASS-02 malattia.', 'testo'],
+    ['Nelle celle gialle dei giorni si scrivono le ore: 8, 7,5 oppure 7:30. Cella vuota = il dato in Copilota resta com\'è. 0 = toglie il dato. I fogli sono già compilati con i dati di oggi.', 'testo'],
+    ['Ore massime: in un giorno progetti e assenze insieme non vanno oltre le ore giornaliere da contratto (cella C6, ore settimanali ÷ 5). Excel rifiuta un valore che le supera; i valori incollati li ricontrolla Copilota all\'import.', 'testo'],
+    ['Sabati, domeniche, festivi, giorni fuori dal rapporto di lavoro e, nei mesi gestiti da Copilota, i giorni futuri sono in grigio e bloccati (il foglio è protetto senza password: le celle gialle sono le sole da scrivere).', 'testo'],
     ['Per aggiungere un progetto usa una delle righe vuote sotto i progetti: codice in colonna A (vedi il foglio «Progetti»), ore nei giorni.', 'testo'],
     ['Totali, quadratura e importi sono formule: si aggiornano in Excel e all\'import si ricalcolano in Copilota.', 'testo'],
     ['', 'testo'],
@@ -489,6 +493,7 @@ export type EsitoImportTimesheet = {
 
 /** Quello che la conferma scrive, in una transazione (salvaImportTimesheet). */
 export type PianoImport = {
+  /** Presenze da cartellino: dal 12/12/2026 sera la riga PRES non si importa più e resta sempre vuoto. */
   presenze: { data: string; minuti: number | null }[];
   fasceDaTogliere: { id: number; data: string }[];
   fasceNuove: { progettoId: number; data: string; oraInizio: string; oraFine: string }[];
@@ -511,18 +516,19 @@ type Contesto = {
 
 const pianoVuoto = (): PianoImport => ({ presenze: [], fasceDaTogliere: [], fasceNuove: [], storico: [], tariffe: [] });
 
-/** Presenze del foglio che cambiano (uguale per i due modi). */
-function analizzaPresenze(c: Contesto, fm: FoglioMese, out: MeseAnalizzato, piano: PianoImport) {
+/**
+ * Riga PRES del foglio (uguale per i due modi). Fino al 12/12/2026 sera erano le presenze da cartellino e si
+ * importavano; da allora sono le ore giornaliere da contratto meno le assenze («sostituiscile con le ore giornaliere
+ * da contratto»), che Copilota calcola da sé (comune/timesheet.ts#chiudiMese): non si importano. Se il foglio ne
+ * ha di diverse (una maschera vecchia, o scritte a mano) lo dice un avviso, senza bloccare il resto.
+ */
+function analizzaPresenze(fm: FoglioMese, m: TimesheetMese, out: MeseAnalizzato) {
   if (!fm.pres) return;
-  for (const [data, minuti] of fm.pres.minuti) {
-    const prima = c.dati.presenze.get(data) ?? 0;
-    if (minuti === prima) continue;
-    if (isFineSettimana(data)) {
-      erroreCella(fm, out, fm.pres, data, 'sabato e domenica non si inseriscono, come nel resto di Copilota');
-      continue;
-    }
-    out.presenze.push({ data, prima: prima || null, dopo: minuti || null });
-    piano.presenze.push({ data, minuti: minuti || null });
+  const diverse = [...fm.pres.minuti].filter(([data, minuti]) => minuti !== (m.presenze[data] ?? 0)).length;
+  if (diverse) {
+    out.avvisi.push(
+      `Foglio ${fm.foglio}, riga ${fm.pres.riga} (PRES): sono le ore giornaliere da contratto meno le assenze e Copilota le calcola da sé; ${diverse === 1 ? 'il valore diverso del foglio non si importa' : `i ${diverse} valori diversi del foglio non si importano`}`,
+    );
   }
 }
 
@@ -581,6 +587,24 @@ function analizzaCalendario(c: Contesto, fm: FoglioMese, m: TimesheetMese, out: 
     const occupate: FasciaOraria[] = restano.map((f) => ({ oraInizio: f.oraInizio, oraFine: f.oraFine }));
     const nuove: (FasciaOraria & { progettoId: number })[] = [];
     const cella = (x: Cambio) => cellaGiorno(fm, x.r, data);
+
+    // Massimo del giorno (12/12/2026 sera, «rendi impossibile inserire più ore di quelle massime»): i progetti
+    // insieme non vanno oltre la riga PRES, cioè le ore giornaliere da contratto meno ferie, permessi e malattia.
+    // Vale per il file e per la griglia (che già non lo lascia scrivere). Un giorno oltre ha un messaggio solo (nella
+    // griglia tutte le celle scritte in rosso) e non passa alle altre regole, che direbbero lo stesso col tetto.
+    // Un giorno senza PRES (non lavorativo, o tutto di assenza) lo fermano le regole del calendario.
+    const massimo = m.presenze[data];
+    const totaleDopo = minutiFasce(restano) + delGiorno.reduce((s, x) => s + x.dopo, 0);
+    const scrittiOltre = delGiorno.filter((x) => x.dopo > 0);
+    if (massimo != null && totaleDopo > massimo && scrittiOltre.length) {
+      const assenze = m.perGiorno[data]?.assenze ?? 0;
+      const testo = `il ${formattaData(data)} i progetti insieme arrivano al massimo a ${formattaOre(massimo)} ore (ore da contratto${assenze ? ` meno ${formattaOre(assenze)} di assenza` : ''}): così sarebbero ${formattaOre(totaleDopo)}`;
+      erroreCella(fm, out, scrittiOltre[0].r, data, testo, fm.griglia ? undefined : `${cella(scrittiOltre[0])} (${formattaData(data)})`);
+      if (fm.griglia) for (const x of scrittiOltre.slice(1)) out.erroriCelle[fm.griglia.chiave(x.r, data)] ??= testo;
+      for (const x of delGiorno) out.ore.push({ codice: x.p.codice, progetto: x.p.nome, data, prima: x.prima, dopo: x.dopo, fasce: '' });
+      continue;
+    }
+
     for (const x of delGiorno) {
       if (x.dopo === 0) continue; // si tolgono le fasce e basta: togliere ore è sempre possibile
       const errori = erroriRegole(c.ctx, { dipendenteId: c.dip.id, data, progettoId: x.p.id }, giaPresenti);
@@ -705,6 +729,10 @@ function analizzaStorico(c: Contesto, fm: FoglioMese, m: TimesheetMese, out: Mes
     }
   }
   if (!cambiato) return;
+
+  // Giorni festivi o fuori rapporto con ore, e giorni oltre le ore da contratto (12/12/2026 sera): come nella
+  // griglia del mese a mano, solo per i giorni che il foglio cambia.
+  for (const e of erroriGiorniMeseAMano(c.dati, righe, salvate ?? null)) out.errori.push(`Foglio ${fm.foglio}: ${e.messaggio}`);
 
   // Le righe senza ore né tariffa non servono (come lasciare vuota una riga del modulo), tranne quelle già salvate
   // in un mese a mano: lì si tengono come HR le aveva lasciate.
@@ -877,7 +905,7 @@ export async function analizzaImportTimesheet(
     const modo = modoMese(dati, fm.mese, meseInizio);
     const out: MeseAnalizzato = { mese: fm.mese, foglio: fm.foglio, modo, nuovoStorico: false, chiuso: meseChiuso.has(fm.mese), presenze: [], ore: [], righe: [], errori: [...fm.errori], avvisi: [...fm.avvisi], erroriCelle: {} };
     const pianoMese = pianoVuoto();
-    analizzaPresenze(c, fm, out, pianoMese);
+    analizzaPresenze(fm, m, out);
     if (modo === 'calendario') analizzaCalendario(c, fm, m, out, pianoMese);
     else analizzaStorico(c, fm, m, out, pianoMese);
     if (out.chiuso) {
@@ -930,11 +958,12 @@ export type EsitoOreGriglia = { modo: ModoMese; errori: string[]; erroriCelle: R
  * progetti e si devono scalare dal computo totale. riferito sempre all'anagrafica di inserimento»).
  *
  * Stessa analisi dell'import da Excel di un mese gestito da Copilota, fatta su un «foglio» costruito dalla griglia:
- * - le presenze cambiate come nel foglio (analizzaPresenze);
+ * - prima il massimo del giorno: i progetti insieme non vanno oltre la riga PRES (ore da contratto meno assenze);
  * - per ogni progetto e giorno cambiato, le sue fasce di quel giorno si sostituiscono con fasce nuove dalle 08:00
  *   intorno alle ore degli altri progetti, con le regole di Copilota (giorno, progetto assegnato al dipendente e
  *   aperto, tetto da contratto, massimo del progetto). 0 = si tolgono le sue ore.
- * Le ore così entrano nel calendario del dipendente e la quadratura presenze − progetti scende.
+ * Le ore così entrano nel calendario del dipendente e la quadratura PRES − progetti scende. Le presenze non si
+ * scrivono più (12/12/2026 sera): `presenze` dell'esito resta vuoto, per la forma della risposta.
  * Non scrive nulla: il piano lo salva salvaImportTimesheet (origine INTERFACCIA). Rifiuta (errori di mese) un mese
  * futuro, chiuso, inserito a mano o di prima di Copilota: lì le ore dei progetti si scrivono nel mese a mano.
  * null se il dipendente non esiste.
@@ -962,9 +991,10 @@ export async function analizzaOreGriglia(prisma: PrismaClient, dipendenteId: num
   }
   if (out.errori.length) return fine();
 
-  // Le righe della griglia come se fossero lette da un foglio: PRES e una riga per progetto.
+  // Le righe della griglia come se fossero lette da un foglio: una riga per progetto (la riga PRES non si scrive).
+  // Il massimo del giorno (progetti fino alla riga PRES) lo controlla analizzaCalendario, come per il file.
+  const m = costruisciMese(dati, mese);
   const riga = (codice: string, descrizione: string, minuti: Map<string, number>): RigaLetta => ({ riga: 0, codice: codice.toUpperCase(), codiceScritto: codice, descrizione, tariffaCent: undefined, minuti, colonne: new Map() });
-  const pres = Object.keys(input.presenze).length ? riga('PRES', 'Ore presenza (cartellino)', new Map(Object.entries(input.presenze).map(([d, x]) => [d, x ?? 0]))) : null;
   const perProgetto = new Map<number, Map<string, number>>();
   for (const o of input.ore) perProgetto.set(o.progettoId, (perProgetto.get(o.progettoId) ?? new Map<string, number>()).set(o.data, o.minuti));
   const idDiRiga = new Map<RigaLetta, number>();
@@ -982,18 +1012,17 @@ export async function analizzaOreGriglia(prisma: PrismaClient, dipendenteId: num
   const fm: FoglioMese = {
     foglio: 'griglia',
     mese,
-    pres,
+    pres: null,
     assenze: new Map(),
     progetti,
     errori: [],
     avvisi: [],
     griglia: {
-      nome: (r, data) => `${r === pres ? 'Presenze' : r.codiceScritto}, ${formattaData(data)}`,
-      chiave: (r, data) => (r === pres ? `PRES.${data}` : `P${idDiRiga.get(r)}.${data}`),
+      nome: (r, data) => `${r.codiceScritto}, ${formattaData(data)}`,
+      chiave: (r, data) => `P${idDiRiga.get(r)}.${data}`,
     },
   };
-  analizzaPresenze(c, fm, out, piano);
-  if (progetti.length) analizzaCalendario(c, fm, costruisciMese(dati, mese), out, piano);
+  if (progetti.length) analizzaCalendario(c, fm, m, out, piano);
   return fine();
 }
 

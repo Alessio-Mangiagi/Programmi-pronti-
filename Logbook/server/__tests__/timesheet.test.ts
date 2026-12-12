@@ -4,8 +4,10 @@
  *
  * - solo HR; il mese viene dai dati di Copilota (ore del seed di Mario Rossi a novembre 2026);
  * - tariffe per progetto a periodi (sostituzione completa, sovrapposizioni rifiutate);
- * - presenze da cartellino scritte da HR, tolte con null; niente sabato e domenica; mese chiuso bloccato;
- * - mese inserito a mano: solo passato o in corso, non dove Copilota ha già ore, si toglie e torna Copilota;
+ * - riga PRES = ore giornaliere da contratto meno le assenze (dal 12/12/2026 sera; la rotta delle presenze da
+ *   cartellino non c'è più);
+ * - mese inserito a mano: solo passato o in corso, non dove Copilota ha già ore, si toglie e torna Copilota; niente
+ *   ore nei festivi né oltre le ore da contratto (12/12/2026 sera);
  * - Excel: sette fogli nell'ordine del file dell'utente, totali e formule giusti.
  */
 import ExcelJS from 'exceljs';
@@ -100,31 +102,19 @@ describe('tariffe per progetto', () => {
   });
 });
 
-describe('presenze da cartellino', () => {
-  it('si scrivono, si tolgono con null, quadratura di conseguenza', async () => {
-    const r = await admin.chiama('PUT', `/api/timesheet/${idMario}/presenze`, { mese: '2026-11', giorni: { '2026-11-02': 480, '2026-11-03': 450 } });
-    expect(r.stato).toBe(200);
-    expect(r.corpo).toEqual({ salvate: 2, tolte: 0 });
-    let m = (await admin.chiama('GET', `/api/timesheet/${idMario}?mese=2026-11`)).corpo.mese;
-    expect(m.presenze).toMatchObject({ '2026-11-02': 480, '2026-11-03': 450 });
-    expect(m.totali.presenze).toBe(930);
-    expect(m.totali.quadratura).toBe(930 - m.totali.progetti);
-    expect((await admin.chiama('PUT', `/api/timesheet/${idMario}/presenze`, { mese: '2026-11', giorni: { '2026-11-03': null } })).corpo).toEqual({ salvate: 0, tolte: 1 });
-    m = (await admin.chiama('GET', `/api/timesheet/${idMario}?mese=2026-11`)).corpo.mese;
-    expect(m.totali.presenze).toBe(480);
-    const riga = await db.prisma.presenzaCartellino.findFirstOrThrow({ where: { dipendenteId: idMario, data: '2026-11-02' } });
-    expect(riga.salvatoDa).toBe(CREDENZIALI_DEMO.admin.username);
-  });
-
-  it('niente sabato e domenica, niente giorni di un altro mese, niente mesi chiusi', async () => {
-    const sabato = await admin.chiama('PUT', `/api/timesheet/${idMario}/presenze`, { mese: '2026-11', giorni: { '2026-11-07': 480 } });
-    expect(sabato.stato).toBe(400);
-    expect(sabato.corpo.campi['giorni.2026-11-07']).toMatch(/Sabato e domenica/);
-    expect((await admin.chiama('PUT', `/api/timesheet/${idMario}/presenze`, { mese: '2026-11', giorni: { '2026-10-30': 480 } })).stato).toBe(400);
-    await db.prisma.meseChiuso.create({ data: { mese: '2025-04', chiusoDa: 'prova' } });
-    const chiuso = await admin.chiama('PUT', `/api/timesheet/${idMario}/presenze`, { mese: '2025-04', giorni: { '2025-04-01': 480 } });
-    expect(chiuso.stato).toBe(409);
-    expect(chiuso.corpo.errore).toMatch(/chiuso/);
+describe('riga PRES: ore giornaliere da contratto', () => {
+  it('ore settimanali ÷ 5 nei giorni lavorativi, meno le assenze; la rotta del cartellino non c\'è più', async () => {
+    const m = (await admin.chiama('GET', `/api/timesheet/${idMario}?mese=2026-11`)).corpo.mese;
+    // Mario: 40 ore settimanali → 8 al giorno
+    expect(m.minutiGiorno).toBe(480);
+    type Giorno = { data: string; lavorativo: boolean };
+    const senzaAssenze = m.giorni.filter((g: Giorno) => g.lavorativo && !m.perGiorno[g.data].assenze);
+    expect(senzaAssenze.length).toBeGreaterThan(0);
+    for (const g of senzaAssenze) expect(m.presenze[g.data]).toBe(480);
+    for (const g of m.giorni.filter((x: Giorno) => x.lavorativo && m.perGiorno[x.data].assenze)) expect(m.presenze[g.data] ?? 0).toBe(Math.max(0, 480 - m.perGiorno[g.data].assenze));
+    for (const g of m.giorni.filter((x: Giorno) => !x.lavorativo)) expect(m.presenze[g.data]).toBeUndefined();
+    expect(m.totali.quadratura).toBe(m.totali.presenze - m.totali.progetti);
+    expect((await admin.chiama('PUT', `/api/timesheet/${idMario}/presenze`, { mese: '2026-11', giorni: { '2026-11-02': 480 } })).stato).toBe(404);
   });
 });
 
@@ -166,6 +156,23 @@ describe('mese inserito a mano', () => {
     expect(dati.storico).toBeNull();
   });
 
+  it('festivo e oltre le ore da contratto: 400 con le celle del giorno, nulla salvato (12/12/2026 sera)', async () => {
+    // 02/06/2026 Festa della Repubblica; il 03/06 progetto 6 h + ferie 3 h = 9 h, oltre le 8 da contratto
+    const r = await admin.chiama('PUT', `/api/timesheet/${idMario}/storico/2026-06`, {
+      righe: [
+        { voce: 'PROGETTO', progettoId: prg3, minuti: { '2026-06-02': 240, '2026-06-03': 360, '2026-06-04': 480 } },
+        { voce: 'FERIE_PERMESSI', minuti: { '2026-06-03': 180 } },
+      ],
+    });
+    expect(r.stato).toBe(400);
+    expect(r.corpo.errore).toMatch(/festivo .*non si scrivono ore \(e un altro giorno: celle in rosso\)\. Non è stato salvato nulla/);
+    expect(r.corpo.campi['righe.0.minuti.2026-06-02']).toMatch(/festivo/);
+    expect(r.corpo.campi['righe.0.minuti.2026-06-03']).toMatch(/al massimo a 8:00 ore/);
+    expect(r.corpo.campi['righe.1.minuti.2026-06-03']).toBe(r.corpo.campi['righe.0.minuti.2026-06-03']);
+    expect(r.corpo.campi['righe.0.minuti.2026-06-04']).toBeUndefined();
+    expect(await db.prisma.meseStorico.count({ where: { dipendenteId: idMario, mese: '2026-06' } })).toBe(0);
+  });
+
   it('righe non valide rifiutate con il campo giusto', async () => {
     const r = await admin.chiama('PUT', `/api/timesheet/${idMario}/storico/2025-03`, { righe: [{ voce: 'PROGETTO', progettoId: null, minuti: {} }] });
     expect(r.stato).toBe(400);
@@ -203,6 +210,11 @@ describe('Excel', () => {
     expect(valore(riga('TOTALE').getCell(cTot + 1))).toBeCloseTo(m.totali.importoTotale / 100, 1);
     expect(formula(riga('SUBTOT').getCell(4))).toBe(`D6-D${riga('TOT-PRJ').number}`);
     expect(formula(riga('PRES').getCell(cTot))).toMatch(/^SUM\(D6:/);
+    // PRES dal 12/12/2026 sera: C6 = ore giornaliere da contratto, ogni giorno lavorativo = C6 − assenze del giorno
+    expect(ts.getCell('B6').value).toBe('Ore giornaliere da contratto (meno assenze)');
+    expect(valore(ts.getCell('C6'))).toBe(8);
+    const lavorativo = m.giorni.findIndex((g: { lavorativo: boolean }) => g.lavorativo);
+    expect(formula(ts.getCell(6, 4 + lavorativo))).toMatch(/^MAX\(0,\$C\$6-SUM\([A-Z]+\d+:[A-Z]+\d+\)\)$/);
 
     // Riepilogo pagamento: importo del giorno = ore del Timesheet × tariffa; il progressivo chiude sul totale.
     const pag = libro.getWorksheet('Riepilogo Pagamento')!;

@@ -7,11 +7,14 @@
  * - GET    /:id?mese=AAAA-MM         tutto quello che mostra la sezione «Timesheet e pagamenti» della scheda
  *                                    dipendente: il mese, l'andamento del suo anno, il riepilogo per anno, le
  *                                    tariffe per progetto e i progetti da scegliere
- * - PUT    /:id/presenze             {mese, giorni:{data: minuti|null}}: ore di presenza da cartellino, scritte da
- *                                    HR (risposta 2); null o 0 toglie il giorno
- * - PUT    /:id/ore                  {mese, presenze, ore:[{progettoId,data,minuti}]} (12/12/2026 sera): presenze e
- *                                    ore dei progetti scritte nella griglia di un mese gestito da Copilota; le ore
- *                                    diventano fasce in calendario dalle 08:00 con le regole (come l'import)
+ * - PUT    /:id/ore                  {mese, ore:[{progettoId,data,minuti}]} (12/12/2026 sera): ore dei progetti
+ *                                    scritte nella griglia di un mese gestito da Copilota; diventano fasce in
+ *                                    calendario dalle 08:00 con le regole (come l'import), progetti del giorno al
+ *                                    massimo fino alla riga PRES (ore da contratto meno assenze)
+ *
+ * La rotta PUT /:id/presenze (presenze da cartellino scritte da HR, risposta 2) non c'è più dal 12/12/2026 sera:
+ * la riga PRES sono le ore giornaliere da contratto, calcolate (comune/timesheet.ts#chiudiMese). Le presenze già
+ * salvate restano nella tabella PresenzaCartellino ma il timesheet non le usa.
  * - PUT    /:id/tariffe              {tariffe:[{progettoId,dalMese,alMese,tariffaCent}]}: sostituisce tutte le
  *                                    tariffe del dipendente (risposta 1b, periodi da mese a mese)
  * - PUT    /:id/storico/:mese        {righe, note}: mese passato inserito a mano (risposta 1, «inserire anche le
@@ -26,15 +29,14 @@
  * - POST   /:id/importa/conferma     stesso file: ricontrollato e, se non ha errori, salvato tutto in una transazione;
  *                                    altrimenti 400 con l'anteprima (come /api/importa)
  *
- * Un mese chiuso (Esporta → Estratti mensili) non si modifica, come ovunque in Copilota: né presenze né mese a
- * mano. Le tariffe invece, come le paghe orarie, si possono cambiare anche per mesi chiusi.
+ * Un mese chiuso (Esporta → Estratti mensili) non si modifica, come ovunque in Copilota: né ore né mese a mano. Le tariffe invece, come le paghe orarie, si possono cambiare anche per mesi chiusi.
  */
 import express, { Router } from 'express';
 import type { PrismaClient } from '../../generated/prisma/client';
 import { RE_MESE } from '../../comune/estratto-mese';
 import { durataMinuti, formattaOre } from '../../comune/orari';
 import { meseLeggibile } from '../../comune/paghe';
-import { costruisciAnni, costruisciAnno, costruisciMese, schemaMeseStorico, schemaOreGriglia, schemaPresenze, schemaTariffe } from '../../comune/timesheet';
+import { costruisciAnni, costruisciAnno, costruisciMese, erroriGiorniMeseAMano, schemaMeseStorico, schemaOreGriglia, schemaTariffe } from '../../comune/timesheet';
 import { nonTrovato, richiestaNonValida, ErroreHttp } from '../errori';
 import { idDaParametro, richiediAdmin } from '../middleware';
 import { inviaExcel } from '../servizi/excel';
@@ -89,38 +91,12 @@ export function rotteTimesheet(prisma: PrismaClient, oggi: () => string) {
     });
   });
 
-  router.put('/:id/presenze', richiediAdmin, async (req, res) => {
-    const id = idDaParametro(req.params.id)!;
-    const dati = schemaPresenze.parse(req.body);
-    if (!(await prisma.dipendente.findUnique({ where: { id }, select: { id: true } }))) throw nonTrovato('Dipendente');
-    const date = Object.keys(dati.giorni);
-    await controllaMesiAperti(prisma, date);
-    const salvatoDa = req.utente!.username;
-    let salvate = 0;
-    let tolte = 0;
-    await prisma.$transaction(async (tx) => {
-      for (const [data, minuti] of Object.entries(dati.giorni)) {
-        if (!minuti) {
-          tolte += (await tx.presenzaCartellino.deleteMany({ where: { dipendenteId: id, data } })).count;
-        } else {
-          await tx.presenzaCartellino.upsert({
-            where: { dipendenteId_data: { dipendenteId: id, data } },
-            create: { dipendenteId: id, data, minuti, salvatoDa },
-            update: { minuti, salvatoDa },
-          });
-          salvate++;
-        }
-      }
-    });
-    res.json({ salvate, tolte });
-  });
-
   /**
    * Ore scritte nella griglia del timesheet (12/12/2026 sera, «le ore devo inserirle nei progetti e si devono
-   * scalare dal computo totale»): presenze e ore per progetto e giorno di un mese gestito da Copilota, analizzate
-   * come l'import (servizi/timesheet-import.ts#analizzaOreGriglia) e salvate in una transazione, fasce con origine
-   * INTERFACCIA. Con anche un solo errore non si salva nulla: 400 col primo messaggio e `campi` = l'errore di ogni
-   * cella, con le chiavi delle celle dell'interfaccia («PRES.<data>», «P<progettoId>.<data>»).
+   * scalare dal computo totale»): ore per progetto e giorno di un mese gestito da Copilota, analizzate come
+   * l'import (servizi/timesheet-import.ts#analizzaOreGriglia, con il massimo del giorno = riga PRES) e salvate in
+   * una transazione, fasce con origine INTERFACCIA. Con anche un solo errore non si salva nulla: 400 col primo
+   * messaggio e `campi` = l'errore di ogni cella, con le chiavi delle celle dell'interfaccia («P<progettoId>.<data>»).
    */
   router.put('/:id/ore', richiediAdmin, async (req, res) => {
     const id = idDaParametro(req.params.id)!;
@@ -134,7 +110,7 @@ export function rotteTimesheet(prisma: PrismaClient, oggi: () => string) {
       throw richiestaNonValida(altri ? `${esito.errori[0]} (e ${altri === 1 ? 'un altro errore' : `altri ${altri} errori`}: celle in rosso). Non è stato salvato nulla` : `${esito.errori[0]}. Non è stato salvato nulla`, campi);
     }
     const salvati = await salvaImportTimesheet(prisma, id, piano, req.utente!.username, 'INTERFACCIA');
-    res.json({ presenze: salvati.presenze, celle: esito.ore.length, fasceNuove: salvati.fasceNuove, fasceTolte: salvati.fasceTolte });
+    res.json({ celle: esito.ore.length, fasceNuove: salvati.fasceNuove, fasceTolte: salvati.fasceTolte });
   });
 
   router.put('/:id/tariffe', richiediAdmin, async (req, res) => {
@@ -156,14 +132,23 @@ export function rotteTimesheet(prisma: PrismaClient, oggi: () => string) {
    * Mese inserito a mano. Solo mesi passati o quello in corso; non in un mese chiuso; non in un mese che ha
    * già ore registrate in Copilota (lì il timesheet le prende da sole: due fonti per lo stesso mese darebbero
    * due conti diversi). Un mese a mano già salvato si può sempre correggere.
+   * Dal 12/12/2026 sera nei giorni che cambiano: niente ore nei festivi e fuori rapporto (sabato e domenica li ferma
+   * lo schema) e progetti + assenze del giorno non oltre le ore giornaliere da contratto (erroriGiorniMeseAMano);
+   * la griglia già non lo lascia scrivere, qui si ricontrolla. 400 con le celle da segnare («righe.<i>.minuti.<data>»).
    */
   router.put('/:id/storico/:mese', richiediAdmin, async (req, res) => {
     const id = idDaParametro(req.params.id)!;
     const mese = meseDa(req.params.mese, oggi());
     if (mese > oggi().slice(0, 7)) throw richiestaNonValida('Si inseriscono a mano solo i mesi passati o quello in corso');
     const dati = schemaMeseStorico(mese).parse(req.body);
-    if (!(await prisma.dipendente.findUnique({ where: { id }, select: { id: true } }))) throw nonTrovato('Dipendente');
+    const { dati: datiTs } = await carica(id);
     await controllaMesiAperti(prisma, [`${mese}-01`]);
+    const giorniSbagliati = erroriGiorniMeseAMano(datiTs, dati.righe, datiTs.storico.get(mese) ?? null);
+    if (giorniSbagliati.length) {
+      const campi = Object.fromEntries(giorniSbagliati.flatMap((e) => e.righe.map((i) => [`righe.${i}.minuti.${e.data}`, e.messaggio])));
+      const altri = giorniSbagliati.length - 1;
+      throw richiestaNonValida(`${giorniSbagliati[0].messaggio}${altri ? ` (e ${altri === 1 ? 'un altro giorno' : `altri ${altri} giorni`}: celle in rosso)` : ''}. Non è stato salvato nulla`, campi);
+    }
     const esistente = await prisma.meseStorico.findUnique({ where: { dipendenteId_mese: { dipendenteId: id, mese } }, select: { id: true } });
     if (!esistente) {
       const { da, a } = estremiMese(mese);
