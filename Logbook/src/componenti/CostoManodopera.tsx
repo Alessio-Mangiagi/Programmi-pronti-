@@ -4,7 +4,9 @@
  * Solo amministratori: usa i costi orari, che sono dati riservati di HR.
  *
  * Mostra ore registrate e costo lordo, il confronto con il preventivo (euro e ore) con due
- * barre, il dettaglio per dipendente e per mese. Il preventivo si scrive qui stesso.
+ * barre, il dettaglio per dipendente e per mese. Dal 12/12/2026 sera (risposta 1b) il preventivo
+ * si scrive nei dati del progetto (SchedaProgetto.tsx, «Modifica dati» in alto, anche alla
+ * creazione): qui si legge soltanto, con il rimando a quel pulsante.
  *
  * Due avvertenze che il riquadro dice anche a schermo:
  * - chi non ha il costo orario in anagrafica conta nelle ore ma non negli euro: il totale
@@ -12,12 +14,10 @@
  * - il costo usa il costo orario di oggi anche per le ore passate.
  * API: /api/costi-progetti (server/rotte/costi-progetti.ts).
  */
-import { useEffect, useState, type FormEvent } from 'react';
-import { centesimiDaEuro, euroDaCentesimi, formattaEuro } from '../../comune/importi';
+import { formattaEuro } from '../../comune/importi';
 import { formattaOre } from '../../comune/orari';
-import { api, ErroreApi } from '../api';
 import { usaDati } from '../usaDati';
-import { Avviso, Campo, classiInput, Pulsante } from './ui';
+import { Avviso } from './ui';
 
 type Dettaglio = {
   minuti: number;
@@ -57,43 +57,7 @@ function Consumo({ etichetta, percentuale, dettaglio }: { etichetta: string; per
 }
 
 export function CostoManodopera({ progettoId }: { progettoId: number }) {
-  const { dati, errore, ricarica } = usaDati<Dettaglio>(`/api/costi-progetti/${progettoId}`);
-  const [euro, setEuro] = useState('');
-  const [ore, setOre] = useState('');
-  const [errori, setErrori] = useState<Record<string, string>>({});
-  const [messaggio, setMessaggio] = useState<{ tipo: 'errore' | 'successo'; testo: string } | null>(null);
-  const [lavoro, setLavoro] = useState(false);
-
-  useEffect(() => {
-    if (!dati) return;
-    setEuro(euroDaCentesimi(dati.preventivoManodoperaCent));
-    setOre(dati.preventivoOre == null ? '' : String(dati.preventivoOre).replace('.', ','));
-  }, [dati]);
-
-  const salva = async (e: FormEvent) => {
-    e.preventDefault();
-    setMessaggio(null);
-    // centesimiDaEuro solleva un errore se il testo non è un importo: qui diventa il messaggio del campo.
-    let cent: number | null;
-    try {
-      cent = centesimiDaEuro(euro);
-    } catch {
-      setErrori({ preventivoManodoperaCent: 'Importo non valido (es. 12500,00)' });
-      return;
-    }
-    setLavoro(true);
-    try {
-      await api.put(`/api/costi-progetti/${progettoId}/preventivo`, { preventivoManodoperaCent: cent ?? '', preventivoOre: ore.trim().replace(',', '.') });
-      setErrori({});
-      setMessaggio({ tipo: 'successo', testo: 'Preventivo salvato.' });
-      ricarica();
-    } catch (err) {
-      if (err instanceof ErroreApi) setErrori(err.campi);
-      setMessaggio({ tipo: 'errore', testo: err instanceof Error ? err.message : String(err) });
-    } finally {
-      setLavoro(false);
-    }
-  };
+  const { dati, errore } = usaDati<Dettaglio>(`/api/costi-progetti/${progettoId}`);
 
   return (
     <section className="scheda p-3 sm:p-4" aria-labelledby="titolo-costo">
@@ -130,22 +94,18 @@ export function CostoManodopera({ progettoId }: { progettoId: number }) {
             </div>
           )}
 
-          <form onSubmit={salva} className="flex flex-wrap items-end gap-3 border-t border-gray-100 pt-3" noValidate>
-            <div className="min-w-0 flex-[1_1_12rem]">
-              <Campo etichetta="Preventivo manodopera (€ lordi)" errore={errori.preventivoManodoperaCent}>
-                <input inputMode="decimal" className={`${classiInput(errori.preventivoManodoperaCent)} text-right`} value={euro} onChange={(e) => setEuro(e.target.value)} placeholder="non impostato" />
-              </Campo>
+          {/* Preventivo in sola lettura: si scrive nei dati del progetto («Modifica dati» in alto). */}
+          <div className="flex flex-wrap items-baseline gap-x-8 gap-y-1 border-t border-gray-100 pt-3 text-sm">
+            <div>
+              <span className="text-gray-500">Preventivo manodopera: </span>
+              <span className="cifre font-medium">{dati.preventivoManodoperaCent != null ? formattaEuro(dati.preventivoManodoperaCent) : 'non impostato'}</span>
             </div>
-            <div className="min-w-0 flex-[1_1_12rem]">
-              <Campo etichetta="Ore preventivate" errore={errori.preventivoOre}>
-                <input inputMode="decimal" className={`${classiInput(errori.preventivoOre)} text-right`} value={ore} onChange={(e) => setOre(e.target.value)} placeholder="non impostate" />
-              </Campo>
+            <div>
+              <span className="text-gray-500">Ore preventivate: </span>
+              <span className="cifre font-medium">{dati.preventivoOre != null ? formattaOre(Math.round(dati.preventivoOre * 60)) : 'non impostate'}</span>
             </div>
-            <Pulsante type="submit" variante="primario" disabled={lavoro}>
-              {lavoro ? 'Salvataggio…' : 'Salva preventivo'}
-            </Pulsante>
-          </form>
-          {messaggio && <Avviso tipo={messaggio.tipo}>{messaggio.testo}</Avviso>}
+            <span className="text-xs text-gray-500">Si cambiano con «Modifica dati» in alto</span>
+          </div>
 
           {dati.perDipendente.length === 0 ? (
             <p className="text-sm text-gray-600">Nessuna ora registrata su questo progetto.</p>

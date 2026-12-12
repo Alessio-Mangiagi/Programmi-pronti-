@@ -33,10 +33,23 @@
  * tutta larghezza, "Timesheet e costi del progetto" (componenti/TimesheetProgetto.tsx): il timesheet dei dipendenti
  * letto per progetto, con le ore da scrivere, i costi giorno per giorno, l'andamento, le tariffe e l'Excel con le
  * formule. Il pulsante "Timesheet" in alto ci porta.
+ *
+ * 12/12/2026 sera (risposte 1b 2b 3b 4a: «queste informazioni una volta inserite alla creazione del progetto poi
+ * devono essere visualizzate come riassunto a piè di pagina e modificate tramite pulsante in alto come per modifica
+ * info dipendente»), come la scheda dipendente (SchedaDipendente.tsx):
+ * - due viste, mai insieme: /progetti/:id è la pagina del progetto; /progetti/:id?vista=dati (pulsante «Modifica
+ *   dati» in alto, solo HR) mostra solo il modulo dei dati, «Salva modifiche» e «Annulla» riportano alla pagina.
+ *   La vista sta nell'indirizzo, così il tasto Indietro e un link diretto funzionano;
+ * - nel modulo, oltre ai dati, il preventivo (euro lordi e ore preventivate), anche alla creazione: il riquadro
+ *   Costo della manodopera ora lo mostra soltanto;
+ * - «Chiudi progetto» è in alto accanto a «Modifica dati»;
+ * - i dati salvati sono un riepilogo in sola lettura in fondo alla pagina, per HR e per i dipendenti; in testa resta
+ *   la riga breve con cliente e date.
  */
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { DATA_MINIMA, formattaData, oggiIso } from '../../comune/date';
+import { centesimiDaEuro, euroDaCentesimi, formattaEuro } from '../../comune/importi';
 import { formattaOre } from '../../comune/orari';
 import { erroriPerCampo, schemaProgetto, STATI_PROGETTO } from '../../comune/schemi';
 import { api, ErroreApi } from '../api';
@@ -61,27 +74,58 @@ export const ETICHETTE_STATO_PROGETTO: Record<Progetto['stato'], { testo: string
   CHIUSO: { testo: 'Chiuso', colore: 'grigio' },
 };
 
-/** Valori del modulo; `maxOre` è il testo del campo in ore ("9" o "7,5"), convertito in minuti all'invio. */
+/**
+ * Valori del modulo; `maxOre` è il testo del campo in ore ("9" o "7,5"), convertito in minuti all'invio;
+ * `preventivoEuro` ("12.500,00") e `preventivoOre` ("120,5") sono il preventivo, vuoti = non impostato.
+ */
 type Modulo = {
   codice: string; nome: string; cliente: string; dataInizio: string; dataFine: string; stato: Progetto['stato'];
-  colore: string; maxOre: string; descrizione: string; commessaSkytower: string;
+  colore: string; maxOre: string; descrizione: string; commessaSkytower: string; preventivoEuro: string; preventivoOre: string;
 };
 
-const VUOTO: Modulo = { codice: '', nome: '', cliente: '', dataInizio: oggiIso(), dataFine: '', stato: 'ATTIVO', colore: '', maxOre: '', descrizione: '', commessaSkytower: '' };
+const VUOTO: Modulo = {
+  codice: '', nome: '', cliente: '', dataInizio: oggiIso(), dataFine: '', stato: 'ATTIVO', colore: '', maxOre: '', descrizione: '', commessaSkytower: '',
+  preventivoEuro: '', preventivoOre: '',
+};
 
 const daProgetto = (p: Progetto): Modulo => ({
   codice: p.codice, nome: p.nome, cliente: p.cliente ?? '', dataInizio: p.dataInizio, dataFine: p.dataFine ?? '', stato: p.stato,
   colore: p.colore ?? '', maxOre: p.maxMinutiGiorno != null ? String(p.maxMinutiGiorno / 60).replace('.', ',') : '',
   descrizione: p.descrizione ?? '', commessaSkytower: p.commessaSkytower ?? '',
+  preventivoEuro: euroDaCentesimi(p.preventivoManodoperaCent), preventivoOre: p.preventivoOre == null ? '' : String(p.preventivoOre).replace('.', ','),
 });
 
 /** "7,5" → 450 minuti; "" → null; testo non numerico → NaN (lo segnala lo schema). */
 const minutiDaOre = (testo: string) => (testo.trim() === '' ? null : Math.round(Number(testo.replace(',', '.')) * 60));
 
+/**
+ * Corpo per POST/PUT /api/progetti dai valori del modulo, controllato con lo schema del server (comune/schemi.ts).
+ * Gli euro del preventivo si leggono come in Italia (12.500,00; centesimiDaEuro): un testo che non è un importo
+ * diventa l'errore del campo. Restituisce il corpo o gli errori per campo.
+ */
+function corpoDaModulo(valori: Modulo): { corpo: Record<string, unknown> } | { errori: Record<string, string> } {
+  const { maxOre, preventivoEuro, preventivoOre, ...resto } = valori;
+  let preventivoManodoperaCent: number | null;
+  try {
+    preventivoManodoperaCent = centesimiDaEuro(preventivoEuro);
+  } catch {
+    return { errori: { preventivoManodoperaCent: 'Importo non valido (es. 12.500,00)' } };
+  }
+  const corpo = { ...resto, maxMinutiGiorno: minutiDaOre(maxOre), preventivoManodoperaCent: preventivoManodoperaCent ?? '', preventivoOre: preventivoOre.trim().replace(',', '.') };
+  const controllo = schemaProgetto.safeParse(corpo);
+  return controllo.success ? { corpo } : { errori: erroriPerCampo(controllo.error) };
+}
+
 export function SchedaProgetto() {
   const { id } = useParams();
   const nuovo = id === 'nuovo';
   const { admin, oggi } = useAuth();
+  const naviga = useNavigate();
+  const posizione = useLocation();
+  const [parametri, setParametri] = useSearchParams();
+  // Vista «Modifica dati» (solo HR): solo il modulo dei dati, senza le sezioni della pagina. Un progetto nuovo ha solo
+  // il modulo. Per un dipendente ?vista=dati non vale: vede sempre la pagina.
+  const vistaDati = nuovo || (admin && parametri.get('vista') === 'dati');
   const [progetto, setProgetto] = useState<Progetto | null>(null);
   // Mese mostrato in "Presenze del progetto" e contatore che fa rileggere i dipendenti assegnati
   // quando la griglia ne aggiunge uno ("Aggiungi una persona").
@@ -89,10 +133,9 @@ export function SchedaProgetto() {
   const [assegnazioni, setAssegnazioni] = useState(0);
   const [errore, setErrore] = useState<string | null>(null);
   const [caricamento, setCaricamento] = useState(!nuovo);
-  // Modulo dei dati aperto (solo HR, progetto già salvato) ed esito dell'ultimo salvataggio,
-  // mostrato sopra i dati in sola lettura dopo che il modulo si è chiuso.
-  const [modifica, setModifica] = useState(false);
-  const [esito, setEsito] = useState<string | null>(null);
+  // Esito dell'ultimo salvataggio dei dati o di «Chiudi progetto», in cima alla pagina.
+  const [esito, setEsito] = useState<{ tipo: 'successo' | 'errore'; testo: string } | null>(null);
+  const [chiusura, setChiusura] = useState(false);
   // Cambia a ogni salvataggio dei dati: fa rileggere gli indicatori in testa (date, stato).
   const [versione, setVersione] = useState<number | undefined>(undefined);
   // Collegamento a SkyTower: serve a mostrare "Invia a SkyTower" e il menu delle commesse (solo HR).
@@ -107,7 +150,6 @@ export function SchedaProgetto() {
     }
     setCaricamento(true);
     setErrore(null);
-    setModifica(false);
     setEsito(null);
     api
       .get<Progetto>(`/api/progetti/${id}`)
@@ -116,138 +158,195 @@ export function SchedaProgetto() {
       .finally(() => setCaricamento(false));
   }, [id, nuovo]);
 
+  /**
+   * «Modifica dati»: apre la vista del modulo. `daPagina` nello stato della cronologia dice a `tornaAlProgetto` che
+   * può fare un passo indietro invece di aggiungere una voce nuova (come «Modifica anagrafica» del dipendente).
+   */
+  const apriDati = () => {
+    setEsito(null);
+    setParametri({ vista: 'dati' }, { state: { daPagina: true } });
+    window.scrollTo({ top: 0 });
+  };
+
+  /** Ritorno alla pagina dopo «Salva modifiche» o «Annulla»; con un link diretto a ?vista=dati sostituisce l'indirizzo. */
+  const tornaAlProgetto = () => {
+    if ((posizione.state as { daPagina?: boolean } | null)?.daPagina) naviga(-1);
+    else setParametri({}, { replace: true });
+    window.scrollTo({ top: 0 });
+  };
+
+  /** «Chiudi progetto» in alto (risposta 3b): salva i dati di oggi con lo stato CHIUSO, dopo la conferma. */
+  const chiudiProgetto = async () => {
+    if (!progetto || !window.confirm(`Chiudere il progetto ${progetto.codice}? Non si potranno più registrare ore.`)) return;
+    setEsito(null);
+    const r = corpoDaModulo({ ...daProgetto(progetto), stato: 'CHIUSO' });
+    if ('errori' in r) {
+      setEsito({ tipo: 'errore', testo: `Il progetto non si chiude: ${Object.values(r.errori)[0]}. Correggi i dati con «Modifica dati».` });
+      return;
+    }
+    setChiusura(true);
+    try {
+      const chiuso = await api.put<Progetto>(`/api/progetti/${progetto.id}`, r.corpo);
+      setProgetto(chiuso);
+      setVersione((v) => (v ?? 0) + 1);
+      setEsito({ tipo: 'successo', testo: `Progetto ${chiuso.codice} chiuso: non si possono più registrare ore` });
+    } catch (e) {
+      setEsito({ tipo: 'errore', testo: e instanceof Error ? e.message : String(e) });
+    } finally {
+      setChiusura(false);
+    }
+  };
+
   if (caricamento) return <Caricamento />;
   // Al primo giro dopo un cambio di indirizzo il caricamento non è ancora partito: niente errore finto.
   if (!nuovo && !progetto) return errore ? <Avviso tipo="errore">{errore}</Avviso> : <Caricamento />;
   if (nuovo && !admin) return <Avviso tipo="errore">Solo HR crea i progetti</Avviso>;
 
   const stato = progetto ? ETICHETTE_STATO_PROGETTO[progetto.stato] : null;
+  // Pulsanti a contorno dell'intestazione (Presenze, Timesheet, Stampa progetto).
+  const classeContorno =
+    'inline-flex items-center gap-1.5 rounded border border-marchio bg-white px-3 py-1.5 font-display text-[0.8rem] font-medium uppercase tracking-[0.05em] text-marchio transition-colors hover:bg-marchio hover:text-white';
+  // Riga breve in testa (risposta 2b): cliente e date; il resto dei dati è nel riepilogo in fondo.
+  const riassunto = progetto ? [progetto.cliente, `dal ${formattaData(progetto.dataInizio)}${progetto.dataFine ? ` al ${formattaData(progetto.dataFine)}` : ''}`].filter(Boolean).join(' · ') : '';
 
   return (
     <>
       <IntestazionePagina
-        sopratitolo={progetto ? progetto.codice : undefined}
+        sopratitolo={progetto ? (vistaDati ? `${progetto.codice} · Modifica dati` : progetto.codice) : undefined}
         titolo={progetto ? progetto.nome : 'Nuovo progetto'}
-        sottotitolo={progetto ? [progetto.cliente, `dal ${formattaData(progetto.dataInizio)}${progetto.dataFine ? ` al ${formattaData(progetto.dataFine)}` : ''}`].filter(Boolean).join(' · ') : 'Compila i dati e salva: poi potrai assegnare i dipendenti e caricare la documentazione'}
+        sottotitolo={
+          !progetto
+            ? 'Compila dati e preventivo e salva: poi potrai assegnare i dipendenti e caricare la documentazione'
+            : vistaDati
+              ? 'Dati del progetto e preventivo. «Salva modifiche» o «Annulla» riportano alla pagina del progetto.'
+              : riassunto
+        }
         azioni={
           <>
             {stato && <Etichetta colore={stato.colore}>{stato.testo}</Etichetta>}
-            {/* 11/12/2026: stampa del progetto con tutti i dati e i costi (solo HR: ci sono i costi orari). */}
-            {admin && progetto && (
-              <button
-                type="button"
-                onClick={() => document.getElementById('presenze-progetto')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
-                className="inline-flex items-center gap-1.5 rounded border border-marchio bg-white px-3 py-1.5 font-display text-[0.8rem] font-medium uppercase tracking-[0.05em] text-marchio transition-colors hover:bg-marchio hover:text-white"
-              >
+            {/* Pagina del progetto, HR: «Modifica dati» apre il modulo da solo; «Chiudi progetto» accanto (risposta 3b). */}
+            {admin && progetto && !vistaDati && (
+              <Pulsante variante="primario" onClick={apriDati}>
+                <Icona nome="modifica" dimensione={14} /> Modifica dati
+              </Pulsante>
+            )}
+            {admin && progetto && !vistaDati && progetto.stato !== 'CHIUSO' && (
+              <Pulsante variante="pericolo" disabled={chiusura} onClick={chiudiProgetto}>
+                {chiusura ? 'Chiusura…' : 'Chiudi progetto'}
+              </Pulsante>
+            )}
+            {admin && progetto && !vistaDati && (
+              <button type="button" onClick={() => document.getElementById('presenze-progetto')?.scrollIntoView({ behavior: 'smooth', block: 'start' })} className={classeContorno}>
                 <Icona nome="presenze" dimensione={15} /> Presenze
               </button>
             )}
-            {admin && progetto && (
-              <button
-                type="button"
-                onClick={() => document.getElementById('timesheet-progetto')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
-                className="inline-flex items-center gap-1.5 rounded border border-marchio bg-white px-3 py-1.5 font-display text-[0.8rem] font-medium uppercase tracking-[0.05em] text-marchio transition-colors hover:bg-marchio hover:text-white"
-              >
+            {admin && progetto && !vistaDati && (
+              <button type="button" onClick={() => document.getElementById('timesheet-progetto')?.scrollIntoView({ behavior: 'smooth', block: 'start' })} className={classeContorno}>
                 <Icona nome="riepiloghi" dimensione={15} /> Timesheet
               </button>
             )}
-            {admin && progetto && (
-              <Link to={`/progetti/${progetto.id}/stampa`} className="inline-flex items-center gap-1.5 rounded border border-marchio bg-white px-3 py-1.5 font-display text-[0.8rem] font-medium uppercase tracking-[0.05em] text-marchio transition-colors hover:bg-marchio hover:text-white">
+            {/* 11/12/2026: stampa del progetto con tutti i dati e i costi (solo HR: ci sono i costi orari). */}
+            {admin && progetto && !vistaDati && (
+              <Link to={`/progetti/${progetto.id}/stampa`} className={classeContorno}>
                 <Icona nome="stampa" dimensione={15} /> Stampa progetto
               </Link>
             )}
-            <Link to="/progetti" className="text-sm text-marchio hover:underline">
-              ← {admin ? 'Torna all\'elenco' : 'I miei progetti'}
-            </Link>
+            {progetto && vistaDati ? (
+              <button type="button" className="text-sm text-marchio hover:underline" onClick={tornaAlProgetto}>
+                ← Torna al progetto
+              </button>
+            ) : (
+              <Link to="/progetti" className="text-sm text-marchio hover:underline">
+                ← {admin ? 'Torna all\'elenco' : 'I miei progetti'}
+              </Link>
+            )}
           </>
         }
       />
 
-      {/* 11/12/2026: indicatori del progetto in una fascia sola, solo HR (ci sono i costi). */}
-      {admin && progetto && <IndicatoriProgetto progettoId={progetto.id} aggiorna={versione} />}
-
-      {/* Due colonne flex: a sinistra dati, dipendenti e note; a destra avanzamento, documentazione e
-          (dal 04/12/2026, per equilibrare le colonne) il costo della manodopera. */}
-      <div className="flex flex-wrap items-start gap-4">
-        <div className="flex min-w-0 flex-[1_1_28rem] flex-col gap-4">
-          {/* HR: progetto nuovo o "Modifica" → modulo; altrimenti dati in sola lettura col pulsante Modifica. */}
-          {admin && (!progetto || modifica) ? (
-            <DatiProgetto
-              key={progetto?.id ?? 'nuovo'}
-              progetto={progetto}
-              skytowerAttivo={skytowerAttivo}
-              onAnnulla={progetto ? () => setModifica(false) : undefined}
-              onSalvato={(p, testo) => {
-                setProgetto(p);
-                setModifica(false);
-                setEsito(testo);
-                setVersione((v) => (v ?? 0) + 1);
-              }}
-            />
-          ) : (
-            <RiepilogoProgetto
-              progetto={progetto!}
-              completo={admin}
-              esito={esito}
-              onModifica={
-                admin
-                  ? () => {
-                      setEsito(null);
-                      setModifica(true);
-                    }
-                  : undefined
-              }
-            />
-          )}
-          {admin && progetto && <DipendentiAssegnati key={`assegnati-${assegnazioni}`} progetto={progetto} onCambio={() => setVersione((v) => (v ?? 0) + 1)} />}
-          {admin && progetto && <NoteInterne progettoId={progetto.id} />}
-        </div>
-        <div className="flex min-w-0 flex-[1.3_1_32rem] flex-col gap-4">
-          {progetto && !admin ? (
-            <Avviso tipo="info">Avanzamento e documentazione del progetto li gestisce HR.</Avviso>
-          ) : progetto ? (
-            <DocumentazioneProgetto progetto={progetto} skytowerAttivo={skytowerAttivo} />
-          ) : (
-            <Avviso tipo="info">Dopo il salvataggio qui compariranno l'avanzamento, la documentazione caricata dai dipendenti e le note interne.</Avviso>
-          )}
-          {/* Giorno 41: costo della manodopera e confronto con il preventivo, solo HR. */}
-          {admin && progetto && <CostoManodopera progettoId={progetto.id} />}
-        </div>
-      </div>
-
-      {/* 11/12/2026: presenze partendo dal progetto, con orario generale e convalida giorno per giorno (solo HR). */}
-      {admin && progetto && (
-        <div className="mt-4 scroll-mt-20">
-          <PresenzeProgetto
-            conTitolo
-            progettoId={progetto.id}
-            mese={mesePresenze}
-            onMese={setMesePresenze}
-            aggiorna={versione}
-            onAssegnazione={() => setAssegnazioni((n) => n + 1)}
-          />
-        </div>
+      {esito && !vistaDati && (
+        <Avviso tipo={esito.tipo} className="mb-3">
+          {esito.testo}
+        </Avviso>
       )}
 
-      {/* 12/12/2026 sera: timesheet e costi del progetto, le stesse operazioni del timesheet del dipendente (solo HR). */}
-      {admin && progetto && (
-        <section id="timesheet-progetto" className="scheda mt-4 scroll-mt-20 p-3 sm:p-4" aria-labelledby="titolo-timesheet-progetto">
-          <h2 id="titolo-timesheet-progetto" className="mb-3 text-sm font-semibold uppercase text-gray-500">
-            Timesheet e costi del progetto
-          </h2>
-          <TimesheetProgetto key={`ts-${versione ?? 0}-${assegnazioni}`} progettoId={progetto.id} />
-        </section>
+      {/* Vista «Modifica dati» (o progetto nuovo): solo il modulo, dati e preventivo. */}
+      {vistaDati && (
+        <DatiProgetto
+          key={progetto?.id ?? 'nuovo'}
+          progetto={progetto}
+          skytowerAttivo={skytowerAttivo}
+          onAnnulla={progetto ? tornaAlProgetto : undefined}
+          onSalvato={(p) => {
+            setProgetto(p);
+            setEsito({ tipo: 'successo', testo: 'Dati del progetto salvati' });
+            setVersione((v) => (v ?? 0) + 1);
+            tornaAlProgetto();
+          }}
+        />
+      )}
+
+      {!vistaDati && progetto && (
+        <>
+          {/* 11/12/2026: indicatori del progetto in una fascia sola, solo HR (ci sono i costi). */}
+          {admin && <IndicatoriProgetto progettoId={progetto.id} aggiorna={versione} />}
+
+          {admin ? (
+            /* Due colonne flex: a sinistra dipendenti e note; a destra avanzamento, documentazione e (dal
+               04/12/2026, per equilibrare le colonne) il costo della manodopera. I dati sono in fondo. */
+            <div className="flex flex-wrap items-start gap-4">
+              <div className="flex min-w-0 flex-[1_1_28rem] flex-col gap-4">
+                <DipendentiAssegnati key={`assegnati-${assegnazioni}`} progetto={progetto} onCambio={() => setVersione((v) => (v ?? 0) + 1)} />
+                <NoteInterne progettoId={progetto.id} />
+              </div>
+              <div className="flex min-w-0 flex-[1.3_1_32rem] flex-col gap-4">
+                <DocumentazioneProgetto progetto={progetto} skytowerAttivo={skytowerAttivo} />
+                {/* Giorno 41: costo della manodopera e confronto con il preventivo, solo HR. */}
+                <CostoManodopera progettoId={progetto.id} />
+              </div>
+            </div>
+          ) : (
+            <Avviso tipo="info">Avanzamento e documentazione del progetto li gestisce HR.</Avviso>
+          )}
+
+          {/* 11/12/2026: presenze partendo dal progetto, con orario generale e convalida giorno per giorno (solo HR). */}
+          {admin && (
+            <div className="mt-4 scroll-mt-20">
+              <PresenzeProgetto
+                conTitolo
+                progettoId={progetto.id}
+                mese={mesePresenze}
+                onMese={setMesePresenze}
+                aggiorna={versione}
+                onAssegnazione={() => setAssegnazioni((n) => n + 1)}
+              />
+            </div>
+          )}
+
+          {/* 12/12/2026 sera: timesheet e costi del progetto, le stesse operazioni del timesheet del dipendente (solo HR). */}
+          {admin && (
+            <section id="timesheet-progetto" className="scheda mt-4 scroll-mt-20 p-3 sm:p-4" aria-labelledby="titolo-timesheet-progetto">
+              <h2 id="titolo-timesheet-progetto" className="mb-3 text-sm font-semibold uppercase text-gray-500">
+                Timesheet e costi del progetto
+              </h2>
+              <TimesheetProgetto key={`ts-${versione ?? 0}-${assegnazioni}`} progettoId={progetto.id} />
+            </section>
+          )}
+
+          {/* 12/12/2026 sera (risposte 2b 4a): i dati del progetto come riepilogo a piè di pagina, per tutti. */}
+          <RiepilogoProgetto progetto={progetto} completo={admin} />
+        </>
       )}
     </>
   );
 }
 
 /**
- * Dati del progetto in sola lettura. Per il dipendente sono gli unici dati; per HR (`completo`)
- * mostrano anche stato, date e commessa SkyTower, con il pulsante "Modifica" che apre il modulo
- * e, sopra, l'esito dell'ultimo salvataggio.
+ * Riepilogo dei dati del progetto in sola lettura, in fondo alla pagina. Per il dipendente: codice, cliente, ore
+ * massime e descrizione; per HR (`completo`) anche stato, date, commessa SkyTower e preventivo, con il rimando a
+ * «Modifica dati» in alto.
  */
-function RiepilogoProgetto({ progetto: p, completo = false, esito, onModifica }: { progetto: Progetto; completo?: boolean; esito?: string | null; onModifica?: () => void }) {
+function RiepilogoProgetto({ progetto: p, completo = false }: { progetto: Progetto; completo?: boolean }) {
   const voce = (etichetta: string, valore: ReactNode, classe = '') => (
     <div>
       <dt className="text-xs text-gray-500">{etichetta}</dt>
@@ -255,20 +354,13 @@ function RiepilogoProgetto({ progetto: p, completo = false, esito, onModifica }:
     </div>
   );
   return (
-    <section className="scheda p-3 sm:p-4">
-      <div className="mb-3 flex items-center justify-between gap-2">
-        <h2 className="text-sm font-semibold uppercase text-gray-500">Dati del progetto</h2>
-        {onModifica && (
-          <Pulsante onClick={onModifica}>
-            <Icona nome="modifica" dimensione={14} /> Modifica
-          </Pulsante>
-        )}
+    <section id="dati-progetto" className="scheda mt-4 scroll-mt-20 p-3 sm:p-4" aria-labelledby="titolo-dati-progetto">
+      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+        <h2 id="titolo-dati-progetto" className="text-sm font-semibold uppercase text-gray-500">
+          Dati del progetto
+        </h2>
+        {completo && <span className="text-xs text-gray-500">Si cambiano con «Modifica dati» in alto</span>}
       </div>
-      {esito && (
-        <Avviso tipo="successo" className="mb-3">
-          {esito}
-        </Avviso>
-      )}
       <dl className="flex flex-wrap gap-x-6 gap-y-2 text-sm [&>div]:min-w-0 [&>div]:flex-[1_1_10rem]">
         <div>
           <dt className="text-xs text-gray-500">Codice</dt>
@@ -277,12 +369,15 @@ function RiepilogoProgetto({ progetto: p, completo = false, esito, onModifica }:
             {p.codice}
           </dd>
         </div>
+        {voce('Nome', p.nome)}
         {voce('Cliente', p.cliente ?? '—')}
         {completo && voce('Stato', ETICHETTE_STATO_PROGETTO[p.stato].testo)}
         {completo && voce('Inizio', formattaData(p.dataInizio), 'cifre')}
         {completo && voce('Fine', p.dataFine ? formattaData(p.dataFine) : 'non indicata', 'cifre')}
         {voce('Ore massime al giorno', p.maxMinutiGiorno != null ? formattaOre(p.maxMinutiGiorno) : 'nessun limite', 'cifre')}
         {completo && voce('Commessa SkyTower', p.commessaSkytower ?? '—', p.commessaSkytower ? 'font-mono' : '')}
+        {completo && voce('Preventivo manodopera', p.preventivoManodoperaCent != null ? formattaEuro(p.preventivoManodoperaCent) : 'non impostato', 'cifre')}
+        {completo && voce('Ore preventivate', p.preventivoOre != null ? formattaOre(Math.round(p.preventivoOre * 60)) : 'non impostate', 'cifre')}
       </dl>
       {p.descrizione && <p className="mt-3 whitespace-pre-line text-sm text-gray-700">{p.descrizione}</p>}
     </section>
@@ -290,9 +385,10 @@ function RiepilogoProgetto({ progetto: p, completo = false, esito, onModifica }:
 }
 
 /**
- * Modulo dei dati (HR): crea o salva, e "Chiudi progetto". `onSalvato` riceve il progetto
- * salvato e il testo dell'esito (la pagina chiude il modulo e lo mostra sopra i dati);
- * `onAnnulla`, solo per un progetto già salvato, richiude il modulo senza salvare.
+ * Modulo dei dati (HR), da solo nella vista «Modifica dati» o per un progetto nuovo: dati e, dal 12/12/2026 sera,
+ * preventivo (euro lordi e ore). Crea o salva; `onSalvato` riceve il progetto salvato (la pagina torna alla vista
+ * del progetto e mostra l'esito in cima); `onAnnulla`, solo per un progetto già salvato, torna senza salvare.
+ * «Chiudi progetto» è nell'intestazione della pagina (risposta 3b); qui lo stato si cambia dal menu.
  */
 function DatiProgetto({
   progetto,
@@ -302,7 +398,7 @@ function DatiProgetto({
 }: {
   progetto: Progetto | null;
   skytowerAttivo: boolean;
-  onSalvato: (p: Progetto, testo: string) => void;
+  onSalvato: (p: Progetto) => void;
   onAnnulla?: () => void;
 }) {
   const naviga = useNavigate();
@@ -318,24 +414,23 @@ function DatiProgetto({
     onChange: (e: { target: { value: string } }) => setModulo((m) => ({ ...m, [nome]: e.target.value })),
   });
 
-  /** Salva i valori; `testo` è l'esito da mostrare ("Progetto salvato" o, da "Chiudi progetto", "Progetto chiuso"). */
-  const invia = async (valori: Modulo, testo = 'Progetto salvato') => {
+  /** Salva i valori (corpoDaModulo: stesso controllo del server); errori sui campi e in cima al modulo. */
+  const invia = async (valori: Modulo) => {
     setMessaggio(null);
-    const { maxOre, ...resto } = valori;
-    const corpo = { ...resto, maxMinutiGiorno: minutiDaOre(maxOre) };
-    const controllo = schemaProgetto.safeParse(corpo);
-    if (!controllo.success) {
-      setErrori(erroriPerCampo(controllo.error));
+    const r = corpoDaModulo(valori);
+    if ('errori' in r) {
+      setErrori(r.errori);
       setMessaggio({ tipo: 'errore', testo: 'Controlla i campi evidenziati' });
       return;
     }
+    const { corpo } = r;
     setErrori({});
     setInvio(true);
     try {
       if (progetto) {
         const salvato = await api.put<Progetto>(`/api/progetti/${progetto.id}`, corpo);
-        // La pagina chiude il modulo e mostra l'esito sopra i dati in sola lettura.
-        onSalvato(salvato, testo);
+        // La pagina torna alla vista del progetto e mostra l'esito in cima.
+        onSalvato(salvato);
       } else {
         const creato = await api.post<Progetto>('/api/progetti', corpo);
         naviga(`/progetti/${creato.id}`, { replace: true });
@@ -356,7 +451,7 @@ function DatiProgetto({
   };
 
   return (
-    <form onSubmit={salva} className="scheda space-y-3 p-3 sm:p-4" noValidate>
+    <form onSubmit={salva} className="scheda max-w-4xl space-y-3 p-3 sm:p-4" noValidate>
       <h2 className="text-sm font-semibold uppercase text-gray-500">Dati del progetto</h2>
       {messaggio && <Avviso tipo={messaggio.tipo}>{messaggio.testo}</Avviso>}
       <div className="flex flex-wrap gap-3 [&>*]:min-w-0 [&>*]:flex-[1_1_10rem]">
@@ -420,14 +515,22 @@ function DatiProgetto({
           ))}
         </datalist>
       </Campo>
-      <div className="flex flex-wrap justify-between gap-2 border-t border-gray-100 pt-3">
-        <div>
-          {progetto && progetto.stato !== 'CHIUSO' && (
-            <Pulsante variante="pericolo" onClick={() => window.confirm(`Chiudere il progetto ${progetto.codice}? Non si potranno più registrare ore.`) && invia({ ...modulo, stato: 'CHIUSO' }, `Progetto ${progetto.codice} chiuso: non si possono più registrare ore`)}>
-              Chiudi progetto
-            </Pulsante>
-          )}
+      {/*
+        Preventivo (risposta 1b del 12/12/2026 sera): si scrive con i dati, anche alla creazione. Il riquadro Costo della
+        manodopera lo confronta con le ore registrate (barre del consumo) e non ha più un suo modulo.
+      */}
+      <fieldset className="border-t border-gray-100 pt-3">
+        <legend className="mb-2 text-sm font-semibold uppercase text-gray-500">Preventivo</legend>
+        <div className="flex flex-wrap gap-3 [&>*]:min-w-0 [&>*]:flex-[1_1_12rem]">
+          <Campo etichetta="Preventivo manodopera (€ lordi)" errore={errori.preventivoManodoperaCent} aiuto="Es. 12.500,00; vuoto = non impostato">
+            <input inputMode="decimal" className={`${classiInput(errori.preventivoManodoperaCent)} text-right`} placeholder="non impostato" {...campo('preventivoEuro')} />
+          </Campo>
+          <Campo etichetta="Ore preventivate" errore={errori.preventivoOre} aiuto="Es. 400 oppure 120,5; vuoto = non impostate">
+            <input inputMode="decimal" className={`${classiInput(errori.preventivoOre)} text-right`} placeholder="non impostate" {...campo('preventivoOre')} />
+          </Campo>
         </div>
+      </fieldset>
+      <div className="flex flex-wrap justify-end gap-2 border-t border-gray-100 pt-3">
         <div className="flex gap-2">
           {!progetto && <Pulsante onClick={() => naviga('/progetti')}>Annulla</Pulsante>}
           {progetto && onAnnulla && <Pulsante onClick={onAnnulla}>Annulla</Pulsante>}

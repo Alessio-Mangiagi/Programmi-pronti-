@@ -61,6 +61,9 @@ export type Progetto = {
   /** Dal Giorno 17: descrizione e commessa SkyTower in cui inviare la documentazione. */
   descrizione?: string | null;
   commessaSkytower?: string | null;
+  /** Preventivo (Giorno 41), solo per HR: euro lordi in centesimi e ore preventivate (null = non impostato). */
+  preventivoManodoperaCent?: number | null;
+  preventivoOre?: number | null;
   /** Quanti dipendenti sono assegnati (solo nell'elenco GET /api/progetti). */
   assegnati?: number;
 };
