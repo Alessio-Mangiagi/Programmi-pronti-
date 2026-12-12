@@ -1842,3 +1842,37 @@ online prima (main 959b543: ore nei progetti, PRES da contratto, massimo, festiv
   console: festivo bloccato, malattia sola lettura, giorno pieno → cella vuota con avviso, ferie 10/12 → PRES
   vuota e 222,40 € nel pagamento, permesso 2 ore → PRES 6:00 e progetto fermato a 6, ferie future incollate,
   salvato FERIE 10, PERMESSO 11, FERIE 15→16, PERMESSO 17; 0 toglie; telefono 390 px.
+
+### Timesheet del progetto: il timesheet dei dipendenti letto per progetto (12/12/2026 sera)
+
+Richiesta: «aggiungi la possibilità di stampare tutte le schermate o importa il pulsante stampa riassuntiva su
+esporta…», risposte «1c 2 tutto 3 trasponi il lavoro che abbiamo fatto per i dipendenti nei progetti per eseguire le
+medesime operazioni ma sui progetti 4 c prevedi anche excel con formule». Questo è il blocco 1 (risposta 3); la
+stampa riassuntiva di Esporta (PDF unico + Excel) e il pulsante Stampa su ogni schermata vengono dopo.
+
+- **Calcolo** (`comune/timesheet-progetto.ts`, nuovo): `costruisciMeseProgetto` prende per ogni dipendente la riga
+  del progetto dal suo `costruisciMese` (ore, tariffa, importo: costo del progetto e pagamenti tornano sempre, mesi
+  a mano compresi), più `massimi` (riga PRES − altri progetti, non oltre le ore massime del progetto) e `bloccati`
+  col motivo; `chiudiMeseProgetto` (ore e costo del giorno, progressivo, totali), `costruisciAnnoProgetto`,
+  `costruisciAnniProgetto`; schemi `schemaOreProgetto` e `schemaTariffeProgetto`. In `comune/timesheet.ts` le regole
+  dei periodi di tariffa sono diventate `controllaPeriodiTariffe` (per progetto o per dipendente) ed esportati
+  `controllaGiorno` e `minutiGiorno`.
+- **Server**: `caricaDatiTimesheetMolti` (`server/servizi/timesheet.ts`) carica più dipendenti con una query per
+  tabella; `server/servizi/timesheet-progetto.ts` trova i dipendenti del progetto (assegnati, con ore, nei mesi a
+  mano); `salvaPianiTimesheet` (`timesheet-import.ts`) salva più dipendenti in una transazione. Rotte
+  `/api/timesheet-progetti` (`server/rotte/timesheet-progetti.ts`): GET, PUT ore (ogni dipendente passa da
+  `analizzaOreGriglia`, errori per cella `D<dipendente>.<data>`, tutto o niente), PUT tariffe, GET excel. Registro
+  attività per le due PUT. Excel (`server/servizi/timesheet-progetto-excel.ts`): Timesheet Progetto (SUM,
+  SUMPRODUCT per il costo del giorno, progressivo), Riepilogo Sintetico col preventivo, Andamento Mensile collegato
+  al foglio 1, Riepilogo Annuale collegato all'andamento; `bloccoMeseProgetto` servirà anche alla stampa riassuntiva.
+- **Interfaccia**: `src/componenti/TimesheetProgetto.tsx` nella pagina del progetto (sezione «Timesheet e costi del
+  progetto», pulsante «Timesheet» in testa): indicatori, griglia scrivibile col massimo e i giorni grigi, costi del
+  giorno dal vivo, peso dei dipendenti, andamento, riepilogo per anno, tariffe. `TariffeProgetto.tsx` ora ha un
+  modulo comune per le tariffe di un dipendente (per progetto) e di un progetto (per dipendente).
+- Guida: README «Timesheet e costi del progetto» con le foto 95 e 96; guida amministratori punto 8.
+- **Verifica**: typecheck ok; `server/__tests__/timesheet-progetto.test.ts` 9 test (stessi numeri dei timesheet dei
+  dipendenti, massimo e bloccati, solo HR, ore scritte in calendario, oltre il massimo e non assegnato → 400 senza
+  salvare nulla, mesi rifiutati, tariffe condivise, Excel con le formule); test del timesheet 47/47. Giro dal vivo
+  `scratchpad/prova_timesheet_progetto.mts` (porta 5298) 18/18, 0 errori in console: festivo e futuro bloccati col
+  motivo, 10 → 8 con avviso, costo dal vivo, incolla 8 e 6, salvate 3 celle in calendario dalle 08:00, Excel a
+  quattro fogli, tariffa 31,50 nella griglia, gennaio 2027 senza celle, telefono 390 px.
