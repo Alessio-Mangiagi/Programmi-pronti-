@@ -261,4 +261,64 @@ h3 {
     margin: 0 !important;
     padding: 0 !important;
   }
+
+  /* Stampa della schermata (12/12/2026, componenti/StampaSchermata.tsx): valgono solo col pulsante «Stampa»
+     dell'intestazione, che mette la classe stampa-schermata su <html> e la toglie a stampa finita.
+     - le tabelle larghe non scorrono più: si vedono intere, scritte piccole (Firefox poi adatta alla larghezza);
+     - la colonna ferma dei timesheet (sticky) torna normale, se no si sovrappone alle altre sul foglio;
+     - intestazioni delle tabelle ripetute in cima a ogni foglio, righe mai spezzate a metà;
+     - niente ombre delle schede; la riga «Copilota · pagina · stampata il …» (solo-stampa) compare in cima. */
+  html.stampa-schermata .solo-stampa {
+    display: block !important;
+  }
+  html.stampa-schermata main .overflow-x-auto,
+  html.stampa-schermata main .overflow-auto,
+  html.stampa-schermata main .overflow-y-auto {
+    overflow: visible !important;
+    max-height: none !important;
+  }
+  html.stampa-schermata main .sticky {
+    position: static !important;
+  }
+  html.stampa-schermata main table {
+    font-size: 7.5pt !important;
+  }
+  html.stampa-schermata main th,
+  html.stampa-schermata main td {
+    padding: 1px 3px !important;
+  }
+  html.stampa-schermata main thead {
+    display: table-header-group;
+  }
+  html.stampa-schermata main tr {
+    break-inside: avoid;
+  }
+  html.stampa-schermata main .scheda {
+    box-shadow: none !important;
+  }
+  html.stampa-schermata main input,
+  html.stampa-schermata main select {
+    font-size: 7.5pt !important;
+  }
+  /* Griglie dei timesheet: celle e caselle hanno larghezze minime pensate per lo schermo (min-w-[2.6rem],
+     w-[3.1rem], prima colonna 15rem) e 31 giorni non stavano nel foglio A4; in stampa si stringono quanto serve. */
+  html.stampa-schermata main table {
+    width: 100% !important;
+    min-width: 0 !important;
+  }
+  html.stampa-schermata main th,
+  html.stampa-schermata main td {
+    min-width: 0 !important;
+  }
+  html.stampa-schermata main table input {
+    width: 100% !important;
+    min-width: 2.2em !important;
+    padding: 0 1px !important;
+    border-color: transparent !important;
+  }
+}
+
+/* Riga di testa della stampa della schermata: sullo schermo non si vede mai (vedi sopra). */
+.solo-stampa {
+  display: none;
 }
