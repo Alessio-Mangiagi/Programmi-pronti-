@@ -35,7 +35,7 @@ import { Router, type Request } from 'express';
 import { z } from 'zod';
 import type { PrismaClient } from '../../generated/prisma/client';
 import { controllaPasswordNuova, creaImpronta, verificaPassword } from '../auth/password';
-import { apriSessione, chiudiSessione, fidatiDelPc, improntaToken, leggiCookie, nuovoToken, pcFidato, scriviCookie } from '../auth/sessioni';
+import { apriSessione, chiudiSessione, COOKIE_PC_FIDATO, fidatiDelPc, improntaToken, leggiCookie, nuovoToken, pcFidato, scriviCookie } from '../auth/sessioni';
 import { ErroreHttp, richiestaNonValida } from '../errori';
 import { richiediLogin } from '../middleware';
 import { proprietarioCon, type ConfigProprietario } from './proprietario';
@@ -152,7 +152,14 @@ export function rotteAuth(prisma: PrismaClient, opzioni: OpzioniAuth = {}) {
     // (proxy, cloud), quindi gli errori su uno stesso nome utente si contano anche da tutti gli
     // indirizzi insieme, con una soglia più alta (TENTATIVI_PER_ACCOUNT) per non far bloccare
     // troppo facilmente un collega a chi conosce il suo nome utente.
-    const chiaveAccount = `account|${nome}`;
+    // Controllo di sicurezza del 12/12/2026: il freno per account lo può far scattare chiunque conosca un nome
+    // utente (31 password sbagliate da fuori) e chiudeva fuori anche il titolare, proprietario compreso, con attese
+    // che raddoppiano. Chi entra da un PC fidato di quell'account (cookie del codice via email, che da fuori non si
+    // può inventare) ha un conto a parte: gli errori di estranei non lo bloccano, e il suo resta comunque limitato.
+    const daPcFidato = leggiCookie(req, COOKIE_PC_FIDATO)
+      ? await prisma.utente.findUnique({ where: { username: nome }, select: { id: true } }).then((u) => (u ? pcFidato(prisma, req, u.id) : false))
+      : false;
+    const chiaveAccount = daPcFidato ? `account-fidato|${nome}` : `account|${nome}`;
     // Prima il blocco progressivo della coppia, poi quello dell'account, poi il limite
     // dell'indirizzo: un tentativo già bloccato non costa nulla e non consuma i successivi.
     try {
@@ -325,17 +332,14 @@ export function rotteAuth(prisma: PrismaClient, opzioni: OpzioniAuth = {}) {
     if (debolezza) throw richiestaNonValida(debolezza, { nuova: debolezza });
     const esito = utente?.attivo ? await codiciReimposta.verifica(utente.id, codice, { consuma: false }) : 'assente';
     if (esito !== 'ok' || !utente) {
-      const messaggi = {
-        ok: 'Codice non valido',
-        assente: 'Codice non valido: chiedine uno nuovo',
-        scaduto: 'Il codice è scaduto: chiedine uno nuovo',
-        sbagliato: 'Codice sbagliato',
-        esaurito: 'Troppi tentativi sbagliati: chiedi un codice nuovo',
-      } as const;
+      // Un solo messaggio per tutti i casi (controllo di sicurezza del 12/12/2026): prima «Codice sbagliato» contro
+      // «Codice non valido: chiedine uno nuovo» diceva a un anonimo se il nome utente esiste, cosa che /dimenticata
+      // nasconde apposta. Il motivo preciso resta nel registro attività, per HR.
+      const messaggio = 'Codice non valido o scaduto: controllalo, oppure chiedine uno nuovo';
       // Nel registro solo i codici rifiutati di account veri (10/12/2026): un nome inventato non
       // racconta nulla a HR e serviva solo a riempire il registro.
       if (utente) void registra(prisma, { utenteId: utente.id, username: nome, azione: `Password dimenticata: codice rifiutato (${esito})`, esito: 'NEGATO', ip: req.ip });
-      throw new ErroreHttp(400, messaggi[esito], { codice: messaggi[esito] });
+      throw new ErroreHttp(400, messaggio, { codice: messaggio });
     }
     const debolezzaRuolo = controllaPasswordNuova(nuova, utente.ruolo);
     if (debolezzaRuolo) throw richiestaNonValida(debolezzaRuolo, { nuova: debolezzaRuolo });
@@ -345,6 +349,7 @@ export function rotteAuth(prisma: PrismaClient, opzioni: OpzioniAuth = {}) {
     // Il blocco del login per troppi errori non ha più senso: la password è nuova.
     await limitatore.riuscito(`${ip(req)}|${nome}`);
     await limitatore.riuscito(`account|${nome}`);
+    await limitatore.riuscito(`account-fidato|${nome}`);
     await prisma.utente.update({ where: { id: utente.id }, data: { passwordHash: await creaImpronta(nuova), passwordDaCambiare: false } });
     await prisma.sessione.deleteMany({ where: { utenteId: utente.id } });
     await prisma.dispositivoFidato.deleteMany({ where: { utenteId: utente.id } });

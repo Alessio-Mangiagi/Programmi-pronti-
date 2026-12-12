@@ -72,6 +72,11 @@ export async function reimpostaAdmin(prisma: PrismaClient, usernameVoluto: strin
   await prisma.utente.update({ where: { id: esistente.id }, data: { passwordHash, ruolo: 'ADMIN', attivo: true, passwordDaCambiare: !definitiva } });
   // Chi era dentro con la password vecchia esce.
   await prisma.sessione.deleteMany({ where: { utenteId: esistente.id } });
+  // Reimpostazione d'emergenza (controllo di sicurezza del 12/12/2026): i PC fidati non valgono più (password più
+  // cookie saltavano il codice via email per altri 30 giorni) e i blocchi per troppi tentativi su questo nome si
+  // azzerano, se no chi lo aveva fatto bloccare da fuori teneva fuori anche la password nuova.
+  await prisma.dispositivoFidato.deleteMany({ where: { utenteId: esistente.id } });
+  await prisma.tentativoAccesso.deleteMany({ where: { chiave: { in: [`account|${username}`, `account-fidato|${username}`, `reimposta-account|${username}`] } } });
   return { username, creato: false };
 }
 
