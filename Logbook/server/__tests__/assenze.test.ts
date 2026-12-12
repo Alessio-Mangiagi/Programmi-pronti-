@@ -95,7 +95,32 @@ describe('controlli', () => {
   it('non si approvano ferie su giorni con ore registrate', async () => {
     const r = await admin.chiama('POST', '/api/assenze', { dipendenteId: idMario, tipo: 'FERIE', dataInizio: '2026-11-19', dataFine: '2026-11-20', stato: 'APPROVATA' });
     expect(r.stato).toBe(409);
-    expect(r.corpo.errore).toMatch(/ore registrate/);
+    expect(r.corpo.errore).toMatch(/ore lavorate nel periodo \(19\/11\/2026, 20\/11\/2026\): un giorno di ferie non prende ore lavorate/);
+  });
+
+  // Regola del 12/12/2026 sera (risposta 2b, comune/timesheet.ts#incongruenzaOreFerie): il controllo vale già alla
+  // richiesta del dipendente, non solo all'approvazione, così la pagina Assenze ferma subito la richiesta sbagliata.
+  it('ferie chieste dal dipendente su giorni con ore: 409 già alla richiesta, sul campo della data', async () => {
+    const r = await mario.chiama('POST', '/api/assenze', { tipo: 'FERIE', dataInizio: '2026-11-19', dataFine: '2026-11-19' });
+    expect(r.stato).toBe(409);
+    expect(r.corpo.errore).toMatch(/un giorno di ferie non prende ore lavorate/);
+    expect(r.corpo.campi.dataInizio).toBeDefined();
+  });
+
+  it('permesso in un giorno con ore: ammesso fino alle ore da contratto, oltre 409 sul campo della durata', async () => {
+    // giorno lavorato di Mario con meno ore di quelle da contratto (8:00): il permesso riempie il resto
+    const data = '2026-11-18';
+    await db.prisma.registrazioneOraria.deleteMany({ where: { dipendenteId: idMario, data } });
+    const progettoId = (await db.prisma.progetto.findUniqueOrThrow({ where: { codice: 'PRG-001' } })).id;
+    await db.prisma.registrazioneOraria.create({ data: { dipendenteId: idMario, progettoId, data, oraInizio: '08:00', oraFine: '14:00', origine: 'INTERFACCIA' } });
+    const oltre = await mario.chiama('POST', '/api/assenze', { tipo: 'PERMESSO', dataInizio: data, dataFine: data, minutiPermesso: 180 });
+    expect(oltre.stato).toBe(409);
+    expect(oltre.corpo.errore).toMatch(/ci sono già 6:00 ore lavorate: con il permesso di 3:00 si arriva a 9:00, oltre le ore da contratto \(8:00\)\. Il permesso arriva al massimo a 2:00/);
+    expect(oltre.corpo.campi.minutiPermesso).toBe('Al massimo 2:00 quel giorno');
+    const giusto = await mario.chiama('POST', '/api/assenze', { tipo: 'PERMESSO', dataInizio: data, dataFine: data, minutiPermesso: 120 });
+    expect(giusto.stato).toBe(201);
+    // anche HR, approvandolo, passa il controllo
+    expect((await admin.chiama('POST', `/api/assenze/${giusto.corpo.id}/decisione`, { stato: 'APPROVATA' })).stato).toBe(200);
   });
 
   it('malattia: solo protocollo, niente note; il protocollo non vale per le ferie', async () => {
