@@ -15,6 +15,7 @@
  * collegato qui per id; sostituirlo o eliminare l'assenza cancella il file vecchio. Il
  * dipendente lo cambia solo finché la richiesta è in attesa (come il resto).
  *
+ * Dal 12/12/2026 sera c'è anche l'INFORTUNIO, che vale come la malattia (giornate intere, protocollo, niente note).
  * Controlli: ferie/malattia non si sovrappongono ad altre ferie/malattia non rifiutate;
  * un permesso non cade in un giorno di ferie/malattia; per approvare ferie/malattia non
  * devono esserci ore registrate in quei giorni (prima vanno tolte o spostate).
@@ -25,7 +26,7 @@
 import { Router, type Request } from 'express';
 import { z } from 'zod';
 import type { Assenza, PrismaClient } from '../../generated/prisma/client';
-import { periodiSovrapposti, schemaAssenza, schemaDecisione, type DatiAssenza } from '../../comune/assenze';
+import { assenzaSanitaria, periodiSovrapposti, schemaAssenza, schemaDecisione, type DatiAssenza } from '../../comune/assenze';
 import { formattaData } from '../../comune/date';
 import { durataMinuti, formattaOre } from '../../comune/orari';
 import { minutiMassimiGiorno } from '../../comune/registrazioni';
@@ -87,7 +88,7 @@ export function rotteAssenze(prisma: PrismaClient, cartella: string, avvisi?: Av
         ...(escludiId ? { NOT: { id: escludiId } } : {}),
       },
     });
-    const intere = (t: string) => t === 'FERIE' || t === 'MALATTIA';
+    const intere = (t: string) => t === 'FERIE' || assenzaSanitaria(t);
     const conflitto = altre.find((x) => periodiSovrapposti(dati, x) && (intere(dati.tipo) || intere(x.tipo)));
     if (conflitto) {
       const periodo = conflitto.dataInizio === conflitto.dataFine ? `il ${formattaData(conflitto.dataInizio)}` : `dal ${formattaData(conflitto.dataInizio)} al ${formattaData(conflitto.dataFine)}`;
@@ -133,7 +134,7 @@ export function rotteAssenze(prisma: PrismaClient, cartella: string, avvisi?: Av
       const giorni = ore.map((o) => formattaData(o.data)).join(', ');
       throw new ErroreHttp(
         409,
-        `Ci sono ore lavorate nel periodo (${giorni}): un giorno di ${a.tipo === 'MALATTIA' ? 'malattia' : 'ferie'} non prende ore lavorate. Togli prima le ore dal calendario o cambia le date`,
+        `Ci sono ore lavorate nel periodo (${giorni}): un giorno di ${a.tipo === 'MALATTIA' ? 'malattia' : a.tipo === 'INFORTUNIO' ? 'infortunio' : 'ferie'} non prende ore lavorate. Togli prima le ore dal calendario o cambia le date`,
         { dataInizio: 'Periodo con ore lavorate' },
       );
     }
@@ -190,8 +191,8 @@ export function rotteAssenze(prisma: PrismaClient, cartella: string, avvisi?: Av
     // Giorno 37: un mese chiuso da HR non riceve più assenze, neanche come richiesta.
     await controllaPeriodoAperto(prisma, completa.dataInizio, completa.dataFine);
     await controllaSovrapposizioni(completa);
-    // ferie e permessi già alla richiesta (12/12/2026 sera), la malattia quando è approvata
-    if (stato === 'APPROVATA' || completa.tipo !== 'MALATTIA') await controllaOreNelPeriodo(completa);
+    // ferie e permessi già alla richiesta (12/12/2026 sera), malattia e infortunio quando sono approvati
+    if (stato === 'APPROVATA' || !assenzaSanitaria(completa.tipo)) await controllaOreNelPeriodo(completa);
     if (dati.fileId) await allegatoAmmesso(dati.fileId, req.utente!.id);
     const creata = await prisma.assenza.create({
       data: { ...completa, stato, ...(stato === 'APPROVATA' ? { decisoDaId: req.utente!.id, decisoIl: new Date() } : {}) },
@@ -213,7 +214,7 @@ export function rotteAssenze(prisma: PrismaClient, cartella: string, avvisi?: Av
     await controllaPeriodoAperto(prisma, vecchia.dataInizio, vecchia.dataFine);
     await controllaPeriodoAperto(prisma, completa.dataInizio, completa.dataFine);
     await controllaSovrapposizioni(completa, vecchia.id);
-    if (vecchia.stato === 'APPROVATA' || completa.tipo !== 'MALATTIA') await controllaOreNelPeriodo(completa);
+    if (vecchia.stato === 'APPROVATA' || !assenzaSanitaria(completa.tipo)) await controllaOreNelPeriodo(completa);
     if (dati.fileId && dati.fileId !== vecchia.fileId) await allegatoAmmesso(dati.fileId, req.utente!.id);
     // Nota di HR facoltativa, stesso limite di 500 caratteri della decisione.
     const { noteHr } = z.object({ noteHr: z.string().trim().max(500, 'Nota di HR: massimo 500 caratteri').optional() }).parse({ noteHr: admin && typeof req.body?.noteHr === 'string' ? req.body.noteHr : undefined });

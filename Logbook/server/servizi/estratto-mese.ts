@@ -76,7 +76,7 @@ export const nomeMese = (mese: string) => {
 };
 
 const BLU = 'FF0C4577';
-const COLORI_GIORNO = { festivo: 'FFF3F4F6', FERIE: 'FFDBEAFE', MALATTIA: 'FFFEE2E2', PERMESSO: 'FFFEF3C7', fuori: 'FFE5E7EB' } as const;
+const COLORI_GIORNO = { festivo: 'FFF3F4F6', FERIE: 'FFDBEAFE', MALATTIA: 'FFFEE2E2', INFORTUNIO: 'FFEFE6F7', PERMESSO: 'FFFEF3C7', fuori: 'FFE5E7EB' } as const;
 const bordoSottile = { style: 'thin' as const, color: { argb: 'FFD1D5DB' } };
 
 /** Nome foglio valido e unico. */
@@ -90,7 +90,7 @@ function nomeFoglio(libro: ExcelJS.Workbook, desiderato: string) {
 /** Testo breve di un giorno: assenze, festività, progetti con ore. */
 function notaGiorno(g: GiornoEstratto): string {
   const parti: string[] = [];
-  for (const x of g.assenze) parti.push(x.tipo === 'PERMESSO' ? `Permesso ${formattaOre(x.minuti)}` : x.tipo === 'FERIE' ? 'Ferie' : 'Malattia');
+  for (const x of g.assenze) parti.push(x.tipo === 'PERMESSO' ? `Permesso ${formattaOre(x.minuti)}` : x.tipo === 'FERIE' ? 'Ferie' : x.tipo === 'INFORTUNIO' ? 'Infortunio' : 'Malattia');
   if (g.festivita) parti.push(g.festivita);
   for (const p of g.progetti) parti.push(`${p.codice} ${formattaOre(p.minuti)}`);
   return parti.join(' · ');
@@ -224,6 +224,7 @@ export function creaExcelMeseCalendario(estratti: EstrattoConPaghe[]): ExcelJS.W
     scriviDestra('Giorni lavorativi', t.giorniLavorativi);
     scriviDestra('Ferie (giorni)', t.giorniFerie);
     scriviDestra('Malattia (giorni)', t.giorniMalattia);
+    scriviDestra('Infortunio (giorni)', t.giorniInfortunio);
     scriviDestra('Permessi (ore)', durataExcel(t.minutiPermessi), FORMATO_ORE);
     // Costi: ore retribuite × paga del mese presa dal foglio «Paghe» (cambiandola lì si ricalcolano)
     const matricola = testoFormula(d.matricola);
@@ -271,7 +272,7 @@ export function creaExcelMeseCalendario(estratti: EstrattoConPaghe[]): ExcelJS.W
     if (!e.progetti.length) foglio.getCell(rp + 1, 1).value = 'Nessuna ora registrata nel mese';
     // Legenda dei colori
     rp += 2;
-    const legenda: [string, string][] = [['Ferie', COLORI_GIORNO.FERIE], ['Malattia', COLORI_GIORNO.MALATTIA], ['Permesso', COLORI_GIORNO.PERMESSO], ['Festivo', COLORI_GIORNO.festivo]];
+    const legenda: [string, string][] = [['Ferie', COLORI_GIORNO.FERIE], ['Malattia', COLORI_GIORNO.MALATTIA], ['Infortunio', COLORI_GIORNO.INFORTUNIO], ['Permesso', COLORI_GIORNO.PERMESSO], ['Festivo', COLORI_GIORNO.festivo]];
     legenda.forEach(([testo, colore], i) => {
       const cella = foglio.getCell(rp, i + 1);
       cella.value = testo;
@@ -374,6 +375,8 @@ export function creaExcelMeseGiorni(estratti: EstrattoConPaghe[]): ExcelJS.Workb
       ['Ferie (ore retribuite)', durataExcel(t.minutiFerie), true],
       ['Malattia (giorni)', t.giorniMalattia, false],
       ['Malattia (ore retribuite)', durataExcel(t.minutiMalattia), true],
+      ['Infortunio (giorni)', t.giorniInfortunio, false],
+      ['Infortunio (ore retribuite)', durataExcel(t.minutiInfortunio), true],
       ['Permessi (ore)', durataExcel(t.minutiPermessi), true],
     ];
     for (const [etichetta, valore, ore] of riepilogo) {

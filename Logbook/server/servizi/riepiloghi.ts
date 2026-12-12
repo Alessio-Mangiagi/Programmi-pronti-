@@ -54,6 +54,7 @@ export async function caricaRiepilogo(prisma: PrismaClient, filtri: FiltriReport
       assenzePerGiorno: {},
       ferieGiorni: 0,
       malattiaGiorni: 0,
+      infortunioGiorni: 0,
       permessiMinuti: 0,
       minutiAttesi: Math.round((lavorativi * d.oreSettimanali * 60) / 5),
       giorniLavorativi: lavorativi,
@@ -68,6 +69,7 @@ export async function caricaRiepilogo(prisma: PrismaClient, filtri: FiltriReport
       for (const g of giorni) riga.assenzePerGiorno[g] = { tipo: x.tipo as TipoAssenzaGiorno, ...(x.tipo === 'PERMESSO' ? { minuti: x.minutiPermesso ?? 0 } : {}) };
       if (x.tipo === 'FERIE') riga.ferieGiorni += giorni.length;
       else if (x.tipo === 'MALATTIA') riga.malattiaGiorni += giorni.length;
+      else if (x.tipo === 'INFORTUNIO') riga.infortunioGiorni += giorni.length;
       else riga.permessiMinuti += x.minutiPermesso ?? 0;
     }
     righeDip.set(d.id, riga);

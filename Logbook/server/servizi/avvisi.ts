@@ -59,7 +59,7 @@ const SOGLIE_ATTESTATI = [GIORNI_PREAVVISO_ATTESTATI, 7, 0];
 export const ORA_AVVISI = 7;
 const GIORNO_MS = 24 * 60 * 60 * 1000;
 
-const NOMI_TIPO: Record<string, string> = { FERIE: 'ferie', PERMESSO: 'permesso', MALATTIA: 'malattia' };
+const NOMI_TIPO: Record<string, string> = { FERIE: 'ferie', PERMESSO: 'permesso', MALATTIA: 'malattia', INFORTUNIO: 'infortunio' };
 
 /** Separa gli indirizzi scritti in un campo solo (virgola, punto e virgola, spazi, a capo). */
 export function separaIndirizzi(testo: string): string[] {
@@ -159,7 +159,7 @@ export function creaAvvisi(prisma: PrismaClient, opzioni: OpzioniAvvisi = {}) {
       const chi = `${a.dipendente.cognome} ${a.dipendente.nome}`;
       const tipo = NOMI_TIPO[a.tipo] ?? a.tipo.toLowerCase();
       const testo =
-        `${chi} ha ${a.tipo === 'MALATTIA' ? 'comunicato una malattia' : `chiesto ${tipo}`}: ${periodo(a)}.` +
+        `${chi} ha ${a.tipo === 'MALATTIA' ? 'comunicato una malattia' : a.tipo === 'INFORTUNIO' ? 'comunicato un infortunio' : `chiesto ${tipo}`}: ${periodo(a)}.` +
         (a.noteDipendente ? `\n\nNota del dipendente: ${a.noteDipendente}` : '') +
         `\n\nPer approvare o rifiutare: Copilota → Assenze.`;
       let mandate = 0;

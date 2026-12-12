@@ -42,7 +42,7 @@ const ore = (minuti: number) => (minuti ? formattaOre(minuti) : '');
 const euro = (e: number) => (e ? formattaEuro(Math.round(e * 100)) : '');
 const NOMI_GIORNI = ['dom', 'lun', 'mar', 'mer', 'gio', 'ven', 'sab'];
 const giornoSettimana = (g: string) => NOMI_GIORNI[new Date(`${g}T12:00:00Z`).getUTCDay()];
-const CLASSI_ASSENZA = { FERIE: 'bg-[#dbeafe] text-[#1e3a8a]', MALATTIA: 'bg-[#fde2e1] text-[#8e2a1f]', PERMESSO: 'bg-[#fef3c7]' } as const;
+const CLASSI_ASSENZA = { FERIE: 'bg-[#dbeafe] text-[#1e3a8a]', MALATTIA: 'bg-[#fde2e1] text-[#8e2a1f]', INFORTUNIO: 'bg-[#efe6f7] text-[#5b2d82]', PERMESSO: 'bg-[#fef3c7]' } as const;
 
 // ── Scelte ─────────────────────────────────────────────────────────────────────────────────
 
@@ -215,14 +215,14 @@ function VistaCalendario({ dati, config, gruppi }: { dati: DatiRiepilogo; config
     const festa = dati.festivita[g];
     const classe = festa ? 'bg-gray-100' : assenza ? CLASSI_ASSENZA[assenza.tipo] : '';
     const testo = minuti ? formattaOre(minuti) : assenza && assenza.tipo !== 'PERMESSO' ? SIGLE_ASSENZA[assenza.tipo] : '';
-    const titolo = [festa, assenza?.tipo === 'PERMESSO' ? `Permesso ${formattaOre(assenza.minuti ?? 0)}` : assenza ? (assenza.tipo === 'FERIE' ? 'Ferie' : 'Malattia') : ''].filter(Boolean).join(' · ');
+    const titolo = [festa, assenza?.tipo === 'PERMESSO' ? `Permesso ${formattaOre(assenza.minuti ?? 0)}` : assenza ? (assenza.tipo === 'FERIE' ? 'Ferie' : assenza.tipo === 'INFORTUNIO' ? 'Infortunio' : 'Malattia') : ''].filter(Boolean).join(' · ');
     return (
       <td key={g} title={titolo || undefined} className={`px-1 py-1 text-center ${classe}`}>{testo}</td>
     );
   };
   return (
     <>
-      <p className="sticky left-0 mb-2 w-fit max-w-[calc(100vw-3rem)] text-xs text-gray-500">Ore da lunedì a venerdì · <span className={`rounded px-1 ${CLASSI_ASSENZA.FERIE}`}>FE ferie</span> <span className={`rounded px-1 ${CLASSI_ASSENZA.MALATTIA}`}>MA malattia</span> <span className={`rounded px-1 ${CLASSI_ASSENZA.PERMESSO}`}>permesso</span> <span className="rounded bg-gray-100 px-1">festivo</span></p>
+      <p className="sticky left-0 mb-2 w-fit max-w-[calc(100vw-3rem)] text-xs text-gray-500">Ore da lunedì a venerdì · <span className={`rounded px-1 ${CLASSI_ASSENZA.FERIE}`}>FE ferie</span> <span className={`rounded px-1 ${CLASSI_ASSENZA.MALATTIA}`}>MA malattia</span> <span className={`rounded px-1 ${CLASSI_ASSENZA.INFORTUNIO}`}>IN infortunio</span> <span className={`rounded px-1 ${CLASSI_ASSENZA.PERMESSO}`}>permesso</span> <span className="rounded bg-gray-100 px-1">festivo</span></p>
       <table className="cifre w-full text-xs">
         <thead className="intestazione-tabella">
           <tr>
@@ -364,6 +364,7 @@ function VistaPerDipendente({ dati, config, gruppi }: { dati: DatiRiepilogo; con
           { titolo: 'Ore attese', destra: true, valore: (d: RigaDipendente, p: RigaProgetto | null) => (p ? '' : ore(d.minutiAttesi)), totale: (r: RigaDipendente[]) => ore(sommaDi(r, (d) => d.minutiAttesi)) },
           { titolo: 'Ferie gg', destra: true, valore: (d: RigaDipendente, p: RigaProgetto | null) => (p || !d.ferieGiorni ? '' : d.ferieGiorni), totale: (r: RigaDipendente[]) => sommaDi(r, (d) => d.ferieGiorni) || '' },
           { titolo: 'Malattia gg', destra: true, valore: (d: RigaDipendente, p: RigaProgetto | null) => (p || !d.malattiaGiorni ? '' : d.malattiaGiorni), totale: (r: RigaDipendente[]) => sommaDi(r, (d) => d.malattiaGiorni) || '' },
+          { titolo: 'Infortunio gg', destra: true, valore: (d: RigaDipendente, p: RigaProgetto | null) => (p || !d.infortunioGiorni ? '' : d.infortunioGiorni), totale: (r: RigaDipendente[]) => sommaDi(r, (d) => d.infortunioGiorni) || '' },
           { titolo: 'Permessi', destra: true, valore: (d: RigaDipendente, p: RigaProgetto | null) => (p ? '' : ore(d.permessiMinuti)), totale: (r: RigaDipendente[]) => ore(sommaDi(r, (d) => d.permessiMinuti)) },
         ]
       : []),

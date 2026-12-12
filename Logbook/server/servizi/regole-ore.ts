@@ -57,7 +57,8 @@ export async function caricaContestoOre(
       where: {
         dipendenteId: { in: opzioni.dipendenteIds },
         stato: 'APPROVATA',
-        tipo: { in: ['FERIE', 'MALATTIA'] },
+        // anche l'infortunio (tipo a sé dal 12/12/2026) toglie il giorno intero come ferie e malattia
+        tipo: { in: ['FERIE', 'MALATTIA', 'INFORTUNIO'] },
         dataInizio: { lte: opzioni.a },
         dataFine: { gte: opzioni.da },
       },

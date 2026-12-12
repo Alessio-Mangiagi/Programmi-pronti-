@@ -59,18 +59,18 @@ describe('file per il consulente paghe', () => {
     const testo = (r.corpo as Buffer).toString('utf8');
     expect(testo.charCodeAt(0)).toBe(0xfeff); // BOM: Excel riconosce gli accenti
     const righe = testo.slice(1).trimEnd().split('\r\n');
-    expect(righe[0]).toBe('Matricola;Cognome;Nome;Codice fiscale;Data;Giorno;Tipo giorno;Ore lavorate;Ore lavorate (h:mm);Ferie (giorni);Malattia (giorni);Permesso (ore);Festività;Ore contrattuali;Note');
+    expect(righe[0]).toBe('Matricola;Cognome;Nome;Codice fiscale;Data;Giorno;Tipo giorno;Ore lavorate;Ore lavorate (h:mm);Ferie (giorni);Malattia (giorni);Infortunio (giorni);Permesso (ore);Festività;Ore contrattuali;Note');
     expect(righe).toHaveLength(8);
     const dati = righe.slice(1).map((x) => x.split(';').slice(4));
     expect(dati).toEqual([
-      ['02/11/2026', 'lunedì', 'lavorativo', '7,5', '7:30', '0', '0', '0', '', '8', 'Getto solaio'],
-      ['03/11/2026', 'martedì', 'lavorativo', '6', '6:00', '0', '0', '1,5', '', '8', ''],
-      ['04/11/2026', 'mercoledì', 'lavorativo', '0', '0:00', '0', '1', '0', '', '8', ''],
-      ['05/11/2026', 'giovedì', 'lavorativo', '0', '0:00', '1', '0', '0', '', '8', ''],
+      ['02/11/2026', 'lunedì', 'lavorativo', '7,5', '7:30', '0', '0', '0', '0', '', '8', 'Getto solaio'],
+      ['03/11/2026', 'martedì', 'lavorativo', '6', '6:00', '0', '0', '0', '1,5', '', '8', ''],
+      ['04/11/2026', 'mercoledì', 'lavorativo', '0', '0:00', '0', '1', '0', '0', '', '8', ''],
+      ['05/11/2026', 'giovedì', 'lavorativo', '0', '0:00', '1', '0', '0', '0', '', '8', ''],
       // La descrizione della festa contiene ; e virgolette: finisce fra virgolette, raddoppiate.
-      ['06/11/2026', 'venerdì', 'festivo', '0', '0:00', '0', '0', '0', '"Patrono', ' ""festa"" locale"', '0', ''],
-      ['07/11/2026', 'sabato', 'sabato', '0', '0:00', '0', '0', '0', '', '0', ''],
-      ['08/11/2026', 'domenica', 'domenica', '0', '0:00', '0', '0', '0', '', '0', ''],
+      ['06/11/2026', 'venerdì', 'festivo', '0', '0:00', '0', '0', '0', '0', '"Patrono', ' ""festa"" locale"', '0', ''],
+      ['07/11/2026', 'sabato', 'sabato', '0', '0:00', '0', '0', '0', '0', '', '0', ''],
+      ['08/11/2026', 'domenica', 'domenica', '0', '0:00', '0', '0', '0', '0', '', '0', ''],
     ]);
     expect(righe[1].startsWith('IND-') || /^[A-Z]{3}-\d+;Rossi;Mario;/.test(righe[1])).toBe(true);
   });
@@ -84,9 +84,9 @@ describe('file per il consulente paghe', () => {
     expect(foglio.rowCount).toBe(8);
     expect(foglio.getRow(1).getCell(8).value).toBe('Ore lavorate');
     expect(foglio.getRow(2).getCell(8).value).toBe(7.5);
-    expect(foglio.getRow(3).getCell(12).value).toBe(1.5);
+    expect(foglio.getRow(3).getCell(13).value).toBe(1.5);
     expect(foglio.getRow(5).getCell(10).value).toBe(1);
-    expect(foglio.getRow(6).getCell(13).value).toBe('Patrono; "festa" locale');
+    expect(foglio.getRow(6).getCell(14).value).toBe('Patrono; "festa" locale');
   });
 
   it('tutti i dipendenti: ognuno solo nei giorni in cui è in forza', async () => {

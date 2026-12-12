@@ -238,6 +238,7 @@ export function costruisciMeseProgetto(d: DatiTimesheetProgetto, mese: string): 
     const massimi: Record<string, number> = {};
     const bloccati: Record<string, string> = {};
     const malattia = m.assenze.find((r) => r.voce === 'MALATTIA')?.minuti ?? {};
+    const infortunio = m.assenze.find((r) => r.voce === 'INFORTUNIO')?.minuti ?? {};
     const ferie = m.assenze.find((r) => r.voce === 'FERIE_PERMESSI')?.minuti ?? {};
     for (const g of m.giorni) {
       const data = g.data;
@@ -248,7 +249,7 @@ export function costruisciMeseProgetto(d: DatiTimesheetProgetto, mese: string): 
       else if (isFineSettimana(data)) motivo = `${NOMI_GIORNO[g.giornoSettimana]}: non si scrivono ore`;
       else if (!aperto(data)) motivo = `Il progetto non è aperto il ${formattaData(data)}`;
       else if (data > d.oggi) motivo = 'Giorno futuro';
-      else if (m.minutiGiorno && !m.presenze[data] && !minuti[data]) motivo = malattia[data] ? 'Malattia di tutto il giorno' : 'Ferie di tutto il giorno';
+      else if (m.minutiGiorno && !m.presenze[data] && !minuti[data]) motivo = malattia[data] ? 'Malattia di tutto il giorno' : infortunio[data] ? 'Infortunio di tutto il giorno' : 'Ferie di tutto il giorno';
       // senza ore da contratto ogni ferie vale un giorno intero (regola del 12/12/2026 sera, comune/timesheet.ts#ferieIntere)
       else if (!m.minutiGiorno && ferieIntere(ferie[data] ?? 0, null) && !minuti[data]) motivo = 'Ferie di tutto il giorno';
       else if (!dip.assegnato && !minuti[data]) motivo = `${nome} non è assegnato al progetto`;

@@ -165,7 +165,7 @@ export function creaReportCalendario(dati: DatiReport): ExcelJS.Workbook {
       const delGiorno = fasce.filter((f) => f.data === g);
       const assenza = assenze
         .filter((x) => x.dataInizio <= g && g <= x.dataFine)
-        .map((x) => (x.tipo === 'FERIE' ? 'Ferie' : x.tipo === 'MALATTIA' ? 'Malattia' : `Permesso ${formattaOre(x.minutiPermesso ?? 0)}`))
+        .map((x) => (x.tipo === 'FERIE' ? 'Ferie' : x.tipo === 'MALATTIA' ? 'Malattia' : x.tipo === 'INFORTUNIO' ? 'Infortunio' : `Permesso ${formattaOre(x.minutiPermesso ?? 0)}`))
         .join(', ');
       const festa = dati.festivita.get(g)?.descrizione ?? '';
       const giorno = NOMI_GIORNI[aDateUtc(g).getUTCDay()];
@@ -224,6 +224,7 @@ export function creaReportCalendario(dati: DatiReport): ExcelJS.Workbook {
     conFormula(attese.getCell(7), `G${rGiorni}*${d.oreSettimanali}/5/24`, durataExcel(Math.round((lavorativi * d.oreSettimanali * 60) / 5)), FORMATO_ORE);
     foglio.addRow(['Ferie (giorni)', '', '', '', '', '', giorniAssenza('FERIE')]);
     foglio.addRow(['Malattia (giorni)', '', '', '', '', '', giorniAssenza('MALATTIA')]);
+    foglio.addRow(['Infortunio (giorni)', '', '', '', '', '', giorniAssenza('INFORTUNIO')]);
     const permessi = foglio.addRow(['Permessi (ore)', '', '', '', '', '', durataExcel(minutiPermessi)]);
     permessi.getCell(7).numFmt = FORMATO_ORE;
   }

@@ -3,18 +3,36 @@
  * Regole delle assenze (ferie, permessi, malattia) e delle festività, condivise da
  * server e interfaccia.
  *
- * - FERIE e MALATTIA coprono giorni interi, da una data a un'altra.
+ * - FERIE, MALATTIA e INFORTUNIO coprono giorni interi, da una data a un'altra.
  * - PERMESSO è di un giorno solo e ha una durata in minuti (es. 2 ore = 120).
  * - MALATTIA: si può indicare solo il numero di protocollo del certificato. Per scelta
  *   (privacy, GDPR art. 9) non esiste nessun campo per diagnosi o note sanitarie: le note
  *   del dipendente non sono ammesse per la malattia, così nessuno le usa per scriverle.
+ * - INFORTUNIO (12/12/2026 sera, risposta 4b: un tipo a sé, non più «malattia / infortunio»): come la malattia,
+ *   giorni interi, solo il protocollo del certificato, niente note (assenzaSanitaria).
  */
 import { z } from 'zod';
 import { isDataAmmessa, isDataValida, MESSAGGIO_DATA_MINIMA } from './date';
 
-export const TIPI_ASSENZA = ['FERIE', 'PERMESSO', 'MALATTIA'] as const;
-export const ETICHETTE_ASSENZA: Record<(typeof TIPI_ASSENZA)[number], string> = { FERIE: 'Ferie', PERMESSO: 'Permesso', MALATTIA: 'Malattia' };
+export const TIPI_ASSENZA = ['FERIE', 'PERMESSO', 'MALATTIA', 'INFORTUNIO'] as const;
+export type TipoAssenzaComune = (typeof TIPI_ASSENZA)[number];
+export const ETICHETTE_ASSENZA: Record<TipoAssenzaComune, string> = { FERIE: 'Ferie', PERMESSO: 'Permesso', MALATTIA: 'Malattia', INFORTUNIO: 'Infortunio' };
+
+/**
+ * Malattia e infortunio: giorni interi, protocollo del certificato e niente note (privacy). Dal timesheet li scrive
+ * solo HR, con la convalida della propria password (12/12/2026 sera).
+ */
+export const assenzaSanitaria = (tipo: string): tipo is 'MALATTIA' | 'INFORTUNIO' => tipo === 'MALATTIA' || tipo === 'INFORTUNIO';
 export const ETICHETTE_STATO_ASSENZA = { RICHIESTA: 'In attesa', APPROVATA: 'Approvata', RIFIUTATA: 'Rifiutata' } as const;
+
+/**
+ * Protocollo del certificato di malattia o infortunio (facoltativo): vuoto = null. Lo usano la pagina Assenze
+ * (schemaAssenza) e la finestra della password HR del timesheet (comune/timesheet.ts#schemaConvalidaHr).
+ */
+export const schemaProtocollo = z.preprocess(
+  (v) => (typeof v === 'string' ? v.trim() : v) || null,
+  z.string().regex(/^[A-Za-z0-9/-]{3,40}$/, 'Protocollo: da 3 a 40 caratteri, solo lettere, numeri, / e -').nullable(),
+);
 
 const testoFacoltativo = (max: number) =>
   z.preprocess((v) => (typeof v === 'string' ? v.trim() : v) || null, z.string().max(max, `Massimo ${max} caratteri`).nullable());
@@ -28,10 +46,7 @@ export const schemaAssenza = z
     dataFine: z.string({ error: 'Data fine: campo obbligatorio' }).refine(isDataValida, 'Data fine non valida').refine(isDataAmmessa, MESSAGGIO_DATA_MINIMA),
     minutiPermesso: z.preprocess((v) => (v === '' || v === undefined ? null : v), z.coerce.number().int().nullable()),
     noteDipendente: testoFacoltativo(500),
-    protocolloCertificato: z.preprocess(
-      (v) => (typeof v === 'string' ? v.trim() : v) || null,
-      z.string().regex(/^[A-Za-z0-9/-]{3,40}$/, 'Protocollo: da 3 a 40 caratteri, solo lettere, numeri, / e -').nullable(),
-    ),
+    protocolloCertificato: schemaProtocollo,
     /** Allegato facoltativo (Giorno 22, risposta 3b): id di un file già caricato con POST /api/file. */
     fileId: z.preprocess((v) => (v === '' || v === undefined ? null : v), z.number().int().positive().nullable()),
   })
@@ -47,11 +62,11 @@ export const schemaAssenza = z
     } else if (a.minutiPermesso != null) {
       ctx.addIssue({ code: 'custom', path: ['minutiPermesso'], message: 'La durata in ore vale solo per i permessi' });
     }
-    if (a.tipo !== 'MALATTIA' && a.protocolloCertificato) {
-      ctx.addIssue({ code: 'custom', path: ['protocolloCertificato'], message: 'Il protocollo del certificato vale solo per la malattia' });
+    if (!assenzaSanitaria(a.tipo) && a.protocolloCertificato) {
+      ctx.addIssue({ code: 'custom', path: ['protocolloCertificato'], message: 'Il protocollo del certificato vale solo per malattia e infortunio' });
     }
-    if (a.tipo === 'MALATTIA' && a.noteDipendente) {
-      ctx.addIssue({ code: 'custom', path: ['noteDipendente'], message: 'Per la malattia non si scrivono note: indica solo il protocollo del certificato' });
+    if (assenzaSanitaria(a.tipo) && a.noteDipendente) {
+      ctx.addIssue({ code: 'custom', path: ['noteDipendente'], message: `Per ${a.tipo === 'MALATTIA' ? 'la malattia' : "l'infortunio"} non si scrivono note: indica solo il protocollo del certificato` });
     }
   });
 

@@ -68,7 +68,7 @@ export function ImportMassivo() {
     progetti: (progetti ?? []).map((p) => p.codice),
     contratti: TIPI_CONTRATTO.map((t) => ETICHETTE_CONTRATTO[t]),
     statiProgetto: ['Attivo', 'Sospeso', 'Chiuso'],
-    tipiAssenza: ['Ferie', 'Permesso', 'Malattia'],
+    tipiAssenza: ['Ferie', 'Permesso', 'Malattia', 'Infortunio'],
     siNo: ['sì', 'no'],
     mansioni: [...new Set((dipendenti ?? []).map((d) => d.mansione).filter((m): m is string => !!m))].sort(),
   }), [dipendenti, progetti]);

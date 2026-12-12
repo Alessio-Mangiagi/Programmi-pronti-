@@ -46,7 +46,7 @@ const BLU = 'FF0C4577';
 const GRIGIO_TESTO = 'FF6B7280';
 const SFONDO_GRUPPO = 'FFE8F1F8';
 const SFONDO_FESTIVO = 'FFE5E7EB';
-const SFONDO_ASSENZA: Record<string, string> = { FERIE: 'FFDBEAFE', MALATTIA: 'FFFDE2E1', PERMESSO: 'FFFEF3C7' };
+const SFONDO_ASSENZA: Record<string, string> = { FERIE: 'FFDBEAFE', MALATTIA: 'FFFDE2E1', INFORTUNIO: 'FFEFE6F7', PERMESSO: 'FFFEF3C7' };
 
 const riempi = (argb: string): ExcelJS.Fill => ({ type: 'pattern', pattern: 'solid', fgColor: { argb } });
 const bordoTotale: Partial<ExcelJS.Borders> = { top: { style: 'thin' }, bottom: { style: 'double' } };
@@ -188,7 +188,7 @@ export function creaExcelRiepiloghi(dati: DatiRiepilogoCompleti, config: ConfigO
     const fa = libro.addWorksheet('Assenze', { views: [{ state: 'frozen', ySplit: 1 }] });
     fa.columns = [{ width: 12 }, { width: 26 }, { width: 11 }, { width: 12 }, { width: 12 }, { width: 13 }, { width: 50 }];
     stileIntestazione(fa.addRow(['Matricola', 'Dipendente', 'Tipo', 'Dal', 'Al', 'Ore permesso', 'Nota']));
-    const tipi: Record<string, string> = { FERIE: 'Ferie', MALATTIA: 'Malattia', PERMESSO: 'Permesso' };
+    const tipi: Record<string, string> = { FERIE: 'Ferie', MALATTIA: 'Malattia', INFORTUNIO: 'Infortunio', PERMESSO: 'Permesso' };
     for (const x of [...base.assenze].sort((p, q) => p.dataInizio.localeCompare(q.dataInizio))) {
       const d = dipPerId.get(x.dipendenteId);
       if (!d) continue;
@@ -226,9 +226,9 @@ export function creaExcelRiepiloghi(dati: DatiRiepilogoCompleti, config: ConfigO
     ['Cancellare', 'Scrivi X nella colonna «Elimina». Togliere la riga dal foglio NON la cancella in Copilota (viene solo ignorata).'],
     ['Ricaricare', 'In Copilota: Importa → scegli questo file. L\'anteprima mostra le ore nuove, quelle modificate e quelle da cancellare, con gli errori riga per riga; con anche un solo errore non si salva nulla.'],
     ['Modifiche nel frattempo', 'Se una fascia è stata cambiata in Copilota dopo che hai scaricato il file, la riga viene segnalata e non sovrascritta: riscarica il file.'],
-    ['Regole', 'Valgono le stesse di Copilota: niente ore nel fine settimana, nei festivi, in ferie o malattia, nei giorni futuri, nei mesi chiusi, su progetti a cui il dipendente non è assegnato; le fasce non si sovrappongono.'],
+    ['Regole', 'Valgono le stesse di Copilota: niente ore nel fine settimana, nei festivi, in ferie, malattia o infortunio, nei giorni futuri, nei mesi chiusi, su progetti a cui il dipendente non è assegnato; le fasce non si sovrappongono.'],
     ['Libertà', 'Puoi aggiungere fogli, colonne (anche in «Dati»), formule e formati: Copilota rilegge solo le sue colonne di «Dati», riconosciute dal nome.'],
-    ['Sigle del calendario', 'FE ferie · MA malattia · PE permesso (giallo, con le ore lavorate) · colonna grigia = festivo.'],
+    ['Sigle del calendario', 'FE ferie · MA malattia · IN infortunio · PE permesso (giallo, con le ore lavorate) · colonna grigia = festivo.'],
     ...(conCosti ? ([['Costi', 'Ore × paga oraria del mese, presa dal foglio «Paghe»: cambiando lì una paga i costi si ricalcolano.']] as [string, string][]) : []),
   ];
   for (const r of righe) {
@@ -244,7 +244,7 @@ export function creaExcelRiepiloghi(dati: DatiRiepilogoCompleti, config: ConfigO
 function foglioCalendario(libro: ExcelJS.Workbook, dati: DatiRiepilogoCompleti, config: ConfigOutput, gruppi: Gruppo<RigaDipendente>[], fd: ReturnType<typeof formuleDati>) {
   const perProgetto = config.righeCalendario === 'dipendenteProgetto';
   const foglio = libro.addWorksheet(ETICHETTE_VISTE.calendario, { pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 } });
-  testata(foglio, 'Calendario ore lavorate', dati, 'Ore da lunedì a venerdì (h:mm) · FE ferie · MA malattia · PE permesso · grigio = festivo · si aggiorna dal foglio «Dati»');
+  testata(foglio, 'Calendario ore lavorate', dati, 'Ore da lunedì a venerdì (h:mm) · FE ferie · MA malattia · IN infortunio · PE permesso · grigio = festivo · si aggiorna dal foglio «Dati»');
   const fisse = perProgetto ? 3 : 2; // Matricola, Dipendente, (Progetto)
   const intest = foglio.addRow(['Matricola', 'Dipendente', ...(perProgetto ? ['Progetto'] : []), ...dati.giorni.map((g) => dataExcel(g)), 'Totale']);
   stileIntestazione(intest);
@@ -410,6 +410,7 @@ function foglioPerDipendente(
             { titolo: 'Ore attese', larghezza: 10, formato: FORMATO_ORE, scrivi: (c: ExcelJS.Cell) => (p ? undefined : conFormula(c, `${d!.giorniLavorativi}*${d!.oreSettimanali}/5/24`, durataExcel(d!.minutiAttesi))) },
             { titolo: 'Ferie (gg)', larghezza: 9, scrivi: (c: ExcelJS.Cell) => (c.value = p ? null : d!.ferieGiorni || null) },
             { titolo: 'Malattia (gg)', larghezza: 11, scrivi: (c: ExcelJS.Cell) => (c.value = p ? null : d!.malattiaGiorni || null) },
+            { titolo: 'Infortunio (gg)', larghezza: 12, scrivi: (c: ExcelJS.Cell) => (c.value = p ? null : d!.infortunioGiorni || null) },
             { titolo: 'Permessi', larghezza: 9, formato: FORMATO_ORE_SENZA_ZERO, scrivi: (c: ExcelJS.Cell) => (c.value = p ? null : durataExcel(d!.permessiMinuti)) },
           ]
         : []),
@@ -442,6 +443,7 @@ function totaleDipendenti(titolo: string, righe: RigaDipendente[], dati: DatiRie
     case 'Ore attese': return durataExcel(s((d) => d.minutiAttesi));
     case 'Ferie (gg)': return s((d) => d.ferieGiorni);
     case 'Malattia (gg)': return s((d) => d.malattiaGiorni);
+    case 'Infortunio (gg)': return s((d) => d.infortunioGiorni);
     case 'Permessi': return durataExcel(s((d) => d.permessiMinuti));
     case 'Costo lordo': return s((d) => d.costoLordo);
     case 'Costo netto': return s((d) => d.costoNetto);

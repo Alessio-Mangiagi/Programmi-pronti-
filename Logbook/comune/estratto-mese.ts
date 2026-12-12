@@ -24,7 +24,8 @@ import { aggiungiGiorni, dataIso, giorniNelMese, giornoSettimana, isFineSettiman
 import { durataMinuti } from './orari';
 import { inizioSettimana } from './riepiloghi';
 
-export type TipoAssenzaEstratto = 'FERIE' | 'PERMESSO' | 'MALATTIA';
+// INFORTUNIO (12/12/2026) è un tipo a sé: conta a parte da malattia nei totali e negli estratti.
+export type TipoAssenzaEstratto = 'FERIE' | 'PERMESSO' | 'MALATTIA' | 'INFORTUNIO';
 
 export type DipendenteEstratto = {
   id: number;
@@ -86,8 +87,10 @@ export type EstrattoDipendente = {
     minutiAttesi: number;
     giorniFerie: number;
     giorniMalattia: number;
+    giorniInfortunio: number;
     minutiFerie: number;
     minutiMalattia: number;
+    minutiInfortunio: number;
     minutiPermessi: number;
     minutiRetribuiti: number;
     costoNettoCent: number | null;
@@ -190,8 +193,10 @@ export function costruisciEstratto(dati: DatiEstratto): EstrattoDipendente {
       minutiAttesi: giorniLavorativi * minutiGiornoContratto,
       giorniFerie: giorniTipo('FERIE'),
       giorniMalattia: giorniTipo('MALATTIA'),
+      giorniInfortunio: giorniTipo('INFORTUNIO'),
       minutiFerie: minutiTipo('FERIE'),
       minutiMalattia: minutiTipo('MALATTIA'),
+      minutiInfortunio: minutiTipo('INFORTUNIO'),
       minutiPermessi: minutiTipo('PERMESSO'),
       minutiRetribuiti,
       costoNettoCent: costo(minutiRetribuiti, dip.costoOrarioNettoCent),

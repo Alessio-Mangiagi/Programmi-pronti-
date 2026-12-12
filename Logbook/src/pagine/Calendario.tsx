@@ -328,6 +328,7 @@ export function Calendario() {
             <option value="FERIE">Solo ferie</option>
             <option value="PERMESSO">Solo permessi</option>
             <option value="MALATTIA">Solo malattia</option>
+            <option value="INFORTUNIO">Solo infortunio</option>
             <option value="NESSUNA">Nascondi assenze</option>
           </select>
         </div>

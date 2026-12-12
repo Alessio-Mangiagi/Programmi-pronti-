@@ -64,7 +64,8 @@ export const schemaModelloSalvato = z.object({
 
 // ── Dati calcolati (risposta di POST /api/riepiloghi/dati) ───────────────────────────────────
 
-export type TipoAssenzaGiorno = 'FERIE' | 'MALATTIA' | 'PERMESSO';
+// INFORTUNIO è un tipo a sé dal 12/12/2026 (sigla IN), contato a parte dalla malattia.
+export type TipoAssenzaGiorno = 'FERIE' | 'MALATTIA' | 'INFORTUNIO' | 'PERMESSO';
 
 /** Una colonna di tempo: settimana o mese, tagliata sul periodo scelto. */
 export type ColonnaTempo = { chiave: string; etichetta: string; da: string; a: string };
@@ -87,6 +88,7 @@ export type RigaDipendente = {
   assenzePerGiorno: Record<string, { tipo: TipoAssenzaGiorno; minuti?: number }>;
   ferieGiorni: number;
   malattiaGiorni: number;
+  infortunioGiorni: number;
   permessiMinuti: number;
   /** Ore contrattuali attese nel periodo (giorni lavorativi in forza × ore settimanali / 5). */
   minutiAttesi: number;
@@ -225,4 +227,4 @@ export function dipendentiDelProgetto(p: RigaProgetto, dipendenti: RigaDipendent
 }
 
 /** Sigla dell'assenza nelle celle del calendario. */
-export const SIGLE_ASSENZA: Record<TipoAssenzaGiorno, string> = { FERIE: 'FE', MALATTIA: 'MA', PERMESSO: 'PE' };
+export const SIGLE_ASSENZA: Record<TipoAssenzaGiorno, string> = { FERIE: 'FE', MALATTIA: 'MA', INFORTUNIO: 'IN', PERMESSO: 'PE' };

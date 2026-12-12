@@ -288,9 +288,11 @@ export function Presenze() {
 const COLORI_ASSENZA: Record<TipoAssenzaGiorno, string> = {
   FERIE: 'bg-[#dceaf7] text-[#0c4577]',
   MALATTIA: 'bg-[#f3e1f0] text-[#6d2a63]',
+  // infortunio (tipo a sé dal 12/12/2026 sera): indaco, diverso dalla malattia qui viola
+  INFORTUNIO: 'bg-[#e6e3f7] text-[#3b2d82]',
   PERMESSO: 'bg-[#fdf1d6] text-[#6b4a00]',
 };
-const NOMI_ASSENZA: Record<TipoAssenzaGiorno, string> = { FERIE: 'ferie', MALATTIA: 'malattia', PERMESSO: 'permesso' };
+const NOMI_ASSENZA: Record<TipoAssenzaGiorno, string> = { FERIE: 'ferie', MALATTIA: 'malattia', INFORTUNIO: 'infortunio', PERMESSO: 'permesso' };
 
 /** Una casella della griglia; i colori sono spiegati nella legenda. */
 function CasellaGiorno({ casella: c, giorno, onApri }: { casella: Casella; giorno: string; onApri: () => void }) {
@@ -339,6 +341,7 @@ function Legenda() {
       {voce('bg-[#fff8e6] text-[#6b4a00]', 'meno delle attese', '4')}
       {voce(COLORI_ASSENZA.FERIE, 'ferie', 'FE')}
       {voce(COLORI_ASSENZA.MALATTIA, 'malattia', 'MA')}
+      {voce(COLORI_ASSENZA.INFORTUNIO, 'infortunio', 'IN')}
       {voce(COLORI_ASSENZA.PERMESSO, 'permesso', 'PE')}
       {voce('outline-dashed outline-1 -outline-offset-1 outline-[#0c4577] text-[#0c4577]', 'richiesta in attesa', 'fe')}
       {voce('bg-[#fbe4e1] text-[#8e2a1f]', 'giorno vuoto', '!')}

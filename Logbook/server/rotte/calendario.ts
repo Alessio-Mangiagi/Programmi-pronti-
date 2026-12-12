@@ -3,7 +3,7 @@
  * GET /api/calendario — tutto quello che serve a disegnare il calendario di un periodo.
  *
  * Parametri: da, a (obbligatori, massimo 62 giorni: un mese più le settimane di bordo),
- * dipendenteId, progettoId, tipoAssenza (FERIE|PERMESSO|MALATTIA, oppure NESSUNA per
+ * dipendenteId, progettoId, tipoAssenza (FERIE|PERMESSO|MALATTIA|INFORTUNIO, oppure NESSUNA per
  * nascondere le assenze).
  *
  * Risposta: fasce (con progetto, dipendente e minuti), assenze APPROVATE e RICHIESTE (le
@@ -22,7 +22,7 @@ import { richiestaNonValida } from '../errori';
 import { dipendenteAmmesso, idDaParametro } from '../middleware';
 import { dataDaQuery } from './registrazioni';
 
-const TIPI = ['FERIE', 'PERMESSO', 'MALATTIA'] as const;
+const TIPI = ['FERIE', 'PERMESSO', 'MALATTIA', 'INFORTUNIO'] as const;
 const MAX_GIORNI = 62;
 
 export function rotteCalendario(prisma: PrismaClient) {

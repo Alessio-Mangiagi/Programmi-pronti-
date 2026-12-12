@@ -11,8 +11,10 @@
  *
  * Colonne: matricola, cognome, nome, codice fiscale, data, giorno della settimana, tipo di
  * giorno (lavorativo, sabato, domenica, festivo), ore lavorate (numero decimale e h:mm),
- * ferie, malattia (1 = giornata intera, solo nei giorni lavorativi), ore di permesso,
+ * ferie, malattia, infortunio (1 = giornata intera, solo nei giorni lavorativi), ore di permesso,
  * festività (nome), ore contrattuali del giorno, note.
+ * La colonna «Infortunio (giorni)» c'è dal 12/12/2026, quando l'infortunio è diventato un tipo di
+ * assenza a sé (prima stava dentro la malattia): sta subito dopo «Malattia», le colonne dopo scalano di una.
  * Contano solo le ore registrate (comprese quelle confermate da timbratura o inserite dal
  * caposquadra) e le assenze APPROVATE: sono gli stessi dati degli altri report
  * (`caricaDatiReport`).
@@ -49,6 +51,7 @@ export type RigaConsulente = {
   minutiLavorati: number;
   ferie: 0 | 1;
   malattia: 0 | 1;
+  infortunio: 0 | 1;
   minutiPermesso: number;
   festivita: string;
   minutiContrattuali: number;
@@ -84,6 +87,7 @@ export function righeConsulente(dati: DatiReport): RigaConsulente[] {
         // Ferie e malattia contano solo nei giorni lavorativi: un sabato dentro una settimana di ferie non è un giorno di ferie.
         ferie: lavorativo && delGiorno.some((x) => x.tipo === 'FERIE') ? 1 : 0,
         malattia: lavorativo && delGiorno.some((x) => x.tipo === 'MALATTIA') ? 1 : 0,
+        infortunio: lavorativo && delGiorno.some((x) => x.tipo === 'INFORTUNIO') ? 1 : 0,
         minutiPermesso: delGiorno.filter((x) => x.tipo === 'PERMESSO').reduce((s, x) => s + (x.minutiPermesso ?? 0), 0),
         festivita: festa?.descrizione ?? '',
         minutiContrattuali: lavorativo ? Math.round((d.oreSettimanali * 60) / 5) : 0,
@@ -109,6 +113,7 @@ const COLONNE: { titolo: string; larghezza: number; valore: (r: RigaConsulente) 
   { titolo: 'Ore lavorate (h:mm)', larghezza: 18, valore: (r) => formattaOre(r.minutiLavorati) },
   { titolo: 'Ferie (giorni)', larghezza: 13, valore: (r) => r.ferie },
   { titolo: 'Malattia (giorni)', larghezza: 15, valore: (r) => r.malattia },
+  { titolo: 'Infortunio (giorni)', larghezza: 16, valore: (r) => r.infortunio },
   { titolo: 'Permesso (ore)', larghezza: 14, valore: (r) => oreDecimali(r.minutiPermesso) },
   { titolo: 'Festività', larghezza: 24, valore: (r) => r.festivita },
   { titolo: 'Ore contrattuali', larghezza: 15, valore: (r) => oreDecimali(r.minutiContrattuali) },
@@ -116,7 +121,7 @@ const COLONNE: { titolo: string; larghezza: number; valore: (r: RigaConsulente) 
 ];
 
 /** Colonne di «Presenze» usate dalle formule (lettere fisse: l'ordine è quello di COLONNE). */
-const COL = { matricola: 'A', data: 'E', ore: 'H', oreHmm: 'I', ferie: 'J', malattia: 'K', permesso: 'L', contrattuali: 'N' } as const;
+const COL = { matricola: 'A', data: 'E', ore: 'H', oreHmm: 'I', ferie: 'J', malattia: 'K', infortunio: 'L', permesso: 'M', contrattuali: 'O' } as const;
 
 /**
  * Excel: foglio «Presenze» (intestazione bloccata, filtro sulle colonne, data vera, ore h:mm = ore / 24) e
@@ -138,8 +143,8 @@ export function creaExcelConsulente(dati: DatiReport): ExcelJS.Workbook {
 
   // Totali per dipendente: SOMMA.PIÙ.SE sulle righe di «Presenze» della sua matricola.
   const totali = libro.addWorksheet('Totali per dipendente', { views: [{ state: 'frozen', ySplit: 1 }] });
-  totali.columns = [{ width: 12 }, { width: 18 }, { width: 16 }, { width: 13 }, { width: 18 }, { width: 13 }, { width: 15 }, { width: 14 }, { width: 15 }];
-  stileIntestazione(totali.addRow(['Matricola', 'Cognome', 'Nome', 'Ore lavorate', 'Ore lavorate (h:mm)', 'Ferie (giorni)', 'Malattia (giorni)', 'Permesso (ore)', 'Ore contrattuali']));
+  totali.columns = [{ width: 12 }, { width: 18 }, { width: 16 }, { width: 13 }, { width: 18 }, { width: 13 }, { width: 15 }, { width: 16 }, { width: 14 }, { width: 15 }];
+  stileIntestazione(totali.addRow(['Matricola', 'Cognome', 'Nome', 'Ore lavorate', 'Ore lavorate (h:mm)', 'Ferie (giorni)', 'Malattia (giorni)', 'Infortunio (giorni)', 'Permesso (ore)', 'Ore contrattuali']));
   const ultima = Math.max(2, righe.length + 1);
   const zona = (col: string) => `Presenze!$${col}$2:$${col}$${ultima}`;
   const dipendenti = [...new Map(righe.map((r) => [r.matricola, r] as const)).values()];
@@ -153,20 +158,22 @@ export function creaExcelConsulente(dati: DatiReport): ExcelJS.Workbook {
     conFormula(riga.getCell(5), `D${n}/24`, somma((r) => oreDecimali(r.minutiLavorati)) / 24, FORMATO_ORE);
     conFormula(riga.getCell(6), se(COL.ferie), somma((r) => r.ferie));
     conFormula(riga.getCell(7), se(COL.malattia), somma((r) => r.malattia));
-    conFormula(riga.getCell(8), se(COL.permesso), somma((r) => oreDecimali(r.minutiPermesso)));
-    conFormula(riga.getCell(9), se(COL.contrattuali), somma((r) => oreDecimali(r.minutiContrattuali)));
+    conFormula(riga.getCell(8), se(COL.infortunio), somma((r) => r.infortunio));
+    conFormula(riga.getCell(9), se(COL.permesso), somma((r) => oreDecimali(r.minutiPermesso)));
+    conFormula(riga.getCell(10), se(COL.contrattuali), somma((r) => oreDecimali(r.minutiContrattuali)));
   }
   const fine = totali.rowCount;
   const piede = totali.addRow(['TOTALE']);
   piede.font = { bold: true };
-  for (const [c, lettera] of [[4, 'D'], [5, 'E'], [6, 'F'], [7, 'G'], [8, 'H'], [9, 'I']] as const) {
+  for (const [c, lettera] of [[4, 'D'], [5, 'E'], [6, 'F'], [7, 'G'], [8, 'H'], [9, 'I'], [10, 'J']] as const) {
     const risultato = (() => {
       const tutte = (f: (r: RigaConsulente) => number) => righe.reduce((s, r) => s + f(r), 0);
       if (c === 4) return tutte((r) => oreDecimali(r.minutiLavorati));
       if (c === 5) return tutte((r) => oreDecimali(r.minutiLavorati)) / 24;
       if (c === 6) return tutte((r) => r.ferie);
       if (c === 7) return tutte((r) => r.malattia);
-      if (c === 8) return tutte((r) => oreDecimali(r.minutiPermesso));
+      if (c === 8) return tutte((r) => r.infortunio);
+      if (c === 9) return tutte((r) => oreDecimali(r.minutiPermesso));
       return tutte((r) => oreDecimali(r.minutiContrattuali));
     })();
     conFormula(piede.getCell(c), dipendenti.length ? `SUM(${lettera}2:${lettera}${fine})` : '0', risultato, c === 5 ? FORMATO_ORE : undefined);

@@ -47,6 +47,8 @@ export const COLORI_ASSENZA = {
   FERIE: { sfondo: '#dcebf8', testo: '#0c4577', bordo: '#9cc3e6', etichetta: 'Ferie' },
   PERMESSO: { sfondo: '#fdf1d6', testo: '#6b4a00', bordo: '#e9c46a', etichetta: 'Permesso' },
   MALATTIA: { sfondo: '#fbe4e1', testo: '#8e2a1f', bordo: '#eba79f', etichetta: 'Malattia' },
+  // 12/12/2026 sera: l'infortunio è un tipo a sé; viola, per non confondersi con ferie (blu) e festività (verde)
+  INFORTUNIO: { sfondo: '#efe6f7', testo: '#5b2d82', bordo: '#c7a9e0', etichetta: 'Infortunio' },
 } as const;
 
 export const COLORE_FESTIVITA = { sfondo: '#e7f4ea', testo: '#2f6b40', bordo: '#a9d7b5' } as const;

@@ -146,7 +146,7 @@ export function rotteOrariGenerali(prisma: PrismaClient, oggi: () => string) {
       calcolaProposte(prisma, { da, a, oggi: oggi(), dipendenteIds: ids, progettoId }),
     ]);
 
-    type Giorno = { minutiProgetto: number; minutiAltri: number; fasce: FasciaOraria[]; assenza?: 'FERIE' | 'MALATTIA' | 'PERMESSO'; minutiPermesso?: number };
+    type Giorno = { minutiProgetto: number; minutiAltri: number; fasce: FasciaOraria[]; assenza?: 'FERIE' | 'MALATTIA' | 'INFORTUNIO' | 'PERMESSO'; minutiPermesso?: number };
     const persone = dipendenti.map((d) => {
       const giorni: Record<string, Giorno> = {};
       const giorno = (data: string) => (giorni[data] ??= { minutiProgetto: 0, minutiAltri: 0, fasce: [] });
