@@ -1988,3 +1988,27 @@ ferie di tutto il giorno escludono le ore.
   fino a 6:00 e ferie intere ferme; assenze: ferie alla richiesta e permesso oltre il contratto → 409, nel contratto →
   201 e approvato) — 67 file, 471 test. Giro dal vivo `scratchpad/prova_2b.mts` 34/34, 0 errori in console;
   maschera vista con LibreOffice: rosso su 1, 4, 7, 10, non sull'11 (permesso 2 + 6 ore).
+
+### Pagina del progetto come la scheda dipendente: «Modifica dati» in alto, preventivo nei dati, riepilogo in fondo (12/12/2026 sera)
+
+Richiesta: «queste informazioni una volta inserite alla creazione del progetto poi devono essere visualizzate come
+riassunto a piè di pagina e modificate tramite pulsante in alto come per modifica info dipendente», risposte 1b (anche
+il preventivo nei dati), 2b (riepilogo in fondo e riga breve in testa), 3b («Chiudi progetto» in alto), 4a (riepilogo
+anche per il dipendente).
+
+- **Pagina** (`src/pagine/SchedaProgetto.tsx`): due viste come `SchedaDipendente.tsx`: `/progetti/:id` e
+  `/progetti/:id?vista=dati` (solo HR; `daPagina` nello stato della cronologia per tornare con un passo indietro).
+  In alto «Modifica dati» e «Chiudi progetto» (conferma, salva i dati con lo stato CHIUSO); esito in cima. Il
+  riquadro «Dati del progetto» esce dalla colonna di sinistra e diventa `RiepilogoProgetto` in fondo (`#dati-progetto`),
+  con preventivo per HR. `corpoDaModulo` costruisce il corpo (euro all'italiana con `centesimiDaEuro`) e lo controlla
+  con `schemaProgetto`.
+- **Schema** (`comune/schemi.ts`): `schemaProgetto` ha `preventivoManodoperaCent` e `preventivoOre` facoltativi:
+  chiave assente = invariato (import massivo, client vecchi), '' = tolto. La rotta `PUT /api/costi-progetti/:id/preventivo`
+  resta per compatibilità.
+- **Costo della manodopera** (`CostoManodopera.tsx`): niente più modulo, il preventivo si legge con il rimando a
+  «Modifica dati».
+- Guida: README (I miei progetti, pagina del progetto, dati, costo; foto 26, 28, 54 rifatte, 102 e 103 nuove),
+  amministratori «Creare un progetto».
+- **Verifica**: typecheck e build ok; test nuovi in `progetti-giorno17.test.ts` (preventivo alla creazione e in
+  modifica, salvataggio senza chiavi che non lo tocca, vuoto che lo toglie, 400 sui campi, dipendente 403 e senza
+  preventivo). Giro dal vivo `scratchpad/prova_progetto_dati.mts` 20/20, 0 errori in console.

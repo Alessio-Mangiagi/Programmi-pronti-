@@ -95,7 +95,10 @@ Menu **Progetti** → **+ Nuovo progetto**.
 1. **Codice** (unico, es. la commessa), **nome**, **cliente**, date di inizio e fine.
 2. **Ore massime al giorno** per dipendente, se c'è un limite (vuoto = nessun limite).
 3. Colore nel calendario: **Automatico** va bene.
-4. **Crea progetto**. Poi, nella stessa pagina, si possono scrivere preventivo (euro e ore) e note interne.
+4. **Preventivo**, se c'è: euro lordi della manodopera e ore preventivate.
+5. **Crea progetto**. Si apre la pagina del progetto: i dati sono riassunti in fondo e si cambiano con
+   **Modifica dati** in alto (accanto c'è **Chiudi progetto**); nella pagina si assegnano i dipendenti e
+   si scrivono le note interne.
 
 ![Pagina del progetto](img/26-progetto-hr.png)
 
