@@ -622,7 +622,9 @@ oraria per periodo, progetti assegnati, festività. Non toglie niente al resto d
     contratto non ancora messe su un progetto, in rosso più ore sui progetti che ore da contratto (si
     vede solo con ore salvate prima del massimo giornaliero o arrivate da un'assenza approvata dopo);
   - **Ferie e permessi** e **Malattia**: ferie e malattia valgono le ore del contratto del giorno,
-    un permesso la sua durata (come negli estratti mensili);
+    un permesso la sua durata (come negli estratti mensili). Dal 12/12/2026 sera **ferie e permessi si
+    scrivono qui** (vedi «Ferie e permessi dalla griglia» sotto); la malattia si inserisce nella pagina
+    Assenze, col certificato;
   - **Totale giornata** (progetti + assenze) e, a destra, totale ore e importo di ogni riga.
 - **Pagamento del mese, giorno per giorno**: la stessa griglia in euro (ore × tariffa), il totale e
   il **progressivo cumulato**. Mentre si scrivono le ore **si aggiorna da solo**, insieme agli
@@ -665,6 +667,25 @@ righe sono i progetti **assegnati al dipendente nella sua scheda**, più quelli 
 ![Oltre il massimo del giorno: Copilota scrive solo le ore che restano e lo dice](img/91-timesheet-ore-massimo.png)
 
 ![Pagamento del mese aggiornato mentre si scrivono le ore](img/92-timesheet-pagamento-dal-vivo.png)
+
+**Ferie e permessi dalla griglia** (dal 12/12/2026 sera). Negli stessi mesi anche la riga **ASS-01 Ferie e
+permessi** ha le celle da scrivere, in ogni giorno lavorativo del mese, **anche nei giorni futuri** (le
+ferie si programmano).
+- **Le ore da contratto del giorno** (8 con 40 ore settimanali) = **un giorno di ferie**; **meno ore** =
+  **un permesso** di quella durata (almeno 15 minuti); **0** o la cella svuotata = niente ferie né
+  permessi quel giorno. Si può incollare una riga da Excel.
+- Il **massimo del giorno** vale insieme ai progetti: ferie e permessi tolgono posto ai progetti (la riga
+  PRES scende) e un giorno già pieno di ore sui progetti non ha posto per le ferie (la cella resta vuota
+  e l'avviso lo dice: prima si tolgono le ore dal progetto, anche nello stesso salvataggio).
+- Pagamento delle assenze, indicatori e quadratura si aggiornano mentre si scrive.
+- **Salva le ore** salva insieme ore dei progetti e assenze. Ferie e permessi diventano **assenze
+  approvate** della pagina Assenze (decise da chi salva, con la nota «Scritta da HR nella griglia del
+  timesheet»): contano per saldi, estratti e report del consulente come tutte le altre. Più giorni di
+  ferie di fila diventano un periodo solo; cambiare un giorno dentro un periodo di ferie lo divide in due.
+- Non si scrivono: sabati, domeniche, festivi, giorni di **malattia**, giorni con una **richiesta in
+  attesa** (va prima approvata o rifiutata nella pagina Assenze). La malattia resta di sola lettura.
+
+![Ferie e permessi scritti nella griglia: la riga PRES scende, i progetti si fermano al massimo](img/94-timesheet-ferie-permessi.png)
 
 Nei mesi inseriti a mano le ore dei progetti si cambiano con **Modifica il mese a mano**. Nei mesi di
 prima di Copilota si usa **Inserisci questo mese a mano**, che dal 12/12/2026 sera compare solo lì.

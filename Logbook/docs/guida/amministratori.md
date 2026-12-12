@@ -254,8 +254,9 @@ Dal primo giorno del mese dopo:
    **PRES** sono le **ore giornaliere da contratto meno le assenze** (la calcola Copilota); nelle righe
    dei progetti scrivere (o incollare da Excel) le **ore su ogni progetto**, che insieme non superano la
    riga PRES (sabati, domeniche e festivi sono bloccati; il pagamento del mese si aggiorna mentre si
-   scrive). **Salva le ore** (vanno nel calendario dalle 08:00 con le regole di Copilota), controllare
-   che la **quadratura** sia 0,
+   scrive); nella riga **Ferie e permessi** le ore da contratto del giorno = ferie, meno = permesso.
+   **Salva le ore** (le ore vanno nel calendario dalle 08:00 con le regole di Copilota, ferie e permessi
+   diventano assenze approvate), controllare che la **quadratura** sia 0,
    **Scarica Excel** per il foglio con quadratura e pagamenti. Le **tariffe per progetto** si scrivono
    una volta nella stessa sezione. Prima di chiudere il mese: un mese chiuso non si modifica.
    Per più mesi insieme (anche lo storico di prima di Copilota): **Scarica maschera**, compilarla in
