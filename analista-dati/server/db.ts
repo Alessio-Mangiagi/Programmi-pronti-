@@ -528,7 +528,12 @@ class MongoConnector implements Connector {
       let cur = coll.find(s.filter || {}, { projection: s.projection, maxTimeMS: QUERY_TIMEOUT_MS })
       if (s.sort) cur = cur.sort(s.sort as any)
       if (s.skip && s.skip > 0) cur = cur.skip(Math.floor(s.skip))
-      docs = await cur.limit(Math.min(s.limit ?? cap, cap) + 1).toArray()
+      // Un "limit" sotto il tetto (es. «le 10 bolle più recenti») si legge esatto: prima qui si
+      // chiedeva sempre un documento in più e l'utente ne vedeva 11. Il documento in più serve solo
+      // quando si legge fino al tetto, per sapere se ce ne sono altri (avviso "troncato" e pagina
+      // successiva, dove limit = tetto). limit 0 o negativo in Mongo vuol dire "nessun limite".
+      const chiesti = s.limit && s.limit > 0 ? Math.floor(s.limit) : undefined
+      docs = await cur.limit(chiesti !== undefined && chiesti < cap ? chiesti : cap + 1).toArray()
     }
     const rows = docs.map(d => flattenDoc(d))
     const truncated = rows.length > cap
