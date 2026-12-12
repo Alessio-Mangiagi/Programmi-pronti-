@@ -40,7 +40,8 @@ cambia quando si vuole da **Cambia password**, in alto a destra.
 Dopo **10 password sbagliate** bisogna aspettare 5 minuti; se si sbaglia ancora l'attesa
 raddoppia ogni volta (10, 20, 40 minuti…). Dal 10/12/2026 lo stesso vale dopo **30 errori sullo
 stesso nome utente da PC diversi**: chi prova password da fuori non può aggirare il blocco
-cambiando indirizzo.
+cambiando indirizzo. Dal 12/12/2026 sera questo blocco non chiude fuori l'amministratore che entra
+da un **PC già riconosciuto** con il codice via email: gli errori fatti da altri non lo fermano.
 
 **Sessione**: se per 15 minuti non si tocca mouse o tastiera, Copilota si chiude da solo e
 chiede di rientrare. Un modulo lasciato a metà va salvato prima di allontanarsi.
@@ -1176,8 +1177,7 @@ riquadro si lascia vuoto.
 #### Dati del programma (solo il proprietario)
 
 Il proprietario di Copilota vede in Impostazioni anche il riquadro **Dati del programma**.
-Gli altri amministratori non lo vedono. I proprietari possono essere più d'uno (dal 30/11/2026,
-per esempio Alessio Mangiagi e Gaetano Petracca): hanno gli stessi poteri e ognuno riceve i
+Gli altri amministratori non lo vedono. I proprietari possono essere più d'uno (dal 30/11/2026): hanno gli stessi poteri e ognuno riceve i
 codici alla sua email. Chi è proprietario lo decide il file di configurazione del server, non
 l'interfaccia.
 

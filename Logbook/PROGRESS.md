@@ -2062,3 +2062,40 @@ nel registro, limitatore sui tentativi, lunghezze limitate.
   password (si convalidano alla chiusura del mese); `npm audit` segnala `unzipper` e `glob` dentro ExcelJS, senza
   correzione che non rompa ExcelJS (i file Excel li carica solo HR).
 - **Verifica**: typecheck ok; test di mesi-chiusi esteso (428/400/200 alla riapertura); 480 test ok.
+
+### Controllo di sicurezza della versione online: tre revisioni indipendenti e correzioni (12/12/2026 sera)
+
+Richiesta: «controlla copilota nella parte online e chiudi le falle di sicurezza». Sito provato da fuori (senza
+login ogni /api risponde 401, guardia CSRF, CSP, HSTS, nessun file del server raggiungibile, credenziali di esempio
+del seed rifiutate, nessun segreto nel bundle, variabili di Vercel a posto: niente LOGBOOK_DATI_DEMO né
+LOGBOOK_ADMIN_REIMPOSTA) e codice riletto da tre revisori separati (accesso e sessioni; permessi di ogni rotta; file,
+Excel, email, interfaccia). Nessuna falla grave: nessun modo di entrare senza credenziali, di leggere dati altrui o
+paghe, di diventare amministratore. Corretti i punti medi e bassi confermati:
+
+- **Registro attività** (`servizi/registro.ts`): al massimo 30 righe NEGATO per utente ogni 10 minuti; prima un
+  dipendente collegato poteva riempire il database ripetendo una richiesta vietata.
+- **Email a raffica** (`servizi/avvisi.ts`): al massimo 10 email «nuova richiesta» per dipendente in 24 ore (prima:
+  chiedi e ritira in ciclo, senza limite, dalla stessa casella dei codici di accesso); la nota del dipendente va su
+  una riga fra virgolette, non può imitare il piede dell'email.
+- **Blocco dell'account da fuori** (`rotte/auth.ts`): chi entra da un PC fidato dell'account ha un conto a parte
+  (`account-fidato|<nome>`): 31 password sbagliate di un estraneo non chiudono più fuori l'amministratore dal suo PC.
+  `reimpostaAdmin` azzera i blocchi di quel nome e toglie i PC fidati; il cambio di ruolo toglie i PC fidati.
+- **Password dimenticata** (`rotte/auth.ts`): un solo messaggio per codice sbagliato, scaduto o nome inventato (prima
+  si capiva quali nomi utente esistono); il motivo preciso resta nel registro.
+- **Mesi chiusi**: «Carica festività nazionali» salta i mesi chiusi (`servizi/festivita.ts`, risposta con `saltate`);
+  l'elenco dei mesi chiusi non dà al dipendente il nome utente di chi ha chiuso.
+- **Caposquadra** (`rotte/squadra.ts`): la lettura della giornata vale solo nella finestra dei giorni scrivibili
+  (prima, cambiando la data, tutto lo storico degli orari della squadra).
+- **Allegati** (`servizi/archivio-file.ts#eliminaFile`): un file ancora collegato a un'altra scheda non si cancella
+  (due richieste insieme potevano collegarlo a un'assenza e a una nota spese, e ritirando la prima spariva lo
+  scontrino di una nota approvata).
+- **Documenti del progetto**: commessa e collegamenti SkyTower solo a HR. **Excel**: i nomi dei fogli reggono
+  apostrofi in testa o in coda e nomi uguali a parte le maiuscole (prima un solo nome dava errore 500 all'export).
+- **Guida**: tolti i nomi dei proprietari (la guida è nei file pubblici del sito).
+- **Restano, dichiarati**: malattia e infortunio approvati dalla pagina Assenze e dall'import massivo senza
+  password (convalida alla chiusura del mese: scelta da confermare); codice a 6 cifre della password dimenticata
+  (indovinabile solo in anni, con email alla vittima); tetto dei file in sospeso non atomico; `.p7m` ammesso negli
+  allegati (richiesto per la firma digitale); `npm audit` su `unzipper`/`glob` dentro ExcelJS; nomi utente di HR
+  visibili al dipendente in «Approvata da …» (voluto).
+- **Verifica**: `server/__tests__/sicurezza-1212.test.ts` nuovo (8 test, uno per correzione); typecheck ok; 69 file,
+  488 test.

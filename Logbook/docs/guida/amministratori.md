@@ -19,7 +19,7 @@ menu alla voce **Guida amministratori** (la vedono solo gli amministratori).
 | **Dipendente** | vede solo i suoi dati; timbra, chiede ferie e permessi, inserisce note spese, segnala le ore che non tornano | l'amministratore, creando il suo account |
 | **Caposquadra** | come il dipendente, più le ore dei colleghi del suo progetto, per oggi e i sette giorni prima | l'amministratore, con la spunta nella pagina del progetto |
 | **Amministratore** (in questa guida anche «HR») | tutto il menu e i dati di tutti: ore, dipendenti, progetti, assenze, note spese, report, chiusura del mese | solo un proprietario |
-| **Proprietario** | quello che fa l'amministratore, più **Dati del programma**: dati di esempio, cancellazione di tutti i dati, nomina degli amministratori | la configurazione del server (oggi Alessio Mangiagi e Gaetano Petracca) |
+| **Proprietario** | quello che fa l'amministratore, più **Dati del programma**: dati di esempio, cancellazione di tutti i dati, nomina degli amministratori | la configurazione del server (i nomi li conosce chi gestisce il server) |
 
 Le ore le inserisce **l'amministratore** (o il caposquadra per la sua squadra, o la timbratura dopo la
 conferma): il dipendente le vede ma non le scrive.
@@ -300,7 +300,7 @@ Dettagli: [Chiusura del mese](README.md#chiusura-del-mese-solo-amministratori),
 | Succede che… | Cosa fare |
 |---|---|
 | Un dipendente ha dimenticato la password | Da solo: **Password dimenticata?** nella pagina di accesso (serve l'email in scheda). Altrimenti: scheda → **Account di accesso** → **Nuova password** → **Aggiorna account**: è di nuovo provvisoria |
-| Qualcuno è bloccato per troppi tentativi | Aspettare (5 minuti, poi il doppio a ogni nuovo blocco). Non c'è sblocco manuale |
+| Qualcuno è bloccato per troppi tentativi | Aspettare (5 minuti, poi il doppio a ogni nuovo blocco). Non c'è sblocco manuale. Un amministratore entra comunque dal suo PC già riconosciuto con il codice via email |
 | Un dipendente lascia l'azienda | Scheda → **Disattiva dipendente** con la data: le ore restano nei report, l'account si blocca |
 | Torna un dipendente cessato | **Riattiva dipendente**, poi riattivare l'account a mano (spunta **Account attivo**) |
 | Un amministratore non riceve il codice | Controllare l'email nella sua scheda e la cartella spam; **Invia email di prova** in Impostazioni |
