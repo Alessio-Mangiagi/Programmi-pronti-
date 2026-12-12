@@ -1916,3 +1916,39 @@ anche Excel con formule).
   progetti e 5 dipendenti su 3 mesi, Excel a 9 fogli, solo un dipendente 12 pagine, 23 mesi bloccato, Stampa in 5
   pagine con la classe tolta dopo, telefono 390 px). Excel ricalcolato con LibreOffice (profilo con ricalcolo al
   caricamento): 3331 formule, 0 errori, 0 differenze; +10 ore in un mese di PRG-001 → indice +315 € (10 × 31,50).
+
+### Timesheet: o ore lavorate o ferie/permessi; ferie nella maschera e celle rosse nell'import (12/12/2026 sera)
+
+Richiesta: «ferie anche nella maschera. se ho inserito ore lavorate non devo poter inserire ferie o permessi. se nei
+file caricati appare questa incongruenza segnala la cella in rosso».
+
+- **Regola** (`comune/timesheet.ts`: `MESSAGGIO_ORE_E_FERIE`, `giorniOreEFerie`): un giorno ha o ore sui progetti o
+  ferie/permessi. Vale nei due sensi, nella griglia del dipendente, nel mese a mano (`erroriGiorniMeseAMano`), nella
+  griglia del progetto, nella maschera e nell'import. Solo sui giorni che cambiano: un giorno già così in Copilota
+  (permesso approvato nella pagina Assenze in un giorno con ore) si segnala in rosso senza bloccare.
+- **Server** (`server/servizi/timesheet-import.ts`): nuovo `analizzaMeseCalendario`, usato da griglia e import per i
+  mesi gestiti da Copilota: prima ferie e permessi (`pianoAssenzeGriglia`, assenze approvate), poi la regola sulle
+  celle scritte (errori su ferie e progetti di quel giorno), poi le regole delle ore (`analizzaCalendario`) sul mese
+  rifatto con le assenze di dopo; `segnalaOreEFerie` per i giorni già così (avviso e `avvisiCelle`). `MeseAnalizzato`
+  ha `erroriCelle` anche per il file (`R<riga Excel>.<data>`), `avvisiCelle`, `assenze` e `griglia` (il foglio come
+  letto, per l'anteprima); il riepilogo conta i giorni di ferie. I piani delle assenze di più mesi si uniscono
+  (`unisciPianiAssenze`: un periodo di ferie a cavallo cambiato in due fogli è un errore). Le assenze nate
+  dall'import hanno la nota `NOTA_IMPORT_EXCEL` («Scritta da HR con l'import Excel del timesheet»,
+  `timesheet-assenze.ts`). La conferma salva le assenze con chi importa come approvatore e cancella gli allegati
+  delle assenze tolte; la risposta conta anche `assenze`.
+- **Maschera** (`server/servizi/timesheet-excel.ts#coloraMaschera`): nei mesi di Copilota la riga ASS-01 è gialla
+  (anche giorni futuri del mese, non i mesi futuri), la malattia resta grigia; la convalida aggiunge
+  `OR(N(cella)=0, N(riga ferie)=0)` sulle ore e `OR(N(cella)=0, SUM(progetti)=0)` sulle ferie; formattazione
+  condizionale rossa sui giorni con tutte e due.
+- **Interfaccia**: `TimesheetDipendente.tsx` celle ferme grigie tratteggiate col motivo, celle rosse per i giorni già
+  incongruenti, avviso incollando; `TimesheetProgetto.tsx` giorno di ferie/permesso fermo (`ferie` nella riga, motivo
+  in `bloccati`), cella rossa se già incongruente; `ImportTimesheet.tsx` ferie che cambiano e `FoglioSegnato` (il
+  foglio con lettere di colonna e numeri di riga di Excel, rosso = da correggere, giallo = già così).
+- Guida: README (griglia, mese a mano, maschera, import, timesheet del progetto; foto 93, 94, 88 rifatte, 99
+  nuova), amministratori punto 7.
+- **Verifica**: typecheck e build ok; test aggiornati e nuovi (comune: regola e `giorniOreEFerie`; griglia: ore e
+  ferie nello stesso giorno, scambio nello stesso salvataggio, permesso approvato; import: ASS-01 → assenze
+  approvate con nota, errore con `R<riga>.<data>` e foglio, già così → avviso; maschera: convalida, ASS-01 sbloccata,
+  formattazione condizionale; mese a mano; griglia del progetto); tutti i test 67 file. Giro dal vivo
+  `scratchpad/prova_ore_ferie.mts` 23/23, 0 errori in console; maschera aperta con LibreOffice: rosso sui giorni
+  giusti.
