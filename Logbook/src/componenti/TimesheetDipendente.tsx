@@ -16,6 +16,12 @@
  * 6. andamento dei 12 mesi dell'anno (foglio «Andamento mensile») e riepilogo per anno («Riepilogo annuale»);
  * 7. tariffe per progetto a periodi (risposta 1b, TariffeProgetto.tsx).
  *
+ * Dal 12/12/2026 sera («le ore devo inserirle nei progetti e si devono scalare dal computo totale. riferito sempre
+ * all'anagrafica di inserimento»): nei mesi gestiti da Copilota anche le righe dei progetti (quelli assegnati nella
+ * scheda, o con ore) hanno le celle da scrivere. Mentre si scrive la quadratura scala le ore dalle presenze; «Salva
+ * le ore» manda presenze e ore insieme (PUT /api/timesheet/:id/ore) e il server le mette nel calendario del
+ * dipendente dalle 08:00 con le regole di Copilota, come l'import da Excel; le celle sbagliate tornano in rosso.
+ *
  * Mesi passati senza ore in Copilota: «Inserisci questo mese a mano» trasforma la griglia in un modulo (risposta 1:
  * «devo inserire anche le schermate passate per costruire lo storico»). Nelle celle si scrive 8, 7,5 o 7:30, e si
  * può incollare una riga (o più righe di fila) copiata da Excel: i valori riempiono i giorni da quella cella in poi.
@@ -50,6 +56,8 @@ type RispostaTimesheet = {
   anno: RiepilogoPeriodi;
   anni: RiepilogoPeriodi;
   meseChiuso: boolean;
+  /** 12/12/2026 sera: nel mese le ore dei progetti si scrivono nella griglia (mese gestito da Copilota, aperto, già cominciato). */
+  oreNeiProgetti: boolean;
   storico: { note: string | null; salvatoDa: string; aggiornatoIl: string } | null;
   tariffe: TariffaPeriodo[];
   progetti: ProgettoScelta[];
@@ -91,6 +99,8 @@ export function TimesheetDipendente({ dipendenteId }: { dipendenteId: number }) 
   const [mese, setMese] = useState<string | null>(null);
   const { dati, errore, caricamento, ricarica } = usaDati<RispostaTimesheet>(`/api/timesheet/${dipendenteId}${mese ? `?mese=${mese}` : ''}`);
   const [bozzaPres, setBozzaPres] = useState<Record<string, string>>({});
+  // Ore dei progetti scritte e non salvate, per «<progettoId>.<data>» (12/12/2026 sera).
+  const [bozzaOre, setBozzaOre] = useState<Record<string, string>>({});
   const [bozzaStorico, setBozzaStorico] = useState<RigaBozza[] | null>(null);
   const [noteStorico, setNoteStorico] = useState('');
   const [errori, setErrori] = useState<Record<string, string>>({});
@@ -100,6 +110,7 @@ export function TimesheetDipendente({ dipendenteId }: { dipendenteId: number }) 
   // Mese nuovo o dati ricaricati: le modifiche non salvate ripartono da zero.
   useEffect(() => {
     setBozzaPres({});
+    setBozzaOre({});
     setBozzaStorico(null);
     setErrori({});
   }, [dati]);
@@ -116,9 +127,21 @@ export function TimesheetDipendente({ dipendenteId }: { dipendenteId: number }) 
 
   const modificabile = !dati.meseChiuso;
   const oggiMese = dati.oggi.slice(0, 7);
-  const puoInserireAMano = modificabile && m.origine === 'copilota' && m.minutiCopilota === 0 && m.mese <= oggiMese;
+  // «Inserisci questo mese a mano» solo nei mesi di prima di Copilota (12/12/2026 sera): in quelli gestiti da
+  // Copilota le ore dei progetti si scrivono direttamente nelle loro righe e vanno in calendario, come con l'import.
+  const puoInserireAMano = modificabile && m.origine === 'copilota' && m.minutiCopilota === 0 && m.mese <= oggiMese && !dati.oreNeiProgetti;
   const presModificate = Object.keys(bozzaPres).length > 0;
-  const inModifica = presModificate || bozzaStorico != null;
+  const oreModificate = Object.keys(bozzaOre).length > 0;
+  const inModifica = presModificate || oreModificate || bozzaStorico != null;
+  // Righe dei progetti scrivibili (richiesta del 12/12/2026 sera: «le ore devo inserirle nei progetti e si devono
+  // scalare dal computo totale»): mese gestito da Copilota e aperto, non durante il mese a mano; solo i progetti di
+  // Copilota, cioè quelli assegnati nella scheda o con ore. Giorni: lavorativi (no fine settimana, festivi, fuori
+  // rapporto) e non futuri. Al salvataggio diventano ore in calendario dalle 08:00 (PUT /api/timesheet/:id/ore).
+  const celleProgetti = modificabile && dati.oreNeiProgetti && bozzaStorico == null;
+  const giornoScrivibile = (data: string) => {
+    const g = m.giorni.find((x) => x.data === data);
+    return Boolean(g?.lavorativo) && data <= dati.oggi;
+  };
 
   // ── Valori «dal vivo»: mentre si scrive, totali e quadratura seguono le celle (gli importi al salvataggio) ──
   const minutiCella = (testo: string | undefined) => {
@@ -130,7 +153,13 @@ export function TimesheetDipendente({ dipendenteId }: { dipendenteId: number }) 
   };
   const presGiorno = (d: string) => (bozzaPres[d] != null ? minutiCella(bozzaPres[d]) : (m.presenze[d] ?? 0));
   const sommaBozza = (d: string, progetti: boolean) => (bozzaStorico ?? []).filter((r) => (r.voce === 'PROGETTO') === progetti).reduce((s, r) => s + minutiCella(r.ore[d]), 0);
-  const prjGiorno = (d: string) => (bozzaStorico ? sommaBozza(d, true) : (m.perGiorno[d]?.progetti ?? 0));
+  /** Minuti di una riga di progetto in un giorno: quelli scritti e non salvati, se ci sono, se no quelli del mese. */
+  const minutiProgetto = (r: RigaMese, d: string) => {
+    const scritto = r.progettoId != null ? bozzaOre[`${r.progettoId}.${d}`] : undefined;
+    return scritto != null ? minutiCella(scritto) : (r.minuti[d] ?? 0);
+  };
+  // Le ore scritte nei progetti si scalano subito dalle presenze nella quadratura, prima ancora di salvare.
+  const prjGiorno = (d: string) => (bozzaStorico ? sommaBozza(d, true) : oreModificate ? m.progetti.reduce((s, r) => s + minutiProgetto(r, d), 0) : (m.perGiorno[d]?.progetti ?? 0));
   const assGiorno = (d: string) => (bozzaStorico ? sommaBozza(d, false) : (m.perGiorno[d]?.assenze ?? 0));
   const sommaGiorni = (f: (d: string) => number) => m.giorni.reduce((s, g) => s + f(g.data), 0);
   const totPres = sommaGiorni(presGiorno);
@@ -172,6 +201,59 @@ export function TimesheetDipendente({ dipendenteId }: { dipendenteId: number }) 
     } finally {
       setInvio(false);
     }
+  };
+
+  // ── Ore dei progetti scritte nella griglia (12/12/2026 sera) ──
+  const valoreOre = (r: RigaMese, d: string) => bozzaOre[`${r.progettoId}.${d}`] ?? testoOre(r.minuti[d]);
+  /**
+   * Salva presenze e ore dei progetti cambiate in una volta (PUT /api/timesheet/:id/ore): il server le ricontrolla
+   * con le regole del calendario e, se una cella non va, non salva nulla e dice quali celle segnare in rosso.
+   */
+  const salvaOre = async () => {
+    setMessaggio(null);
+    const pres = presenzeDaSalvare();
+    const nuoviErrori: Record<string, string> = { ...pres.nuoviErrori };
+    const celle: { progettoId: number; data: string; minuti: number }[] = [];
+    for (const [chiave, testo] of Object.entries(bozzaOre)) {
+      const [id, data] = chiave.split('.');
+      const r = m.progetti.find((x) => x.progettoId === Number(id));
+      try {
+        const minuti = minutiDaTestoOre(testo) ?? 0;
+        if (minuti !== (r?.minuti[data] ?? 0)) celle.push({ progettoId: Number(id), data, minuti });
+      } catch (e) {
+        nuoviErrori[`P${id}.${data}`] = (e as Error).message;
+      }
+    }
+    if (Object.keys(nuoviErrori).length) {
+      setErrori(nuoviErrori);
+      setMessaggio({ tipo: 'errore', testo: Object.values(nuoviErrori)[0] });
+      return;
+    }
+    if (!celle.length && !Object.keys(pres.giorni).length) {
+      setBozzaOre({});
+      setBozzaPres({});
+      return;
+    }
+    setErrori({});
+    setInvio(true);
+    try {
+      const esito = await api.put<{ presenze: number; celle: number; fasceNuove: number; fasceTolte: number }>(`/api/timesheet/${dipendenteId}/ore`, { mese: m.mese, presenze: pres.giorni, ore: celle });
+      const parti = [esito.celle ? `${esito.celle} ${esito.celle === 1 ? 'cella' : 'celle'} di ore sui progetti, nel calendario dalle 08:00` : '', esito.presenze ? `${esito.presenze} ${esito.presenze === 1 ? 'giorno' : 'giorni'} di presenze` : ''].filter(Boolean);
+      setMessaggio({ tipo: 'successo', testo: `Salvato: ${parti.join(' e ')}` });
+      await ricarica();
+    } catch (e) {
+      if (e instanceof ErroreApi) {
+        setErrori(e.campi);
+        setMessaggio({ tipo: 'errore', testo: e.message });
+      }
+    } finally {
+      setInvio(false);
+    }
+  };
+  const annullaModifiche = () => {
+    setBozzaPres({});
+    setBozzaOre({});
+    setErrori({});
   };
 
   // ── Mese inserito a mano ──
@@ -260,11 +342,16 @@ export function TimesheetDipendente({ dipendenteId }: { dipendenteId: number }) 
   };
 
   // ── Incolla da Excel: valori separati da tabulazione (giorni) e da a capo (righe) ──
-  const righeModificabili: string[] = ['PRES', ...(bozzaStorico ?? []).map((r) => `S${r.chiave}`)];
+  // Righe: PRES, poi le righe dei progetti scrivibili («P<id>») o quelle del mese a mano («S<chiave>»).
+  const righeProgetti = celleProgetti ? m.progetti.filter((r) => r.progettoId != null) : [];
+  const righeModificabili: string[] = ['PRES', ...righeProgetti.map((r) => `P${r.progettoId}`), ...(bozzaStorico ?? []).map((r) => `S${r.chiave}`)];
   const giorniModificabili = m.giorni.filter((g) => g.giornoSettimana !== 0 && g.giornoSettimana !== 6).map((g) => g.data);
   const scriviCella = (riga: string, data: string, testo: string) => {
     if (riga === 'PRES') setBozzaPres((b) => ({ ...b, [data]: testo }));
-    else {
+    else if (riga.startsWith('P')) {
+      // un giorno che non si scrive (festivo, futuro…) resta com'è anche se ci finisce un valore incollato
+      if (giornoScrivibile(data)) setBozzaOre((b) => ({ ...b, [`${riga.slice(1)}.${data}`]: testo }));
+    } else {
       const chiave = Number(riga.slice(1));
       setBozzaStorico((rr) => rr && rr.map((r) => (r.chiave === chiave ? { ...r, ore: { ...r.ore, [data]: testo } } : r)));
     }
@@ -351,9 +438,11 @@ export function TimesheetDipendente({ dipendenteId }: { dipendenteId: number }) 
       {/* 3. Griglia delle ore */}
       <h3 className="mb-1 mt-4 text-sm font-semibold text-testo-forte">Ore del mese</h3>
       <p className="mb-2 text-xs text-gray-500">
-        {modificabile
-          ? 'Le presenze da cartellino si scrivono nella riga PRES (8, 7,5 o 7:30; si può incollare una riga copiata da Excel). Quadratura = presenze − ore sui progetti: a mese in ordine fa 0.'
-          : 'Il mese è chiuso: per correggerlo va riaperto (Esporta → Estratti mensili).'}
+        {!modificabile
+          ? 'Il mese è chiuso: per correggerlo va riaperto (Esporta → Estratti mensili).'
+          : celleProgetti
+            ? 'Presenze da cartellino nella riga PRES, ore di ogni progetto nella sua riga (8, 7,5 o 7:30; si può incollare una riga copiata da Excel). Le ore dei progetti si scalano subito dalle presenze nella quadratura e, salvate, entrano nel calendario del dipendente dalle 08:00, con le regole di Copilota. A mese in ordine la quadratura fa 0.'
+            : 'Le presenze da cartellino si scrivono nella riga PRES (8, 7,5 o 7:30; si può incollare una riga copiata da Excel). Quadratura = presenze − ore sui progetti: a mese in ordine fa 0.'}
       </p>
       <div className="scheda overflow-x-auto">
         <table className="cifre w-full border-collapse text-[0.78rem]">
@@ -372,7 +461,19 @@ export function TimesheetDipendente({ dipendenteId }: { dipendenteId: number }) 
             </tr>
             {bozzaStorico
               ? bozzaStorico.filter((r) => r.voce === 'PROGETTO').map((r) => <RigaModulo key={r.chiave} r={r} indice={bozzaStorico.indexOf(r)} m={m} progetti={dati.progetti} errori={errori} cella={cella} onCambia={cambiaRiga} onTogli={() => setBozzaStorico(bozzaStorico.filter((x) => x.chiave !== r.chiave))} />)
-              : m.progetti.map((r) => <RigaLettura key={r.chiave} r={r} m={m} />)}
+              : m.progetti.map((r) =>
+                  celleProgetti && r.progettoId != null ? (
+                    <RigaLettura
+                      key={r.chiave}
+                      r={r}
+                      m={m}
+                      cellaScrivibile={(d) => (giornoScrivibile(d) ? cella(`P${r.progettoId}`, d, valoreOre(r, d), r.codice, errori[`P${r.progettoId}.${d}`]) : null)}
+                      totaleVivo={m.giorni.reduce((s, g) => s + minutiProgetto(r, g.data), 0)}
+                    />
+                  ) : (
+                    <RigaLettura key={r.chiave} r={r} m={m} />
+                  ),
+                )}
             {bozzaStorico && (
               <tr className="border-b border-gray-100">
                 <td colSpan={3} className="sticky left-0 bg-white px-3 py-1">
@@ -417,12 +518,13 @@ export function TimesheetDipendente({ dipendenteId }: { dipendenteId: number }) 
 
       {/* Azioni sulla griglia */}
       <div className="mt-2 flex flex-wrap items-center gap-2">
-        {presModificate && !bozzaStorico && (
+        {(presModificate || oreModificate) && !bozzaStorico && (
           <>
-            <Pulsante variante="primario" disabled={invio} onClick={salvaPresenze}>
-              {invio ? 'Salvataggio…' : 'Salva presenze'}
+            {/* con ore dei progetti cambiate si salva tutto insieme sulla rotta delle ore; solo presenze come prima */}
+            <Pulsante variante="primario" disabled={invio} onClick={oreModificate ? salvaOre : salvaPresenze}>
+              {invio ? 'Salvataggio…' : oreModificate ? 'Salva le ore' : 'Salva presenze'}
             </Pulsante>
-            <Pulsante variante="leggero" onClick={() => setBozzaPres({})}>
+            <Pulsante variante="leggero" onClick={annullaModifiche}>
               Annulla
             </Pulsante>
           </>
@@ -439,7 +541,7 @@ export function TimesheetDipendente({ dipendenteId }: { dipendenteId: number }) 
           </>
         ) : (
           <>
-            {puoInserireAMano && !presModificate && (
+            {puoInserireAMano && !presModificate && !oreModificate && (
               <Pulsante onClick={iniziaStorico}>
                 <Icona nome="modifica" dimensione={15} /> Inserisci questo mese a mano
               </Pulsante>
@@ -462,7 +564,7 @@ export function TimesheetDipendente({ dipendenteId }: { dipendenteId: number }) 
             {dati.storico.note ? ` · ${dati.storico.note}` : ''}
           </span>
         )}
-        {puoInserireAMano && !bozzaStorico && !presModificate && (
+        {puoInserireAMano && !bozzaStorico && !presModificate && !oreModificate && (
           <span className="text-xs text-gray-500">Per costruire lo storico: righe di progetti e assenze scritte da te, al posto delle ore di Copilota (qui non ce ne sono).</span>
         )}
       </div>
@@ -567,22 +669,34 @@ function Voce({ codice, testo, forte = false }: { codice: string; testo: string;
   );
 }
 
-/** Riga di sola lettura (progetto o assenza): ore per giorno, totale, importo; la tariffa dice da dove viene. */
-function RigaLettura({ r, m }: { r: RigaMese; m: TimesheetMese }) {
+/**
+ * Riga di un progetto o di un'assenza: ore per giorno, totale, importo; la tariffa dice da dove viene.
+ * Di sola lettura, oppure (12/12/2026 sera, righe dei progetti nei mesi gestiti da Copilota) con le celle dei giorni
+ * scrivibili: `cellaScrivibile` dà il campo di un giorno, o null se quel giorno non si scrive (fine settimana,
+ * festivo, futuro, fuori rapporto); `totaleVivo` è il totale con i valori scritti e non ancora salvati.
+ */
+function RigaLettura({ r, m, cellaScrivibile, totaleVivo }: { r: RigaMese; m: TimesheetMese; cellaScrivibile?: (data: string) => ReactNode | null; totaleVivo?: number }) {
   const origine = r.origineTariffa === 'progetto' ? 'tariffa del progetto' : r.origineTariffa === 'paga' ? 'paga oraria lorda del mese' : r.origineTariffa === 'riga' ? 'scritta sulla riga' : 'nessuna tariffa né paga';
+  // con ore cambiate e non salvate l'importo di prima sarebbe sbagliato: lo ricalcola il server al salvataggio
+  const cambiata = totaleVivo != null && totaleVivo !== r.totaleMinuti;
   return (
     <tr className="border-b border-gray-100">
       <Voce codice={r.codice} testo={r.descrizione} />
       <td className={`px-2 text-right ${r.origineTariffa === 'paga' ? 'italic text-gray-500' : 'text-gray-600'}`} title={origine}>
         {r.tariffaCent != null ? euroDaCentesimi(r.tariffaCent) : '—'}
       </td>
-      {m.giorni.map((g) => (
-        <td key={g.data} className="px-1 py-1 text-right">
-          {ore(r.minuti[g.data])}
-        </td>
-      ))}
-      <td className="px-2 text-right font-medium">{ore(r.totaleMinuti)}</td>
-      <td className="whitespace-nowrap px-2 text-right">{euro(r.importoCent)}</td>
+      {m.giorni.map((g) => {
+        const campo = cellaScrivibile?.(g.data) ?? null;
+        return (
+          <td key={g.data} className={campo ? 'px-0.5 py-0.5 text-right' : 'px-1 py-1 text-right'}>
+            {campo ?? ore(r.minuti[g.data])}
+          </td>
+        );
+      })}
+      <td className="px-2 text-right font-medium">{ore(totaleVivo ?? r.totaleMinuti)}</td>
+      <td className="whitespace-nowrap px-2 text-right" title={cambiata ? 'Si ricalcola al salvataggio' : undefined}>
+        {cambiata ? '…' : euro(r.importoCent)}
+      </td>
     </tr>
   );
 }
