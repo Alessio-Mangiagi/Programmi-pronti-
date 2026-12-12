@@ -1711,6 +1711,15 @@ anagrafica. non insieme. implementalo su entrambe le versioni» (Copilota di que
     Indietro del browser non lo ripropone; con un link diretto si sostituisce l'indirizzo. Riaprendo il
     modulo si riparte dai dati salvati;
   - dipendente nuovo: solo il modulo; dopo «Crea dipendente» si apre la scheda.
+- Subito dopo, seconda richiesta: «prima i Timesheet e dopo gli altri elementi». Ora la scheda comincia
+  con **Timesheet e pagamenti**; sotto ci sono account, stato e progetti, in fondo attestati e documenti.
+  Lo stesso ordine vale per i collegamenti in cima. Foto 06 rifatta con il timesheet in alto.
+  Il timesheet in cima carica i suoi dati dopo la pagina e si allunga. Per questo il collegamento della
+  dashboard agli attestati ora riporta la sezione in vista finché la pagina cresce: al massimo 4 secondi,
+  e si ferma con rotella, tastiera o dito (ResizeObserver). Senza, su una connessione lenta gli attestati
+  sarebbero finiti fuori schermo.
+- Verifica dell'ordine: 26 controlli dal vivo tutti ok (ordine delle sezioni e dei collegamenti,
+  attestati visibili dopo 4,7 s, rotella libera); 0 errori in console.
 - Il collegamento della dashboard `?scheda=attestati` scorre agli attestati come prima.
 - Guida: README (sezione Dipendenti, foto 06 rifatta e foto 89 nuova), guida amministratori passo 5.
 - **Verifica**: typecheck; giro dal vivo `scratchpad/prova_scheda_viste.mts` (porta 5297, database di
