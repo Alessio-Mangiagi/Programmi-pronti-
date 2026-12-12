@@ -10,6 +10,8 @@
  *   riaprire, rispondere, eliminare; invio a SkyTower con collegamento e commessa (finto
  *   SkyTower in ascolto locale). Le ore le scrive solo HR (risposta 1b).
  * - Note interne: solo HR.
+ * - (12/12/2026 sera, risposta 1b) preventivo nei dati del progetto: si scrive alla creazione e con «Modifica dati»
+ *   (POST/PUT /api/progetti); un salvataggio che non lo manda lo lascia com'è; vuoto lo toglie; ai dipendenti non arriva.
  * Seed: Mario Rossi è assegnato a PRG-001 e PRG-003, non a PRG-002.
  */
 import ExcelJS from 'exceljs';
@@ -225,5 +227,36 @@ describe('invio a SkyTower e note interne', () => {
     expect(n.stato).toBe(201);
     expect((await admin.chiama('GET', `/api/note-progetto?progettoId=${prg1}`)).corpo.map((x: { testo: string }) => x.testo)).toEqual(['Chiedere al DL la variante']);
     expect((await admin.chiama('DELETE', `/api/note-progetto/${n.corpo.id}`)).stato).toBe(204);
+  });
+});
+
+describe('preventivo nei dati del progetto (12/12/2026 sera, risposta 1b)', () => {
+  const dati = { codice: 'PRV-01', nome: 'Progetto col preventivo', cliente: 'Cliente', dataInizio: '2026-11-01', stato: 'ATTIVO', colore: '', maxMinutiGiorno: null, descrizione: '', commessaSkytower: '' };
+
+  it('si scrive alla creazione e con la modifica; senza le chiavi resta, vuoto si toglie; numeri sbagliati → 400 sul campo', async () => {
+    const creato = await admin.chiama('POST', '/api/progetti', { ...dati, preventivoManodoperaCent: 1_250_000, preventivoOre: '400.5' });
+    expect(creato.stato).toBe(201);
+    expect(creato.corpo).toMatchObject({ preventivoManodoperaCent: 1_250_000, preventivoOre: 400.5 });
+    const id = creato.corpo.id;
+    // il riquadro Costo della manodopera lo legge da qui
+    expect((await admin.chiama('GET', `/api/costi-progetti/${id}`)).corpo).toMatchObject({ preventivoManodoperaCent: 1_250_000, preventivoOre: 400.5 });
+    // un salvataggio dei soli dati (es. «Chiudi progetto» di un client vecchio, import) non tocca il preventivo
+    const soloDati = await admin.chiama('PUT', `/api/progetti/${id}`, { ...dati, nome: 'Nome cambiato' });
+    expect(soloDati.stato).toBe(200);
+    expect(soloDati.corpo).toMatchObject({ nome: 'Nome cambiato', preventivoManodoperaCent: 1_250_000, preventivoOre: 400.5 });
+    // vuoto = preventivo tolto
+    const tolto = await admin.chiama('PUT', `/api/progetti/${id}`, { ...dati, preventivoManodoperaCent: '', preventivoOre: '' });
+    expect(tolto.corpo).toMatchObject({ preventivoManodoperaCent: null, preventivoOre: null });
+    const sbagliato = await admin.chiama('PUT', `/api/progetti/${id}`, { ...dati, preventivoManodoperaCent: -1, preventivoOre: 'tante' });
+    expect(sbagliato.stato).toBe(400);
+    expect(sbagliato.corpo.campi).toMatchObject({ preventivoManodoperaCent: expect.stringMatching(/negativo/), preventivoOre: expect.stringMatching(/numero non valido/) });
+  });
+
+  it('il dipendente non può scriverlo e non lo vede', async () => {
+    const p = await db.prisma.progetto.update({ where: { id: prg1 }, data: { preventivoManodoperaCent: 99_900, preventivoOre: 10 } });
+    expect((await mario.chiama('PUT', `/api/progetti/${p.id}`, { ...dati, codice: p.codice, preventivoOre: 1 })).stato).toBe(403);
+    const visto = (await mario.chiama('GET', `/api/progetti/${p.id}`)).corpo;
+    expect(visto).not.toHaveProperty('preventivoManodoperaCent');
+    expect(visto).not.toHaveProperty('preventivoOre');
   });
 });
