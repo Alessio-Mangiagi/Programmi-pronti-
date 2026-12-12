@@ -56,7 +56,7 @@ describe('password dimenticata', () => {
 
     const sbagliato = await reimposta(codice === '000000' ? '111111' : '000000', 'Cantiere-Nuovo-2027');
     expect(sbagliato.stato).toBe(400);
-    expect(sbagliato.corpo.errore).toBe('Codice sbagliato');
+    expect(sbagliato.corpo.errore).toBe('Codice non valido o scaduto: controllalo, oppure chiedine uno nuovo');
     // Password debole: rifiutata senza consumare il codice.
     const debole = await reimposta(codice, 'corta1');
     expect(debole.stato).toBe(400);

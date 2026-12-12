@@ -257,8 +257,10 @@ export function rotteProprietario(
     if (proprietarioCon(proprietario, utente.username)) throw new ErroreHttp(409, 'Il proprietario resta sempre amministratore');
     if (ruolo === 'ADMIN' && !utente.attivo) throw new ErroreHttp(409, 'Account disattivato: riattivarlo prima di renderlo amministratore');
     await prisma.utente.update({ where: { id }, data: { ruolo } });
-    // Cambio di poteri: l'utente rientra, così la sessione riparte col ruolo nuovo.
+    // Cambio di poteri: l'utente rientra, così la sessione riparte col ruolo nuovo. Anche i suoi PC fidati
+    // decadono (controllo di sicurezza del 12/12/2026): chi torna amministratore ripassa dal codice via email.
     await prisma.sessione.deleteMany({ where: { utenteId: id } });
+    await prisma.dispositivoFidato.deleteMany({ where: { utenteId: id } });
     void registra(prisma, {
       utenteId: req.utente!.id, username: req.utente!.username, ip: req.ip,
       azione: ruolo === 'ADMIN' ? 'Ruolo di amministratore dato' : 'Ruolo di amministratore tolto', dettaglio: `account ${utente.username}`,
