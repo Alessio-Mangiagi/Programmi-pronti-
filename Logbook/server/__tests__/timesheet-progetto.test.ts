@@ -7,8 +7,8 @@
  *   progressivo del mese, massimo del giorno e giorni bloccati; scrivibile solo nei mesi aperti e cominciati;
  * - PUT ore: ore scritte → fasce in calendario dalle 08:00 (INTERFACCIA); oltre il massimo o su un dipendente non
  *   assegnato → 400 con la cella «D<dipendente>.<data>» e niente salvato, nemmeno le celle giuste degli altri;
- * - (12/12/2026 sera) o ore lavorate o ferie/permessi: un giorno con un permesso è fermo col motivo e, scritto lo
- *   stesso, 400 sulla cella;
+ * - (12/12/2026 sera, risposta 2b) un giorno di ferie intero è fermo col motivo e, scritto lo stesso, 400 sulla
+ *   cella; un permesso lascia scrivere ore fino alle ore da contratto meno il permesso (massimo del giorno);
  * - PUT tariffe: sostituiscono quelle del progetto e valgono anche nel timesheet del dipendente;
  * - Excel: quattro fogli, formule e totali del mese; solo HR.
  */
@@ -146,16 +146,32 @@ describe('timesheet del progetto: scrittura', () => {
     expect(await minutiSul(nonAssegnato, '2026-11-10')).toBe(0);
   });
 
-  it('giorno con un permesso: cella ferma col motivo e, scritta lo stesso, 400 sulla cella (o lavorato o permesso)', async () => {
+  it('giorno con un permesso: si scrive fino alle ore da contratto meno il permesso, oltre 400 sulla cella', async () => {
     const data = '2026-11-17';
     await db.prisma.registrazioneOraria.deleteMany({ where: { dipendenteId: idMario, data } });
     await db.prisma.assenza.create({ data: { dipendenteId: idMario, tipo: 'PERMESSO', dataInizio: data, dataFine: data, minutiPermesso: 120, stato: 'APPROVATA' } });
     const r = riga(await leggi(), idMario);
     expect(r.ferie[data]).toBe(120);
-    expect(r.bloccati[data]).toBe('Permesso di 2:00 ore: in un giorno di ferie o permesso non si scrivono ore lavorate');
+    expect(r.bloccati[data]).toBeUndefined();
+    expect(r.massimi[data]).toBe(360); // 8:00 da contratto meno 2:00 di permesso
+    const oltre = await salva({ mese: '2026-11', ore: [{ dipendenteId: idMario, data, minuti: 420 }] });
+    expect(oltre.stato).toBe(400);
+    expect(Object.keys(oltre.corpo.campi ?? {})).toContain(`D${idMario}.${data}`);
+    expect(await minutiSul(idMario, data)).toBe(0);
+    expect((await salva({ mese: '2026-11', ore: [{ dipendenteId: idMario, data, minuti: 360 }] })).stato).toBe(200);
+    expect(await minutiSul(idMario, data)).toBe(360);
+  });
+
+  it('giorno di ferie intero: cella ferma col motivo e, scritta lo stesso, 400 sulla cella (niente ore lavorate)', async () => {
+    const data = '2026-11-16';
+    await db.prisma.registrazioneOraria.deleteMany({ where: { dipendenteId: idMario, data } });
+    await db.prisma.assenza.create({ data: { dipendenteId: idMario, tipo: 'FERIE', dataInizio: data, dataFine: data, stato: 'APPROVATA' } });
+    const r = riga(await leggi(), idMario);
+    expect(r.ferie[data]).toBe(480);
+    expect(r.bloccati[data]).toBe('Ferie di tutto il giorno');
     const s = await salva({ mese: '2026-11', ore: [{ dipendenteId: idMario, data, minuti: 60 }] });
     expect(s.stato).toBe(400);
-    expect(s.corpo.campi[`D${idMario}.${data}`]).toMatch(/c'è un permesso di 2:00 ore: niente ore lavorate nello stesso giorno/);
+    expect(s.corpo.campi[`D${idMario}.${data}`]).toMatch(/è un giorno di ferie: niente ore lavorate nello stesso giorno/);
     expect(await minutiSul(idMario, data)).toBe(0);
   });
 

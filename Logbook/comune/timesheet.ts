@@ -710,21 +710,40 @@ export function schemaMeseStorico(mese: string) {
 
 /**
  * Regola del 12/12/2026 sera («se ho inserito ore lavorate non devo poter inserire ferie o permessi. se nei file
- * caricati appare questa incongruenza segnala la cella in rosso»): un giorno è o lavorato (ore sui progetti) o di
- * ferie/permesso (riga ASS-01), non tutte e due. Vale dove HR scrive le ore: griglia del timesheet del dipendente e
- * del progetto, mese a mano, maschera Excel e suo import. La malattia (giornata intera) blocca già le ore da sé.
- * Le assenze chieste dai dipendenti e approvate nella pagina Assenze non passano di qui.
+ * caricati appare questa incongruenza segnala la cella in rosso»), come precisata dalla risposta 2b: un **giorno di
+ * ferie** (le ore da contratto intere) non prende ore lavorate; un **permesso** sì, ma ore e permesso insieme non oltre
+ * le ore da contratto del giorno. Vale dove HR scrive le ore (griglia del timesheet del dipendente e del progetto, mese
+ * a mano, maschera Excel e suo import) e nella pagina Assenze (server/rotte/assenze.ts). Senza ore settimanali in
+ * anagrafica ogni ferie/permesso conta come giorno intero. La malattia (giornata intera) blocca già le ore da sé.
  */
-export const MESSAGGIO_ORE_E_FERIE = 'ha ore lavorate sui progetti e anche ferie o permessi: una giornata è o lavorata o di ferie/permesso. Togli uno dei due';
+export const MESSAGGIO_ORE_E_FERIE = 'ha ore lavorate sui progetti ed è un giorno di ferie: un giorno di ferie non prende ore lavorate. Togli le ore o le ferie';
+
+/** Ferie del giorno che valgono un giorno intero (le ore da contratto, o qualsiasi valore senza ore da contratto). */
+export const ferieIntere = (ferie: number, massimo: number | null) => ferie > 0 && (massimo == null || ferie >= massimo);
 
 /**
- * Giorni con sia ore sui progetti sia ferie o permessi (> 0 tutte e due), in ordine. `progetti`: minuti per giorno di
- * ogni riga di progetto; `ferie`: minuti per giorno della riga Ferie e permessi.
+ * Incongruenza di un giorno fra ore sui progetti e ferie/permessi (minuti), o null se va bene: ferie intere con ore,
+ * oppure permesso e ore che insieme passano le ore da contratto (`massimo`, minuti; null = senza contratto). Il testo
+ * comincia dal verbo («ha …»): chi lo usa mette davanti il giorno.
  */
-export function giorniOreEFerie(progetti: readonly { minuti: Record<string, number> }[], ferie: Record<string, number> | undefined): string[] {
+export function incongruenzaOreFerie(ferie: number, ore: number, massimo: number | null): string | null {
+  if (ferie <= 0 || ore <= 0) return null;
+  if (ferieIntere(ferie, massimo)) return MESSAGGIO_ORE_E_FERIE;
+  if (massimo != null && ferie + ore > massimo) {
+    return `ha ${formattaOre(ore)} ore sui progetti e un permesso di ${formattaOre(ferie)}: insieme ${formattaOre(ore + ferie)}, oltre le ore da contratto (${formattaOre(massimo)}). Togli delle ore o accorcia il permesso`;
+  }
+  return null;
+}
+
+/**
+ * Giorni con un'incongruenza fra ore sui progetti e ferie/permessi (incongruenzaOreFerie), in ordine. `progetti`:
+ * minuti per giorno di ogni riga di progetto; `ferie`: minuti per giorno della riga Ferie e permessi; `massimo`: ore da
+ * contratto del giorno in minuti.
+ */
+export function giorniOreEFerie(progetti: readonly { minuti: Record<string, number> }[], ferie: Record<string, number> | undefined, massimo: number | null): string[] {
   if (!ferie) return [];
   return Object.keys(ferie)
-    .filter((d) => (ferie[d] ?? 0) > 0 && progetti.some((r) => (r.minuti[d] ?? 0) > 0))
+    .filter((d) => incongruenzaOreFerie(ferie[d] ?? 0, progetti.reduce((x, r) => x + (r.minuti[d] ?? 0), 0), massimo) != null)
     .sort();
 }
 
@@ -734,8 +753,8 @@ export function giorniOreEFerie(progetti: readonly { minuti: Record<string, numb
  * ferma già schemaMeseStorico):
  * - niente ore in un festivo o in un giorno fuori dal rapporto di lavoro;
  * - progetti e assenze del giorno insieme non oltre le ore giornaliere da contratto (ore settimanali ÷ 5);
- * - (12/12/2026 sera) o ore lavorate sui progetti o ferie e permessi, non tutte e due nello stesso giorno
- *   (giorniOreEFerie, «se ho inserito ore lavorate non devo poter inserire ferie o permessi»).
+ * - (12/12/2026 sera, risposta 2b) un giorno di ferie intero non prende ore sui progetti (MESSAGGIO_ORE_E_FERIE); un
+ *   permesso con ore resta nel massimo del giorno qui sopra.
  * Si guardano solo i giorni che cambiano rispetto a `prima` (le righe già salvate, o null per un mese nuovo): un
  * mese salvato prima di queste regole resta com'è finché non si toccano quei giorni. Usato dalla rotta PUT
  * /api/timesheet/:id/storico/:mese e dall'import (servizi/timesheet-import.ts#analizzaStorico).
@@ -760,9 +779,10 @@ export function erroriGiorniMeseAMano(dati: DatiTimesheet, righe: readonly RigaS
     const fuori = d < dati.dipendente.dataAssunzione || (dati.dipendente.dataCessazione != null && d > dati.dipendente.dataCessazione);
     const suProgetti = conOre.filter((i) => righe[i].voce === 'PROGETTO');
     const suFerie = conOre.filter((i) => righe[i].voce === 'FERIE_PERMESSI');
+    const ferieGiorno = suFerie.reduce((s, i) => s + righe[i].minuti[d], 0);
     if (festivita || fuori) {
       errori.push({ data: d, righe: conOre, messaggio: `Il ${giorno} è ${festivita ? `festivo (${festivita})` : 'fuori dal rapporto di lavoro'}: non si scrivono ore` });
-    } else if (suProgetti.length && suFerie.length) {
+    } else if (suProgetti.length && ferieIntere(ferieGiorno, massimo)) {
       errori.push({ data: d, righe: [...suProgetti, ...suFerie], messaggio: `Il ${giorno} ${MESSAGGIO_ORE_E_FERIE}` });
     } else if (massimo != null && totale > massimo) {
       errori.push({ data: d, righe: conOre, messaggio: `Il ${giorno} progetti e assenze insieme arrivano al massimo a ${formattaOre(massimo)} ore (ore giornaliere da contratto): così sarebbero ${formattaOre(totale)}` });

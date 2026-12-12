@@ -16,9 +16,10 @@
  * - ferie e permessi scritti nella griglia (12/12/2026 sera, «rendi inseribili i dati anche in ferie e permessi»,
  *   servizi/timesheet-assenze.ts): ore da contratto = ferie approvata, meno = permesso, 0 = niente; periodi di ferie
  *   divisi o cambiati sul posto, giorni consecutivi in un periodo solo; errori per cella «F.<data>» senza salvare;
- * - regola «o ore lavorate o ferie/permessi» (12/12/2026 sera, «se ho inserito ore lavorate non devo poter inserire
- *   ferie o permessi»): ferie su un giorno lavorato e ore su un giorno di ferie o permesso → 400 sulle celle scritte;
- *   togliere le ore e mettere le ferie nello stesso salvataggio si può; le ore di un giorno già incongruente si tolgono.
+ * - regola fra ore lavorate e ferie (12/12/2026 sera, «se ho inserito ore lavorate non devo poter inserire ferie o
+ *   permessi», risposta 2b): ferie intere su un giorno lavorato e ore su un giorno di ferie → 400 sulle celle scritte;
+ *   un permesso con le ore va bene entro le ore da contratto, oltre → 400; togliere le ore e mettere le ferie nello
+ *   stesso salvataggio si può.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { durataMinuti } from '../../comune/orari';
@@ -131,24 +132,20 @@ describe('griglia del timesheet: ore dei progetti', () => {
     expect(await db.prisma.registrazioneOraria.count()).toBe(conteggio);
   });
 
-  it('permesso approvato: la riga PRES scende, ma niente ore sui progetti quel giorno; quelle già scritte si possono togliere', async () => {
+  it('massimo del giorno = riga PRES: un permesso approvato toglie le sue ore a quelle da contratto', async () => {
     const data = '2026-11-19';
-    // 3 ore su PRG-003 scritte prima del permesso: poi il permesso approvato nella pagina Assenze rende il giorno incongruente
-    await db.prisma.registrazioneOraria.deleteMany({ where: { dipendenteId: idMario, data } });
-    expect((await salva({ mese: '2026-11', ore: [{ progettoId: prg3, data, minuti: 180 }] })).stato).toBe(200);
     await db.prisma.assenza.create({ data: { dipendenteId: idMario, tipo: 'PERMESSO', dataInizio: data, dataFine: data, minutiPermesso: 120, stato: 'APPROVATA' } });
     const m = (await admin.chiama('GET', `/api/timesheet/${idMario}?mese=2026-11`)).corpo.mese;
     expect(m.presenze[data]).toBe(6 * 60);
-
-    const conteggio = await db.prisma.registrazioneOraria.count();
-    const altra = await salva({ mese: '2026-11', ore: [{ progettoId: prg1, data, minuti: 60 }] });
-    expect(altra.stato).toBe(400);
-    expect(altra.corpo.campi[`P${prg1}.${data}`]).toBe("il 19/11/2026 c'è un permesso di 2:00 ore: niente ore lavorate nello stesso giorno. Togli prima ferie o permesso");
-    expect(await db.prisma.registrazioneOraria.count()).toBe(conteggio);
-
-    // togliere le ore rimette a posto la giornata: si salva
-    expect((await salva({ mese: '2026-11', ore: [{ progettoId: prg3, data, minuti: 0 }] })).stato).toBe(200);
-    expect(await fasceDel(data)).toEqual([]);
+    const altri = m.progetti.filter((x: { progettoId: number }) => x.progettoId !== prg1).reduce((s: number, x: { minuti: Record<string, number> }) => s + (x.minuti[data] ?? 0), 0);
+    const oltre = await salva({ mese: '2026-11', ore: [{ progettoId: prg1, data, minuti: 6 * 60 - altri + 30 }] });
+    expect(oltre.stato).toBe(400);
+    expect(oltre.corpo.campi[`P${prg1}.${data}`]).toMatch(/al massimo a 6:00 ore \(ore da contratto meno 2:00 di assenza\)/);
+    // risposta 2b: con un permesso le ore si scrivono, fino alle ore da contratto meno il permesso
+    const giusto = await salva({ mese: '2026-11', ore: [{ progettoId: prg1, data, minuti: 6 * 60 - altri }] });
+    expect(giusto.stato).toBe(200);
+    const dopo = (await admin.chiama('GET', `/api/timesheet/${idMario}?mese=2026-11`)).corpo.mese;
+    expect(dopo.perGiorno[data]).toMatchObject({ presenze: 6 * 60, progetti: 6 * 60, quadratura: 0, assenze: 120 });
   });
 
   it('mesi rifiutati: prima di Copilota, inserito a mano, futuro, chiuso', async () => {
@@ -194,12 +191,12 @@ describe('griglia del timesheet: ferie e permessi', () => {
   const mese = async () => (await admin.chiama('GET', `/api/timesheet/${idMario}?mese=2026-11`)).corpo.mese;
   const ferieDel = (m: { assenze: { voce: string; minuti: Record<string, number> }[] }, d: string) => m.assenze.find((r) => r.voce === 'FERIE_PERMESSI')!.minuti[d];
 
-  it('ore da contratto = ferie approvata, meno = permesso, nello stesso salvataggio delle ore dei progetti (su un altro giorno)', async () => {
-    await pulisci('2026-11-02', '2026-11-04');
+  it('ore da contratto = ferie approvata, meno = permesso, nello stesso salvataggio delle ore dei progetti', async () => {
+    await pulisci('2026-11-03', '2026-11-04');
     const adminId = (await db.prisma.utente.findUniqueOrThrow({ where: { username: CREDENZIALI_DEMO.admin.username } })).id;
     const r = await salva({
       mese: '2026-11',
-      ore: [{ progettoId: prg3, data: '2026-11-02', minuti: 5 * 60 }],
+      ore: [{ progettoId: prg3, data: '2026-11-04', minuti: 5 * 60 }],
       assenze: [
         { data: '2026-11-03', minuti: 8 * 60 },
         { data: '2026-11-04', minuti: 3 * 60 },
@@ -211,14 +208,13 @@ describe('griglia del timesheet: ferie e permessi', () => {
     expect(ferie).toMatchObject({ tipo: 'FERIE', dataInizio: '2026-11-03', dataFine: '2026-11-03', stato: 'APPROVATA', noteHr: NOTA, decisoDaId: adminId });
     expect(permesso).toMatchObject({ tipo: 'PERMESSO', dataInizio: '2026-11-04', minutiPermesso: 180, stato: 'APPROVATA' });
     const m = await mese();
-    // ferie: la riga PRES del giorno sparisce; permesso: PRES 5:00 e niente ore sui progetti
+    // ferie: la riga PRES del giorno sparisce; permesso: PRES 5:00, tutte sui progetti → quadratura 0
     expect(m.presenze['2026-11-03']).toBeUndefined();
     expect(ferieDel(m, '2026-11-03')).toBe(480);
-    expect(m.perGiorno['2026-11-04']).toMatchObject({ presenze: 300, progetti: 0, assenze: 180 });
-    expect(m.perGiorno['2026-11-02']).toMatchObject({ progetti: 300 });
+    expect(m.perGiorno['2026-11-04']).toMatchObject({ presenze: 300, progetti: 300, assenze: 180, quadratura: 0 });
   });
 
-  it('o ore lavorate o ferie/permessi: tutti e due nello stesso giorno → 400 sulle celle scritte; scambiarli nello stesso salvataggio si può', async () => {
+  it('giorno di ferie e ore lavorate: 400 sulle celle scritte; permesso entro il contratto sì, oltre no; scambiarli nello stesso salvataggio si può', async () => {
     await pulisci('2026-11-02', '2026-11-04');
     // il 2 lavorato (4 ore su PRG-003), il 3 di ferie
     expect((await salva({ mese: '2026-11', ore: [{ progettoId: prg3, data: '2026-11-02', minuti: 240 }], assenze: [{ data: '2026-11-03', minuti: 480 }] })).stato).toBe(200);
@@ -229,21 +225,25 @@ describe('griglia del timesheet: ferie e permessi', () => {
       mese: '2026-11',
       ore: [
         { progettoId: prg1, data: '2026-11-03', minuti: 60 }, // ore in un giorno di ferie
-        { progettoId: prg1, data: '2026-11-04', minuti: 300 }, // ore e permesso scritti insieme
+        { progettoId: prg1, data: '2026-11-04', minuti: 360 }, // 6 ore e un permesso di 3 scritti insieme: 9 > 8
       ],
       assenze: [
-        { data: '2026-11-02', minuti: 120 }, // permesso in un giorno lavorato
+        { data: '2026-11-02', minuti: 480 }, // ferie intere in un giorno lavorato
         { data: '2026-11-04', minuti: 180 },
       ],
     });
     expect(r.stato).toBe(400);
     expect(r.corpo.errore).toMatch(/Non è stato salvato nulla/);
-    expect(r.corpo.campi['F.2026-11-02']).toBe('il 02/11/2026 ci sono 4:00 ore lavorate sui progetti: ferie e permessi non vanno nello stesso giorno. Togli prima le ore');
-    expect(r.corpo.campi[`P${prg1}.2026-11-03`]).toBe("il 03/11/2026 c'è un giorno di ferie: niente ore lavorate nello stesso giorno. Togli prima ferie o permesso");
-    expect(r.corpo.campi['F.2026-11-04']).toMatch(/ci sono 5:00 ore lavorate/);
-    expect(r.corpo.campi[`P${prg1}.2026-11-04`]).toMatch(/c'è un permesso di 3:00 ore: niente ore lavorate/);
+    expect(r.corpo.campi['F.2026-11-02']).toBe('il 02/11/2026 ci sono 4:00 ore lavorate sui progetti: un giorno di ferie non prende ore lavorate. Togli prima le ore');
+    expect(r.corpo.campi[`P${prg1}.2026-11-03`]).toBe('il 03/11/2026 è un giorno di ferie: niente ore lavorate nello stesso giorno. Togli prima le ferie');
+    expect(r.corpo.campi['F.2026-11-04']).toBe('il 04/11/2026 ci sono già 6:00 ore sui progetti: ferie e permessi arrivano al massimo a 2:00. Togli prima delle ore');
+    expect(r.corpo.campi[`P${prg1}.2026-11-04`]).toMatch(/al massimo a 5:00 ore \(ore da contratto meno 3:00 di assenza\)/);
     expect(await db.prisma.assenza.count()).toBe(assenzePrima);
     expect(await db.prisma.registrazioneOraria.count()).toBe(fascePrima);
+
+    // un permesso di 2 ore nel giorno con 4 ore lavorate: 6 ≤ 8, si salva
+    expect((await salva({ mese: '2026-11', assenze: [{ data: '2026-11-02', minuti: 120 }] })).stato).toBe(200);
+    expect((await mese()).perGiorno['2026-11-02']).toMatchObject({ presenze: 360, progetti: 240, assenze: 120 });
 
     // nello stesso salvataggio: il 2 senza ore e con le ferie, il 3 senza ferie e con le ore
     const scambio = await salva({
@@ -328,10 +328,10 @@ describe('griglia del timesheet: ferie e permessi', () => {
     expect(await db.prisma.assenza.count()).toBe(assenzePrima);
     expect(await db.prisma.registrazioneOraria.count()).toBe(fascePrima);
 
-    // senza gli altri errori: il 18 è lavorato (8 ore sui progetti), niente permesso nello stesso giorno
+    // senza gli altri errori: il 18 ha già 8 ore sui progetti, un permesso non ci sta
     const pieno = await salva({ mese: '2026-11', assenze: [{ data: '2026-11-18', minuti: 60 }] });
     expect(pieno.stato).toBe(400);
-    expect(pieno.corpo.campi['F.2026-11-18']).toMatch(/ci sono 8:00 ore lavorate sui progetti: ferie e permessi non vanno nello stesso giorno/);
+    expect(pieno.corpo.campi['F.2026-11-18']).toMatch(/ci sono già 8:00 ore sui progetti: ferie e permessi arrivano al massimo a 0:00/);
     const corto = await salva({ mese: '2026-11', assenze: [{ data: '2026-11-12', minuti: 10 }] });
     expect(corto.corpo.campi['F.2026-11-12']).toMatch(/almeno 15 minuti/);
     expect(await db.prisma.assenza.count()).toBe(assenzePrima);

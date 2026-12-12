@@ -24,13 +24,13 @@
 import { z } from 'zod';
 import { formattaData, giornoSettimana, isFineSettimana } from './date';
 import { RE_MESE } from './estratto-mese';
-import { formattaOre } from './orari';
 import {
   campiPeriodoTariffa,
   controllaGiorno,
   controllaPeriodiTariffe,
   controllaPeriodo,
   costruisciMese,
+  ferieIntere,
   giorniDelMese,
   mesiAnno,
   minutiGiorno,
@@ -130,8 +130,9 @@ export type RigaDipendente = {
   bloccati: Record<string, string>;
   /**
    * Minuti di ferie e permessi del dipendente per giorno (12/12/2026 sera, «se ho inserito ore lavorate non devo poter
-   * inserire ferie o permessi»): un giorno con ferie o permesso non prende ore lavorate; se le ha già (permesso
-   * approvato nella pagina Assenze in un giorno lavorato) la cella si mostra in rosso.
+   * inserire ferie o permessi», risposta 2b): un giorno di ferie intero non prende ore (è fra i bloccati), un permesso
+   * abbassa il massimo del giorno. Se il giorno è già fuori regola (ore oltre il massimo con ferie o permesso) la cella
+   * si mostra in rosso.
    */
   ferie: Record<string, number>;
 };
@@ -248,8 +249,8 @@ export function costruisciMeseProgetto(d: DatiTimesheetProgetto, mese: string): 
       else if (!aperto(data)) motivo = `Il progetto non è aperto il ${formattaData(data)}`;
       else if (data > d.oggi) motivo = 'Giorno futuro';
       else if (m.minutiGiorno && !m.presenze[data] && !minuti[data]) motivo = malattia[data] ? 'Malattia di tutto il giorno' : 'Ferie di tutto il giorno';
-      // un giorno di ferie o permesso non prende ore lavorate (regola del 12/12/2026 sera, comune/timesheet.ts)
-      else if (ferie[data] && !minuti[data]) motivo = `Permesso di ${formattaOre(ferie[data])} ore: in un giorno di ferie o permesso non si scrivono ore lavorate`;
+      // senza ore da contratto ogni ferie vale un giorno intero (regola del 12/12/2026 sera, comune/timesheet.ts#ferieIntere)
+      else if (!m.minutiGiorno && ferieIntere(ferie[data] ?? 0, null) && !minuti[data]) motivo = 'Ferie di tutto il giorno';
       else if (!dip.assegnato && !minuti[data]) motivo = `${nome} non è assegnato al progetto`;
       if (motivo) {
         bloccati[data] = motivo;
