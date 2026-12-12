@@ -21,17 +21,17 @@
  * 6. andamento dei 12 mesi dell'anno e riepilogo per anno;
  * 7. tariffe dei dipendenti sul progetto (le stesse della scheda del dipendente, TariffeProgetto.tsx).
  *
- * Regola del 12/12/2026 sera («se ho inserito ore lavorate non devo poter inserire ferie o permessi»): un giorno di
- * ferie o permesso del dipendente non prende ore lavorate (cella grigia col motivo, da comune/timesheet-progetto.ts);
- * una cella che ha già ore in un giorno con ferie o permesso (permesso approvato nella pagina Assenze) è rossa e si
- * può solo svuotare.
+ * Regola del 12/12/2026 sera («se ho inserito ore lavorate non devo poter inserire ferie o permessi», risposta 2b): un
+ * giorno di ferie del dipendente non prende ore lavorate (cella grigia col motivo, da comune/timesheet-progetto.ts);
+ * un permesso abbassa il massimo del giorno. Una cella con più ore del massimo in un giorno di ferie o permesso (già
+ * così prima della regola) è rossa: si abbassa o si svuota.
  */
 import { useEffect, useState, type ClipboardEvent, type ReactNode } from 'react';
 import { formattaData } from '../../comune/date';
 import { euroDaCentesimi, formattaEuro } from '../../comune/importi';
 import { formattaOre } from '../../comune/orari';
 import { meseLeggibile, spostaMese } from '../../comune/paghe';
-import { MESSAGGIO_ORE_E_FERIE, minutiDaTestoOre } from '../../comune/timesheet';
+import { minutiDaTestoOre } from '../../comune/timesheet';
 import {
   chiudiMeseProgetto,
   rigaDipendenteConMinuti,
@@ -43,6 +43,7 @@ import {
 import { api, ErroreApi, scaricaFile } from '../api';
 import { usaDati } from '../usaDati';
 import { Icona } from './icone';
+import { MESE_MINIMO, SceltaMese } from './SceltaMese';
 import { TariffeDipendentiProgetto, type DipendenteScelta, type TariffaDipendente } from './TariffeProgetto';
 import { Avviso, Caricamento, Etichetta, Pulsante } from './ui';
 
@@ -124,11 +125,6 @@ export function TimesheetProgetto({ progettoId }: { progettoId: number }) {
    */
   const scriviCella = (r: RigaDipendente, data: string, testo: string) => {
     if (!scrivibile(r, data)) return;
-    // o ore lavorate o ferie/permessi: in un giorno di ferie o permesso del dipendente si può solo svuotare la cella
-    if (r.ferie[data] && /[1-9]/.test(testo)) {
-      setMessaggio({ tipo: 'attenzione', testo: `${formattaData(data)}, ${r.descrizione}: giorno di ferie o permesso, niente ore lavorate nello stesso giorno (togli prima ferie o permesso).` });
-      return;
-    }
     let finale = testo;
     const massimo = r.massimi[data];
     if (massimo != null && testo.trim()) {
@@ -221,8 +217,11 @@ export function TimesheetProgetto({ progettoId }: { progettoId: number }) {
   };
 
   const cella = (r: RigaDipendente, data: string) => {
-    // rossa con un errore del server o con ore in un giorno di ferie o permesso del dipendente
-    const err = errori[`D${r.dipendenteId}.${data}`] ?? (r.ferie[data] && minutiDaTestoOreSicuro(valore(r, data)) > 0 ? `Questo giorno ${MESSAGGIO_ORE_E_FERIE}` : undefined);
+    // rossa con un errore del server o con più ore del massimo in un giorno di ferie o permesso del dipendente
+    const oltre = r.ferie[data] > 0 && minutiDaTestoOreSicuro(valore(r, data)) > (r.massimi[data] ?? Infinity);
+    const err =
+      errori[`D${r.dipendenteId}.${data}`] ??
+      (oltre ? `Questo giorno ha ferie o un permesso e le ore passano il massimo (${formattaOre(r.massimi[data] ?? 0)}): un giorno di ferie non prende ore lavorate, con un permesso le ore restano entro il contratto` : undefined);
     return (
       <input
         aria-label={`${r.descrizione} ${formattaData(data)}`}
@@ -247,10 +246,11 @@ export function TimesheetProgetto({ progettoId }: { progettoId: number }) {
     <div className={caricamento ? 'opacity-70 transition-opacity' : ''}>
       {/* 1. Mese e azioni */}
       <div className="mb-3 flex flex-wrap items-center gap-2">
-        <Pulsante variante="leggero" aria-label="Mese prima" disabled={modificato} onClick={() => vai(spostaMese(m.mese, -1))}>
+        {/* «Mese prima» si ferma a gennaio 2020; clic sul mese = calendario dei mesi (SceltaMese.tsx) */}
+        <Pulsante variante="leggero" aria-label="Mese prima" disabled={modificato || m.mese <= MESE_MINIMO} onClick={() => vai(spostaMese(m.mese, -1))}>
           <Icona nome="sinistra" dimensione={16} />
         </Pulsante>
-        <strong className="min-w-[9rem] text-center font-display text-base capitalize text-testo-forte">{meseLeggibile(m.mese)}</strong>
+        <SceltaMese mese={m.mese} oggiMese={oggiMese} disabled={modificato} onChange={vai} />
         <Pulsante variante="leggero" aria-label="Mese dopo" disabled={modificato} onClick={() => vai(spostaMese(m.mese, 1))}>
           <Icona nome="destra" dimensione={16} />
         </Pulsante>
