@@ -1,0 +1,659 @@
+// "><(((º> sabusabu <º)))><"
+/**
+ * Excel del timesheet di un dipendente (12/12/2026, risposta 4: «questa configurazione deve esistere con tanto
+ * di esportazione»). Stessi sette fogli del file dell'utente («timesheet progetti, quadratura e pagamenti»),
+ * con le formule vive come gli altri Excel di Copilota (servizi/excel-formule.ts):
+ *
+ * 1. Timesheet Mensile   presenze (PRES), ore per progetto con tariffa, totale progetti, quadratura
+ *                        (presenze − progetti), assenze, totale giornata; totali e importi con SUM e ore × tariffa;
+ * 2. Riepilogo Pagamento la stessa griglia in euro (ore del foglio 1 × tariffa) e il progressivo cumulato;
+ * 3. Riepilogo Sintetico indicatori del mese e peso di ogni progetto sul pagamento;
+ * 4. Andamento Mensile   costi e ore dei 12 mesi dell'anno (formule sull'Archivio Mesi);
+ * 5. Riepilogo Annuale   importi per anno (formule sull'Archivio Anni);
+ * 6. Archivio Mesi       ore e importi di ogni mese dell'anno, calcolati da Copilota; la colonna del mese del
+ *                        timesheet è collegata al foglio 1, così una correzione lì si propaga;
+ * 7. Archivio Anni       ore e importi per anno; la colonna dell'anno del timesheet somma l'Archivio Mesi.
+ *
+ * Nel foglio dell'utente gli archivi si compilavano a mano a fine mese e a fine anno; qui li riempie Copilota
+ * (mesi inseriti a mano compresi). Ore in decimali come nel file dell'utente (7,50 = 7 ore e mezza), importi in
+ * euro. Ogni formula porta anche il risultato già calcolato (conFormula).
+ */
+import type ExcelJS from 'exceljs';
+import { FORMATO_EURO, FORMATO_EURO_SENZA_ZERO, conFormula, dataExcel, foglioFormula, nuovoLibro } from './excel-formule';
+import { stileIntestazione } from './excel';
+import { costruisciAnni, costruisciAnno, costruisciMese, type DatiTimesheet, type RiepilogoPeriodi, type RigaMese, type TimesheetMese } from '../../comune/timesheet';
+import type { DipendenteTimesheet } from './timesheet';
+
+const F_TS = 'Timesheet Mensile';
+const F_PAG = 'Riepilogo Pagamento';
+const F_SINT = 'Riepilogo Sintetico';
+const F_AND = 'Andamento Mensile';
+const F_ANN = 'Riepilogo Annuale';
+const F_ARC_M = 'Archivio Mesi';
+const F_ARC_A = 'Archivio Anni';
+
+/** Ore decimali con lo zero nascosto, come le celle vuote del foglio dell'utente. */
+const FORMATO_ORE_DEC = '#,##0.00;-#,##0.00;""';
+/** Quadratura: lo zero si vede, perché vuol dire «giornata in ordine». */
+const FORMATO_QUADRATURA = '#,##0.00;-#,##0.00;0.00';
+const FORMATO_PERCENTUALE = '0.0%';
+const BLU = 'FF0C4577';
+const SFONDO_TOTALE = 'FFE8EEF5';
+const SFONDO_FESTIVO = 'FFFDE7D2';
+
+const GIORNI_BREVI = ['Dom', 'Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab'];
+
+/** "Rossi Mario (IND-0001)": cella B2 del timesheet, ripresa dagli altri fogli. */
+const nomeCollaboratore = (dip: DipendenteTimesheet) => `${dip.cognome} ${dip.nome} (${dip.matricola})`;
+/** Riga 5 del timesheet: giorno della settimana, o «Fest.» nei festivi. */
+const etichettaGiorno = (g: TimesheetMese['giorni'][number]) => (g.festivita ? 'Fest.' : GIORNI_BREVI[g.giornoSettimana]);
+
+/** 1 → "A", 27 → "AA". */
+function lettera(n: number): string {
+  let s = '';
+  for (let x = n; x > 0; x = Math.floor((x - 1) / 26)) s = String.fromCharCode(65 + ((x - 1) % 26)) + s;
+  return s;
+}
+const cella = (col: number, riga: number) => `${lettera(col)}${riga}`;
+const rif = (foglio: string, col: number, riga: number) => `${foglioFormula(foglio)}!${cella(col, riga)}`;
+const ore = (minuti: number) => minuti / 60;
+const euro = (cent: number | null) => (cent == null ? null : cent / 100);
+
+function titolo(f: ExcelJS.Worksheet, testo: string) {
+  const c = f.getCell('A1');
+  c.value = testo;
+  c.font = { bold: true, size: 14, color: { argb: BLU } };
+}
+function etichetta(f: ExcelJS.Worksheet, indirizzo: string, testo: string) {
+  const c = f.getCell(indirizzo);
+  c.value = testo;
+  c.font = { bold: true };
+}
+function nota(f: ExcelJS.Worksheet, indirizzo: string, testo: string) {
+  const c = f.getCell(indirizzo);
+  c.value = testo;
+  c.font = { italic: true, size: 9, color: { argb: 'FF6B7280' } };
+}
+/** Riga di intestazione di tabella (sfondo blu, testo bianco) con i valori dati dalla colonna 1. */
+function intestazione(f: ExcelJS.Worksheet, riga: number, valori: (string | number | Date | null)[]) {
+  const r = f.getRow(riga);
+  valori.forEach((v, i) => (r.getCell(i + 1).value = v));
+  stileIntestazione(r);
+  return r;
+}
+/** Riga di totale: grassetto e sfondo chiaro sulle colonne usate. */
+function stileTotale(f: ExcelJS.Worksheet, riga: number, ultimaColonna: number) {
+  for (let c = 1; c <= ultimaColonna; c++) {
+    const x = f.getCell(riga, c);
+    x.font = { bold: true };
+    x.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: SFONDO_TOTALE } };
+  }
+}
+
+/** Posizioni del foglio «Timesheet Mensile», per le formule degli altri fogli. */
+type MappaTimesheet = {
+  /** Prima colonna dei giorni (D) e colonne dei totali. */
+  c0: number;
+  cTot: number;
+  cImp: number;
+  rPres: number;
+  /** Riga di ogni voce (progetti e assenze) per chiave. */
+  righe: Map<string, number>;
+  progetti: { riga: number; r: RigaMese }[];
+  assenze: { riga: number; r: RigaMese }[];
+  rTotPrj: number;
+  rQuad: number;
+  rTot: number;
+};
+
+// ── 1. Timesheet Mensile ─────────────────────────────────────────────────────────────────
+
+function foglioTimesheet(libro: ExcelJS.Workbook, dip: DipendenteTimesheet, m: TimesheetMese): MappaTimesheet {
+  const f = libro.addWorksheet(F_TS, { views: [{ state: 'frozen', xSplit: 3, ySplit: 5 }] });
+  const c0 = 4;
+  const cTot = c0 + m.giorni.length;
+  const cImp = cTot + 1;
+  f.getColumn(1).width = 15;
+  f.getColumn(2).width = 44;
+  f.getColumn(3).width = 13;
+  for (let c = c0; c < cTot; c++) f.getColumn(c).width = 6.5;
+  f.getColumn(cTot).width = 12;
+  f.getColumn(cImp).width = 15;
+
+  titolo(f, 'TIMESHEET MENSILE – QUADRATURA ORE SU PROGETTI E PRESENZE');
+  etichetta(f, 'A2', 'Collaboratore:');
+  f.getCell('B2').value = nomeCollaboratore(dip);
+  etichetta(f, 'C2', 'Mese:');
+  f.getCell('D2').value = dataExcel(`${m.mese}-01`);
+  f.getCell('D2').numFmt = 'mmmm yyyy';
+  // le colonne dei giorni sono strette: il mese occupa D2:G2 (le formule degli altri fogli puntano a D2)
+  f.mergeCells('D2:G2');
+  f.getCell('D2').alignment = { horizontal: 'left' };
+  nota(
+    f,
+    cella(c0 + 5, 2),
+    m.origine === 'storico'
+      ? 'Mese inserito a mano in Copilota (storico). Presenze scritte da HR. Quadratura = presenze − ore progetti: a mese in ordine fa 0.'
+      : 'Ore su progetti e assenze da Copilota; presenze (riga PRES) scritte da HR. Quadratura = presenze − ore progetti: a mese in ordine fa 0.',
+  );
+
+  intestazione(f, 4, ['Codice', 'Progetto / Voce', 'Tariffa oraria (€)', ...m.giorni.map((g) => dataExcel(g.data)), 'Totale ore (h)', 'Importo mese (€)']);
+  m.giorni.forEach((_, i) => (f.getCell(4, c0 + i).numFmt = 'dd'));
+  const r5 = f.getRow(5);
+  m.giorni.forEach((g, i) => {
+    const c = r5.getCell(c0 + i);
+    c.value = etichettaGiorno(g);
+    c.alignment = { horizontal: 'center' };
+    c.font = { italic: true, size: 9 };
+    if (g.festivita) {
+      c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: SFONDO_FESTIVO } };
+      c.note = g.festivita;
+    }
+  });
+
+  /** Una riga di ore: valori per giorno, totale = SUM, importo = totale × tariffa (se richiesto). */
+  const rigaOre = (riga: number, codice: string, voce: string, tariffaCent: number | null, minuti: (d: string) => number, conImporto: boolean) => {
+    const r = f.getRow(riga);
+    r.getCell(1).value = codice;
+    r.getCell(2).value = voce;
+    if (conImporto) {
+      r.getCell(3).value = euro(tariffaCent);
+      r.getCell(3).numFmt = FORMATO_EURO;
+    }
+    let totale = 0;
+    m.giorni.forEach((g, i) => {
+      const x = minuti(g.data);
+      totale += x;
+      const c = r.getCell(c0 + i);
+      c.value = x ? ore(x) : null;
+      c.numFmt = FORMATO_ORE_DEC;
+    });
+    conFormula(r.getCell(cTot), `SUM(${cella(c0, riga)}:${cella(cTot - 1, riga)})`, ore(totale), FORMATO_ORE_DEC);
+    if (conImporto) conFormula(r.getCell(cImp), `${cella(cTot, riga)}*C${riga}`, ore(totale) * ((tariffaCent ?? 0) / 100), FORMATO_EURO);
+  };
+
+  const mappa: MappaTimesheet = { c0, cTot, cImp, rPres: 6, righe: new Map(), progetti: [], assenze: [], rTotPrj: 0, rQuad: 0, rTot: 0 };
+  rigaOre(6, 'PRES', 'Ore presenza rilevate (cartellino)', null, (d) => m.presenze[d] ?? 0, false);
+  let riga = 7;
+  for (const r of m.progetti) {
+    rigaOre(riga, r.codice, r.descrizione, r.tariffaCent, (d) => r.minuti[d] ?? 0, true);
+    mappa.righe.set(r.chiave, riga);
+    mappa.progetti.push({ riga, r });
+    riga++;
+  }
+
+  // Totale ore su progetti, per giorno e del mese.
+  mappa.rTotPrj = riga;
+  const primaPrj = 7;
+  const ultimaPrj = riga - 1;
+  const sommaPrj = (col: number) => (m.progetti.length ? `SUM(${cella(col, primaPrj)}:${cella(col, ultimaPrj)})` : '0');
+  f.getCell(riga, 1).value = 'TOT-PRJ';
+  f.getCell(riga, 2).value = 'Totale ore allocate su progetti';
+  m.giorni.forEach((g, i) => conFormula(f.getCell(riga, c0 + i), sommaPrj(c0 + i), ore(m.perGiorno[g.data].progetti), FORMATO_ORE_DEC));
+  conFormula(f.getCell(riga, cTot), `SUM(${cella(c0, riga)}:${cella(cTot - 1, riga)})`, ore(m.totali.progetti), FORMATO_ORE_DEC);
+  conFormula(f.getCell(riga, cImp), sommaPrj(cImp), euro(m.totali.importoProgetti), FORMATO_EURO);
+  stileTotale(f, riga, cImp);
+  riga++;
+
+  // Quadratura: presenze − ore su progetti (a mese in ordine fa 0).
+  mappa.rQuad = riga;
+  f.getCell(riga, 1).value = 'SUBTOT';
+  f.getCell(riga, 2).value = 'Quadratura (presenze − ore progetti = 0)';
+  m.giorni.forEach((g, i) => conFormula(f.getCell(riga, c0 + i), `${cella(c0 + i, 6)}-${cella(c0 + i, mappa.rTotPrj)}`, ore(m.perGiorno[g.data].quadratura), FORMATO_QUADRATURA));
+  conFormula(f.getCell(riga, cTot), `${cella(cTot, 6)}-${cella(cTot, mappa.rTotPrj)}`, ore(m.totali.quadratura), FORMATO_QUADRATURA);
+  stileTotale(f, riga, cImp);
+  riga++;
+
+  for (const r of m.assenze) {
+    rigaOre(riga, r.codice, r.descrizione, r.tariffaCent, (d) => r.minuti[d] ?? 0, true);
+    mappa.righe.set(r.chiave, riga);
+    mappa.assenze.push({ riga, r });
+    riga++;
+  }
+  const primaAss = mappa.assenze[0].riga;
+  const ultimaAss = mappa.assenze[mappa.assenze.length - 1].riga;
+
+  // Totale della giornata: progetti + assenze.
+  mappa.rTot = riga;
+  f.getCell(riga, 1).value = 'TOTALE';
+  f.getCell(riga, 2).value = 'Totale generale giornata (progetti + assenze)';
+  const totaleCol = (col: number) => `${cella(col, mappa.rTotPrj)}+SUM(${cella(col, primaAss)}:${cella(col, ultimaAss)})`;
+  m.giorni.forEach((g, i) => conFormula(f.getCell(riga, c0 + i), totaleCol(c0 + i), ore(m.perGiorno[g.data].generale), FORMATO_ORE_DEC));
+  conFormula(f.getCell(riga, cTot), totaleCol(cTot), ore(m.totali.generale), FORMATO_ORE_DEC);
+  conFormula(f.getCell(riga, cImp), totaleCol(cImp), euro(m.totali.importoTotale), FORMATO_EURO);
+  stileTotale(f, riga, cImp);
+
+  nota(f, `A${riga + 2}`, 'Tariffa: quella del progetto nel periodo (scheda dipendente → Timesheet e pagamenti); dove manca, la paga oraria lorda del mese. Ferie e malattia valgono le ore del contratto del giorno, un permesso la sua durata.');
+  nota(f, `A${riga + 3}`, 'Cambiando ore o tariffe in questo foglio si ricalcolano totali, quadratura, pagamenti, sintesi e archivi del mese.');
+  return mappa;
+}
+
+// ── 2. Riepilogo Pagamento ───────────────────────────────────────────────────────────────
+
+function foglioPagamento(libro: ExcelJS.Workbook, dip: DipendenteTimesheet, m: TimesheetMese, t: MappaTimesheet) {
+  const f = libro.addWorksheet(F_PAG, { views: [{ state: 'frozen', xSplit: 3, ySplit: 5 }] });
+  const { c0, cTot, cImp } = t;
+  f.getColumn(1).width = 15;
+  f.getColumn(2).width = 44;
+  f.getColumn(3).width = 13;
+  for (let c = c0; c < cTot; c++) f.getColumn(c).width = 9;
+  f.getColumn(cTot).width = 12;
+  f.getColumn(cImp).width = 16;
+  titolo(f, 'RIEPILOGO PAGAMENTO MENSILE – MATRICE IMPORTI GIORNALIERI (€)');
+  etichetta(f, 'A2', 'Collaboratore:');
+  conFormula(f.getCell('B2'), rif(F_TS, 2, 2), nomeCollaboratore(dip));
+  etichetta(f, 'C2', 'Mese:');
+  conFormula(f.getCell('D2'), rif(F_TS, 4, 2), dataExcel(`${m.mese}-01`), 'mmmm yyyy');
+  f.mergeCells('D2:G2');
+  f.getCell('D2').alignment = { horizontal: 'left' };
+  intestazione(f, 4, ['Codice', 'Progetto / Voce retribuita', 'Tariffa (€/h)', ...m.giorni.map(() => null), 'Totale ore (h)', 'Totale pagamento (€)']);
+  m.giorni.forEach((g, i) => conFormula(f.getCell(4, c0 + i), rif(F_TS, c0 + i, 4), dataExcel(g.data), 'dd'));
+  m.giorni.forEach((g, i) => conFormula(f.getCell(5, c0 + i), rif(F_TS, c0 + i, 5), etichettaGiorno(g)));
+
+  /** Una voce: importo del giorno = ore del giorno (foglio 1) × tariffa. */
+  const voce = (riga: number, rTs: number, r: RigaMese) => {
+    conFormula(f.getCell(riga, 1), rif(F_TS, 1, rTs), r.codice);
+    conFormula(f.getCell(riga, 2), rif(F_TS, 2, rTs), r.descrizione);
+    conFormula(f.getCell(riga, 3), rif(F_TS, 3, rTs), euro(r.tariffaCent), FORMATO_EURO);
+    const tariffa = (r.tariffaCent ?? 0) / 100;
+    m.giorni.forEach((g, i) => conFormula(f.getCell(riga, c0 + i), `${rif(F_TS, c0 + i, rTs)}*$C${riga}`, ore(r.minuti[g.data] ?? 0) * tariffa, FORMATO_EURO_SENZA_ZERO));
+    conFormula(f.getCell(riga, cTot), rif(F_TS, cTot, rTs), ore(r.totaleMinuti), FORMATO_ORE_DEC);
+    conFormula(f.getCell(riga, cImp), `SUM(${cella(c0, riga)}:${cella(cTot - 1, riga)})`, ore(r.totaleMinuti) * tariffa, FORMATO_EURO);
+  };
+  let riga = 6;
+  const primaPrj = riga;
+  for (const { riga: rTs, r } of t.progetti) voce(riga++, rTs, r);
+  const ultimaPrj = riga - 1;
+  const rSub = riga++;
+  const importoGiornoPrj = (d: string) => m.progetti.reduce((s, r) => s + ore(r.minuti[d] ?? 0) * ((r.tariffaCent ?? 0) / 100), 0);
+  f.getCell(rSub, 1).value = 'SUBTOT';
+  f.getCell(rSub, 2).value = 'Subtotale compensi su progetti (€)';
+  const somma = (col: number) => (t.progetti.length ? `SUM(${cella(col, primaPrj)}:${cella(col, ultimaPrj)})` : '0');
+  m.giorni.forEach((g, i) => conFormula(f.getCell(rSub, c0 + i), somma(c0 + i), importoGiornoPrj(g.data), FORMATO_EURO_SENZA_ZERO));
+  conFormula(f.getCell(rSub, cTot), rif(F_TS, cTot, t.rTotPrj), ore(m.totali.progetti), FORMATO_ORE_DEC);
+  conFormula(f.getCell(rSub, cImp), `SUM(${cella(c0, rSub)}:${cella(cTot - 1, rSub)})`, euro(m.totali.importoProgetti), FORMATO_EURO);
+  stileTotale(f, rSub, cImp);
+
+  const primaAss = riga;
+  for (const { riga: rTs, r } of t.assenze) voce(riga++, rTs, r);
+  const ultimaAss = riga - 1;
+  const rTot = riga++;
+  f.getCell(rTot, 1).value = 'TOTALE';
+  f.getCell(rTot, 2).value = 'Totale pagamento maturato (€)';
+  const totaleCol = (col: number) => `${cella(col, rSub)}+SUM(${cella(col, primaAss)}:${cella(col, ultimaAss)})`;
+  m.giorni.forEach((g, i) => conFormula(f.getCell(rTot, c0 + i), totaleCol(c0 + i), m.perGiorno[g.data].importo / 100, FORMATO_EURO_SENZA_ZERO));
+  conFormula(f.getCell(rTot, cTot), rif(F_TS, cTot, t.rTot), ore(m.totali.generale), FORMATO_ORE_DEC);
+  conFormula(f.getCell(rTot, cImp), `SUM(${cella(c0, rTot)}:${cella(cTot - 1, rTot)})`, euro(m.totali.importoTotale), FORMATO_EURO);
+  stileTotale(f, rTot, cImp);
+
+  const rProg = riga;
+  f.getCell(rProg, 1).value = 'PROG.';
+  f.getCell(rProg, 2).value = 'Progressivo cumulato pagamento (€)';
+  m.giorni.forEach((g, i) =>
+    conFormula(f.getCell(rProg, c0 + i), i === 0 ? cella(c0, rTot) : `${cella(c0 + i - 1, rProg)}+${cella(c0 + i, rTot)}`, m.perGiorno[g.data].progressivo / 100, FORMATO_EURO),
+  );
+  if (m.giorni.length) conFormula(f.getCell(rProg, cImp), cella(cTot - 1, rProg), euro(m.totali.importoTotale), FORMATO_EURO);
+  stileTotale(f, rProg, cImp);
+}
+
+// ── 3. Riepilogo Sintetico ───────────────────────────────────────────────────────────────
+
+function foglioSintetico(libro: ExcelJS.Workbook, dip: DipendenteTimesheet, m: TimesheetMese, t: MappaTimesheet) {
+  const f = libro.addWorksheet(F_SINT);
+  f.columns = [{ width: 46 }, { width: 40 }, { width: 14 }, { width: 14 }, { width: 16 }, { width: 16 }];
+  titolo(f, 'RIEPILOGO MENSILE SINTETICO – ORE, QUADRATURA E COMPENSI');
+  etichetta(f, 'A3', 'INDICATORI CHIAVE DEL MESE');
+  const sommaAss = (col: number) => `SUM(${rif(F_TS, col, t.assenze[0].riga)}:${cella(col, t.assenze[t.assenze.length - 1].riga)})`;
+  const indicatori: [string, string, number | string | Date | null, string?][] = [
+    ['Collaboratore', rif(F_TS, 2, 2), nomeCollaboratore(dip)],
+    ['Mese di riferimento', rif(F_TS, 4, 2), dataExcel(`${m.mese}-01`), 'mmmm yyyy'],
+    ['Totale ore presenza rilevate', rif(F_TS, t.cTot, t.rPres), ore(m.totali.presenze), FORMATO_ORE_DEC],
+    ['Totale ore allocate su progetti', rif(F_TS, t.cTot, t.rTotPrj), ore(m.totali.progetti), FORMATO_ORE_DEC],
+    ['Differenza quadratura (presenze − progetti)', rif(F_TS, t.cTot, t.rQuad), ore(m.totali.quadratura), FORMATO_QUADRATURA],
+    ['Totale ore assenze', sommaAss(t.cTot), ore(m.totali.assenze), FORMATO_ORE_DEC],
+    ['Compenso maturato su progetti (€)', rif(F_TS, t.cImp, t.rTotPrj), euro(m.totali.importoProgetti), FORMATO_EURO],
+    ['Compenso maturato assenze retribuite (€)', sommaAss(t.cImp), euro(m.totali.importoAssenze), FORMATO_EURO],
+    ['TOTALE PAGAMENTO MENSILE LORDO (€)', rif(F_TS, t.cImp, t.rTot), euro(m.totali.importoTotale), FORMATO_EURO],
+  ];
+  indicatori.forEach(([testo, formula, risultato, formato], i) => {
+    f.getCell(4 + i, 1).value = testo;
+    conFormula(f.getCell(4 + i, 2), formula, risultato, formato);
+  });
+  const rTotale = 4 + indicatori.length - 1;
+  stileTotale(f, rTotale, 2);
+
+  const rInt = rTotale + 3;
+  intestazione(f, rInt, ['Codice', 'Progetto', 'Tariffa (€/h)', 'Ore totali (h)', 'Importo (€)', '% sul pagamento']);
+  let riga = rInt + 1;
+  const prima = riga;
+  for (const { riga: rTs, r } of t.progetti) {
+    conFormula(f.getCell(riga, 1), rif(F_TS, 1, rTs), r.codice);
+    conFormula(f.getCell(riga, 2), rif(F_TS, 2, rTs), r.descrizione);
+    conFormula(f.getCell(riga, 3), rif(F_TS, 3, rTs), euro(r.tariffaCent), FORMATO_EURO);
+    conFormula(f.getCell(riga, 4), rif(F_TS, t.cTot, rTs), ore(r.totaleMinuti), FORMATO_ORE_DEC);
+    conFormula(f.getCell(riga, 5), rif(F_TS, t.cImp, rTs), euro(r.importoCent ?? 0), FORMATO_EURO);
+    const peso = m.totali.importoTotale > 0 ? (r.importoCent ?? 0) / m.totali.importoTotale : 0;
+    conFormula(f.getCell(riga, 6), `IF($B$${rTotale}>0,E${riga}/$B$${rTotale},0)`, peso, FORMATO_PERCENTUALE);
+    riga++;
+  }
+  const ultima = riga - 1;
+  f.getCell(riga, 1).value = 'TOTALE';
+  f.getCell(riga, 2).value = 'Totale progetti';
+  const s = (col: string) => (t.progetti.length ? `SUM(${col}${prima}:${col}${ultima})` : '0');
+  conFormula(f.getCell(riga, 4), s('D'), ore(m.totali.progetti), FORMATO_ORE_DEC);
+  conFormula(f.getCell(riga, 5), s('E'), euro(m.totali.importoProgetti), FORMATO_EURO);
+  conFormula(f.getCell(riga, 6), s('F'), m.totali.importoTotale > 0 ? m.totali.importoProgetti / m.totali.importoTotale : 0, FORMATO_PERCENTUALE);
+  stileTotale(f, riga, 6);
+  nota(f, `A${riga + 2}`, 'La percentuale è sul pagamento totale del mese, assenze retribuite comprese (come nel foglio originale).');
+}
+
+// ── 6. Archivio Mesi (prima dell'Andamento, che lo usa) ──────────────────────────────────
+
+type MappaArchivio = {
+  /** Colonna del primo periodo (C). */
+  c0: number;
+  rPresOre: number;
+  /** Righe delle voci nella sezione ore e nella sezione importi, per chiave. */
+  ore: Map<string, number>;
+  importi: Map<string, number>;
+};
+
+/**
+ * Archivio (mesi o anni): sezione ore e sezione importi, una riga per voce e una colonna per periodo. `colonna`
+ * permette di scrivere una formula al posto del valore per un periodo (il mese del timesheet, l'anno corrente).
+ */
+function foglioArchivio(
+  libro: ExcelJS.Workbook,
+  nome: string,
+  testoTitolo: string,
+  intestazioni: (string | Date)[],
+  formatoIntestazione: string | null,
+  riepilogo: RiepilogoPeriodi,
+  testoNota: string,
+  collega?: { indice: number; presenze: () => string; voce: (chiave: string, tipo: 'ore' | 'importi') => string | null },
+): MappaArchivio {
+  const f = libro.addWorksheet(nome, { views: [{ state: 'frozen', xSplit: 2 }] });
+  f.getColumn(1).width = 11;
+  f.getColumn(2).width = 44;
+  for (let i = 0; i < intestazioni.length; i++) f.getColumn(3 + i).width = 13;
+  titolo(f, testoTitolo);
+  nota(f, 'A2', testoNota);
+  const mappa: MappaArchivio = { c0: 3, rPresOre: 0, ore: new Map(), importi: new Map() };
+
+  const sezione = (rTitolo: number, testo: string, tipo: 'ore' | 'importi') => {
+    etichetta(f, `A${rTitolo}`, testo);
+    const r = intestazione(f, rTitolo + 1, ['Codice', 'Voce', ...intestazioni]);
+    if (formatoIntestazione) intestazioni.forEach((_, i) => (r.getCell(3 + i).numFmt = formatoIntestazione));
+    let riga = rTitolo + 2;
+    const formato = tipo === 'ore' ? FORMATO_ORE_DEC : FORMATO_EURO_SENZA_ZERO;
+    if (tipo === 'ore') {
+      mappa.rPresOre = riga;
+      f.getCell(riga, 1).value = 'PRES';
+      f.getCell(riga, 2).value = 'Ore presenza rilevate (cartellino)';
+      riepilogo.periodi.forEach((p, i) => {
+        const c = f.getCell(riga, 3 + i);
+        if (collega && collega.indice === i) conFormula(c, collega.presenze(), ore(p.presenze), formato);
+        else {
+          c.value = p.presenze ? ore(p.presenze) : null;
+          c.numFmt = formato;
+        }
+      });
+      riga++;
+    }
+    for (const v of riepilogo.voci) {
+      f.getCell(riga, 1).value = v.codice;
+      f.getCell(riga, 2).value = v.descrizione;
+      (tipo === 'ore' ? mappa.ore : mappa.importi).set(v.chiave, riga);
+      riepilogo.periodi.forEach((_, i) => {
+        const valore = tipo === 'ore' ? ore(v.minuti[i]) : v.importi[i] / 100;
+        const c = f.getCell(riga, 3 + i);
+        const formula = collega && collega.indice === i ? collega.voce(v.chiave, tipo) : null;
+        if (formula) conFormula(c, formula, valore, formato);
+        else {
+          c.value = valore || null;
+          c.numFmt = formato;
+        }
+      });
+      riga++;
+    }
+    return riga;
+  };
+  const fine = sezione(4, tipoTitolo('ORE', nome), 'ore');
+  sezione(fine + 2, tipoTitolo('IMPORTI', nome), 'importi');
+  return mappa;
+}
+const tipoTitolo = (tipo: 'ORE' | 'IMPORTI', nome: string) => `${tipo} ${nome === F_ARC_M ? 'MENSILI' : 'ANNUALI'} (${tipo === 'ORE' ? 'h' : '€'})`;
+
+// ── 4. Andamento Mensile ─────────────────────────────────────────────────────────────────
+
+/**
+ * Tabella «matrice per periodo» (Andamento mensile e Riepilogo annuale): una riga per voce con le formule
+ * sull'archivio, subtotale progetti, assenze, totale, progressivo; colonne di totale (e media o ore).
+ */
+function matricePeriodi(
+  f: ExcelJS.Worksheet,
+  rInizio: number,
+  riepilogo: RiepilogoPeriodi,
+  archivio: { nome: string; mappa: MappaArchivio },
+  colonne: { tariffa: boolean; finali: 'media' | 'ore' },
+  intestazioni: (string | Date)[],
+  formatoIntestazione: string | null,
+  testi: { voce: string; sub: string; tot: string; prog: string },
+): number {
+  const cP = colonne.tariffa ? 4 : 3;
+  const n = riepilogo.periodi.length;
+  const cFin1 = cP + n;
+  const cFin2 = cFin1 + 1;
+  const r = intestazione(f, rInizio, [
+    'Codice',
+    testi.voce,
+    ...(colonne.tariffa ? ['Tariffa attuale (€/h)'] : []),
+    ...intestazioni,
+    ...(colonne.finali === 'media' ? ['Totale anno (€)', 'Media mensile (€)'] : ['Totale ore (h)', 'Totale pagamento (€)']),
+  ]);
+  if (formatoIntestazione) intestazioni.forEach((_, i) => (r.getCell(cP + i).numFmt = formatoIntestazione));
+  const rTotale = rInizio + 1 + riepilogo.voci.length + 1; // voci + subtotale, poi il totale
+  const progetti = riepilogo.voci.filter((v) => v.voce === 'PROGETTO');
+  const assenze = riepilogo.voci.filter((v) => v.voce !== 'PROGETTO');
+  const contaSe = `COUNTIF(${cella(cP, rTotale)}:${cella(cP + n - 1, rTotale)},">0")`;
+  const conImporto = riepilogo.periodi.filter((p) => p.importoTotale > 0).length;
+
+  const finali = (riga: number, totaleCent: number, minuti: number, oreArchivio: number | null) => {
+    conFormula(f.getCell(riga, cFin1), colonne.finali === 'media' ? `SUM(${cella(cP, riga)}:${cella(cP + n - 1, riga)})` : oreArchivio != null ? `SUM(${rif(archivio.nome, archivio.mappa.c0, oreArchivio)}:${cella(archivio.mappa.c0 + n - 1, oreArchivio)})` : '0', colonne.finali === 'media' ? totaleCent / 100 : ore(minuti), colonne.finali === 'media' ? FORMATO_EURO : FORMATO_ORE_DEC);
+    if (colonne.finali === 'media') conFormula(f.getCell(riga, cFin2), `IFERROR(${cella(cFin1, riga)}/${contaSe},0)`, conImporto ? totaleCent / 100 / conImporto : 0, FORMATO_EURO);
+    else conFormula(f.getCell(riga, cFin2), `SUM(${cella(cP, riga)}:${cella(cP + n - 1, riga)})`, totaleCent / 100, FORMATO_EURO);
+  };
+  const voce = (riga: number, v: RiepilogoPeriodi['voci'][number]) => {
+    f.getCell(riga, 1).value = v.codice;
+    f.getCell(riga, 2).value = v.descrizione;
+    if (colonne.tariffa) {
+      f.getCell(riga, 3).value = euro(v.tariffaAttualeCent);
+      f.getCell(riga, 3).numFmt = FORMATO_EURO;
+    }
+    const rArc = archivio.mappa.importi.get(v.chiave)!;
+    v.importi.forEach((x, i) => conFormula(f.getCell(riga, cP + i), rif(archivio.nome, archivio.mappa.c0 + i, rArc), x / 100, FORMATO_EURO_SENZA_ZERO));
+    finali(riga, v.totaleImporto, v.totaleMinuti, archivio.mappa.ore.get(v.chiave) ?? null);
+  };
+  let riga = rInizio + 1;
+  const primaPrj = riga;
+  for (const v of progetti) voce(riga++, v);
+  const ultimaPrj = riga - 1;
+  const rSub = riga++;
+  f.getCell(rSub, 1).value = 'SUBTOT';
+  f.getCell(rSub, 2).value = testi.sub;
+  riepilogo.periodi.forEach((p, i) => conFormula(f.getCell(rSub, cP + i), progetti.length ? `SUM(${cella(cP + i, primaPrj)}:${cella(cP + i, ultimaPrj)})` : '0', p.importoProgetti / 100, FORMATO_EURO_SENZA_ZERO));
+  const minutiPrj = riepilogo.totale.progetti;
+  if (colonne.finali === 'media') finali(rSub, riepilogo.totale.importoProgetti, minutiPrj, null);
+  else {
+    conFormula(f.getCell(rSub, cFin1), progetti.length ? `SUM(${cella(cFin1, primaPrj)}:${cella(cFin1, ultimaPrj)})` : '0', ore(minutiPrj), FORMATO_ORE_DEC);
+    conFormula(f.getCell(rSub, cFin2), `SUM(${cella(cP, rSub)}:${cella(cP + n - 1, rSub)})`, riepilogo.totale.importoProgetti / 100, FORMATO_EURO);
+  }
+  stileTotale(f, rSub, cFin2);
+  const primaAss = riga;
+  for (const v of assenze) voce(riga++, v);
+  const ultimaAss = riga - 1;
+  // riga === rTotale
+  f.getCell(riga, 1).value = 'TOTALE';
+  f.getCell(riga, 2).value = testi.tot;
+  const tot = (col: number) => `${cella(col, rSub)}+SUM(${cella(col, primaAss)}:${cella(col, ultimaAss)})`;
+  riepilogo.periodi.forEach((p, i) => conFormula(f.getCell(riga, cP + i), tot(cP + i), p.importoTotale / 100, FORMATO_EURO_SENZA_ZERO));
+  if (colonne.finali === 'media') finali(riga, riepilogo.totale.importoTotale, riepilogo.totale.progetti + riepilogo.totale.assenze, null);
+  else {
+    conFormula(f.getCell(riga, cFin1), tot(cFin1), ore(riepilogo.totale.progetti + riepilogo.totale.assenze), FORMATO_ORE_DEC);
+    conFormula(f.getCell(riga, cFin2), `SUM(${cella(cP, riga)}:${cella(cP + n - 1, riga)})`, riepilogo.totale.importoTotale / 100, FORMATO_EURO);
+  }
+  stileTotale(f, riga, cFin2);
+  riga++;
+  f.getCell(riga, 1).value = 'PROG.';
+  f.getCell(riga, 2).value = testi.prog;
+  riepilogo.periodi.forEach((p, i) => conFormula(f.getCell(riga, cP + i), i === 0 ? cella(cP, rTotale) : `${cella(cP + i - 1, riga)}+${cella(cP + i, rTotale)}`, p.progressivo / 100, FORMATO_EURO));
+  if (n) conFormula(f.getCell(riga, cFin2), cella(cP + n - 1, riga), riepilogo.totale.importoTotale / 100, FORMATO_EURO);
+  stileTotale(f, riga, cFin2);
+  return riga;
+}
+
+function foglioAndamento(libro: ExcelJS.Workbook, dip: DipendenteTimesheet, anno: number, ra: RiepilogoPeriodi, arc: MappaArchivio) {
+  const f = libro.addWorksheet(F_AND, { views: [{ state: 'frozen', xSplit: 2 }] });
+  f.getColumn(1).width = 15;
+  f.getColumn(2).width = 44;
+  for (let c = 3; c <= 16; c++) f.getColumn(c).width = 13;
+  titolo(f, 'ANDAMENTO ANNUALE SU BASE MENSILE – COSTI E ORE');
+  etichetta(f, 'A2', 'Collaboratore:');
+  conFormula(f.getCell('B2'), rif(F_TS, 2, 2), nomeCollaboratore(dip));
+  etichetta(f, 'C2', 'Anno:');
+  f.getCell('D2').value = anno;
+  etichetta(f, 'A3', 'COSTO MENSILE (€)');
+  const mesi = ra.periodi.map((p) => dataExcel(`${p.periodo}-01`));
+  const rTotale = matricePeriodi(f, 4, ra, { nome: F_ARC_M, mappa: arc }, { tariffa: false, finali: 'media' }, mesi, 'mmm yyyy', {
+    voce: 'Voce',
+    sub: 'Subtotale costo progetti (€)',
+    tot: 'Costo totale mensile (€)',
+    prog: 'Progressivo cumulato anno (€)',
+  }) - 1;
+  const rSubCosti = 4 + 1 + ra.voci.filter((v) => v.voce === 'PROGETTO').length;
+
+  // Ore mensili: presenze, ore su progetti, quadratura, assenze, costo medio orario.
+  const r0 = rTotale + 4;
+  etichetta(f, `A${r0 - 1}`, 'ORE MENSILI (h)');
+  const r = intestazione(f, r0, ['Codice', 'Voce', ...mesi, 'Totale anno (h)', 'Media mensile (h)']);
+  mesi.forEach((_, i) => (r.getCell(3 + i).numFmt = 'mmm yyyy'));
+  const oreArc = (chiavi: string[], i: number) => {
+    const righe = chiavi.map((k) => arc.ore.get(k)).filter((x): x is number => x != null);
+    return righe.length ? righe.map((x) => rif(F_ARC_M, arc.c0 + i, x)).join('+') : '0';
+  };
+  const chiaviPrj = ra.voci.filter((v) => v.voce === 'PROGETTO').map((v) => v.chiave);
+  const chiaviAss = ra.voci.filter((v) => v.voce !== 'PROGETTO').map((v) => v.chiave);
+  const contaSe = `COUNTIF(${cella(3, rTotale)}:${cella(14, rTotale)},">0")`;
+  const conImporto = ra.periodi.filter((p) => p.importoTotale > 0).length;
+  const righe: [string, string, (i: number) => string, (p: RiepilogoPeriodi['periodi'][number]) => number, number][] = [
+    ['PRES', 'Ore presenza rilevate', (i) => rif(F_ARC_M, arc.c0 + i, arc.rPresOre), (p) => p.presenze, ra.totale.presenze],
+    ['TOT-PRJ', 'Ore allocate su progetti', (i) => oreArc(chiaviPrj, i), (p) => p.progetti, ra.totale.progetti],
+    ['SUBTOT', 'Quadratura (presenze − progetti)', (i) => `${cella(3 + i, r0 + 1)}-${cella(3 + i, r0 + 2)}`, (p) => p.quadratura, ra.totale.quadratura],
+    ['ASS', 'Ore assenze', (i) => oreArc(chiaviAss, i), (p) => p.assenze, ra.totale.assenze],
+  ];
+  righe.forEach(([codice, testo, formula, valore, totale], k) => {
+    const riga = r0 + 1 + k;
+    f.getCell(riga, 1).value = codice;
+    f.getCell(riga, 2).value = testo;
+    ra.periodi.forEach((p, i) => conFormula(f.getCell(riga, 3 + i), formula(i), ore(valore(p)), FORMATO_ORE_DEC));
+    conFormula(f.getCell(riga, 15), `SUM(${cella(3, riga)}:${cella(14, riga)})`, ore(totale), FORMATO_ORE_DEC);
+    conFormula(f.getCell(riga, 16), `IFERROR(${cella(15, riga)}/${contaSe},0)`, conImporto ? ore(totale) / conImporto : 0, FORMATO_ORE_DEC);
+  });
+  const rMedio = r0 + 5;
+  f.getCell(rMedio, 1).value = '€/h';
+  f.getCell(rMedio, 2).value = 'Costo medio orario progetti (€/h)';
+  ra.periodi.forEach((p, i) => conFormula(f.getCell(rMedio, 3 + i), `IFERROR(${cella(3 + i, rSubCosti)}/${cella(3 + i, r0 + 2)},0)`, euro(p.costoMedioOrarioCent) ?? 0, FORMATO_EURO_SENZA_ZERO));
+  conFormula(f.getCell(rMedio, 15), `IFERROR(${cella(15, rSubCosti)}/${cella(15, r0 + 2)},0)`, euro(ra.totale.costoMedioOrarioCent) ?? 0, FORMATO_EURO_SENZA_ZERO);
+  stileTotale(f, rMedio, 16);
+}
+
+// ── 5. Riepilogo Annuale ─────────────────────────────────────────────────────────────────
+
+function foglioAnnuale(libro: ExcelJS.Workbook, dip: DipendenteTimesheet, annoTimesheet: number, anni: RiepilogoPeriodi, arc: MappaArchivio) {
+  const f = libro.addWorksheet(F_ANN, { views: [{ state: 'frozen', xSplit: 3 }] });
+  f.getColumn(1).width = 15;
+  f.getColumn(2).width = 44;
+  f.getColumn(3).width = 14;
+  for (let c = 4; c <= 4 + anni.periodi.length + 1; c++) f.getColumn(c).width = 14;
+  titolo(f, 'RIEPILOGO PAGAMENTO ANNUALE – MATRICE IMPORTI PER ANNO (€)');
+  etichetta(f, 'A2', 'Collaboratore:');
+  conFormula(f.getCell('B2'), rif(F_TS, 2, 2), nomeCollaboratore(dip));
+  etichetta(f, 'C2', 'Anno del timesheet:');
+  f.getCell('D2').value = annoTimesheet;
+  // Riga 3: stato di ogni anno, come la riga «in corso / chiuso» del foglio originale.
+  anni.periodi.forEach((p, i) => {
+    const c = f.getCell(3, 4 + i);
+    c.value = Number(p.periodo) === annoTimesheet ? 'anno del timesheet' : Number(p.periodo) < annoTimesheet ? 'chiuso' : '';
+    c.font = { italic: true, size: 9 };
+  });
+  matricePeriodi(f, 4, anni, { nome: F_ARC_A, mappa: arc }, { tariffa: true, finali: 'ore' }, anni.periodi.map((p) => p.periodo), null, {
+    voce: 'Progetto / Voce retribuita',
+    sub: 'Subtotale compensi su progetti (€)',
+    tot: 'Totale pagamento maturato (€)',
+    prog: 'Progressivo cumulato pagamento (€)',
+  });
+}
+
+// ── Libro ────────────────────────────────────────────────────────────────────────────────
+
+/** Il libro completo del timesheet di un dipendente per il mese "AAAA-MM". */
+export function creaExcelTimesheet(dip: DipendenteTimesheet, dati: DatiTimesheet, mese: string): ExcelJS.Workbook {
+  const libro = nuovoLibro();
+  const m = costruisciMese(dati, mese);
+  const anno = Number(mese.slice(0, 4));
+  const ra = costruisciAnno(dati, anno);
+  const anni = costruisciAnni(dati);
+
+  const ts = foglioTimesheet(libro, dip, m);
+  foglioPagamento(libro, dip, m, ts);
+  foglioSintetico(libro, dip, m, ts);
+  // Andamento e riepilogo annuale usano le righe degli archivi: prima si scrivono gli archivi, poi quei due
+  // fogli, e alla fine si rimettono nell'ordine del file dell'utente.
+
+  const indiceMese = Number(mese.slice(5, 7)) - 1;
+  const arcM = foglioArchivio(
+    libro,
+    F_ARC_M,
+    `ARCHIVIO MESI ${anno} – ORE E IMPORTI DI OGNI MESE`,
+    ra.periodi.map((p) => dataExcel(`${p.periodo}-01`)),
+    'mmm yyyy',
+    ra,
+    "Calcolati da Copilota (ore registrate, assenze approvate, presenze, mesi inseriti a mano). La colonna del mese del timesheet è collegata al foglio 'Timesheet Mensile'.",
+    {
+      indice: indiceMese,
+      presenze: () => rif(F_TS, ts.cTot, ts.rPres),
+      voce: (chiave, tipo) => {
+        const r = ts.righe.get(chiave);
+        return r == null ? null : rif(F_TS, tipo === 'ore' ? ts.cTot : ts.cImp, r);
+      },
+    },
+  );
+  const indiceAnno = anni.periodi.findIndex((p) => Number(p.periodo) === anno);
+  const arcA = foglioArchivio(
+    libro,
+    F_ARC_A,
+    'ARCHIVIO ANNI – ORE E IMPORTI PER ANNO',
+    anni.periodi.map((p) => p.periodo),
+    null,
+    anni,
+    `Calcolati da Copilota. La colonna del ${anno} somma i mesi del foglio 'Archivio Mesi'.`,
+    indiceAnno < 0
+      ? undefined
+      : {
+          indice: indiceAnno,
+          presenze: () => `SUM(${rif(F_ARC_M, arcM.c0, arcM.rPresOre)}:${cella(arcM.c0 + 11, arcM.rPresOre)})`,
+          voce: (chiave, tipo) => {
+            const r = (tipo === 'ore' ? arcM.ore : arcM.importi).get(chiave);
+            return r == null ? null : `SUM(${rif(F_ARC_M, arcM.c0, r)}:${cella(arcM.c0 + 11, r)})`;
+          },
+        },
+  );
+
+  foglioAndamento(libro, dip, anno, ra, arcM);
+  foglioAnnuale(libro, dip, anno, anni, arcA);
+  // Ordine dei fogli come nel file dell'utente.
+  const ordine = [F_TS, F_PAG, F_SINT, F_AND, F_ANN, F_ARC_M, F_ARC_A];
+  // orderNo decide l'ordine dei fogli nel file (ExcelJS lo usa ma non lo dichiara nei tipi).
+  libro.worksheets.forEach((w) => ((w as ExcelJS.Worksheet & { orderNo: number }).orderNo = ordine.indexOf(w.name)));
+  return libro;
+}

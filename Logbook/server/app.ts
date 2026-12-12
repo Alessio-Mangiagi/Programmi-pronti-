@@ -31,6 +31,7 @@ import { rotteRegistrazioni } from './rotte/registrazioni';
 import { rotteRiepiloghi } from './rotte/riepiloghi';
 import { rotteAndamento } from './rotte/andamento';
 import { rotteOrariGenerali } from './rotte/orari-generali';
+import { rotteTimesheet } from './rotte/timesheet';
 import { rotteImportMassivo } from './rotte/import-massivo';
 import { autorizzatiImportMassivo } from './servizi/import-massivo';
 import { rotteAttestati, rotteDocumentiDipendente } from './rotte/attestati';
@@ -205,6 +206,8 @@ export function creaApp(prisma: PrismaClient, opzioni: OpzioniApp = {}) {
   api.use('/andamento', rotteAndamento(prisma, oggi));
   // 11/12/2026: orario generale per dipendente e progetto, proposto ogni giorno e convalidato da HR.
   api.use('/orari-generali', rotteOrariGenerali(prisma, oggi));
+  // 12/12/2026: timesheet e pagamenti per dipendente (tariffe per progetto, presenze, storico, Excel), solo HR.
+  api.use('/timesheet', rotteTimesheet(prisma, oggi));
   // 04/12/2026: import massivo (dipendenti, progetti, assegnazioni, assenze, ore), solo per gli autorizzati.
   api.use('/import-massivo', rotteImportMassivo(prisma, oggi, importMassivo));
   api.use('/dashboard', rotteDashboard(prisma, oggi));
