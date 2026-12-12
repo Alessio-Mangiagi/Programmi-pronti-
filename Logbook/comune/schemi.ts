@@ -139,6 +139,20 @@ export const schemaAccount = z.object({
 
 export const STATI_PROGETTO = ['ATTIVO', 'SOSPESO', 'CHIUSO'] as const;
 
+/**
+ * Numero facoltativo del preventivo di un progetto (12/12/2026 sera, risposta 1b: euro e ore preventivate si
+ * scrivono nei dati del progetto, alla creazione e con «Modifica dati»). '' o null = preventivo tolto; chiave
+ * assente = non cambiare, perché le altre vie che salvano il progetto (import massivo, rotte vecchie) non lo
+ * mandano. Stessi limiti della rotta PUT /api/costi-progetti/:id/preventivo, che resta per compatibilità.
+ */
+const numeroPreventivo = (nome: string, massimo: number) =>
+  z
+    .preprocess(
+      (v) => (v === '' ? null : v),
+      z.coerce.number({ error: `${nome}: numero non valido` }).min(0, `${nome}: non può essere negativo`).max(massimo, `${nome}: valore troppo alto`).nullable(),
+    )
+    .optional();
+
 /** Progetto (creazione e modifica). */
 export const schemaProgetto = z
   .object({
@@ -168,6 +182,10 @@ export const schemaProgetto = z
      * Vuoto = il pulsante "Invia a SkyTower" non compare per questo progetto.
      */
     commessaSkytower: testoFacoltativo(60),
+    /** Preventivo della manodopera in centesimi di euro lordi (Giorno 41; nei dati del progetto dal 12/12/2026 sera). */
+    preventivoManodoperaCent: numeroPreventivo('Preventivo manodopera', 1_000_000_000_00).transform((v) => (v == null ? v : Math.round(v))),
+    /** Ore preventivate, anche con decimali (es. 120,5). */
+    preventivoOre: numeroPreventivo('Ore preventivate', 10_000_000),
   })
   .superRefine((p, ctx) => {
     if (p.dataFine && p.dataFine < p.dataInizio) {
