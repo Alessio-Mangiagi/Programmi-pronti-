@@ -21,6 +21,14 @@ import { richiediAdmin } from '../middleware';
 import { tieniVivo } from '../vercel';
 
 export const GIORNI_REGISTRO = 400;
+/**
+ * Tetto alle righe NEGATO scritte dal middleware per lo stesso utente (controllo di sicurezza del 12/12/2026):
+ * un dipendente collegato poteva ripetere all'infinito una richiesta vietata (403) e ogni volta nasceva una riga,
+ * fino a riempire il database e a seppellire il registro. Oltre il tetto le richieste restano negate ma non si
+ * annotano più, finché non passa la finestra: le prime bastano a dire cosa stava provando.
+ */
+export const NEGATI_PER_FINESTRA = 30;
+export const FINESTRA_NEGATI_MS = 10 * 60_000;
 const RIGHE_PER_PAGINA = 100;
 
 export type VoceRegistro = { utenteId?: number | null; username: string; azione: string; dettaglio?: string | null; esito?: 'OK' | 'NEGATO' | 'ERRORE'; ip?: string | null };
@@ -159,14 +167,20 @@ export function registroRichieste(prisma: PrismaClient) {
       // registrano già le rotte di /auth, con il nome utente provato.
       if (!req.utente) return;
       const etichetta = ETICHETTE.find(([m, r]) => m === req.method && r.test(percorso))?.[2] ?? `${req.method} ${percorso}`;
-      void registra(prisma, {
-        utenteId: req.utente?.id,
-        username: req.utente?.username ?? '(non collegato)',
-        azione: etichetta,
-        dettaglio: percorso,
-        esito: negato ? 'NEGATO' : 'OK',
-        ip: req.ip,
-      });
+      const voce: VoceRegistro = { utenteId: req.utente.id, username: req.utente.username, azione: etichetta, dettaglio: percorso, esito: negato ? 'NEGATO' : 'OK', ip: req.ip };
+      if (!negato) {
+        void registra(prisma, voce);
+        return;
+      }
+      // Righe NEGATO: al massimo NEGATI_PER_FINESTRA per utente ogni FINESTRA_NEGATI_MS (vedi sopra). Il conto si fa
+      // nel database perché su Vercel la memoria non dura; se il conto fallisce la riga si scrive lo stesso.
+      const utenteId = req.utente.id;
+      tieniVivo(
+        prisma.registroAttivita
+          .count({ where: { utenteId, esito: 'NEGATO', quando: { gte: new Date(Date.now() - FINESTRA_NEGATI_MS) } } })
+          .catch(() => 0)
+          .then((recenti) => (recenti < NEGATI_PER_FINESTRA ? registra(prisma, voce) : undefined)),
+      );
     });
     next();
   };

@@ -189,8 +189,16 @@ function percorsoFile(cartella: string, nomeDisco: string): string {
 /** Cancella file e metadati (quando si elimina l'attestato o il documento che lo usava). */
 export async function eliminaFile(prisma: PrismaClient, cartella: string, fileId: number | null | undefined) {
   if (!fileId) return;
-  const file = await prisma.fileCaricato.findUnique({ where: { id: fileId } });
+  const file = await prisma.fileCaricato.findUnique({
+    where: { id: fileId },
+    include: { attestato: { select: { id: true } }, documentoDipendente: { select: { id: true } }, documentoProgetto: { select: { id: true } }, assenza: { select: { id: true } }, notaSpesa: { select: { id: true } } },
+  });
   if (!file) return;
+  // Chi chiama ha già tolto il suo collegamento (scheda eliminata o file sostituito). Se il file risulta ancora
+  // collegato a un'altra scheda non si tocca (controllo di sicurezza del 12/12/2026): con due richieste partite
+  // insieme lo stesso file poteva finire su una richiesta di assenza e su una nota spese, e ritirando la prima
+  // spariva lo scontrino di una nota già approvata.
+  if (file.attestato || file.documentoDipendente || file.documentoProgetto || file.assenza || file.notaSpesa) return;
   await prisma.fileCaricato.delete({ where: { id: fileId } });
   await eliminaContenuto(prisma, cartella, file.nomeDisco);
 }

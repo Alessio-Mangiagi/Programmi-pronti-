@@ -31,7 +31,7 @@ import type { ClientDb } from './transazioni';
 import { dataIso, formattaData, giorniNelMese } from '../../comune/date';
 import { giorniLavorativi } from '../../comune/riepiloghi';
 import { ErroreHttp } from '../errori';
-import { richiediAdmin } from '../middleware';
+import { isAdmin, richiediAdmin } from '../middleware';
 import type { Convalidatore } from '../auth/convalida';
 
 const schemaMese = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Mese non valido (AAAA-MM)');
@@ -71,8 +71,11 @@ export async function controllaPeriodoAperto(prisma: ClientDb, da: string, a: st
 export function rotteMesiChiusi(prisma: PrismaClient, oggi: () => string, convalida: Convalidatore) {
   const router = Router();
 
-  router.get('/', async (_req, res) => {
-    res.json(await prisma.meseChiuso.findMany({ orderBy: { mese: 'desc' } }));
+  router.get('/', async (req, res) => {
+    const mesi = await prisma.meseChiuso.findMany({ orderBy: { mese: 'desc' } });
+    // Al dipendente serve solo sapere quali mesi sono chiusi (lucchetto nel calendario): il nome utente di chi ha
+    // chiuso resta a HR (controllo di sicurezza del 12/12/2026).
+    res.json(isAdmin(req) ? mesi : mesi.map(({ mese, chiusoIl }) => ({ mese, chiusoIl })));
   });
 
   /**

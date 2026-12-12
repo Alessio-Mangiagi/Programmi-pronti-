@@ -269,7 +269,10 @@ function GestioneFestivita() {
             </option>
           ))}
         </select>
-        <Pulsante onClick={() => esegui(async () => `Festività nazionali ${anno}: ${(await api.post<{ aggiunte: number }>('/api/festivita/carica-nazionali', { anno })).aggiunte} aggiunte`)}>
+        <Pulsante onClick={() => esegui(async () => {
+          const r = await api.post<{ aggiunte: number; saltate?: number }>('/api/festivita/carica-nazionali', { anno });
+          return `Festività nazionali ${anno}: ${r.aggiunte} aggiunte${r.saltate ? `, ${r.saltate} non aggiunte perché cadono in mesi chiusi` : ''}`;
+        })}>
           Carica festività nazionali {anno}
         </Pulsante>
       </div>

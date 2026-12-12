@@ -110,9 +110,12 @@ const NOMI_GIORNI = ['domenica', 'lunedì', 'martedì', 'mercoledì', 'giovedì'
 
 /** Nome di foglio valido e unico (max 31 caratteri, niente []:*?/\). */
 function nomeFoglio(libro: ExcelJS.Workbook, desiderato: string): string {
-  const base = desiderato.replace(/[[\]:*?/\\]/g, ' ').slice(0, 31).trim() || 'Foglio';
+  // Excel (e ExcelJS, che solleva un errore) non accetta un nome che comincia o finisce con l'apostrofo («Nicolo'»)
+  // né due fogli uguali a parte le maiuscole: senza queste due regole un solo nome fermava l'export di tutti.
+  const base = desiderato.replace(/[[\]:*?/\\]/g, ' ').slice(0, 31).replace(/^[\s']+|[\s']+$/g, '') || 'Foglio';
+  const esiste = (n: string) => libro.worksheets.some((f) => f.name.toLowerCase() === n.toLowerCase());
   let nome = base;
-  for (let i = 2; libro.getWorksheet(nome); i++) nome = `${base.slice(0, 27)} (${i})`;
+  for (let i = 2; esiste(nome); i++) nome = `${base.slice(0, 27).replace(/[\s']+$/, '')} (${i})`;
   return nome;
 }
 

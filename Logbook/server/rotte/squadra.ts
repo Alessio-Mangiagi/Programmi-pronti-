@@ -111,6 +111,9 @@ export function rotteSquadra(prisma: PrismaClient, oggi: () => string) {
     const data = String(req.query.data ?? '');
     if (!progettoId || !isDataValida(data)) throw richiestaNonValida('Servono progetto e data');
     await controllaCaposquadra(req, progettoId);
+    // Stessa finestra della scrittura (controllo di sicurezza del 12/12/2026): senza, cambiando la data il
+    // caposquadra leggeva tutto lo storico degli orari della squadra, anche sugli altri progetti (`occupato`).
+    controllaGiorno(data);
     const membri = await squadra(progettoId, mioDipendente(req));
     const fasce = await prisma.registrazioneOraria.findMany({
       where: { dipendenteId: { in: membri.map((m) => m.id) }, data },

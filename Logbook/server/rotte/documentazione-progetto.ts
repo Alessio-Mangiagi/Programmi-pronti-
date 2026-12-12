@@ -44,13 +44,17 @@ const COLLEGATI = {
 type DocumentoCompleto = Prisma.DocumentoProgettoGetPayload<{ include: typeof COLLEGATI }>;
 
 /** Forma per l'interfaccia: nome leggibile dell'autore e file senza dati interni. */
-function vista(d: DocumentoCompleto) {
+function vista(d: DocumentoCompleto, admin: boolean) {
   const { autore, file, ...resto } = d;
-  return {
+  const completa = {
     ...resto,
     file: vistaFile(file),
     autore: { id: autore.id, nome: autore.dipendente ? `${autore.dipendente.cognome} ${autore.dipendente.nome}` : autore.username },
   };
+  if (admin) return completa;
+  // Il dipendente (i suoi documenti di prima del Giorno 20) non vede commessa e collegamenti di SkyTower, come in
+  // rotte/progetti.ts (controllo di sicurezza del 12/12/2026).
+  return { ...completa, skytowerId: null, skytowerUrl: null, progetto: { ...completa.progetto, commessaSkytower: null } };
 }
 
 export function rotteDocumentiProgetto(prisma: PrismaClient, cartella: string, oggi: () => string) {
@@ -87,7 +91,7 @@ export function rotteDocumentiProgetto(prisma: PrismaClient, cartella: string, o
       include: COLLEGATI,
       orderBy: [{ data: 'desc' }, { creatoIl: 'desc' }],
     });
-    res.json(elenco.map((d) => vista(d)));
+    res.json(elenco.map((d) => vista(d, isAdmin(req))));
   });
 
   router.post('/', richiediAdmin, async (req, res) => {
@@ -100,7 +104,7 @@ export function rotteDocumentiProgetto(prisma: PrismaClient, cartella: string, o
       data: { ...d, autoreId: req.utente!.id, visto: true, vistoIl: new Date(), vistoDaId: req.utente!.id },
       include: COLLEGATI,
     });
-    res.status(201).json(vista(creato));
+    res.status(201).json(vista(creato, isAdmin(req)));
   });
 
   router.patch('/:id/revisione', richiediAdmin, async (req, res) => {
@@ -115,7 +119,7 @@ export function rotteDocumentiProgetto(prisma: PrismaClient, cartella: string, o
       },
       include: COLLEGATI,
     });
-    res.json(vista(aggiornato));
+    res.json(vista(aggiornato, isAdmin(req)));
   });
 
   router.delete('/:id', richiediAdmin, async (req, res) => {
@@ -147,7 +151,7 @@ export function rotteDocumentiProgetto(prisma: PrismaClient, cartella: string, o
       attributi: {
         origine: 'logbook',
         progetto: d.progetto.codice,
-        autore: vista(d).autore.nome,
+        autore: vista(d, true).autore.nome,
         data: d.data,
         ...(d.percentuale != null ? { avanzamento: d.percentuale } : {}),
       },
@@ -158,7 +162,7 @@ export function rotteDocumentiProgetto(prisma: PrismaClient, cartella: string, o
       data: { skytowerId: esito.identificativo, skytowerUrl: esito.url && /^https?:\/\//i.test(esito.url) ? esito.url : null, skytowerInviatoIl: new Date() },
       include: COLLEGATI,
     });
-    res.json(vista(aggiornato));
+    res.json(vista(aggiornato, isAdmin(req)));
   });
 
   return router;
