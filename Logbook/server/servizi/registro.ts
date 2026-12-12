@@ -68,6 +68,9 @@ const ETICHETTE: [string, RegExp, string][] = [
   ['DELETE', /^timesheet\/\d+\/storico/, 'Timesheet: mese inserito a mano tolto'],
   ['POST', /^timesheet\/\d+\/importa\/anteprima/, 'Timesheet: file Excel controllato'],
   ['POST', /^timesheet\/\d+\/importa\/conferma/, 'Timesheet: import da Excel salvato (presenze, ore, mesi a mano, tariffe)'],
+  // 12/12/2026 sera: timesheet del progetto (rotte/timesheet-progetti.ts), le stesse operazioni sul progetto.
+  ['PUT', /^timesheet-progetti\/\d+\/ore/, 'Timesheet del progetto: ore dei dipendenti scritte nella griglia (ore in calendario)'],
+  ['PUT', /^timesheet-progetti\/\d+\/tariffe/, 'Timesheet del progetto: tariffe dei dipendenti salvate'],
   ['POST', /^importa\/anteprima/, 'Import Excel: file controllato'],
   ['POST', /^importa\/conferma/, 'Import Excel: ore salvate (nuove, corrette, cancellate)'],
   ['POST', /^riepiloghi\/excel/, 'Riepiloghi: Excel scaricato'],

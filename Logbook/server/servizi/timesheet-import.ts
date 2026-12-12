@@ -26,7 +26,7 @@
  * diventano fasce in calendario come quelle del file. Gli errori lì nominano riga e data invece di foglio e cella.
  */
 import type ExcelJS from 'exceljs';
-import type { PrismaClient, Progetto } from '../../generated/prisma/client';
+import type { Prisma, PrismaClient, Progetto } from '../../generated/prisma/client';
 import { formattaData } from '../../comune/date';
 import { centesimiDaEuro, formattaEuro } from '../../comune/importi';
 import { adattaFasce, fasceBrevi, minutiFasce, type FasciaOraria } from '../../comune/orario-generale';
@@ -1100,73 +1100,93 @@ export async function salvaImportTimesheet(
   origine: 'IMPORT_EXCEL' | 'INTERFACCIA' = 'IMPORT_EXCEL',
   decisoDaId: number | null = null,
 ) {
-  const date = [
+  return salvaPianiTimesheet(prisma, [{ dipendenteId, piano }], salvatoDa, origine, decisoDaId);
+}
+
+/**
+ * Come salvaImportTimesheet, per più dipendenti nella STESSA transazione (12/12/2026 sera, griglia del timesheet del
+ * progetto: le ore di più dipendenti si salvano tutte o nessuna). I totali sono la somma dei dipendenti.
+ */
+export async function salvaPianiTimesheet(
+  prisma: PrismaClient,
+  voci: { dipendenteId: number; piano: PianoImport }[],
+  salvatoDa: string,
+  origine: 'IMPORT_EXCEL' | 'INTERFACCIA' = 'IMPORT_EXCEL',
+  decisoDaId: number | null = null,
+) {
+  const date = voci.flatMap(({ piano }) => [
     ...piano.presenze.map((p) => p.data),
     ...piano.fasceNuove.map((f) => f.data),
     ...piano.fasceDaTogliere.map((f) => f.data),
     ...piano.storico.map((s) => `${s.mese}-01`),
     // solo i giorni cambiati: un periodo di ferie diviso può cominciare in un mese chiuso, che però non cambia
     ...(piano.assenze?.giorni ?? []),
-  ];
+  ]);
   await controllaMesiAperti(prisma, date);
   await inTransazione(prisma, async (tx) => {
-    for (const p of piano.presenze) {
-      if (p.minuti) {
-        await tx.presenzaCartellino.upsert({
-          where: { dipendenteId_data: { dipendenteId, data: p.data } },
-          create: { dipendenteId, data: p.data, minuti: p.minuti, salvatoDa },
-          update: { minuti: p.minuti, salvatoDa },
-        });
-      } else {
-        await tx.presenzaCartellino.deleteMany({ where: { dipendenteId, data: p.data } });
-      }
+    for (const { dipendenteId, piano } of voci) await scriviPiano(tx, dipendenteId, piano, salvatoDa, origine, decisoDaId);
+  });
+  const somma = (f: (p: PianoImport) => number) => voci.reduce((s, v) => s + f(v.piano), 0);
+  return {
+    presenze: somma((p) => p.presenze.length),
+    fasceNuove: somma((p) => p.fasceNuove.length),
+    fasceTolte: somma((p) => p.fasceDaTogliere.length),
+    mesiAMano: somma((p) => p.storico.length),
+    tariffe: somma((p) => p.tariffe.length),
+    fileDaTogliere: voci.flatMap(({ piano }) => (piano.assenze?.togli ?? []).flatMap((x) => (x.fileId ? [x.fileId] : []))),
+  };
+}
+
+/** Scrive il piano di un dipendente dentro una transazione già aperta (salvaPianiTimesheet). */
+async function scriviPiano(tx: Prisma.TransactionClient, dipendenteId: number, piano: PianoImport, salvatoDa: string, origine: 'IMPORT_EXCEL' | 'INTERFACCIA', decisoDaId: number | null) {
+  for (const p of piano.presenze) {
+    if (p.minuti) {
+      await tx.presenzaCartellino.upsert({
+        where: { dipendenteId_data: { dipendenteId, data: p.data } },
+        create: { dipendenteId, data: p.data, minuti: p.minuti, salvatoDa },
+        update: { minuti: p.minuti, salvatoDa },
+      });
+    } else {
+      await tx.presenzaCartellino.deleteMany({ where: { dipendenteId, data: p.data } });
     }
-    if (piano.fasceDaTogliere.length) await tx.registrazioneOraria.deleteMany({ where: { dipendenteId, id: { in: piano.fasceDaTogliere.map((f) => f.id) } } });
-    if (piano.fasceNuove.length) await tx.registrazioneOraria.createMany({ data: piano.fasceNuove.map((f) => ({ ...f, dipendenteId, origine })) });
-    for (const s of piano.storico) {
-      const righe = JSON.stringify(s.righe);
-      await tx.meseStorico.upsert({
-        where: { dipendenteId_mese: { dipendenteId, mese: s.mese } },
-        create: { dipendenteId, mese: s.mese, righe, salvatoDa },
-        update: { righe, salvatoDa },
+  }
+  if (piano.fasceDaTogliere.length) await tx.registrazioneOraria.deleteMany({ where: { dipendenteId, id: { in: piano.fasceDaTogliere.map((f) => f.id) } } });
+  if (piano.fasceNuove.length) await tx.registrazioneOraria.createMany({ data: piano.fasceNuove.map((f) => ({ ...f, dipendenteId, origine })) });
+  for (const s of piano.storico) {
+    const righe = JSON.stringify(s.righe);
+    await tx.meseStorico.upsert({
+      where: { dipendenteId_mese: { dipendenteId, mese: s.mese } },
+      create: { dipendenteId, mese: s.mese, righe, salvatoDa },
+      update: { righe, salvatoDa },
+    });
+  }
+  for (const t of piano.tariffe) {
+    await tx.tariffaProgetto.deleteMany({ where: { dipendenteId, progettoId: t.progettoId } });
+    await tx.tariffaProgetto.createMany({ data: t.periodi.map((x) => ({ dipendenteId, progettoId: x.progettoId, dalMese: x.dalMese, alMese: x.alMese, tariffaCent: x.tariffaCent })) });
+  }
+  // Ferie e permessi della griglia, dopo le ore: il giorno di ferie nuovo ha già perso le sue fasce.
+  const assenze = piano.assenze;
+  if (assenze) {
+    if (assenze.togli.length) await tx.assenza.deleteMany({ where: { dipendenteId, id: { in: assenze.togli.map((x) => x.id) } } });
+    for (const x of assenze.aggiorna) {
+      await tx.assenza.update({ where: { id: x.id }, data: { tipo: x.tipo, dataInizio: x.dataInizio, dataFine: x.dataFine, minutiPermesso: x.minutiPermesso } });
+    }
+    const adesso = new Date();
+    for (const x of assenze.nuove) {
+      await tx.assenza.create({
+        data: {
+          dipendenteId,
+          tipo: x.tipo,
+          dataInizio: x.dataInizio,
+          dataFine: x.dataFine,
+          minutiPermesso: x.minutiPermesso,
+          stato: 'APPROVATA',
+          noteDipendente: x.noteDipendente,
+          noteHr: x.noteHr,
+          decisoDaId: x.decisoDaId ?? decisoDaId,
+          decisoIl: x.decisoIl ?? adesso,
+        },
       });
     }
-    for (const t of piano.tariffe) {
-      await tx.tariffaProgetto.deleteMany({ where: { dipendenteId, progettoId: t.progettoId } });
-      await tx.tariffaProgetto.createMany({ data: t.periodi.map((x) => ({ dipendenteId, progettoId: x.progettoId, dalMese: x.dalMese, alMese: x.alMese, tariffaCent: x.tariffaCent })) });
-    }
-    // Ferie e permessi della griglia, dopo le ore: il giorno di ferie nuovo ha già perso le sue fasce.
-    const assenze = piano.assenze;
-    if (assenze) {
-      if (assenze.togli.length) await tx.assenza.deleteMany({ where: { dipendenteId, id: { in: assenze.togli.map((x) => x.id) } } });
-      for (const x of assenze.aggiorna) {
-        await tx.assenza.update({ where: { id: x.id }, data: { tipo: x.tipo, dataInizio: x.dataInizio, dataFine: x.dataFine, minutiPermesso: x.minutiPermesso } });
-      }
-      const adesso = new Date();
-      for (const x of assenze.nuove) {
-        await tx.assenza.create({
-          data: {
-            dipendenteId,
-            tipo: x.tipo,
-            dataInizio: x.dataInizio,
-            dataFine: x.dataFine,
-            minutiPermesso: x.minutiPermesso,
-            stato: 'APPROVATA',
-            noteDipendente: x.noteDipendente,
-            noteHr: x.noteHr,
-            decisoDaId: x.decisoDaId ?? decisoDaId,
-            decisoIl: x.decisoIl ?? adesso,
-          },
-        });
-      }
-    }
-  });
-  return {
-    presenze: piano.presenze.length,
-    fasceNuove: piano.fasceNuove.length,
-    fasceTolte: piano.fasceDaTogliere.length,
-    mesiAMano: piano.storico.length,
-    tariffe: piano.tariffe.length,
-    fileDaTogliere: (piano.assenze?.togli ?? []).flatMap((x) => (x.fileId ? [x.fileId] : [])),
-  };
+  }
 }

@@ -36,15 +36,15 @@ const F_ARC_M = 'Archivio Mesi';
 const F_ARC_A = 'Archivio Anni';
 
 /** Ore decimali con lo zero nascosto, come le celle vuote del foglio dell'utente. */
-const FORMATO_ORE_DEC = '#,##0.00;-#,##0.00;""';
+export const FORMATO_ORE_DEC = '#,##0.00;-#,##0.00;""';
 /** Quadratura: lo zero si vede, perché vuol dire «giornata in ordine». */
 const FORMATO_QUADRATURA = '#,##0.00;-#,##0.00;0.00';
-const FORMATO_PERCENTUALE = '0.0%';
+export const FORMATO_PERCENTUALE = '0.0%';
 const BLU = 'FF0C4577';
-const SFONDO_TOTALE = 'FFE8EEF5';
-const SFONDO_FESTIVO = 'FFFDE7D2';
+export const SFONDO_TOTALE = 'FFE8EEF5';
+export const SFONDO_FESTIVO = 'FFFDE7D2';
 
-const GIORNI_BREVI = ['Dom', 'Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab'];
+export const GIORNI_BREVI = ['Dom', 'Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab'];
 /** Maschera di import: celle da compilare (giallo chiaro) e celle che in quel mese non si importano (grigio). */
 const SFONDO_DA_COMPILARE = 'FFFFFBEB';
 const SFONDO_NON_SI_IMPORTA = 'FFF3F4F6';
@@ -60,35 +60,35 @@ export function lettera(n: number): string {
   for (let x = n; x > 0; x = Math.floor((x - 1) / 26)) s = String.fromCharCode(65 + ((x - 1) % 26)) + s;
   return s;
 }
-const cella = (col: number, riga: number) => `${lettera(col)}${riga}`;
-const rif = (foglio: string, col: number, riga: number) => `${foglioFormula(foglio)}!${cella(col, riga)}`;
+export const cella = (col: number, riga: number) => `${lettera(col)}${riga}`;
+export const rif = (foglio: string, col: number, riga: number) => `${foglioFormula(foglio)}!${cella(col, riga)}`;
 const ore = (minuti: number) => minuti / 60;
 const euro = (cent: number | null) => (cent == null ? null : cent / 100);
 
-function titolo(f: ExcelJS.Worksheet, testo: string) {
+export function titolo(f: ExcelJS.Worksheet, testo: string) {
   const c = f.getCell('A1');
   c.value = testo;
   c.font = { bold: true, size: 14, color: { argb: BLU } };
 }
-function etichetta(f: ExcelJS.Worksheet, indirizzo: string, testo: string) {
+export function etichetta(f: ExcelJS.Worksheet, indirizzo: string, testo: string) {
   const c = f.getCell(indirizzo);
   c.value = testo;
   c.font = { bold: true };
 }
-function nota(f: ExcelJS.Worksheet, indirizzo: string, testo: string) {
+export function nota(f: ExcelJS.Worksheet, indirizzo: string, testo: string) {
   const c = f.getCell(indirizzo);
   c.value = testo;
   c.font = { italic: true, size: 9, color: { argb: 'FF6B7280' } };
 }
 /** Riga di intestazione di tabella (sfondo blu, testo bianco) con i valori dati dalla colonna 1. */
-function intestazione(f: ExcelJS.Worksheet, riga: number, valori: (string | number | Date | null)[]) {
+export function intestazione(f: ExcelJS.Worksheet, riga: number, valori: (string | number | Date | null)[]) {
   const r = f.getRow(riga);
   valori.forEach((v, i) => (r.getCell(i + 1).value = v));
   stileIntestazione(r);
   return r;
 }
 /** Riga di totale: grassetto e sfondo chiaro sulle colonne usate. */
-function stileTotale(f: ExcelJS.Worksheet, riga: number, ultimaColonna: number) {
+export function stileTotale(f: ExcelJS.Worksheet, riga: number, ultimaColonna: number) {
   for (let c = 1; c <= ultimaColonna; c++) {
     const x = f.getCell(riga, c);
     x.font = { bold: true };
