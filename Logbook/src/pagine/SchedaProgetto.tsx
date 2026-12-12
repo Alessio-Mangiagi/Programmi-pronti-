@@ -28,6 +28,11 @@
  * 11/12/2026, risposta 1c: in fondo, a tutta larghezza, "Presenze del progetto"
  * (componenti/PresenzeProgetto.tsx): le persone assegnate per giorno del mese, l'orario generale di
  * ognuna e i giorni da convalidare. Il pulsante "Presenze" in alto ci porta.
+ *
+ * 12/12/2026 sera («trasponi il lavoro che abbiamo fatto per i dipendenti nei progetti»): sotto le presenze, a
+ * tutta larghezza, "Timesheet e costi del progetto" (componenti/TimesheetProgetto.tsx): il timesheet dei dipendenti
+ * letto per progetto, con le ore da scrivere, i costi giorno per giorno, l'andamento, le tariffe e l'Excel con le
+ * formule. Il pulsante "Timesheet" in alto ci porta.
  */
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
@@ -42,6 +47,7 @@ import { DocumentazioneProgetto } from '../componenti/DocumentazioneProgetto';
 import { Icona } from '../componenti/icone';
 import { IndicatoriProgetto } from '../componenti/IndicatoriProgetto';
 import { PresenzeProgetto } from '../componenti/PresenzeProgetto';
+import { TimesheetProgetto } from '../componenti/TimesheetProgetto';
 import { SceltaColore } from '../componenti/SceltaColore';
 import { corrisponde, SceltaConRicerca } from '../componenti/SceltaConRicerca';
 import { Avviso, Caricamento, Campo, classiInput, Etichetta, IntestazionePagina, Pulsante } from '../componenti/ui';
@@ -137,6 +143,15 @@ export function SchedaProgetto() {
               </button>
             )}
             {admin && progetto && (
+              <button
+                type="button"
+                onClick={() => document.getElementById('timesheet-progetto')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+                className="inline-flex items-center gap-1.5 rounded border border-marchio bg-white px-3 py-1.5 font-display text-[0.8rem] font-medium uppercase tracking-[0.05em] text-marchio transition-colors hover:bg-marchio hover:text-white"
+              >
+                <Icona nome="riepiloghi" dimensione={15} /> Timesheet
+              </button>
+            )}
+            {admin && progetto && (
               <Link to={`/progetti/${progetto.id}/stampa`} className="inline-flex items-center gap-1.5 rounded border border-marchio bg-white px-3 py-1.5 font-display text-[0.8rem] font-medium uppercase tracking-[0.05em] text-marchio transition-colors hover:bg-marchio hover:text-white">
                 <Icona nome="stampa" dimensione={15} /> Stampa progetto
               </Link>
@@ -212,6 +227,16 @@ export function SchedaProgetto() {
             onAssegnazione={() => setAssegnazioni((n) => n + 1)}
           />
         </div>
+      )}
+
+      {/* 12/12/2026 sera: timesheet e costi del progetto, le stesse operazioni del timesheet del dipendente (solo HR). */}
+      {admin && progetto && (
+        <section id="timesheet-progetto" className="scheda mt-4 scroll-mt-20 p-3 sm:p-4" aria-labelledby="titolo-timesheet-progetto">
+          <h2 id="titolo-timesheet-progetto" className="mb-3 text-sm font-semibold uppercase text-gray-500">
+            Timesheet e costi del progetto
+          </h2>
+          <TimesheetProgetto key={`ts-${versione ?? 0}-${assegnazioni}`} progettoId={progetto.id} />
+        </section>
       )}
     </>
   );
