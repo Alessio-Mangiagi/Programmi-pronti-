@@ -1730,3 +1730,42 @@ anagrafica. non insieme. implementalo su entrambe le versioni» (Copilota di que
   - link diretto a `?vista=anagrafica` e collegamento agli attestati funzionano;
   - con un dipendente nuovo si vede solo il modulo, e dopo la creazione si apre la scheda;
   - telefono 390 px senza sbordi nelle due viste; 0 errori in console.
+
+### Timesheet: ore dei progetti scritte nella griglia, scalate dalle presenze (12/12/2026 sera)
+
+Richiesta, con un'immagine della griglia di dicembre (presenze 8 e 8, progetti vuoti): «le ore devo inserirle
+nei progetti e si devono scalare dal computo totale. riferito sempre all'anagrafica di inserimento».
+
+- **Interfaccia** (`src/componenti/TimesheetDipendente.tsx`):
+  - nei mesi gestiti da Copilota (aperti e già cominciati) le righe dei progetti hanno le celle da
+    scrivere, come la riga PRES. Le righe sono i progetti assegnati nella scheda del dipendente, più
+    quelli con ore;
+  - celle scrivibili solo nei giorni lavorativi fino a oggi (no fine settimana, festivi, futuri, fuori
+    rapporto); si incolla anche una riga da Excel;
+  - mentre si scrive, totale della riga, TOT-PRJ e **quadratura** si aggiornano: le ore si scalano dalle
+    presenze;
+  - **Salva le ore** manda presenze e ore insieme; le celle che il server rifiuta tornano in rosso.
+    «Inserisci questo mese a mano» ora compare solo nei mesi di prima di Copilota.
+- **Server**:
+  - rotta `PUT /api/timesheet/:id/ore` (`server/rotte/timesheet.ts`, schema `schemaOreGriglia` in
+    `comune/timesheet.ts`);
+  - `analizzaOreGriglia` in `server/servizi/timesheet-import.ts` usa la stessa analisi del calendario
+    dell'import da Excel: per ogni progetto e giorno cambiato le sue fasce si sostituiscono con fasce
+    dalle 08:00, intorno a quelle degli altri progetti, con tutte le regole (progetto assegnato e aperto,
+    giorno, assenze, tetto da contratto, massimo del progetto). Con un errore non si salva nulla: 400 con
+    l'errore di ogni cella in `campi`. Fasce con origine `INTERFACCIA`;
+  - mesi futuri, chiusi, inseriti a mano o di prima di Copilota rifiutati;
+  - la GET dice `oreNeiProgetti`;
+  - il registro attività ha la voce della rotta nuova.
+- Guida: README («Ore sui progetti dalla griglia», foto 90 e 91; «in cima alla scheda»), guida
+  amministratori punto 7.
+- **Verifica**: `server/__tests__/timesheet-griglia.test.ts` (6 test):
+  - GET per mese;
+  - ore in calendario dalle 08:00 con quadratura a 0, valore uguale senza cambi;
+  - errori per cella (futuro, progetto non assegnato, tetto) senza salvare nulla;
+  - mesi rifiutati; permessi.
+
+  Giro dal vivo `scratchpad/prova_griglia_ore.mts` (porta 5298), il caso dell'immagine: 19 controlli ok.
+  - Presenze 8 + 5 h PRG-001 + 3 h PRG-003 → quadratura 8:00 → 3:00 → 0:00 mentre si scrive.
+  - Salvato: fasce 08:00–12:00, 13:00–14:00, 14:00–17:00.
+  - 12 h → tetto da contratto in rosso, nulla salvato. 0 toglie. Telefono 390 px senza sbordi.
