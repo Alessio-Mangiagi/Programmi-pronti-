@@ -107,7 +107,11 @@ describe('chiusura del mese', () => {
 
     // Riaperto, si corregge.
     expect((await mario.chiama('DELETE', '/api/mesi-chiusi/2026-10')).stato).toBe(403);
-    expect((await admin.chiama('DELETE', '/api/mesi-chiusi/2026-10')).stato).toBe(200);
+    // la riapertura vuole la password di chi riapre, come la chiusura: senza 428, sbagliata 400, e il mese resta chiuso
+    expect((await admin.chiama('DELETE', '/api/mesi-chiusi/2026-10')).stato).toBe(428);
+    expect((await admin.chiama('DELETE', '/api/mesi-chiusi/2026-10', { password: 'non-è-questa' })).stato).toBe(400);
+    expect(await db.prisma.meseChiuso.count({ where: { mese: '2026-10' } })).toBe(1);
+    expect((await admin.chiama('DELETE', '/api/mesi-chiusi/2026-10', { password: CREDENZIALI_DEMO.admin.password })).stato).toBe(200);
     expect((await admin.chiama('DELETE', '/api/mesi-chiusi/2026-10')).stato).toBe(404);
     expect((await admin.chiama('PUT', '/api/registrazioni/giornata', giornata)).stato).toBe(200);
   }, 60_000);

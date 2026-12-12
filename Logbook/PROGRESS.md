@@ -2049,3 +2049,16 @@ ASS-03 e conteggi suoi).
   e registro, regole, periodo diviso, solo HR, totali dell'estratto, maschera con l'intestazione, malattia parziale),
   aggiornati mesi-chiusi (428/400/201 e registro), report-consulente, timesheet-import, comune — 68 file, 480 test.
   Giro dal vivo `scratchpad/prova_malattia.mts` 30/30, 0 errori in console.
+
+### Controllo di sicurezza sul lavoro del 12/12: «Riapri mese» con la password (12/12/2026 sera)
+
+Richiesta: «fai un controllo per trovare delle falle di sicurezza e sistema tutto». Riviste le rotte nuove del
+12/12 (timesheet, timesheet dei progetti, stampa riassuntiva, mesi chiusi, convalida): tutte solo HR, password mai
+nel registro, limitatore sui tentativi, lunghezze limitate.
+- **Falla corretta**: `DELETE /api/mesi-chiusi/:mese` riapriva senza password un mese chiuso con la password; ora
+  passa da `convalida` (corpo `{password}`: 428 senza, 400 sbagliata, registro «Riapertura di …»). `ChiusuraMese.tsx`
+  apre una finestra con la password al posto della conferma del browser; `api.delete` accetta un corpo.
+- **Restano, da decidere**: la pagina Assenze e l'import massivo registrano malattia e infortunio approvati senza
+  password (si convalidano alla chiusura del mese); `npm audit` segnala `unzipper` e `glob` dentro ExcelJS, senza
+  correzione che non rompa ExcelJS (i file Excel li carica solo HR).
+- **Verifica**: typecheck ok; test di mesi-chiusi esteso (428/400/200 alla riapertura); 480 test ok.

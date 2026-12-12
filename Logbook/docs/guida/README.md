@@ -1540,6 +1540,7 @@ paghe resta uguale a quello che c'è in Copilota.
 
 3. Un mese si può chiudere solo quando è **finito** (dal primo giorno del mese dopo).
 4. Per correggere qualcosa in un mese chiuso: **Riapri mese**, correzione, di nuovo **Chiudi mese**.
+   Dal 12/12/2026 sera anche **Riapri mese** chiede **la password di chi riapre**.
    Chiusure e riaperture restano nel registro attività.
 
 ![Mese chiuso](img/49-mese-chiuso.png)

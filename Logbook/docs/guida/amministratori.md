@@ -253,7 +253,7 @@ Dal primo giorno del mese dopo:
 5. Se servono: estratti mensili (Excel o **Stampa / PDF**), **Riepiloghi**, **Costo della
    manodopera** nella pagina di ogni progetto e, dalla stessa pagina, **Stampa progetto**: un PDF
    con i dati del progetto, le ore, la manodopera, le note spese e il costo totale.
-6. Una correzione su un mese chiuso: **Riapri mese**, correzione, di nuovo **Chiudi mese**. Restano
+6. Una correzione su un mese chiuso: **Riapri mese** (con la tua password), correzione, di nuovo **Chiudi mese**. Restano
    entrambe nel registro attività.
 7. **Timesheet e pagamenti** (dal 12/12/2026), in cima alla scheda di ogni dipendente: la riga
    **PRES** sono le **ore giornaliere da contratto meno le assenze** (la calcola Copilota); nelle righe
