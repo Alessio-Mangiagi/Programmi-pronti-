@@ -3,7 +3,7 @@
 # Copilota — guida d'uso
 
 Copilota raccoglie le **ore lavorate** di ogni dipendente, divise per fasce orarie e
-progetti, e gestisce **ferie, permessi, malattia e festività**. HR può anche importare le ore
+progetti, e gestisce **ferie, permessi, malattia, infortunio e festività**. HR può anche importare le ore
 da Excel ed estrarre i report.
 
 Si apre dal browser all'indirizzo che vi ha dato l'ufficio: la versione online è
@@ -204,6 +204,11 @@ le vostre altre assenze):
 - **Permesso**: un giorno e la durata in ore (es. 2 oppure 1,5).
 - **Malattia**: le date e solo il **numero di protocollo del certificato**. Non scrivete
   diagnosi né altre informazioni sanitarie: Copilota non ha campi per questo, di proposito.
+- **Infortunio** (dal 12/12/2026 sera, prima si segnava come malattia): come la malattia, le date e
+  solo il **protocollo del certificato di infortunio**. Nei report, negli estratti e per il consulente
+  paghe ha la sua colonna, separata dalla malattia.
+
+![Richiesta di infortunio: le date e solo il protocollo del certificato](img/107-assenze-infortunio.png)
 - **Allegato** (facoltativo): con **Allega file…** si aggiunge un file, es. il giustificativo
   di un permesso: **solo PDF o immagini** (niente Word o Excel, che possono contenere
   macro). Per la malattia solo l'attestato per il datore di lavoro, **mai referti o
@@ -438,7 +443,7 @@ serve riaprirlo.
 
 ![Filtro del dipendente con la ricerca](img/31-calendario-ricerca.png)
 - Ogni progetto ha il suo colore; ferie in azzurro, permessi in giallo, malattia in rosso,
-  festività in verde.
+  infortunio in viola, festività in verde.
 - Per HR il clic su un giorno apre il **pannello a destra** (vedi «Registrare le ore»): più
   giorni con Ctrl o Maiusc, ore per più dipendenti insieme, e **Apri** verso la giornata di
   ciascuno. Il dipendente invece apre il suo giorno in sola lettura.
@@ -452,7 +457,7 @@ righe e i giorni del mese (lunedì-venerdì) sulle colonne. Ogni casella dice co
 giornata:
 
 - **ore** in verde se arrivano alle ore attese del giorno, in giallo se meno;
-- **FE**, **MA**, **PE** per ferie, malattia e permesso approvati;
+- **FE**, **MA**, **IN**, **PE** per ferie, malattia, infortunio e permesso approvati;
 - sigla minuscola **tratteggiata** per una richiesta ancora da approvare;
 - **!** rosso per un giorno passato senza ore né assenza (giorno vuoto); grigio per i festivi.
 
@@ -639,8 +644,8 @@ oraria per periodo, progetti assegnati, festività. Non toglie niente al resto d
 - **Ore del mese**, una colonna per giorno da lunedì a venerdì (festivi in arancio):
   - **PRES – Ore giornaliere da contratto (meno assenze)** (dal 12/12/2026 sera, al posto delle
     presenze da cartellino): la calcola Copilota e **non si scrive**. È l'orario del contratto diviso
-    5 giorni (40 ore → 8:00 al giorno, accanto c'è «8:00/g»), meno ferie, permessi e malattia
-    approvati: con un permesso di 2 ore resta 6:00, con un giorno di ferie la cella è vuota. Sabati,
+    5 giorni (40 ore → 8:00 al giorno, accanto c'è «8:00/g»), meno ferie, permessi, malattia e
+    infortunio approvati: con un permesso di 2 ore resta 6:00, con un giorno di ferie la cella è vuota. Sabati,
     domeniche, festivi e giorni fuori dal rapporto di lavoro sono vuoti. È **il massimo di ore da
     mettere sui progetti quel giorno**;
   - una riga per **progetto** con la sua **tariffa** (€/h) e le ore registrate; ci sono anche i
@@ -650,10 +655,10 @@ oraria per periodo, progetti assegnati, festività. Non toglie niente al resto d
   - **Quadratura** (PRES − ore sui progetti): **0:00 grigio = giornata in ordine**; in giallo ore da
     contratto non ancora messe su un progetto, in rosso più ore sui progetti che ore da contratto (si
     vede solo con ore salvate prima del massimo giornaliero o arrivate da un'assenza approvata dopo);
-  - **Ferie e permessi** e **Malattia**: ferie e malattia valgono le ore del contratto del giorno,
-    un permesso la sua durata (come negli estratti mensili). Dal 12/12/2026 sera **ferie e permessi si
-    scrivono qui** (vedi «Ferie e permessi dalla griglia» sotto); la malattia si inserisce nella pagina
-    Assenze, col certificato;
+  - **Ferie e permessi** (ASS-01), **Malattia** (ASS-02) e **Infortunio** (ASS-03): ferie, malattia e
+    infortunio valgono le ore del contratto del giorno, un permesso la sua durata (come negli estratti
+    mensili). Dal 12/12/2026 sera **si scrivono qui** (vedi «Ferie e permessi dalla griglia» e
+    «Malattia e infortunio dalla griglia» sotto), oppure nella pagina Assenze;
   - **Totale giornata** (progetti + assenze) e, a destra, totale ore e importo di ogni riga.
 - **Pagamento del mese, giorno per giorno**: la stessa griglia in euro (ore × tariffa), il totale e
   il **progressivo cumulato**. Mentre si scrivono le ore **si aggiorna da solo**, insieme agli
@@ -687,7 +692,7 @@ righe sono i progetti **assegnati al dipendente nella sua scheda**, più quelli 
 - **Salva le ore**: le ore entrano nel **calendario del dipendente** come se le avesse registrate HR:
   fasce dalle 08:00 (pausa 12–13 saltata), intorno alle ore degli altri progetti del giorno. Valgono
   **le stesse regole del calendario** e dell'import: progetto assegnato e aperto, niente ferie,
-  permessi o malattia approvate quel giorno, massimo del giorno, ore massime del progetto. Il server ricontrolla tutto.
+  malattia o infortunio quel giorno, massimo del giorno, ore massime del progetto. Il server ricontrolla tutto.
 - Se una cella non va bene **non si salva nulla**: il messaggio dice quale cella e perché, e le celle
   sbagliate si colorano di rosso. **Annulla** torna ai valori salvati.
 
@@ -721,10 +726,34 @@ ferie si programmano).
   approvate** della pagina Assenze (decise da chi salva, con la nota «Scritta da HR nella griglia del
   timesheet»): contano per saldi, estratti e report del consulente come tutte le altre. Più giorni di
   ferie di fila diventano un periodo solo; cambiare un giorno dentro un periodo di ferie lo divide in due.
-- Non si scrivono: sabati, domeniche, festivi, giorni di **malattia**, giorni con una **richiesta in
-  attesa** (va prima approvata o rifiutata nella pagina Assenze). La malattia resta di sola lettura.
+- Non si scrivono: sabati, domeniche, festivi, giorni di **malattia o infortunio**, giorni con una
+  **richiesta in attesa** (va prima approvata o rifiutata nella pagina Assenze).
 
 ![Ferie e permessi nella griglia: grigie tratteggiate le celle che non si scrivono, l'11 con 2 ore di permesso e 6 sul progetto, in rosso il 4 (ferie e 8 ore)](img/94-timesheet-ferie-permessi.png)
+
+**Malattia e infortunio dalla griglia** (dal 12/12/2026 sera). Negli stessi mesi anche le righe **ASS-02
+Malattia** e **ASS-03 Infortunio** hanno le celle da scrivere, in ogni giorno lavorativo del mese.
+- **Valgono la giornata intera**: si scrivono le ore da contratto del giorno (8 con 40 ore settimanali).
+  Un valore più di zero diventa comunque le ore da contratto, con un avviso giallo («vale la giornata
+  intera, scritto 8:00»); **0** o la cella svuotata la tolgono.
+- **Un giorno di malattia o infortunio non prende altro**: niente ore sui progetti, ferie o permessi.
+  In quel giorno le altre celle sono **grigie tratteggiate**; in un giorno che ha già ore o altre
+  assenze sono grigie le celle di malattia e infortunio (passando col mouse si legge il motivo). Per
+  cambiare un giorno lavorato in malattia si tolgono prima le ore, anche nello stesso salvataggio.
+- Più giorni di fila diventano **un periodo solo**; togliere un giorno dentro un periodo lo divide in due.
+- **Salva le ore** con malattia o infortunio nuovi o cambiati apre la finestra **Convalida di HR**:
+  elenca i periodi nuovi e i giorni tolti e chiede **la password di chi sta lavorando**, quella con cui
+  è entrato in Copilota. Per ogni periodo nuovo si può scrivere il **protocollo del certificato**
+  (facoltativo: solo lettere, numeri, / e -, niente diagnosi; si aggiunge anche dopo nella pagina
+  Assenze). **Convalida e salva** salva tutto insieme: malattia e infortunio diventano **assenze
+  approvate** e il **Registro attività** scrive chi li ha convalidati (la password non viene mai
+  scritta). Con la password sbagliata non si salva nulla e la finestra resta aperta; **Annulla**
+  lascia tutto com'era, con le celle ancora scritte. Dopo 10 password sbagliate bisogna aspettare
+  qualche minuto, come all'accesso.
+
+![Malattia il 3 e il 4, infortunio il 7: le altre celle di quei giorni sono ferme](img/105-timesheet-malattia-infortunio.png)
+
+![Convalida di HR: i periodi nuovi col protocollo facoltativo e la password di chi salva](img/104-convalida-hr-timesheet.png)
 
 Nei mesi inseriti a mano le ore dei progetti si cambiano con **Modifica il mese a mano**. Nei mesi di
 prima di Copilota si usa **Inserisci questo mese a mano**, che dal 12/12/2026 sera compare solo lì.
@@ -742,7 +771,7 @@ Le assenze retribuite valgono la paga lorda del mese.
 prima ora mai registrata) in cui il dipendente non ha ore compare **Inserisci questo mese a mano**: la
 griglia diventa un modulo.
 - Si scrivono (o si incollano da Excel, anche più righe di fila) ore per progetto, ferie e permessi,
-  malattia. La riga PRES la calcola Copilota (ore da contratto meno le assenze scritte); progetti e
+  malattia e infortunio (qui senza password: il mese a mano serve solo al timesheet). La riga PRES la calcola Copilota (ore da contratto meno le assenze scritte); progetti e
   assenze del giorno insieme **non superano le ore giornaliere da contratto** (oltre, Copilota scrive
   solo le ore che restano e lo dice) e **sabati, domeniche e festivi sono bloccati**. Un giorno ha **o
   ore sui progetti o ferie e permessi**, non tutte e due, come nella griglia (celle in rosso se capita).
@@ -779,7 +808,7 @@ riportarli in Copilota tutti insieme.
 1. **Scarica maschera**: si sceglie **dal mese** e **al mese** (al massimo 36 mesi, fino al mese in
    corso) e **Scarica la maschera**. Il file ha:
    - un foglio per mese (nome *AAAA-MM*), con le righe del *Timesheet Mensile*: **PRES**, un
-     progetto per riga, **ASS-01** ferie e permessi, **ASS-02** malattia, più tre righe vuote per
+     progetto per riga, **ASS-01** ferie e permessi, **ASS-02** malattia, **ASS-03** infortunio, più tre righe vuote per
      aggiungere un progetto. È **già compilato** con i dati di oggi. La riga 2 dice come verrà
      importato il mese. Come nella griglia di Copilota:
      - **C6** = ore giornaliere da contratto; la riga **PRES** è una formula (C6 meno le assenze del
@@ -787,7 +816,9 @@ riportarli in Copilota tutti insieme.
      - **in giallo** le sole celle da compilare; **in grigio, bloccate**, sabati, domeniche,
        festivi, giorni fuori dal rapporto di lavoro, giorni futuri dei mesi di Copilota e quello che
        in quel mese non si importa. Nei mesi di Copilota anche la riga **ASS-01 ferie e permessi** è
-       gialla, pure nei giorni futuri del mese (le ferie si programmano); la malattia resta grigia. Il
+       gialla, pure nei giorni futuri del mese (le ferie si programmano); dal 12/12/2026 sera lo sono
+       anche **ASS-02 malattia** e **ASS-03 infortunio**, che accettano solo **0 o C6** (la giornata
+       intera; le celle in rosso segnalano malattia o infortunio insieme ad altro nello stesso giorno). Il
        foglio è **protetto senza password** (*Revisione → Rimuovi protezione* se serve);
      - una **convalida** di Excel («Valore non accettato») ferma chi scrive in un giorno più ore di
        C6 sommando progetti e assenze, oppure ore sui progetti e ferie/permessi nello stesso giorno.
@@ -813,16 +844,20 @@ Come si importa ogni mese:
   in calendario**. Copilota crea le fasce **dalle 08:00** (08:00–12:00, poi dalle 13:00) attorno
   alle ore degli altri progetti, che restano dove sono; cambiare le ore di un progetto in un giorno
   sostituisce le fasce di quel progetto in quel giorno. Valgono **tutte le regole** del calendario:
-  progetto assegnato e aperto, niente sabato, domenica, festivi, ferie o malattia, niente giorni
+  progetto assegnato e aperto, niente sabato, domenica, festivi, ferie, malattia o infortunio, niente giorni
   futuri, ore massime del progetto, **massimo del giorno** (i progetti insieme non superano la riga
   PRES: ore da contratto meno le assenze approvate). Dal 12/12/2026 sera la riga **ASS-01 ferie e
   permessi** si importa come nella griglia (ore da contratto = ferie, meno = permesso, 0 = niente) e
   diventa **assenze approvate**, con la nota «Scritta da HR con l'import Excel del timesheet». Un giorno
   di **ferie** non prende ore lavorate e un **permesso** più le ore non passa le ore da contratto: nel
   file è un errore sulla cella scritta (ferie in un giorno lavorato, ore in un giorno di ferie, permesso
-  troppo lungo). La
-  malattia viene dalle richieste approvate e non si importa (avviso), la tariffa si cambia nel foglio
-  *Tariffe*.
+  troppo lungo). Dal 12/12/2026 sera si importano anche **ASS-02 malattia** e **ASS-03 infortunio**:
+  ore da contratto = giornata di malattia o infortunio, 0 = niente; un valore a metà o un giorno con
+  altro scritto sono un errore sulla cella. Se nel file ci sono malattia o infortunio nuovi o cambiati,
+  **Conferma import** apre la stessa finestra **Convalida di HR** della griglia (periodi, protocollo
+  facoltativo, password di chi importa). La tariffa si cambia nel foglio *Tariffe*.
+
+![Anteprima con un infortunio da convalidare: alla conferma Copilota chiede la password](img/106-timesheet-import-infortunio.png)
 - **Mesi di prima di Copilota**: diventano **inseriti a mano** (etichetta *Diventa «inserito a
   mano»*), come con *Inserisci questo mese a mano*; un mese già inserito a mano si corregge cella per
   cella. Un progetto che in Copilota non c'è si scrive in una riga vuota con **codice e nome**. La
@@ -1037,14 +1072,15 @@ vedendo il resto dell'anno. La ricerca dell'elenco trova anche matricola e codic
   scritto nelle note HR). Si possono anche cambiare le date prima di approvare. Dall'11/12/2026
   **Approva** e **Rifiuta** sono anche sulla riga, senza aprirla; le
   colonne vuote (note, allegato, note HR) non si vedono.
-- Non si approvano ferie o malattia su giorni che hanno già ore registrate: prima vanno
+- Non si approvano ferie, malattia o infortunio su giorni che hanno già ore registrate: prima vanno
   tolte o spostate (Copilota indica quali giorni). Un **permesso** invece si approva anche in un
   giorno con ore, se ore e permesso insieme non passano le ore da contratto del giorno. Dal
   12/12/2026 sera questi controlli valgono già quando la richiesta viene **inserita** (per ferie e
-  permessi; la malattia, che non si sceglie, solo all'approvazione), come nella griglia del timesheet.
+  permessi; malattia e infortunio, che non si scelgono, solo all'approvazione), come nella griglia del timesheet.
 - **+ Nuova assenza** registra un'assenza per un dipendente, anche già approvata (es.
-  malattia comunicata per telefono). Il dipendente si sceglie scrivendo nome, matricola o
-  codice fiscale.
+  malattia o infortunio comunicati per telefono). Il dipendente si sceglie scrivendo nome, matricola o
+  codice fiscale. Qui la password non si chiede: malattia e infortunio del mese si convalidano con la
+  password alla **chiusura del mese** (e subito, se si scrivono nella griglia del timesheet o con l'import).
 - Gli **allegati** si vedono con la graffetta nell'elenco e si aprono dalla pagina
   dell'assenza. HR può allegarne o sostituirne uno anche a una richiesta già decisa; il
   dipendente lo apre dalla sua richiesta.
@@ -1493,9 +1529,14 @@ paghe resta uguale a quello che c'è in Copilota.
    *Chiusura di …* con lo stato: **Aperto** o **Chiuso** (con chi l'ha chiuso e quando).
 2. **Chiudi mese** apre una finestra con i controlli:
    - le **richieste di assenza ancora in attesa** bloccano la chiusura: vanno prima approvate o rifiutate;
-   - i **giorni lavorativi senza ore né assenza** sono solo un avviso: si può chiudere lo stesso.
+   - i **giorni lavorativi senza ore né assenza** sono solo un avviso: si può chiudere lo stesso;
+   - dal 12/12/2026 sera la finestra elenca le **malattie e gli infortuni del mese** (con il protocollo,
+     se c'è) e chiede **la password di chi chiude**: si convalidano chiudendo il mese. Con la password
+     sbagliata il mese resta aperto; chiusura e convalida restano nel registro attività.
 
 ![Chiusura del mese](img/48-chiusura-mese.png)
+
+![Chiudi mese: malattie e infortuni da convalidare e password di chi chiude](img/108-chiudi-mese-password.png)
 
 3. Un mese si può chiudere solo quando è **finito** (dal primo giorno del mese dopo).
 4. Per correggere qualcosa in un mese chiuso: **Riapri mese**, correzione, di nuovo **Chiudi mese**.
