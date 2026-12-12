@@ -1769,3 +1769,47 @@ nei progetti e si devono scalare dal computo totale. riferito sempre all'anagraf
   - Presenze 8 + 5 h PRG-001 + 3 h PRG-003 → quadratura 8:00 → 3:00 → 0:00 mentre si scrive.
   - Salvato: fasce 08:00–12:00, 13:00–14:00, 14:00–17:00.
   - 12 h → tetto da contratto in rosso, nulla salvato. 0 toglie. Telefono 390 px senza sbordi.
+
+### Timesheet: PRES = ore giornaliere da contratto, massimo del giorno, festivi bloccati, pagamento dal vivo (12/12/2026 sera)
+
+Richiesta: «Pagamento del mese, giorno per giorno (€) si deve aggiornare in automatico all'inserimento delle ore
+e le ore nel riquadro Ore presenza (cartellino) sostituiscile con le ore giornaliere da contratto. rendi
+impossibile inserire più ore di quelle massime e blocca le celle dei giorni festivi, sabati e domeniche»; poi
+«fai le modifiche anche alla maschera excel che viene generata».
+
+- **Calcolo comune** (`comune/timesheet.ts`):
+  - riga PRES = ore settimanali ÷ 5 (`minutiMassimiGiorno`) nei giorni lavorativi, meno ferie, permessi e
+    malattia; vuota in sabati, domeniche, festivi e fuori dal rapporto. Il cartellino (`PresenzaCartellino`)
+    resta nel database ma non si usa più; la rotta `PUT /api/timesheet/:id/presenze` è tolta;
+  - `chiudiMese` e `rigaConMinuti`: lo stesso calcolo di PRES, totali, quadratura e pagamento sul server e
+    nell'interfaccia (mese «dal vivo» mentre si scrive); `TimesheetMese` ha `minutiGiorno` e `pagaCent`;
+  - `erroriGiorniMeseAMano`: nei mesi a mano progetti + assenze del giorno ≤ ore da contratto, niente ore
+    nei festivi e fuori rapporto (solo i giorni cambiati);
+  - riepiloghi dell'anno: le ore da contratto contano solo nei mesi con dati.
+- **Server**: `analizzaCalendario` (`server/servizi/timesheet-import.ts`) controlla il massimo del giorno =
+  riga PRES (ore da contratto meno assenze approvate) prima delle altre regole, per griglia e import;
+  `PUT /storico` rifiuta con 400 e celle in rosso; la riga PRES dei file importati dà solo un avviso.
+  `valoreGrezzo` (`server/servizi/excel.ts`): una formula senza risultato salvato vale cella vuota
+  (ExcelJS non salva il risultato 0).
+- **Maschera ed Excel** (`server/servizi/timesheet-excel.ts`): C6 = ore giornaliere da contratto, riga PRES
+  in formula `MAX(0,$C$6-assenze)`; celle gialle sbloccate, giorni bloccati in grigio (festivi, fine
+  settimana, fuori rapporto, futuri nei mesi di Copilota); convalida Excel «Troppe ore nel giorno»
+  (progetti + assenze ≤ C6); foglio protetto senza password. Etichette «ore da contratto» anche negli
+  archivi; istruzioni aggiornate.
+- **Interfaccia** (`src/componenti/TimesheetDipendente.tsx`): riga PRES in sola lettura con «8:00/g»;
+  celle oltre il massimo ridotte alle ore che restano con un avviso giallo (anche incollando); giorni
+  bloccati grigi con il motivo al passaggio del mouse; indicatori, totali, quadratura, pagamento giorno per
+  giorno, peso dei progetti calcolati mentre si scrive; un solo pulsante «Salva le ore».
+- Guida: README (PRES, massimo, festivi, pagamento dal vivo, mese a mano, maschera; foto 82, 83, 84 rifatte,
+  91 sostituita da `91-timesheet-ore-massimo.png`, nuove 92 e 93), guida amministratori punto 7.
+- **Verifica**: `npm run typecheck` ok; vitest 65 file, 443 test ok (nuovi: PRES con permesso, cessazione e
+  part-time, `chiudiMese`, `erroriGiorniMeseAMano`, massimo con permesso nella griglia, festivo e massimo nel
+  mese a mano, maschera protetta con convalida, avviso PRES all'import).
+
+  Giro dal vivo `scratchpad/prova_griglia_ore.mts` (porta 5298), 33 controlli ok, 0 errori in console:
+  - PRES 8:00, 6:00 con permesso di 2 ore, vuota nel festivo (cella grigia con il motivo);
+  - quadratura 8:00 → 3:00 → 0:00 e pagamento del 2/12 330,00 € mentre si scrive, totali uguali dopo il
+    salvataggio;
+  - 10 → 8, giornata piena → cella vuota, incolla 5/5 → 5 e 3;
+  - mese a mano di giugno: festivo bloccato, ferie 4 → 2;
+  - maschera: C6 = 8, foglio protetto, convalida, festivo e futuri bloccati; telefono 390 px.
