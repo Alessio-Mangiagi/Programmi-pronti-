@@ -31,6 +31,8 @@ import type { AssenzaTimesheet, TimesheetMese } from '../../comune/timesheet';
 
 /** Nota di HR delle assenze nate da una cella della griglia (si legge nella pagina Assenze). */
 export const NOTA_TIMESHEET = 'Scritta da HR nella griglia del timesheet';
+/** Nota di HR delle assenze nate dalla riga «Ferie e permessi» di un file importato (maschera o Scarica Excel). */
+export const NOTA_IMPORT_EXCEL = "Scritta da HR con l'import Excel del timesheet";
 
 /** Durata minima di un permesso, come in comune/assenze.ts#schemaAssenza. */
 const MINUTI_PERMESSO_MINIMI = 15;
@@ -95,7 +97,8 @@ function pezziSenza(da: string, a: string, via: Set<string>): [string, string][]
  * - `m`: il mese com'è oggi (giorni, ore da contratto, righe delle assenze);
  * - `esistenti`: assenze non rifiutate del dipendente che toccano il mese (con id, stato e allegato);
  * - `approvate`: tutte le assenze approvate del dipendente (DatiTimesheet.assenze), per `assenzeDopo`;
- * - `festivita`: festività per data (per non lasciare pezzi di ferie fatti solo di giorni festivi).
+ * - `festivita`: festività per data (per non lasciare pezzi di ferie fatti solo di giorni festivi);
+ * - `nota`: nota di HR delle assenze nuove (NOTA_TIMESHEET dalla griglia, NOTA_IMPORT_EXCEL dall'import).
  */
 export function pianoAssenzeGriglia(opz: {
   celle: { data: string; minuti: number }[];
@@ -103,6 +106,7 @@ export function pianoAssenzeGriglia(opz: {
   esistenti: AssenzaEsistente[];
   approvate: AssenzaTimesheet[];
   festivita: Map<string, string>;
+  nota?: string;
 }): EsitoAssenzeGriglia {
   const { m } = opz;
   const correnti = m.assenze.find((r) => r.voce === 'FERIE_PERMESSI')?.minuti ?? {};
@@ -178,7 +182,7 @@ export function pianoAssenzeGriglia(opz: {
     dataFine: al,
     minutiPermesso,
     noteDipendente: null,
-    noteHr: NOTA_TIMESHEET,
+    noteHr: opz.nota ?? NOTA_TIMESHEET,
     decisoDaId: null,
     decisoIl: null,
   });

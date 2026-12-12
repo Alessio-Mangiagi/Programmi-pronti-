@@ -24,6 +24,12 @@
  * Dal 12/12/2026 sera la stessa analisi del calendario serve anche la griglia della sezione Timesheet
  * (analizzaOreGriglia, rotta PUT /api/timesheet/:id/ore): HR scrive le ore dei progetti direttamente nelle celle e
  * diventano fasce in calendario come quelle del file. Gli errori lì nominano riga e data invece di foglio e cella.
+ *
+ * Dal 12/12/2026 sera (più tardi, «ferie anche nella maschera. se ho inserito ore lavorate non devo poter inserire
+ * ferie o permessi. se nei file caricati appare questa incongruenza segnala la cella in rosso»): nei mesi gestiti da
+ * Copilota anche la riga ASS-01 (ferie e permessi) del foglio si importa e diventa assenze approvate, come nella
+ * griglia (analizzaMeseCalendario); un giorno è o lavorato o di ferie/permesso. Ogni errore di una cella del file ha la
+ * sua chiave «R<riga>.<data>» e l'anteprima disegna il foglio con quelle celle in rosso (MeseAnalizzato.griglia).
  */
 import type ExcelJS from 'exceljs';
 import type { Prisma, PrismaClient, Progetto } from '../../generated/prisma/client';
@@ -36,6 +42,8 @@ import { messaggioMassimo, superamentiMassimo } from '../../comune/registrazioni
 import {
   costruisciMese,
   erroriGiorniMeseAMano,
+  giorniOreEFerie,
+  MESSAGGIO_ORE_E_FERIE,
   minutiDaTestoOre,
   RIGHE_ASSENZA,
   schemaMeseStorico,
@@ -53,7 +61,7 @@ import { dataExcel, FORMATO_EURO, nuovoLibro } from './excel-formule';
 import { controllaMesiAperti, estremiMese } from './mesi-chiusi';
 import { caricaContestoOre, erroreTettoGiorno, erroriRegole, type ContestoOre } from './regole-ore';
 import { caricaDatiTimesheet, type DipendenteTimesheet } from './timesheet';
-import { pianoAssenzeGriglia, type CambioAssenza, type PianoAssenze } from './timesheet-assenze';
+import { NOTA_IMPORT_EXCEL, NOTA_TIMESHEET, pianoAssenzeGriglia, type AssenzaEsistente, type CambioAssenza, type PianoAssenze } from './timesheet-assenze';
 import { F_TS, foglioTimesheet, lettera } from './timesheet-excel';
 import { inTransazione } from './transazioni';
 
@@ -137,7 +145,7 @@ export function fasceDaMinuti(minuti: number, occupate: FasciaOraria[]): FasciaO
 function notaMese(modo: ModoMese, chiuso: boolean, giaAMano: boolean): string {
   if (chiuso) return 'Mese chiuso (Esporta → Estratti mensili): questo foglio non si importa finché HR non lo riapre.';
   if (modo === 'calendario') {
-    return 'Mese gestito da Copilota: le ore dei progetti diventano ore in calendario (fasce dalle 08:00, con tutte le regole di Copilota), al massimo la riga PRES del giorno. Assenze e tariffa della riga (in grigio) non si importano.';
+    return 'Mese gestito da Copilota: le ore dei progetti diventano ore in calendario (fasce dalle 08:00, con tutte le regole di Copilota), al massimo la riga PRES del giorno. Ferie e permessi (ASS-01) diventano assenze approvate. Un giorno è o lavorato o di ferie/permesso (in rosso se ha tutte e due). Malattia e tariffa della riga (in grigio) non si importano.';
   }
   return giaAMano
     ? 'Mese inserito a mano: si importano righe di progetti e assenze e la tariffa della riga. Progetti + assenze del giorno fino alle ore da contratto (C6).'
@@ -222,6 +230,7 @@ function foglioIstruzioni(libro: ExcelJS.Workbook, dip: DipendenteTimesheet, mes
     ['Un foglio per mese (nome AAAA-MM), con le righe del foglio «Timesheet Mensile»: PRES (ore giornaliere da contratto meno le assenze, calcolate: non si scrivono e non si importano), un progetto per riga (codice in colonna A), ASS-01 ferie e permessi, ASS-02 malattia.', 'testo'],
     ['Nelle celle gialle dei giorni si scrivono le ore: 8, 7,5 oppure 7:30. Cella vuota = il dato in Copilota resta com\'è. 0 = toglie il dato. I fogli sono già compilati con i dati di oggi.', 'testo'],
     ['Ore massime: in un giorno progetti e assenze insieme non vanno oltre le ore giornaliere da contratto (cella C6, ore settimanali ÷ 5). Excel rifiuta un valore che le supera; i valori incollati li ricontrolla Copilota all\'import.', 'testo'],
+    ['Un giorno è o lavorato (ore sui progetti) o di ferie/permesso (riga ASS-01), non tutte e due: Excel rifiuta il secondo valore e colora di rosso le celle di un giorno che li ha tutti e due (per esempio dopo un incolla). All\'import Copilota mostra quelle celle in rosso e non salva un giorno cambiato così.', 'testo'],
     ['Sabati, domeniche, festivi, giorni fuori dal rapporto di lavoro e, nei mesi gestiti da Copilota, i giorni futuri sono in grigio e bloccati (il foglio è protetto senza password: le celle gialle sono le sole da scrivere).', 'testo'],
     ['Per aggiungere un progetto usa una delle righe vuote sotto i progetti: codice in colonna A (vedi il foglio «Progetti»), ore nei giorni.', 'testo'],
     ['Totali, quadratura e importi sono formule: si aggiornano in Excel e all\'import si ricalcolano in Copilota.', 'testo'],
@@ -229,7 +238,8 @@ function foglioIstruzioni(libro: ExcelJS.Workbook, dip: DipendenteTimesheet, mes
     ['Mesi gestiti da Copilota (scritto nella riga 2 di ogni foglio)', 'sezione'],
     ['Le ore dei progetti diventano ore in calendario. Copilota crea le fasce dalle 08:00 (08:00–12:00, poi dalle 13:00) lasciando dove sono le ore degli altri progetti.', 'testo'],
     ['Valgono tutte le regole del calendario: progetto assegnato e aperto, niente sabato, domenica, festivi, ferie o malattia, niente giorni futuri, ore massime del progetto, tetto giornaliero da contratto.', 'testo'],
-    ['Cambiare il numero di ore di un progetto in un giorno sostituisce le fasce di quel progetto in quel giorno. Ferie, permessi e malattia vengono dalle richieste approvate e non si importano; la tariffa si cambia nel foglio «Tariffe».', 'testo'],
+    ['Cambiare il numero di ore di un progetto in un giorno sostituisce le fasce di quel progetto in quel giorno. La tariffa si cambia nel foglio «Tariffe».', 'testo'],
+    ['Ferie e permessi (riga ASS-01, celle gialle anche nei giorni futuri del mese): le ore da contratto del giorno = un giorno di ferie, meno = un permesso di quelle ore, 0 = toglie ferie o permesso. Diventano assenze approvate (pagina Assenze), come scritte nella griglia del timesheet. La malattia viene dalle richieste approvate e non si importa.', 'testo'],
     ['', 'testo'],
     ['Mesi inseriti a mano (prima che si usasse Copilota)', 'sezione'],
     ['Si importano le righe come sono scritte: progetti, ferie e permessi, malattia. La tariffa scritta sulla riga (vale solo per quel mese) si importa per i progetti che in Copilota non ci sono e per le assenze; per i progetti di Copilota la tariffa si cambia nel foglio «Tariffe».', 'testo'],
@@ -470,14 +480,32 @@ export type MeseAnalizzato = {
   righe: CambioRiga[];
   errori: string[];
   avvisi: string[];
-  /** Solo dalla griglia (analizzaOreGriglia): errore di ogni cella, per chiave («PRES.2026-12-03», «P12.2026-12-03»). */
+  /**
+   * Errore di ogni cella, per chiave: nella griglia («P12.2026-12-03», «F.2026-12-03»), nel file la riga Excel e il
+   * giorno («R9.2026-12-03», dal 12/12/2026 sera: l'anteprima dell'import mostra il foglio con le celle in rosso).
+   */
   erroriCelle: Record<string, string>;
+  /** Celle da segnalare senza bloccare (file): ore lavorate e ferie/permessi nello stesso giorno già così in Copilota. */
+  avvisiCelle: Record<string, string>;
+  /** Mesi gestiti da Copilota: ferie e permessi della riga ASS-01 che cambiano (diventano assenze approvate). */
+  assenze: CambioAssenza[];
+  /** File con celle segnalate: il foglio come è stato letto, per disegnarlo nell'anteprima con le celle in rosso. */
+  griglia?: GrigliaFoglio;
 };
 
-/** Errore della cella di un giorno: nel testo, col nome della cella (o `prefisso`), e nella griglia sotto la sua chiave. */
+/** Il foglio di un mese come letto dal file: giorni con la lettera della colonna, righe con le ore scritte. */
+export type GrigliaFoglio = {
+  giorni: { data: string; colonna: string }[];
+  righe: { riga: number; codice: string; descrizione: string; minuti: Record<string, number> }[];
+};
+
+/** Chiave di una cella per segnarla in rosso: quella della griglia, o «R<riga Excel>.<data>» per il file. */
+const chiaveCella = (fm: FoglioMese, r: RigaLetta, data: string) => (fm.griglia ? fm.griglia.chiave(r, data) : `R${r.riga}.${data}`);
+
+/** Errore della cella di un giorno: nel testo, col nome della cella (o `prefisso`), e sotto la sua chiave (cella in rosso). */
 function erroreCella(fm: FoglioMese, out: MeseAnalizzato, r: RigaLetta, data: string, messaggio: string, prefisso = cellaGiorno(fm, r, data)) {
   out.errori.push(`${prefisso}: ${messaggio}`);
-  if (fm.griglia) out.erroriCelle[fm.griglia.chiave(r, data)] ??= messaggio;
+  out.erroriCelle[chiaveCella(fm, r, data)] ??= messaggio;
 }
 
 export type EsitoImportTimesheet = {
@@ -487,7 +515,7 @@ export type EsitoImportTimesheet = {
   /** Errori del file e del foglio Tariffe (quelli dei mesi sono nei mesi). */
   errori: string[];
   avvisi: string[];
-  riepilogo: { mesi: number; mesiCambiati: number; presenze: number; oreCalendario: number; righeStorico: number; tariffe: number; errori: number };
+  riepilogo: { mesi: number; mesiCambiati: number; presenze: number; oreCalendario: number; assenze: number; righeStorico: number; tariffe: number; errori: number };
   importabile: boolean;
   erroreFile?: string;
 };
@@ -543,8 +571,9 @@ function analizzaPresenze(fm: FoglioMese, m: TimesheetMese, out: MeseAnalizzato)
 function analizzaCalendario(c: Contesto, fm: FoglioMese, m: TimesheetMese, out: MeseAnalizzato, piano: PianoImport) {
   for (const [voce, r] of fm.assenze) {
     const calcolata = m.assenze.find((a) => a.voce === voce)!;
-    if ([...r.minuti].some(([d, x]) => x !== (calcolata.minuti[d] ?? 0))) {
-      out.avvisi.push(`Foglio ${fm.foglio}, riga ${r.riga} (${r.codiceScritto}): nei mesi gestiti da Copilota ferie, permessi e malattia vengono dalle richieste approvate (pagina Assenze); i valori del foglio non si importano`);
+    // Ferie e permessi (ASS-01) si importano dal 12/12/2026 sera (analizzaMeseCalendario); la malattia no.
+    if (voce === 'MALATTIA' && [...r.minuti].some(([d, x]) => x !== (calcolata.minuti[d] ?? 0))) {
+      out.avvisi.push(`Foglio ${fm.foglio}, riga ${r.riga} (${r.codiceScritto}): nei mesi gestiti da Copilota la malattia viene dalle richieste approvate (pagina Assenze); i valori del foglio non si importano`);
     }
     if (r.tariffaCent !== undefined && r.tariffaCent !== calcolata.tariffaCent) {
       out.avvisi.push(`${posizione(fm.foglio, 3, r.riga)}: la tariffa delle assenze è la paga oraria lorda della scheda; quella del foglio non si importa`);
@@ -603,7 +632,7 @@ function analizzaCalendario(c: Contesto, fm: FoglioMese, m: TimesheetMese, out: 
       const assenze = m.perGiorno[data]?.assenze ?? 0;
       const testo = `il ${formattaData(data)} i progetti insieme arrivano al massimo a ${formattaOre(massimo)} ore (ore da contratto${assenze ? ` meno ${formattaOre(assenze)} di assenza` : ''}): così sarebbero ${formattaOre(totaleDopo)}`;
       erroreCella(fm, out, scrittiOltre[0].r, data, testo, fm.griglia ? undefined : `${cella(scrittiOltre[0])} (${formattaData(data)})`);
-      if (fm.griglia) for (const x of scrittiOltre.slice(1)) out.erroriCelle[fm.griglia.chiave(x.r, data)] ??= testo;
+      for (const x of scrittiOltre.slice(1)) out.erroriCelle[chiaveCella(fm, x.r, data)] ??= testo;
       for (const x of delGiorno) out.ore.push({ codice: x.p.codice, progetto: x.p.nome, data, prima: x.prima, dopo: x.dopo, fasce: '' });
       continue;
     }
@@ -631,7 +660,7 @@ function analizzaCalendario(c: Contesto, fm: FoglioMese, m: TimesheetMese, out: 
       if (tetto) {
         // Il tetto è della giornata: un messaggio solo; nella griglia si evidenziano tutte le celle scritte quel giorno.
         erroreCella(fm, out, scritti[0].r, data, tetto, fm.griglia ? undefined : `${cella(scritti[0])} (${formattaData(data)})`);
-        if (fm.griglia) for (const x of scritti.slice(1)) out.erroriCelle[fm.griglia.chiave(x.r, data)] ??= tetto;
+        for (const x of scritti.slice(1)) out.erroriCelle[chiaveCella(fm, x.r, data)] ??= tetto;
       }
       for (const o of superamentiMassimo(finali, massimi)) {
         const x = scritti.find((s) => s.p.id === o.progettoId);
@@ -646,6 +675,150 @@ function analizzaCalendario(c: Contesto, fm: FoglioMese, m: TimesheetMese, out: 
     }
     for (const f of nuove) piano.fasceNuove.push({ progettoId: f.progettoId, data, oraInizio: f.oraInizio, oraFine: f.oraFine });
   }
+}
+
+/** Il foglio di un mese come è stato letto (righe dei progetti e delle assenze, celle scritte), per l'anteprima. */
+function grigliaDelFoglio(fm: FoglioMese): GrigliaFoglio {
+  const righe = [...fm.progetti, ...fm.assenze.values()].sort((x, y) => x.riga - y.riga);
+  const colonne = righe[0]?.colonne ?? fm.pres?.colonne ?? new Map<string, number>();
+  return {
+    giorni: [...colonne].map(([data, col]) => ({ data, colonna: lettera(col) })),
+    righe: righe.map((r) => ({ riga: r.riga, codice: r.codiceScritto, descrizione: r.descrizione, minuti: Object.fromEntries(r.minuti) })),
+  };
+}
+
+/** Ferie e permessi scritti in un mese gestito da Copilota (riga ASS-01 della griglia o del foglio). */
+type FerieScritte = {
+  /** Celle scritte (anche uguali a quelle di oggi: pianoAssenzeGriglia tiene solo quelle che cambiano). */
+  celle: { data: string; minuti: number }[];
+  /** Assenze del dipendente che toccano il mese, approvate o in attesa. */
+  esistenti: AssenzaEsistente[];
+  /** Nota di HR delle assenze nuove (pianoAssenzeGriglia): dice se vengono dalla griglia o dall'import Excel. */
+  nota: string;
+  /** Segna l'errore della cella di ferie e permessi di un giorno (testo e cella in rosso). */
+  segnala: (data: string, messaggio: string) => void;
+};
+
+/**
+ * Un mese gestito da Copilota scritto nella griglia o nel foglio della maschera: prima ferie e permessi (riga ASS-01,
+ * diventano assenze approvate: pianoAssenzeGriglia), poi la regola «o ore lavorate o ferie/permessi» sui giorni che
+ * cambiano, poi le ore dei progetti (analizzaCalendario) sul mese rifatto con le assenze di dopo, così nello stesso
+ * salvataggio si possono togliere le ore di un giorno e metterci ferie, o il contrario.
+ *
+ * Regola del 12/12/2026 sera («se ho inserito ore lavorate non devo poter inserire ferie o permessi»): in un giorno che
+ * cambia non possono restare insieme ore sui progetti e ferie o permessi; l'errore va sulle celle scritte quel giorno
+ * (ferie e permessi se sono state scritte, le ore dei progetti scritte) e quelle celle non passano alle altre regole,
+ * che direbbero altro sullo stesso giorno. Un giorno che il foglio non cambia resta com'è: se è già così in Copilota
+ * (un permesso approvato nella pagina Assenze in un giorno lavorato) lo segnala segnalaOreEFerie, senza bloccare.
+ * `piano` è quello del solo mese: l'import unisce poi i piani dei mesi (unisciPianiAssenze).
+ */
+function analizzaMeseCalendario(c0: Contesto, fm: FoglioMese, out: MeseAnalizzato, piano: PianoImport, ferie: FerieScritte | null): void {
+  let c = c0;
+  let dati = c0.dati;
+  if (ferie?.celle.length) {
+    const esito = pianoAssenzeGriglia({ celle: ferie.celle, m: costruisciMese(c0.dati, fm.mese), esistenti: ferie.esistenti, approvate: c0.dati.assenze, festivita: c0.dati.festivita, nota: ferie.nota });
+    out.assenze = esito.cambi;
+    for (const e of esito.errori) ferie.segnala(e.data, e.messaggio);
+    // Con un errore qui ci si ferma: le ore dei progetti andrebbero controllate con assenze che non si salveranno.
+    if (esito.errori.length) return;
+    if (esito.cambi.length) {
+      piano.assenze = esito.piano; // piano del mese (l'import li unisce dopo, unisciPianiAssenze)
+      dati = { ...c0.dati, assenze: esito.assenzeDopo };
+      // le regole delle ore (ferie e malattia: niente ore) con le assenze intere di dopo
+      const intere = esito.assenzeDopo.filter((x) => x.tipo !== 'PERMESSO').map((x) => ({ ...x, dipendenteId: c0.dip.id }));
+      c = { ...c0, dati, ctx: { ...c0.ctx, assenzePerDipendente: new Map(c0.ctx.assenzePerDipendente).set(c0.dip.id, intere) } };
+    }
+  }
+  const m = costruisciMese(dati, fm.mese);
+  const ferieDopo = m.assenze.find((r) => r.voce === 'FERIE_PERMESSI')?.minuti ?? {};
+
+  // Ore dei progetti scritte che cambiano qualcosa, per giorno e progetto (le altre celle non toccano la giornata).
+  const scritte = new Map<string, Map<number, number>>();
+  for (const r of fm.progetti) {
+    const p = c.perCodice.get(r.codice);
+    if (!p) continue; // codice sconosciuto: lo segnala analizzaCalendario
+    for (const [data, minuti] of r.minuti) {
+      const prima = (c.fasce.get(data) ?? []).filter((f) => f.progettoId === p.id).reduce((s, f) => s + durataMinuti(f.oraInizio, f.oraFine), 0);
+      if (minuti !== prima) scritte.set(data, (scritte.get(data) ?? new Map<number, number>()).set(p.id, minuti));
+    }
+  }
+  /** Ore sui progetti di un giorno dopo il salvataggio: le scritte al posto delle registrate dello stesso progetto. */
+  const oreDopo = (data: string) => {
+    const s = scritte.get(data);
+    const restano = (c.fasce.get(data) ?? []).filter((f) => !s?.has(f.progettoId)).reduce((x, f) => x + durataMinuti(f.oraInizio, f.oraFine), 0);
+    return restano + [...(s?.values() ?? [])].reduce((x, y) => x + y, 0);
+  };
+  const ferieScritta = new Set(out.assenze.filter((x) => x.dopo > 0).map((x) => x.data));
+  const toccati = new Set([...ferieScritta, ...[...scritte].filter(([, x]) => [...x.values()].some((y) => y > 0)).map(([d]) => d)]);
+  const incongruenti = new Set<string>();
+  for (const data of [...toccati].sort()) {
+    const fp = ferieDopo[data] ?? 0;
+    const lavorate = oreDopo(data);
+    if (!fp || !lavorate) continue;
+    incongruenti.add(data);
+    const giorno = formattaData(data);
+    if (ferieScritta.has(data)) ferie?.segnala(data, `il ${giorno} ci sono ${formattaOre(lavorate)} ore lavorate sui progetti: ferie e permessi non vanno nello stesso giorno. Togli prima le ore`);
+    const assenza = m.minutiGiorno != null && fp >= m.minutiGiorno ? 'un giorno di ferie' : `un permesso di ${formattaOre(fp)} ore`;
+    for (const r of fm.progetti) {
+      const p = c.perCodice.get(r.codice);
+      if (p && (scritte.get(data)?.get(p.id) ?? 0) > 0) erroreCella(fm, out, r, data, `il ${giorno} c'è ${assenza}: niente ore lavorate nello stesso giorno. Togli prima ferie o permesso`);
+    }
+  }
+  // Le ferie dei giorni incongruenti non si mostrano fra quelle che diventano assenze approvate (con l'errore non si
+  // salva nulla, e l'anteprima non deve far credere il contrario).
+  if (incongruenti.size) out.assenze = out.assenze.filter((x) => !incongruenti.has(x.data));
+  // Le celle dei giorni incongruenti non passano alle altre regole (copie delle righe: chiavi e nomi restano quelli).
+  const fmOre: FoglioMese = incongruenti.size
+    ? { ...fm, progetti: fm.progetti.map((r) => ({ ...r, minuti: new Map([...r.minuti].filter(([d, x]) => !(incongruenti.has(d) && x > 0))) })) }
+    : fm;
+  if (fmOre.progetti.length || fmOre.assenze.size) analizzaCalendario(c, fmOre, m, out, piano);
+
+  // Giorni che restano con ore e ferie/permessi senza che il file li cambi: solo un avviso, celle in rosso.
+  const oreProgetto = (id: number, data: string) => scritte.get(data)?.get(id) ?? (c.fasce.get(data) ?? []).filter((f) => f.progettoId === id).reduce((x, f) => x + durataMinuti(f.oraInizio, f.oraFine), 0);
+  const rigaFerie = fm.assenze.get('FERIE_PERMESSI');
+  segnalaOreEFerie(
+    fm,
+    out,
+    m.giorni.map((g) => g.data).filter((d) => !incongruenti.has(d) && (ferieDopo[d] ?? 0) > 0 && oreDopo(d) > 0),
+    (d) => [...fm.progetti.filter((r) => { const p = c.perCodice.get(r.codice); return p != null && oreProgetto(p.id, d) > 0; }), ...(rigaFerie ? [rigaFerie] : [])],
+  );
+}
+
+/**
+ * Giorni che nel file hanno ore lavorate e ferie o permessi insieme e che l'import non cambia (già così in Copilota,
+ * per esempio un permesso approvato nella pagina Assenze in un giorno lavorato): un avviso e le celle in rosso, senza
+ * bloccare l'import («se nei file caricati appare questa incongruenza segnala la cella in rosso»). I giorni che hanno
+ * già un errore non si ripetono. Solo per il file: la griglia li colora da sé.
+ */
+function segnalaOreEFerie(fm: FoglioMese, out: MeseAnalizzato, giorni: string[], righeDelGiorno: (data: string) => RigaLetta[]) {
+  if (fm.griglia) return;
+  const conErrore = new Set(Object.keys(out.erroriCelle).map((k) => k.slice(k.indexOf('.') + 1)));
+  for (const d of giorni) {
+    if (conErrore.has(d)) continue;
+    const testo = `il ${formattaData(d)} ${MESSAGGIO_ORE_E_FERIE} (è già così in Copilota: l'import non lo cambia)`;
+    out.avvisi.push(`Foglio ${fm.foglio}: ${testo}`);
+    for (const r of righeDelGiorno(d)) if (r.colonne.has(d)) out.avvisiCelle[`R${r.riga}.${d}`] ??= testo;
+  }
+}
+
+/**
+ * Unisce i piani delle assenze di più mesi dello stesso file. Un periodo di ferie a cavallo di due mesi cambiato in
+ * tutti e due i fogli darebbe due versioni della stessa assenza: errore, si cambia un mese per volta.
+ */
+function unisciPianiAssenze(a: PianoAssenze | undefined, b: PianoAssenze): PianoAssenze | null {
+  if (!a) return b;
+  const ids = new Set([...a.togli.map((x) => x.id), ...a.aggiorna.map((x) => x.id)]);
+  if ([...b.togli.map((x) => x.id), ...b.aggiorna.map((x) => x.id)].some((id) => ids.has(id))) return null;
+  return { giorni: [...a.giorni, ...b.giorni], togli: [...a.togli, ...b.togli], aggiorna: [...a.aggiorna, ...b.aggiorna], nuove: [...a.nuove, ...b.nuove] };
+}
+
+/** Assenze del dipendente (approvate o in attesa) che toccano il periodo: servono a pianoAssenzeGriglia. */
+function caricaAssenzeEsistenti(prisma: PrismaClient, dipendenteId: number, da: string, a: string): Promise<AssenzaEsistente[]> {
+  return prisma.assenza.findMany({
+    where: { dipendenteId, stato: { not: 'RIFIUTATA' }, dataInizio: { lte: a }, dataFine: { gte: da } },
+    select: { id: true, tipo: true, stato: true, dataInizio: true, dataFine: true, minutiPermesso: true, fileId: true, noteDipendente: true, noteHr: true, decisoDaId: true, decisoIl: true },
+    orderBy: { dataInizio: 'asc' },
+  });
 }
 
 /** Minuti con ore (> 0) di una riga, ordinati: per confrontare righe prima e dopo. */
@@ -672,7 +845,17 @@ function analizzaStorico(c: Contesto, fm: FoglioMese, m: TimesheetMese, out: Mes
       }));
   const prima = new Map(righe.map((r) => [r, { minuti: soloOre(r.minuti), tariffa: tariffaRiga(c.dati, fm.mese, r.progettoId, r.tariffaCent).tariffaCent }]));
   const usate = new Set<RigaStorico>();
+  /** Riga del foglio da cui viene ogni riga del mese (per segnare in rosso le celle dei giorni sbagliati). */
+  const daFoglio = new Map<RigaStorico, RigaLetta>();
   let cambiato = false;
+  /** Giorni con ore sui progetti e ferie o permessi che il foglio non cambia: avviso e celle in rosso. */
+  const segnalaGiaCosi = () =>
+    segnalaOreEFerie(
+      fm,
+      out,
+      giorniOreEFerie(righe.filter((r) => r.voce === 'PROGETTO'), righe.find((r) => r.voce === 'FERIE_PERMESSI')?.minuti),
+      (d) => righe.filter((r) => r.voce !== 'MALATTIA' && (r.minuti[d] ?? 0) > 0).flatMap((r) => (daFoglio.has(r) ? [daFoglio.get(r)!] : [])),
+    );
 
   /** Riga di destinazione di una riga del foglio, o null (errore già segnalato). */
   const destinazione = (r: RigaLetta, voce: VoceAssenza | null): RigaStorico | null => {
@@ -710,6 +893,7 @@ function analizzaStorico(c: Contesto, fm: FoglioMese, m: TimesheetMese, out: Mes
       continue;
     }
     usate.add(x);
+    daFoglio.set(x, r);
     for (const [data, minuti] of r.minuti) {
       if ((x.minuti[data] ?? 0) === minuti) continue;
       cambiato = true;
@@ -731,11 +915,22 @@ function analizzaStorico(c: Contesto, fm: FoglioMese, m: TimesheetMese, out: Mes
       }
     }
   }
-  if (!cambiato) return;
+  if (!cambiato) {
+    segnalaGiaCosi();
+    return;
+  }
 
-  // Giorni festivi o fuori rapporto con ore, e giorni oltre le ore da contratto (12/12/2026 sera): come nella
-  // griglia del mese a mano, solo per i giorni che il foglio cambia.
-  for (const e of erroriGiorniMeseAMano(c.dati, righe, salvate ?? null)) out.errori.push(`Foglio ${fm.foglio}: ${e.messaggio}`);
+  // Giorni festivi o fuori rapporto con ore, giorni oltre le ore da contratto e giorni con ore lavorate e ferie o
+  // permessi insieme (12/12/2026 sera): come nella griglia del mese a mano, solo per i giorni che il foglio cambia.
+  // Le celle di quel giorno nelle righe del foglio vanno in rosso nell'anteprima.
+  for (const e of erroriGiorniMeseAMano(c.dati, righe, salvate ?? null)) {
+    out.errori.push(`Foglio ${fm.foglio}: ${e.messaggio}`);
+    for (const i of e.righe) {
+      const r = daFoglio.get(righe[i]);
+      if (r?.colonne.has(e.data)) out.erroriCelle[`R${r.riga}.${e.data}`] ??= e.messaggio;
+    }
+  }
+  segnalaGiaCosi();
 
   // Le righe senza ore né tariffa non servono (come lasciare vuota una riga del modulo), tranne quelle già salvate
   // in un mese a mano: lì si tengono come HR le aveva lasciate.
@@ -845,7 +1040,7 @@ const esitoVuoto = (dipendente: string, erroreFile: string): EsitoImportTimeshee
   tariffe: [],
   errori: [erroreFile],
   avvisi: [],
-  riepilogo: { mesi: 0, mesiCambiati: 0, presenze: 0, oreCalendario: 0, righeStorico: 0, tariffe: 0, errori: 1 },
+  riepilogo: { mesi: 0, mesiCambiati: 0, presenze: 0, oreCalendario: 0, assenze: 0, righeStorico: 0, tariffe: 0, errori: 1 },
   importabile: false,
   erroreFile,
 });
@@ -901,23 +1096,40 @@ export async function analizzaImportTimesheet(
   });
 
   const { c, meseChiuso, meseInizio } = await caricaContesto(prisma, dip, dati, mesi.map((fm) => fm.mese), oggi);
+  // Ferie e permessi nei mesi gestiti da Copilota (12/12/2026 sera): le assenze che toccano i mesi del file.
+  const conFerie = mesi.filter((fm) => (fm.assenze.get('FERIE_PERMESSI')?.minuti.size ?? 0) > 0).map((fm) => fm.mese).sort();
+  const esistenti = conFerie.length ? await caricaAssenzeEsistenti(prisma, dip.id, estremiMese(conFerie[0]).da, estremiMese(conFerie[conFerie.length - 1]).a) : [];
 
   const analizzati: MeseAnalizzato[] = [];
   for (const fm of mesi.sort((x, y) => x.mese.localeCompare(y.mese))) {
     const m = costruisciMese(dati, fm.mese);
     const modo = modoMese(dati, fm.mese, meseInizio);
-    const out: MeseAnalizzato = { mese: fm.mese, foglio: fm.foglio, modo, nuovoStorico: false, chiuso: meseChiuso.has(fm.mese), presenze: [], ore: [], righe: [], errori: [...fm.errori], avvisi: [...fm.avvisi], erroriCelle: {} };
+    const out: MeseAnalizzato = { mese: fm.mese, foglio: fm.foglio, modo, nuovoStorico: false, chiuso: meseChiuso.has(fm.mese), presenze: [], ore: [], righe: [], errori: [...fm.errori], avvisi: [...fm.avvisi], erroriCelle: {}, avvisiCelle: {}, assenze: [] };
     const pianoMese = pianoVuoto();
     analizzaPresenze(fm, m, out);
-    if (modo === 'calendario') analizzaCalendario(c, fm, m, out, pianoMese);
-    else analizzaStorico(c, fm, m, out, pianoMese);
+    if (modo === 'calendario') {
+      // la riga ASS-01 del foglio: ferie e permessi che diventano assenze approvate, come nella griglia
+      const rigaFerie = fm.assenze.get('FERIE_PERMESSI');
+      const { da, a } = estremiMese(fm.mese);
+      const ferie: FerieScritte | null = rigaFerie?.minuti.size
+        ? {
+            celle: [...rigaFerie.minuti].map(([data, minuti]) => ({ data, minuti })),
+            esistenti: esistenti.filter((x) => x.dataInizio <= a && x.dataFine >= da),
+            nota: NOTA_IMPORT_EXCEL,
+            segnala: (data, messaggio) => erroreCella(fm, out, rigaFerie, data, messaggio),
+          }
+        : null;
+      analizzaMeseCalendario(c, fm, out, pianoMese, ferie);
+    } else analizzaStorico(c, fm, m, out, pianoMese);
     if (out.chiuso) {
       // Mese chiuso: non si tocca (come ovunque in Copilota). Le differenze si dicono, senza bloccare il resto.
-      const differenze = out.presenze.length + out.ore.length + out.righe.length;
+      const differenze = out.presenze.length + out.ore.length + out.righe.length + out.assenze.length;
       out.presenze = [];
       out.ore = [];
       out.righe = [];
+      out.assenze = [];
       out.errori = [];
+      out.erroriCelle = {};
       out.nuovoStorico = false;
       if (differenze) out.avvisi = [`${meseLeggibile(fm.mese)} è chiuso (Esporta → Estratti mensili): ${differenze} ${differenze === 1 ? 'differenza' : 'differenze'} del foglio non si importano`];
     } else {
@@ -925,13 +1137,21 @@ export async function analizzaImportTimesheet(
       piano.fasceDaTogliere.push(...pianoMese.fasceDaTogliere);
       piano.fasceNuove.push(...pianoMese.fasceNuove);
       piano.storico.push(...pianoMese.storico);
+      if (pianoMese.assenze) {
+        const unito = unisciPianiAssenze(piano.assenze, pianoMese.assenze);
+        if (unito) piano.assenze = unito;
+        else out.errori.push(`Foglio ${fm.foglio}: un periodo di ferie a cavallo con il mese prima cambia in tutti e due i fogli: cambialo in un mese per volta (importa prima un foglio, poi l'altro)`);
+      }
     }
+    // Con celle da segnalare l'anteprima disegna il foglio come letto, con quelle celle in rosso.
+    if (Object.keys(out.erroriCelle).length + Object.keys(out.avvisiCelle).length) out.griglia = grigliaDelFoglio(fm);
     analizzati.push(out);
   }
 
   const tariffe = lette ? analizzaTariffe(c, lette, errori, piano) : [];
   const nErrori = errori.length + analizzati.reduce((s, x) => s + x.errori.length, 0);
-  const daFare = piano.presenze.length + piano.fasceDaTogliere.length + piano.fasceNuove.length + piano.storico.length + piano.tariffe.length;
+  const giorniAssenze = analizzati.reduce((s, x) => s + x.assenze.length, 0);
+  const daFare = piano.presenze.length + piano.fasceDaTogliere.length + piano.fasceNuove.length + piano.storico.length + piano.tariffe.length + giorniAssenze;
   const esito: EsitoImportTimesheet = {
     dipendente: nome,
     mesi: analizzati,
@@ -940,9 +1160,10 @@ export async function analizzaImportTimesheet(
     avvisi,
     riepilogo: {
       mesi: analizzati.length,
-      mesiCambiati: analizzati.filter((x) => x.presenze.length + x.ore.length + x.righe.length > 0).length,
+      mesiCambiati: analizzati.filter((x) => x.presenze.length + x.ore.length + x.righe.length + x.assenze.length > 0).length,
       presenze: piano.presenze.length,
       oreCalendario: analizzati.reduce((s, x) => s + x.ore.length, 0),
+      assenze: giorniAssenze,
       righeStorico: analizzati.reduce((s, x) => s + x.righe.length, 0),
       tariffe: tariffe.length,
       errori: nErrori,
@@ -974,8 +1195,8 @@ export type EsitoOreGriglia = { modo: ModoMese; errori: string[]; erroriCelle: R
  * Ferie e permessi (12/12/2026 sera, «rendi inseribili i dati anche in ferie e permessi»): le celle della riga ASS-01
  * (`input.assenze`) diventano assenze approvate (servizi/timesheet-assenze.ts#pianoAssenzeGriglia). Si analizzano per
  * prime: il mese e le regole delle ore si rifanno con le assenze «come saranno dopo», così nello stesso salvataggio si
- * può togliere un giorno di ferie e scriverci ore, o mettere ferie dove si tolgono le ore. Un giorno in cui cambiano
- * solo ferie e permessi non può andare oltre le ore da contratto con le ore dei progetti che ha già.
+ * può togliere un giorno di ferie e scriverci ore, o mettere ferie dove si tolgono le ore. Un giorno che cambia è o
+ * lavorato o di ferie/permesso, non tutte e due (analizzaMeseCalendario, stessa analisi del file).
  *
  * Non scrive nulla: il piano lo salva salvaImportTimesheet (origine INTERFACCIA). Rifiuta (errori di mese) un mese
  * futuro, chiuso, inserito a mano o di prima di Copilota: lì le ore dei progetti si scrivono nel mese a mano.
@@ -988,7 +1209,7 @@ export async function analizzaOreGriglia(prisma: PrismaClient, dipendenteId: num
   const { mese } = input;
   const { c: c0, meseChiuso, meseInizio } = await caricaContesto(prisma, dip, dati, [mese], oggi);
   const modo = modoMese(dati, mese, meseInizio);
-  const out: MeseAnalizzato = { mese, foglio: 'griglia', modo, nuovoStorico: false, chiuso: meseChiuso.has(mese), presenze: [], ore: [], righe: [], errori: [], avvisi: [], erroriCelle: {} };
+  const out: MeseAnalizzato = { mese, foglio: 'griglia', modo, nuovoStorico: false, chiuso: meseChiuso.has(mese), presenze: [], ore: [], righe: [], errori: [], avvisi: [], erroriCelle: {}, avvisiCelle: {}, assenze: [] };
   const piano = pianoVuoto();
   let cambiAssenze: CambioAssenza[] = [];
   const fine = () => ({ esito: { modo, errori: out.errori, erroriCelle: out.erroriCelle, presenze: out.presenze, ore: out.ore, assenze: cambiAssenze }, piano });
@@ -1005,50 +1226,23 @@ export async function analizzaOreGriglia(prisma: PrismaClient, dipendenteId: num
   }
   if (out.errori.length) return fine();
 
-  // Ferie e permessi: piano delle assenze e assenze «dopo». Con un errore qui si risponde subito: le ore dei progetti
-  // andrebbero controllate con assenze che non si salveranno.
-  let datiDopo = dati;
-  let c = c0;
-  if (input.assenze.length) {
-    const { da, a } = estremiMese(mese);
-    const esistenti = await prisma.assenza.findMany({
-      where: { dipendenteId, stato: { not: 'RIFIUTATA' }, dataInizio: { lte: a }, dataFine: { gte: da } },
-      select: { id: true, tipo: true, stato: true, dataInizio: true, dataFine: true, minutiPermesso: true, fileId: true, noteDipendente: true, noteHr: true, decisoDaId: true, decisoIl: true },
-      orderBy: { dataInizio: 'asc' },
-    });
-    const esitoAssenze = pianoAssenzeGriglia({ celle: input.assenze, m: costruisciMese(dati, mese), esistenti, approvate: dati.assenze, festivita: dati.festivita });
-    cambiAssenze = esitoAssenze.cambi;
-    for (const e of esitoAssenze.errori) {
-      out.errori.push(`Ferie e permessi: ${e.messaggio}`);
-      out.erroriCelle[`F.${e.data}`] ??= e.messaggio;
-    }
-    if (out.errori.length) return fine();
-    if (esitoAssenze.cambi.length) {
-      piano.assenze = esitoAssenze.piano;
-      datiDopo = { ...dati, assenze: esitoAssenze.assenzeDopo };
-      // le regole delle ore (ferie e malattia: niente ore) con le assenze intere di dopo
-      const intere = esitoAssenze.assenzeDopo.filter((x) => x.tipo !== 'PERMESSO').map((x) => ({ ...x, dipendenteId }));
-      c = { ...c0, ctx: { ...c0.ctx, assenzePerDipendente: new Map(c0.ctx.assenzePerDipendente).set(dipendenteId, intere) } };
-    }
-  }
-
-  // Le righe della griglia come se fossero lette da un foglio: una riga per progetto (la riga PRES non si scrive).
-  // Il massimo del giorno (progetti fino alla riga PRES) lo controlla analizzaCalendario, come per il file, sul mese
-  // rifatto con le assenze di dopo.
-  const m = costruisciMese(datiDopo, mese);
+  // Le righe della griglia come se fossero lette da un foglio: una riga per progetto (la riga PRES non si scrive) e
+  // le celle di ferie e permessi. Ferie e permessi, la regola «o ore lavorate o ferie/permessi» e il massimo del giorno
+  // li controlla analizzaMeseCalendario, come per il file. Le chiavi delle celle vanno per codice del progetto
+  // (codici unici): le righe si copiano strada facendo.
   const riga = (codice: string, descrizione: string, minuti: Map<string, number>): RigaLetta => ({ riga: 0, codice: codice.toUpperCase(), codiceScritto: codice, descrizione, tariffaCent: undefined, minuti, colonne: new Map() });
   const perProgetto = new Map<number, Map<string, number>>();
   for (const o of input.ore) perProgetto.set(o.progettoId, (perProgetto.get(o.progettoId) ?? new Map<string, number>()).set(o.data, o.minuti));
-  const idDiRiga = new Map<RigaLetta, number>();
+  const idPerCodice = new Map<string, number>();
   const progetti: RigaLetta[] = [];
   for (const [id, minuti] of perProgetto) {
-    const p = c.ctx.progetti.get(id);
+    const p = c0.ctx.progetti.get(id);
     if (!p) {
       out.errori.push(`Il progetto #${id} non esiste più: ricarica la pagina`);
       continue;
     }
     const r = riga(p.codice, p.nome, minuti);
-    idDiRiga.set(r, id);
+    idPerCodice.set(r.codice, id);
     progetti.push(r);
   }
   const fm: FoglioMese = {
@@ -1061,26 +1255,22 @@ export async function analizzaOreGriglia(prisma: PrismaClient, dipendenteId: num
     avvisi: [],
     griglia: {
       nome: (r, data) => `${r.codiceScritto}, ${formattaData(data)}`,
-      chiave: (r, data) => `P${idDiRiga.get(r)}.${data}`,
+      chiave: (r, data) => `P${idPerCodice.get(r.codice)}.${data}`,
     },
   };
-  if (progetti.length) analizzaCalendario(c, fm, m, out, piano);
-
-  // Giorni in cui cambiano solo ferie e permessi: le ore dei progetti che hanno già devono stare nella riga PRES di
-  // dopo (ore da contratto meno le assenze). I giorni con anche ore dei progetti cambiate li ha visti analizzaCalendario.
-  const giorniProgetti = new Set(input.ore.map((o) => o.data));
-  for (const x of cambiAssenze) {
-    if (giorniProgetti.has(x.data) || x.dopo <= x.prima) continue; // togliere assenze lascia sempre posto
-    const suProgetti = (c.fasce.get(x.data) ?? []).reduce((s, f) => s + durataMinuti(f.oraInizio, f.oraFine), 0);
-    const posto = m.presenze[x.data] ?? 0;
-    if (suProgetti > posto && m.minutiGiorno != null) {
-      const malattia = m.assenze.find((r) => r.voce === 'MALATTIA')?.minuti[x.data] ?? 0;
-      const resta = Math.max(0, m.minutiGiorno - suProgetti - malattia);
-      const testo = `il ${formattaData(x.data)} ci sono già ${formattaOre(suProgetti)} ore sui progetti: ferie e permessi arrivano al massimo a ${formattaOre(resta)} (ore da contratto ${formattaOre(m.minutiGiorno)} meno le ore dei progetti). Togli prima le ore dai progetti`;
-      out.errori.push(`Ferie e permessi: ${testo}`);
-      out.erroriCelle[`F.${x.data}`] ??= testo;
-    }
-  }
+  const ferie: FerieScritte | null = input.assenze.length
+    ? {
+        celle: input.assenze,
+        esistenti: await caricaAssenzeEsistenti(prisma, dipendenteId, estremiMese(mese).da, estremiMese(mese).a),
+        nota: NOTA_TIMESHEET,
+        segnala: (data, messaggio) => {
+          out.errori.push(`Ferie e permessi: ${messaggio}`);
+          out.erroriCelle[`F.${data}`] ??= messaggio;
+        },
+      }
+    : null;
+  if (progetti.length || ferie) analizzaMeseCalendario(c0, fm, out, piano, ferie);
+  cambiAssenze = out.assenze;
   return fine();
 }
 
@@ -1133,6 +1323,8 @@ export async function salvaPianiTimesheet(
     fasceTolte: somma((p) => p.fasceDaTogliere.length),
     mesiAMano: somma((p) => p.storico.length),
     tariffe: somma((p) => p.tariffe.length),
+    // giorni di ferie/permesso cambiati (riga ASS-01): il messaggio «Import salvato» dell'anteprima li conta
+    assenze: somma((p) => p.assenze?.giorni.length ?? 0),
     fileDaTogliere: voci.flatMap(({ piano }) => (piano.assenze?.togli ?? []).flatMap((x) => (x.fileId ? [x.fileId] : []))),
   };
 }

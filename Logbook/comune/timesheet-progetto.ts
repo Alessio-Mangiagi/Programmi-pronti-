@@ -24,6 +24,7 @@
 import { z } from 'zod';
 import { formattaData, giornoSettimana, isFineSettimana } from './date';
 import { RE_MESE } from './estratto-mese';
+import { formattaOre } from './orari';
 import {
   campiPeriodoTariffa,
   controllaGiorno,
@@ -127,6 +128,12 @@ export type RigaDipendente = {
   massimi: Record<string, number>;
   /** Giorni che non si scrivono, col motivo (va nel title delle celle grigie). */
   bloccati: Record<string, string>;
+  /**
+   * Minuti di ferie e permessi del dipendente per giorno (12/12/2026 sera, «se ho inserito ore lavorate non devo poter
+   * inserire ferie o permessi»): un giorno con ferie o permesso non prende ore lavorate; se le ha già (permesso
+   * approvato nella pagina Assenze in un giorno lavorato) la cella si mostra in rosso.
+   */
+  ferie: Record<string, number>;
 };
 
 export type TotaliGiornoProgetto = { minuti: number; /** centesimi con i decimali */ importo: number; progressivo: number };
@@ -198,6 +205,9 @@ export function chiudiMeseProgetto(base: Pick<TimesheetMeseProgetto, 'mese' | 'g
 
 const NOMI_GIORNO = ['Domenica', 'Lunedì', 'Martedì', 'Mercoledì', 'Giovedì', 'Venerdì', 'Sabato'];
 
+/** Solo i giorni con minuti (> 0). */
+const soloPositivi = (minuti: Record<string, number>) => Object.fromEntries(Object.entries(minuti).filter(([, x]) => x > 0));
+
 /**
  * Il timesheet del progetto nel mese "AAAA-MM". Righe: dipendenti assegnati in rapporto nel mese, più chi ha ore sul
  * progetto nel mese; in ordine di cognome e nome.
@@ -227,6 +237,7 @@ export function costruisciMeseProgetto(d: DatiTimesheetProgetto, mese: string): 
     const massimi: Record<string, number> = {};
     const bloccati: Record<string, string> = {};
     const malattia = m.assenze.find((r) => r.voce === 'MALATTIA')?.minuti ?? {};
+    const ferie = m.assenze.find((r) => r.voce === 'FERIE_PERMESSI')?.minuti ?? {};
     for (const g of m.giorni) {
       const data = g.data;
       let motivo: string | null = null;
@@ -237,6 +248,8 @@ export function costruisciMeseProgetto(d: DatiTimesheetProgetto, mese: string): 
       else if (!aperto(data)) motivo = `Il progetto non è aperto il ${formattaData(data)}`;
       else if (data > d.oggi) motivo = 'Giorno futuro';
       else if (m.minutiGiorno && !m.presenze[data] && !minuti[data]) motivo = malattia[data] ? 'Malattia di tutto il giorno' : 'Ferie di tutto il giorno';
+      // un giorno di ferie o permesso non prende ore lavorate (regola del 12/12/2026 sera, comune/timesheet.ts)
+      else if (ferie[data] && !minuti[data]) motivo = `Permesso di ${formattaOre(ferie[data])} ore: in un giorno di ferie o permesso non si scrivono ore lavorate`;
       else if (!dip.assegnato && !minuti[data]) motivo = `${nome} non è assegnato al progetto`;
       if (motivo) {
         bloccati[data] = motivo;
@@ -250,7 +263,7 @@ export function costruisciMeseProgetto(d: DatiTimesheetProgetto, mese: string): 
     }
     righe.push(
       rigaDipendenteConMinuti(
-        { dipendenteId: dip.id, codice: dip.matricola, descrizione: nome, assegnato: dip.assegnato, origine: m.origine, ...tariffa, minuti: {}, totaleMinuti: 0, importoCent: null, massimi, bloccati },
+        { dipendenteId: dip.id, codice: dip.matricola, descrizione: nome, assegnato: dip.assegnato, origine: m.origine, ...tariffa, minuti: {}, totaleMinuti: 0, importoCent: null, massimi, bloccati, ferie: soloPositivi(ferie) },
         minuti,
       ),
     );

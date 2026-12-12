@@ -48,6 +48,8 @@ export const GIORNI_BREVI = ['Dom', 'Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab'];
 /** Maschera di import: celle da compilare (giallo chiaro) e celle che in quel mese non si importano (grigio). */
 const SFONDO_DA_COMPILARE = 'FFFFFBEB';
 const SFONDO_NON_SI_IMPORTA = 'FFF3F4F6';
+/** Celle di un giorno con ore lavorate e anche ferie o permessi (formattazione condizionale della maschera). */
+const SFONDO_INCONGRUENZA = 'FFF8C9C3';
 
 /** "Rossi Mario (IND-0001)": cella B2 del timesheet, ripresa dagli altri fogli. */
 const nomeCollaboratore = (dip: DipendenteTimesheet) => `${dip.cognome} ${dip.nome} (${dip.matricola})`;
@@ -268,7 +270,7 @@ export function foglioTimesheet(libro: ExcelJS.Workbook, dip: DipendenteTimeshee
 
   if (maschera) {
     coloraMaschera(f, mappa, m, maschera);
-    nota(f, `A${riga + 2}`, 'Celle in giallo: da compilare (8, 7,5 o 7:30), progetti + assenze del giorno fino alle ore da contratto (C6). Cella vuota = il dato in Copilota resta com\'è; 0 = lo toglie. In grigio: bloccate. Istruzioni complete nel foglio «Istruzioni».');
+    nota(f, `A${riga + 2}`, 'Celle in giallo: da compilare (8, 7,5 o 7:30), progetti + assenze del giorno fino alle ore da contratto (C6). Un giorno è o lavorato o di ferie/permesso: in rosso se ha tutte e due. Cella vuota = il dato in Copilota resta com\'è; 0 = lo toglie. In grigio: bloccate. Istruzioni complete nel foglio «Istruzioni».');
     nota(f, `A${riga + 3}`, 'Non cambiare il nome del foglio, la colonna A (codici), la riga 4 (date) e la cella B2 (collaboratore): servono a Copilota per leggere il file.');
     return mappa;
   }
@@ -292,6 +294,13 @@ export function foglioTimesheet(libro: ExcelJS.Workbook, dip: DipendenteTimeshee
  *   celle gialle, colonne e righe si possono ancora allargare;
  * - convalida dei dati sulle celle gialle dei giorni: progetti + assenze del giorno non oltre C6 (ore giornaliere da
  *   contratto). Excel la applica a quello che si scrive, non a quello che si incolla: l'import ricontrolla comunque.
+ *
+ * Dal 12/12/2026 sera, più tardi («ferie anche nella maschera. se ho inserito ore lavorate non devo poter inserire
+ * ferie o permessi. se nei file caricati appare questa incongruenza segnala la cella in rosso»):
+ * - nei mesi gestiti da Copilota la riga ASS-01 (ferie e permessi) è gialla nei giorni lavorativi, anche futuri del
+ *   mese (le ferie si programmano), e all'import diventa assenze approvate; la malattia resta grigia;
+ * - la convalida rifiuta anche un valore che mette nello stesso giorno ore sui progetti e ferie o permessi;
+ * - formattazione condizionale: le celle di un giorno che ha tutte e due (scritte, incollate o già così) sono rosse.
  */
 function coloraMaschera(f: ExcelJS.Worksheet, t: MappaTimesheet, m: TimesheetMese, maschera: NonNullable<OpzioniFoglioTimesheet['maschera']>) {
   const { calendario, oggi } = maschera;
@@ -302,42 +311,66 @@ function coloraMaschera(f: ExcelJS.Worksheet, t: MappaTimesheet, m: TimesheetMes
     f.getCell(riga, col).protection = { locked: false };
   };
   const bloccato = (g: TimesheetMese['giorni'][number]) => !g.lavorativo || (calendario && g.data > oggi);
+  // Ferie e permessi nei mesi di Copilota: anche i giorni futuri del mese, ma niente mesi futuri (come la griglia).
+  const bloccatoFerie = (g: TimesheetMese['giorni'][number]) => !g.lavorativo || (calendario && m.mese > oggi.slice(0, 7));
   const primaAss = t.assenze[0].riga;
   const ultimaAss = t.assenze[t.assenze.length - 1].riga;
-  /** Convalida di una cella di un giorno: la somma della colonna (progetti e assenze) entro C6. */
-  const convalida = (col: number): ExcelJS.DataValidation | null => {
-    if (m.minutiGiorno == null) return null;
+  const rFerie = t.assenze.find((x) => x.r.voce === 'FERIE_PERMESSI')?.riga ?? null;
+  const primaPrj = t.rPres + 1;
+  const ultimaPrj = t.rTotPrj - 1;
+  /**
+   * Convalida di una cella di un giorno: la somma della colonna (progetti e assenze) entro C6 e, dal 12/12/2026 sera,
+   * niente ore sui progetti in un giorno di ferie/permesso né ferie/permesso in un giorno con ore (N() vale 0 sulle
+   * celle vuote).
+   */
+  const convalida = (riga: number, col: number): ExcelJS.DataValidation | null => {
     const l = lettera(col);
+    const condizioni: string[] = [];
+    if (m.minutiGiorno != null) condizioni.push(`SUM(${l}$${primaPrj}:${l}$${ultimaPrj})+SUM(${l}$${primaAss}:${l}$${ultimaAss})<=$C$${t.rPres}`);
+    if (rFerie != null && riga === rFerie) condizioni.push(`OR(N(${l}${riga})=0,SUM(${l}$${primaPrj}:${l}$${ultimaPrj})=0)`);
+    else if (rFerie != null && riga >= primaPrj && riga <= ultimaPrj) condizioni.push(`OR(N(${l}${riga})=0,N(${l}$${rFerie})=0)`);
+    if (!condizioni.length) return null;
     return {
       type: 'custom',
       allowBlank: true,
-      formulae: [`SUM(${l}$${t.rPres + 1}:${l}$${t.rTotPrj - 1})+SUM(${l}$${primaAss}:${l}$${ultimaAss})<=$C$${t.rPres}`],
+      formulae: [condizioni.length === 1 ? condizioni[0] : `AND(${condizioni.join(',')})`],
       showErrorMessage: true,
       errorStyle: 'stop',
-      errorTitle: 'Troppe ore nel giorno',
-      error: `Progetti e assenze del giorno insieme arrivano al massimo alle ore giornaliere da contratto (cella C${t.rPres}: ${formattaOre(m.minutiGiorno)}).`,
+      errorTitle: 'Valore non accettato',
+      error: `${m.minutiGiorno != null ? `Progetti e assenze del giorno insieme arrivano al massimo alle ore giornaliere da contratto (cella C${t.rPres}: ${formattaOre(m.minutiGiorno)}). ` : ''}Un giorno è o lavorato (ore sui progetti) o di ferie/permesso (riga ASS-01), non tutte e due.`,
     };
   };
-  const giorni = (riga: number, scrivibile: boolean) =>
+  const giorni = (riga: number, scrivibile: boolean, fermo = bloccato) =>
     m.giorni.forEach((g, i) => {
       const col = t.c0 + i;
-      if (!scrivibile || bloccato(g)) return sfondo(riga, col, SFONDO_NON_SI_IMPORTA);
+      if (!scrivibile || fermo(g)) return sfondo(riga, col, SFONDO_NON_SI_IMPORTA);
       daScrivere(riga, col);
-      const v = convalida(col);
+      const v = convalida(riga, col);
       if (v) f.getCell(riga, col).dataValidation = v;
     });
   const tariffa = (riga: number) => (calendario ? sfondo(riga, 3, SFONDO_NON_SI_IMPORTA) : daScrivere(riga, 3));
 
   giorni(t.rPres, false);
-  for (let riga = t.rPres + 1; riga < t.rTotPrj; riga++) {
+  for (let riga = primaPrj; riga <= ultimaPrj; riga++) {
     giorni(riga, true);
     tariffa(riga);
     // righe vuote: si scrivono anche codice e nome
     if (!f.getCell(riga, 1).value) [1, 2].forEach((c) => daScrivere(riga, c));
   }
-  for (const { riga } of t.assenze) {
-    giorni(riga, !calendario);
+  for (const { riga, r } of t.assenze) {
+    // nei mesi di Copilota si scrivono ferie e permessi (diventano assenze approvate), la malattia no
+    if (r.voce === 'FERIE_PERMESSI') giorni(riga, true, calendario ? bloccatoFerie : bloccato);
+    else giorni(riga, !calendario);
     tariffa(riga);
+  }
+
+  // Celle rosse: un giorno con ore sui progetti e anche ferie o permessi (scritti, incollati o già così in Copilota).
+  if (rFerie != null && m.giorni.length && ultimaPrj >= primaPrj) {
+    const da = lettera(t.c0);
+    const a = lettera(t.c0 + m.giorni.length - 1);
+    const rosso = { fill: { type: 'pattern' as const, pattern: 'solid' as const, bgColor: { argb: SFONDO_INCONGRUENZA } }, font: { color: { argb: 'FF8E2A1F' }, bold: true } };
+    f.addConditionalFormatting({ ref: `${da}${primaPrj}:${a}${ultimaPrj}`, rules: [{ type: 'expression', priority: 1, formulae: [`AND(N(${da}${primaPrj})>0,N(${da}$${rFerie})>0)`], style: rosso }] });
+    f.addConditionalFormatting({ ref: `${da}${rFerie}:${a}${rFerie}`, rules: [{ type: 'expression', priority: 2, formulae: [`AND(N(${da}${rFerie})>0,SUM(${da}$${primaPrj}:${da}$${ultimaPrj})>0)`], style: rosso }] });
   }
   // Senza password protect() lavora subito (la promessa serve solo per l'hash della password).
   void f.protect('', { selectLockedCells: true, selectUnlockedCells: true, formatColumns: true, formatRows: true });

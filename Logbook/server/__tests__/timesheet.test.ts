@@ -156,19 +156,23 @@ describe('mese inserito a mano', () => {
     expect(dati.storico).toBeNull();
   });
 
-  it('festivo e oltre le ore da contratto: 400 con le celle del giorno, nulla salvato (12/12/2026 sera)', async () => {
-    // 02/06/2026 Festa della Repubblica; il 03/06 progetto 6 h + ferie 3 h = 9 h, oltre le 8 da contratto
+  it('festivo, ore lavorate con ferie, oltre le ore da contratto: 400 con le celle del giorno, nulla salvato (12/12/2026 sera)', async () => {
+    // 02/06/2026 Festa della Repubblica; il 03/06 progetto 6 h e ferie 3 h nello stesso giorno (o lavorato o ferie);
+    // il 05/06 due progetti 6 h + 3 h = 9 h, oltre le 8 da contratto
     const r = await admin.chiama('PUT', `/api/timesheet/${idMario}/storico/2026-06`, {
       righe: [
-        { voce: 'PROGETTO', progettoId: prg3, minuti: { '2026-06-02': 240, '2026-06-03': 360, '2026-06-04': 480 } },
+        { voce: 'PROGETTO', progettoId: prg3, minuti: { '2026-06-02': 240, '2026-06-03': 360, '2026-06-04': 480, '2026-06-05': 360 } },
         { voce: 'FERIE_PERMESSI', minuti: { '2026-06-03': 180 } },
+        { voce: 'PROGETTO', progettoId: prg1, minuti: { '2026-06-05': 180 } },
       ],
     });
     expect(r.stato).toBe(400);
-    expect(r.corpo.errore).toMatch(/festivo .*non si scrivono ore \(e un altro giorno: celle in rosso\)\. Non è stato salvato nulla/);
+    expect(r.corpo.errore).toMatch(/festivo .*non si scrivono ore \(e altri 2 giorni: celle in rosso\)\. Non è stato salvato nulla/);
     expect(r.corpo.campi['righe.0.minuti.2026-06-02']).toMatch(/festivo/);
-    expect(r.corpo.campi['righe.0.minuti.2026-06-03']).toMatch(/al massimo a 8:00 ore/);
+    expect(r.corpo.campi['righe.0.minuti.2026-06-03']).toMatch(/ha ore lavorate sui progetti e anche ferie o permessi/);
     expect(r.corpo.campi['righe.1.minuti.2026-06-03']).toBe(r.corpo.campi['righe.0.minuti.2026-06-03']);
+    expect(r.corpo.campi['righe.0.minuti.2026-06-05']).toMatch(/al massimo a 8:00 ore/);
+    expect(r.corpo.campi['righe.2.minuti.2026-06-05']).toBe(r.corpo.campi['righe.0.minuti.2026-06-05']);
     expect(r.corpo.campi['righe.0.minuti.2026-06-04']).toBeUndefined();
     expect(await db.prisma.meseStorico.count({ where: { dipendenteId: idMario, mese: '2026-06' } })).toBe(0);
   });
