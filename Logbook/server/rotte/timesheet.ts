@@ -12,7 +12,10 @@
  *                                    calendario dalle 08:00 con le regole (come l'import), progetti del giorno al
  *                                    massimo fino alla riga PRES (ore da contratto meno assenze); con `assenze`
  *                                    [{data,minuti}] (12/12/2026 sera) la riga Ferie e permessi diventa assenze
- *                                    approvate: ore da contratto = ferie, meno = permesso, 0 = niente
+ *                                    approvate: ore da contratto = ferie, meno = permesso, 0 = niente; dal
+ *                                    12/12/2026 sera ogni cella ha la sua `voce` (FERIE_PERMESSI, MALATTIA,
+ *                                    INFORTUNIO): malattia e infortunio a giornata intera, salvati solo con
+ *                                    `convalida` {password, protocolli} di chi salva, se no 428 con i periodi
  *
  * La rotta PUT /:id/presenze (presenze da cartellino scritte da HR, risposta 2) non c'è più dal 12/12/2026 sera:
  * la riga PRES sono le ore giornaliere da contratto, calcolate (comune/timesheet.ts#chiudiMese). Le presenze già
@@ -29,7 +32,9 @@
  * - POST   /:id/importa/anteprima    corpo = il file .xlsx (maschera o Excel esportato): cosa cambierebbe, mese per
  *                                    mese, con errori e avvisi; non scrive nulla
  * - POST   /:id/importa/conferma     stesso file: ricontrollato e, se non ha errori, salvato tutto in una transazione;
- *                                    altrimenti 400 con l'anteprima (come /api/importa)
+ *                                    altrimenti 400 con l'anteprima (come /api/importa). Se il file cambia malattia o
+ *                                    infortunio serve l'intestazione X-Convalida-Hr (JSON {password, protocolli},
+ *                                    codificato con encodeURIComponent), se no 428
  *
  * Un mese chiuso (Esporta → Estratti mensili) non si modifica, come ovunque in Copilota: né ore né mese a mano. Le tariffe invece, come le paghe orarie, si possono cambiare anche per mesi chiusi.
  */
@@ -38,7 +43,8 @@ import type { PrismaClient } from '../../generated/prisma/client';
 import { RE_MESE } from '../../comune/estratto-mese';
 import { durataMinuti, formattaOre } from '../../comune/orari';
 import { meseLeggibile } from '../../comune/paghe';
-import { costruisciAnni, costruisciAnno, costruisciMese, erroriGiorniMeseAMano, schemaMeseStorico, schemaOreGriglia, schemaTariffe } from '../../comune/timesheet';
+import { costruisciAnni, costruisciAnno, costruisciMese, erroriGiorniMeseAMano, schemaConvalidaHr, schemaMeseStorico, schemaOreGriglia, schemaTariffe, type ConfermaSanitarie } from '../../comune/timesheet';
+import type { Convalidatore } from '../auth/convalida';
 import { nonTrovato, richiestaNonValida, ErroreHttp } from '../errori';
 import { idDaParametro, richiediAdmin } from '../middleware';
 import { inviaExcel } from '../servizi/excel';
@@ -46,6 +52,7 @@ import { eliminaFile } from '../servizi/archivio-file';
 import { controllaMesiAperti, estremiMese } from '../servizi/mesi-chiusi';
 import { caricaDatiTimesheet } from '../servizi/timesheet';
 import { creaExcelTimesheet } from '../servizi/timesheet-excel';
+import { applicaProtocolli, confermaSanitarie } from '../servizi/timesheet-assenze';
 import { analizzaImportTimesheet, analizzaOreGriglia, creaMaschera, MAX_MESI_MASCHERA, meseInizioCopilota, mesiFra, modoMese, salvaImportTimesheet } from '../servizi/timesheet-import';
 
 /** Mese dalla query o dal percorso: "AAAA-MM" dal 2020; vuoto = il mese di oggi. */
@@ -57,10 +64,18 @@ function meseDa(valore: unknown, oggi: string): string {
 
 /**
  * `cartella`: dove stanno i file caricati, per cancellare l'allegato di un'assenza che sparisce quando HR svuota il
- * suo giorno nella riga Ferie e permessi (come la rotta DELETE /api/assenze/:id).
+ * suo giorno nella riga Ferie e permessi (come la rotta DELETE /api/assenze/:id). `convalida`: password di HR per
+ * malattia e infortunio (server/auth/convalida.ts).
  */
-export function rotteTimesheet(prisma: PrismaClient, oggi: () => string, cartella: string) {
+export function rotteTimesheet(prisma: PrismaClient, oggi: () => string, cartella: string, convalida: Convalidatore) {
   const router = Router();
+
+  /** Testo del registro attività per la convalida: chi, che mese, quanti giorni di malattia e infortunio cambiano. */
+  async function cosaConvalidi(id: number, conferma: ConfermaSanitarie, dove: string) {
+    const d = await prisma.dipendente.findUnique({ where: { id }, select: { cognome: true, nome: true, matricola: true } });
+    const giorni = conferma.cambi.length;
+    return `${dove}: malattia e infortunio di ${d ? `${d.cognome} ${d.nome} (${d.matricola})` : `#${id}`}, ${giorni} ${giorni === 1 ? 'giorno cambiato' : 'giorni cambiati'}`;
+  }
 
   /** Dati del dipendente o 404. */
   async function carica(id: number) {
@@ -117,6 +132,13 @@ export function rotteTimesheet(prisma: PrismaClient, oggi: () => string, cartell
       const altri = esito.errori.length - 1;
       const campi = Object.keys(esito.erroriCelle).length ? esito.erroriCelle : undefined;
       throw richiestaNonValida(altri ? `${esito.errori[0]} (e ${altri === 1 ? 'un altro errore' : `altri ${altri} errori`}: celle in rosso). Non è stato salvato nulla` : `${esito.errori[0]}. Non è stato salvato nulla`, campi);
+    }
+    // Malattia e infortunio (12/12/2026 sera, risposta 1c): solo con la password di chi salva. Senza, 428 con i giorni
+    // e i periodi nuovi, che l'interfaccia mostra nella finestra della password (col protocollo facoltativo, 2a).
+    const conferma = confermaSanitarie(esito.assenze, piano.assenze);
+    if (conferma) {
+      await convalida(req, input.convalida?.password, await cosaConvalidi(id, conferma, `Timesheet ${input.mese}`), { conferma });
+      applicaProtocolli(piano.assenze, input.convalida?.protocolli ?? {});
     }
     const salvati = await salvaImportTimesheet(prisma, id, piano, req.utente!.username, 'INTERFACCIA', req.utente!.id);
     for (const fileId of salvati.fileDaTogliere) await eliminaFile(prisma, cartella, fileId);
@@ -234,6 +256,21 @@ export function rotteTimesheet(prisma: PrismaClient, oggi: () => string, cartell
       // 400 con l'anteprima aggiornata: qualcosa è cambiato fra anteprima e conferma, o il file ha errori
       res.status(400).json({ errore: analisi.esito.erroreFile ?? 'Il file contiene errori: non è stato salvato nulla', ...analisi.esito });
       return;
+    }
+    // Malattia e infortunio del file (12/12/2026 sera, risposta 3a): password di chi importa e protocolli nell'intestazione
+    // X-Convalida-Hr, perché il corpo è il file. Senza, 428 con i periodi da convalidare.
+    const conferma = analisi.esito.conferma;
+    if (conferma) {
+      const intestazione = req.get('x-convalida-hr');
+      let letta: unknown = {};
+      try {
+        letta = intestazione ? JSON.parse(decodeURIComponent(intestazione)) : {};
+      } catch {
+        throw richiestaNonValida('Convalida non leggibile: riprova');
+      }
+      const conv = schemaConvalidaHr.parse(letta);
+      await convalida(req, conv.password, await cosaConvalidi(id, conferma, 'Import timesheet'), { conferma });
+      applicaProtocolli(analisi.piano.assenze, conv.protocolli);
     }
     try {
       // Ferie e permessi del file (mesi gestiti da Copilota, dal 12/12/2026 sera) diventano assenze approvate da chi

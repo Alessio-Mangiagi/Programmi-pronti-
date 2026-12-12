@@ -18,6 +18,11 @@
  *   durata, comune/estratto-mese.ts#minutiAssenzaGiorno), pagate alla paga lorda del mese;
  * - i mesi passati si possono inserire a mano per costruire lo storico (risposta 1, tabella MeseStorico): in
  *   un mese inserito a mano le righe di progetti e assenze sono quelle scritte da HR, non le ore di Copilota.
+ * - (12/12/2026 sera, «nei dipendenti malattie e infortuni devono poter essere inseriti dal timesheet ma alla chiusura
+ *   chiedi la convalida con la password del hr che sta lavorando in quel momento», risposte 1c 2a 3a 4b) l'infortunio
+ *   è un tipo di assenza a sé con la sua riga ASS-03 (ASS-02 resta la sola malattia); le due righe si scrivono nella
+ *   griglia e nella maschera come giornate intere (ore da contratto o 0) e diventano assenze approvate solo dopo la
+ *   password di chi salva (schemaConvalidaHr, server/auth/convalida.ts), con il protocollo del certificato facoltativo.
  *
  * Colonne dei giorni: da lunedì a venerdì (come estratti e griglie, Giorno 25); un sabato o una domenica
  * compaiono solo se hanno dati (ore di prima del Giorno 16), così i totali sono sempre la somma della griglia.
@@ -25,6 +30,7 @@
  * progressivo dell'ultimo giorno coincide col totale).
  */
 import { z } from 'zod';
+import { schemaProtocollo } from './assenze';
 import { dataIso, formattaData, giorniNelMese, giornoSettimana, isDataValida, isFineSettimana } from './date';
 import { minutiAssenzaGiorno, RE_MESE } from './estratto-mese';
 import { formattaOre } from './orari';
@@ -33,15 +39,31 @@ import { minutiMassimiGiorno } from './registrazioni';
 
 // ── Tipi ────────────────────────────────────────────────────────────────────────────────
 
-export type VoceRiga = 'PROGETTO' | 'FERIE_PERMESSI' | 'MALATTIA';
-export const VOCI_ASSENZA = ['FERIE_PERMESSI', 'MALATTIA'] as const;
+export type VoceRiga = 'PROGETTO' | 'FERIE_PERMESSI' | 'MALATTIA' | 'INFORTUNIO';
+export const VOCI_ASSENZA = ['FERIE_PERMESSI', 'MALATTIA', 'INFORTUNIO'] as const;
 export type VoceAssenza = (typeof VOCI_ASSENZA)[number];
 
-/** Codice e nome delle righe di assenza, come nel foglio dell'utente (ASS-01, ASS-02). */
+/**
+ * Codice e nome delle righe di assenza, come nel foglio dell'utente (ASS-01, ASS-02). ASS-03 «Infortunio» c'è dal
+ * 12/12/2026 sera (risposta 4b): prima ASS-02 era «Malattia / infortunio».
+ */
 export const RIGHE_ASSENZA: Record<VoceAssenza, { codice: string; descrizione: string }> = {
   FERIE_PERMESSI: { codice: 'ASS-01', descrizione: 'Ferie e permessi (retribuiti)' },
-  MALATTIA: { codice: 'ASS-02', descrizione: 'Malattia / infortunio' },
+  MALATTIA: { codice: 'ASS-02', descrizione: 'Malattia' },
+  INFORTUNIO: { codice: 'ASS-03', descrizione: 'Infortunio' },
 };
+
+/** Malattia e infortunio: giornate intere, assenze approvate solo con la password di HR (righe ASS-02 e ASS-03). */
+export type VoceSanitaria = 'MALATTIA' | 'INFORTUNIO';
+export const voceSanitaria = (voce: string): voce is VoceSanitaria => voce === 'MALATTIA' || voce === 'INFORTUNIO';
+
+/**
+ * Chiave della cella di una riga di assenza nella griglia del timesheet: «F.<data>» Ferie e permessi, «M.<data>»
+ * Malattia, «I.<data>» Infortunio (le celle dei progetti sono «P<id>.<data>»). Il server mette gli errori sotto
+ * queste chiavi (campi della risposta 400) e l'interfaccia colora le celle in rosso.
+ */
+export const PREFISSI_ASSENZA: Record<VoceAssenza, string> = { FERIE_PERMESSI: 'F', MALATTIA: 'M', INFORTUNIO: 'I' };
+export const chiaveCellaAssenza = (voce: VoceAssenza, data: string) => `${PREFISSI_ASSENZA[voce]}.${data}`;
 
 /** Tariffa oraria di un dipendente su un progetto in un periodo (tabella TariffaProgetto). */
 export type TariffaPeriodo = { progettoId: number; dalMese: string; alMese: string | null; tariffaCent: number };
@@ -59,7 +81,7 @@ export type RigaStorico = {
 };
 
 export type ProgettoTimesheet = { id: number; codice: string; nome: string; dataInizio: string; dataFine: string | null };
-export type AssenzaTimesheet = { tipo: 'FERIE' | 'PERMESSO' | 'MALATTIA'; dataInizio: string; dataFine: string; minutiPermesso: number | null };
+export type AssenzaTimesheet = { tipo: 'FERIE' | 'PERMESSO' | 'MALATTIA' | 'INFORTUNIO'; dataInizio: string; dataFine: string; minutiPermesso: number | null };
 
 /** Tutto quello che serve al calcolo, di un solo dipendente (lo carica server/servizi/timesheet.ts). */
 export type DatiTimesheet = {
@@ -215,7 +237,7 @@ function righeCopilota(dati: DatiTimesheet, date: string[]): { progetti: Map<str
     r.minuti[f.data] = (r.minuti[f.data] ?? 0) + f.minuti;
   }
 
-  const assenze: Record<VoceAssenza, Record<string, number>> = { FERIE_PERMESSI: {}, MALATTIA: {} };
+  const assenze: Record<VoceAssenza, Record<string, number>> = { FERIE_PERMESSI: {}, MALATTIA: {}, INFORTUNIO: {} };
   const minutiContratto = Math.round((dati.dipendente.oreSettimanali * 60) / 5);
   for (const data of date) {
     const fuoriRapporto = data < dati.dipendente.dataAssunzione || (dati.dipendente.dataCessazione != null && data > dati.dipendente.dataCessazione);
@@ -224,7 +246,8 @@ function righeCopilota(dati: DatiTimesheet, date: string[]): { progetti: Map<str
       if (a.dataInizio > data || data > a.dataFine) continue;
       const minuti = minutiAssenzaGiorno(a.tipo, a.minutiPermesso, lavorativo, minutiContratto);
       if (!minuti) continue;
-      const voce: VoceAssenza = a.tipo === 'MALATTIA' ? 'MALATTIA' : 'FERIE_PERMESSI';
+      // malattia e infortunio hanno ognuno la sua riga; ferie e permessi stanno insieme in ASS-01
+      const voce: VoceAssenza = voceSanitaria(a.tipo) ? a.tipo : 'FERIE_PERMESSI';
       assenze[voce][data] = (assenze[voce][data] ?? 0) + minuti;
     }
   }
@@ -257,14 +280,11 @@ export function costruisciMese(dati: DatiTimesheet, mese: string): TimesheetMese
         };
       });
     const riga = (voce: VoceAssenza) => storico.find((r) => r.voce === voce);
-    grezzeAssenze = {
-      FERIE_PERMESSI: { minuti: riga('FERIE_PERMESSI')?.minuti ?? {}, tariffaCent: riga('FERIE_PERMESSI')?.tariffaCent ?? null },
-      MALATTIA: { minuti: riga('MALATTIA')?.minuti ?? {}, tariffaCent: riga('MALATTIA')?.tariffaCent ?? null },
-    };
+    grezzeAssenze = Object.fromEntries(VOCI_ASSENZA.map((v) => [v, { minuti: riga(v)?.minuti ?? {}, tariffaCent: riga(v)?.tariffaCent ?? null }])) as typeof grezzeAssenze;
   } else {
     const { progetti, assenze } = righeCopilota(dati, date);
     grezzeProgetti = [...progetti.values()];
-    grezzeAssenze = { FERIE_PERMESSI: { minuti: assenze.FERIE_PERMESSI, tariffaCent: null }, MALATTIA: { minuti: assenze.MALATTIA, tariffaCent: null } };
+    grezzeAssenze = Object.fromEntries(VOCI_ASSENZA.map((v) => [v, { minuti: assenze[v], tariffaCent: null }])) as typeof grezzeAssenze;
   }
 
   const finisci = (r: Omit<RigaMese, 'totaleMinuti' | 'importoCent' | 'tariffaCent' | 'origineTariffa'>, scritta: number | null): RigaMese =>
@@ -638,7 +658,10 @@ export const minutiGiorno = z.number({ error: 'Ore non valide' }).int('Ore non v
  * non ci sono più (12/12/2026 sera): la riga PRES sono le ore da contratto e non si scrivono.
  * `assenze` (12/12/2026 sera, «rendi inseribili i dati anche in ferie e permessi»): la riga «Ferie e permessi», minuti
  * per giorno (ore da contratto = un giorno di ferie, meno = un permesso, 0 = niente), che il server trasforma in
- * assenze approvate (servizi/timesheet-assenze.ts). La malattia non si scrive qui: vuole il certificato.
+ * assenze approvate (servizi/timesheet-assenze.ts). Dal 12/12/2026 sera ogni cella di `assenze` ha la sua `voce`
+ * (di serie FERIE_PERMESSI): anche MALATTIA e INFORTUNIO, solo giornate intere (ore da contratto o 0). Quando
+ * cambiano malattia o infortunio serve `convalida` (password di chi salva e protocolli facoltativi): senza, il
+ * server risponde 428 con i periodi da convalidare (ConfermaSanitarie) e non salva nulla.
  * Le regole sul giorno (futuro, festivo, assenza, progetto assegnato e aperto, ore da contratto) le controlla il server.
  */
 export const schemaOreGriglia = z
@@ -649,9 +672,10 @@ export const schemaOreGriglia = z
       .max(1500, 'Troppe celle in una volta')
       .default([]),
     assenze: z
-      .array(z.object({ data: z.string(), minuti: minutiGiorno }))
-      .max(31, 'Troppi giorni in una volta')
+      .array(z.object({ voce: z.enum(VOCI_ASSENZA).default('FERIE_PERMESSI'), data: z.string(), minuti: minutiGiorno }))
+      .max(31 * VOCI_ASSENZA.length, 'Troppi giorni in una volta')
       .default([]),
+    convalida: z.lazy(() => schemaConvalidaHr).optional(),
   })
   .superRefine((p, ctx) => {
     const viste = new Set<string>();
@@ -663,15 +687,41 @@ export const schemaOreGriglia = z
     });
     p.assenze.forEach((a, i) => {
       controllaGiorno(p.mese, a.data, ctx, ['assenze', i, 'data']);
-      if (viste.has(`F.${a.data}`)) ctx.addIssue({ code: 'custom', path: ['assenze', i], message: 'La stessa cella è scritta due volte' });
-      viste.add(`F.${a.data}`);
+      const chiave = chiaveCellaAssenza(a.voce, a.data);
+      if (viste.has(chiave)) ctx.addIssue({ code: 'custom', path: ['assenze', i], message: 'La stessa cella è scritta due volte' });
+      viste.add(chiave);
     });
     if (!p.ore.length && !p.assenze.length) ctx.addIssue({ code: 'custom', path: ['ore'], message: 'Nessuna ora da salvare' });
   });
 export type OreGriglia = z.infer<typeof schemaOreGriglia>;
 
+/**
+ * Convalida di HR (12/12/2026 sera, risposte 1c e 2a): la password di chi è collegato e, per ogni periodo nuovo di
+ * malattia o infortunio, il protocollo del certificato (facoltativo), per chiave «<TIPO>.<dataInizio>» come in
+ * ConfermaSanitarie. La chiede il salvataggio della griglia (PUT /api/timesheet/:id/ore, campo `convalida`), la
+ * conferma dell'import (intestazione X-Convalida-Hr, JSON) e la chiusura del mese (POST /api/mesi-chiusi).
+ */
+export const schemaConvalidaHr = z.object({
+  password: z.string().max(200, 'Password troppo lunga').default(''),
+  protocolli: z
+    .record(z.string().max(40), schemaProtocollo)
+    .default({})
+    .refine((p) => Object.keys(p).length <= 100, 'Troppi protocolli'),
+});
+export type ConvalidaHr = z.infer<typeof schemaConvalidaHr>;
+
+/**
+ * Risposta 428 quando cambiano malattia o infortunio senza convalida: i giorni che cambiano (prima/dopo in minuti) e
+ * i periodi nuovi, per chiedere password e protocolli nella stessa finestra. `chiave` = «<TIPO>.<dataInizio>».
+ */
+export type ConfermaSanitarie = {
+  cambi: { voce: VoceSanitaria; data: string; prima: number; dopo: number }[];
+  periodi: { chiave: string; tipo: VoceSanitaria; dataInizio: string; dataFine: string }[];
+};
+export const chiavePeriodoSanitario = (tipo: VoceSanitaria, dataInizio: string) => `${tipo}.${dataInizio}`;
+
 export const schemaRigaStorico = z.object({
-  voce: z.enum(['PROGETTO', 'FERIE_PERMESSI', 'MALATTIA']),
+  voce: z.enum(['PROGETTO', 'FERIE_PERMESSI', 'MALATTIA', 'INFORTUNIO']),
   progettoId: z.number().int().positive().nullable().default(null),
   codice: z.string().trim().max(30, 'Codice troppo lungo (massimo 30 caratteri)').default(''),
   descrizione: z.string().trim().max(150, 'Nome troppo lungo (massimo 150 caratteri)').default(''),

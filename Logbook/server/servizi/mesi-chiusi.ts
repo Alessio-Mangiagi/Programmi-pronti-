@@ -17,7 +17,11 @@
  * API (`rotteMesiChiusi`, montate su /api/mesi-chiusi):
  * - GET  /                 elenco dei mesi chiusi (tutti gli utenti: serve al calendario);
  * - GET  /:mese/controllo  (HR) cosa c'è ancora da sistemare prima di chiudere;
- * - POST /                 (HR) chiude {mese}: solo mesi finiti e senza richieste in attesa;
+ * - POST /                 (HR) chiude {mese, password}: solo mesi finiti e senza richieste in attesa; dal 12/12/2026
+ *                          sera con la password di chi chiude (convalida di HR, server/auth/convalida.ts: richiesta
+ *                          «alla chiusura chiedi la convalida con la password del hr che sta lavorando in quel
+ *                          momento»), che convalida anche malattie e infortuni del mese (`malattieInfortuni` del
+ *                          controllo, mostrati nella finestra di chiusura);
  * - DELETE /:mese          (HR) riapre.
  */
 import { Router } from 'express';
@@ -28,6 +32,7 @@ import { dataIso, formattaData, giorniNelMese } from '../../comune/date';
 import { giorniLavorativi } from '../../comune/riepiloghi';
 import { ErroreHttp } from '../errori';
 import { richiediAdmin } from '../middleware';
+import type { Convalidatore } from '../auth/convalida';
 
 const schemaMese = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Mese non valido (AAAA-MM)');
 
@@ -63,7 +68,7 @@ export async function controllaPeriodoAperto(prisma: ClientDb, da: string, a: st
   if (chiuso) throw new ErroreHttp(409, messaggioChiuso(chiuso.mese));
 }
 
-export function rotteMesiChiusi(prisma: PrismaClient, oggi: () => string) {
+export function rotteMesiChiusi(prisma: PrismaClient, oggi: () => string, convalida: Convalidatore) {
   const router = Router();
 
   router.get('/', async (_req, res) => {
@@ -97,7 +102,12 @@ export function rotteMesiChiusi(prisma: PrismaClient, oggi: () => string) {
       })
       .filter((r) => r.giorni.length);
     const inAttesa = assenze.filter((x) => x.stato === 'RICHIESTA').map((x) => ({ id: x.id, dipendente: `${x.dipendente.cognome} ${x.dipendente.nome}`, tipo: x.tipo, dataInizio: x.dataInizio, dataFine: x.dataFine }));
-    return { mese, nome: nomeMese(mese), finito: a < oggi(), chiuso, richiesteInAttesa: inAttesa, giorniSenzaOre: senzaOre };
+    // Malattie e infortuni approvati del mese: chi chiude li convalida con la propria password (12/12/2026 sera).
+    const malattieInfortuni = assenze
+      .filter((x) => x.stato === 'APPROVATA' && (x.tipo === 'MALATTIA' || x.tipo === 'INFORTUNIO'))
+      .sort((x, y) => `${x.dipendente.cognome} ${x.dipendente.nome}`.localeCompare(`${y.dipendente.cognome} ${y.dipendente.nome}`, 'it') || x.dataInizio.localeCompare(y.dataInizio))
+      .map((x) => ({ id: x.id, dipendente: `${x.dipendente.cognome} ${x.dipendente.nome}`, tipo: x.tipo, dataInizio: x.dataInizio, dataFine: x.dataFine, protocollo: x.protocolloCertificato }));
+    return { mese, nome: nomeMese(mese), finito: a < oggi(), chiuso, richiesteInAttesa: inAttesa, giorniSenzaOre: senzaOre, malattieInfortuni };
   }
 
   router.get('/:mese/controllo', richiediAdmin, async (req, res) => {
@@ -105,7 +115,7 @@ export function rotteMesiChiusi(prisma: PrismaClient, oggi: () => string) {
   });
 
   router.post('/', richiediAdmin, async (req, res) => {
-    const { mese } = z.object({ mese: schemaMese }).parse(req.body);
+    const { mese, password } = z.object({ mese: schemaMese, password: z.string().max(200).optional() }).parse(req.body);
     const c = await controllo(mese);
     if (c.chiuso) throw new ErroreHttp(409, `Il mese di ${c.nome} è già chiuso`);
     if (!c.finito) throw new ErroreHttp(400, `Il mese di ${c.nome} non è ancora finito: si chiude dal giorno ${formattaData(dataIso(Number(mese.slice(0, 4)) + (mese.endsWith('-12') ? 1 : 0), (Number(mese.slice(5)) % 12) + 1, 1))}`);
@@ -113,6 +123,9 @@ export function rotteMesiChiusi(prisma: PrismaClient, oggi: () => string) {
       const n = c.richiesteInAttesa.length;
       throw new ErroreHttp(409, `Prima di chiudere ${c.nome} vanno decise ${n === 1 ? 'una richiesta di assenza' : `${n} richieste di assenza`} ancora in attesa`);
     }
+    // Convalida di chi chiude, ultima: i controlli qui sopra non chiedono la password per niente.
+    const n = c.malattieInfortuni.length;
+    await convalida(req, password, `Chiusura di ${c.nome}${n ? ` con ${n} ${n === 1 ? 'periodo' : 'periodi'} di malattia o infortunio` : ''}`);
     const creato = await prisma.meseChiuso.create({ data: { mese, chiusoDa: req.utente!.username } });
     res.status(201).json(creato);
   });

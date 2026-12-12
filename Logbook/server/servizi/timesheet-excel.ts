@@ -22,7 +22,7 @@
 import type ExcelJS from 'exceljs';
 import { FORMATO_EURO, FORMATO_EURO_SENZA_ZERO, conFormula, dataExcel, foglioFormula, nuovoLibro } from './excel-formule';
 import { stileIntestazione } from './excel';
-import { costruisciAnni, costruisciAnno, costruisciMese, type DatiTimesheet, type RiepilogoPeriodi, type RigaMese, type TimesheetMese } from '../../comune/timesheet';
+import { costruisciAnni, costruisciAnno, costruisciMese, voceSanitaria, type DatiTimesheet, type RiepilogoPeriodi, type RigaMese, type TimesheetMese } from '../../comune/timesheet';
 import { formattaOre } from '../../comune/orari';
 import type { DipendenteTimesheet } from './timesheet';
 
@@ -270,11 +270,11 @@ export function foglioTimesheet(libro: ExcelJS.Workbook, dip: DipendenteTimeshee
 
   if (maschera) {
     coloraMaschera(f, mappa, m, maschera);
-    nota(f, `A${riga + 2}`, 'Celle in giallo: da compilare (8, 7,5 o 7:30), progetti + assenze del giorno fino alle ore da contratto (C6). Un giorno di ferie non prende ore lavorate; un permesso sì, ma insieme non oltre C6: in rosso se succede. Cella vuota = il dato in Copilota resta com\'è; 0 = lo toglie. In grigio: bloccate. Istruzioni complete nel foglio «Istruzioni».');
+    nota(f, `A${riga + 2}`, 'Celle in giallo: da compilare (8, 7,5 o 7:30), progetti + assenze del giorno fino alle ore da contratto (C6). Un giorno di ferie, malattia o infortunio non prende ore lavorate; un permesso sì, ma insieme non oltre C6: in rosso se succede. Malattia (ASS-02) e infortunio (ASS-03) solo a giornata intera (C6 o 0), salvati con la password di HR all\'import. Cella vuota = il dato in Copilota resta com\'è; 0 = lo toglie. In grigio: bloccate. Istruzioni complete nel foglio «Istruzioni».');
     nota(f, `A${riga + 3}`, 'Non cambiare il nome del foglio, la colonna A (codici), la riga 4 (date) e la cella B2 (collaboratore): servono a Copilota per leggere il file.');
     return mappa;
   }
-  nota(f, `A${riga + 2}`, 'Tariffa: quella del progetto nel periodo (scheda dipendente → Timesheet e pagamenti); dove manca, la paga oraria lorda del mese. Ferie e malattia valgono le ore del contratto del giorno, un permesso la sua durata.');
+  nota(f, `A${riga + 2}`, 'Tariffa: quella del progetto nel periodo (scheda dipendente → Timesheet e pagamenti); dove manca, la paga oraria lorda del mese. Ferie, malattia e infortunio valgono le ore del contratto del giorno, un permesso la sua durata.');
   nota(f, `A${riga + 3}`, 'Cambiando ore o tariffe in questo foglio si ricalcolano totali, quadratura, pagamenti, sintesi e archivi del mese.');
   nota(f, `A${riga + 4}`, 'Questo foglio si può reimportare (Timesheet e pagamenti → Importa da Excel): ore e, nei mesi inseriti a mano, assenze e tariffe della riga. La riga PRES è calcolata e non si importa.');
   return mappa;
@@ -298,12 +298,19 @@ export function foglioTimesheet(libro: ExcelJS.Workbook, dip: DipendenteTimeshee
  * Dal 12/12/2026 sera, più tardi («ferie anche nella maschera. se ho inserito ore lavorate non devo poter inserire
  * ferie o permessi. se nei file caricati appare questa incongruenza segnala la cella in rosso»):
  * - nei mesi gestiti da Copilota la riga ASS-01 (ferie e permessi) è gialla nei giorni lavorativi, anche futuri del
- *   mese (le ferie si programmano), e all'import diventa assenze approvate; la malattia resta grigia;
+ *   mese (le ferie si programmano), e all'import diventa assenze approvate; la malattia restava grigia (fino alle
+ *   righe ASS-02 e ASS-03 qui sotto);
  * - con la risposta 2b un giorno di ferie (C6 intere) non prende ore e un permesso con le ore resta entro C6: la
  *   convalida «progetti + assenze ≤ C6» lo copre già; senza ore da contratto (C6 vuota) la convalida rifiuta ore e
  *   ferie nello stesso giorno;
  * - formattazione condizionale: le celle di un giorno con ore e ferie/permessi oltre C6 (scritte, incollate o già
  *   così) sono rosse.
+ *
+ * Dal 12/12/2026 sera, ancora dopo («malattie e infortuni devono poter essere inseriti dal timesheet», risposte 3a e
+ * 4b): nei mesi gestiti da Copilota anche ASS-02 (malattia) e ASS-03 (infortunio) sono gialle come ASS-01, con una
+ * convalida in più: solo 0 o C6 (giornata intera). In rosso una cella di malattia o infortunio che non vale C6 o che
+ * sta con ore o altre assenze nello stesso giorno, e le ore dei progetti in un giorno di malattia o infortunio.
+ * All'import Copilota chiede la password di HR prima di salvarle (server/auth/convalida.ts).
  */
 function coloraMaschera(f: ExcelJS.Worksheet, t: MappaTimesheet, m: TimesheetMese, maschera: NonNullable<OpzioniFoglioTimesheet['maschera']>) {
   const { calendario, oggi } = maschera;
@@ -319,6 +326,10 @@ function coloraMaschera(f: ExcelJS.Worksheet, t: MappaTimesheet, m: TimesheetMes
   const primaAss = t.assenze[0].riga;
   const ultimaAss = t.assenze[t.assenze.length - 1].riga;
   const rFerie = t.assenze.find((x) => x.r.voce === 'FERIE_PERMESSI')?.riga ?? null;
+  /** Righe di malattia e infortunio (ASS-02, ASS-03). */
+  const rSanitarie = t.assenze.filter((x) => voceSanitaria(x.r.voce)).map((x) => x.riga);
+  /** Malattia e infortunio si scrivono a giornata intera: solo nei mesi di Copilota e con le ore da contratto (C6). */
+  const sanitarieScrivibili = calendario && m.minutiGiorno != null;
   const primaPrj = t.rPres + 1;
   const ultimaPrj = t.rTotPrj - 1;
   /**
@@ -330,8 +341,11 @@ function coloraMaschera(f: ExcelJS.Worksheet, t: MappaTimesheet, m: TimesheetMes
   const convalida = (riga: number, col: number): ExcelJS.DataValidation | null => {
     const l = lettera(col);
     let formula: string | null = null;
-    if (m.minutiGiorno != null) formula = `SUM(${l}$${primaPrj}:${l}$${ultimaPrj})+SUM(${l}$${primaAss}:${l}$${ultimaAss})<=$C$${t.rPres}`;
-    else if (rFerie != null && riga === rFerie) formula = `OR(N(${l}${riga})=0,SUM(${l}$${primaPrj}:${l}$${ultimaPrj})=0)`;
+    if (m.minutiGiorno != null) {
+      formula = `SUM(${l}$${primaPrj}:${l}$${ultimaPrj})+SUM(${l}$${primaAss}:${l}$${ultimaAss})<=$C$${t.rPres}`;
+      // malattia e infortunio: in più la giornata intera, 0 o C6
+      if (sanitarieScrivibili && rSanitarie.includes(riga)) formula = `AND(${formula},OR(N(${l}${riga})=0,N(${l}${riga})=$C$${t.rPres}))`;
+    } else if (rFerie != null && riga === rFerie) formula = `OR(N(${l}${riga})=0,SUM(${l}$${primaPrj}:${l}$${ultimaPrj})=0)`;
     else if (rFerie != null && riga >= primaPrj && riga <= ultimaPrj) formula = `OR(N(${l}${riga})=0,N(${l}$${rFerie})=0)`;
     if (!formula) return null;
     return {
@@ -342,7 +356,9 @@ function coloraMaschera(f: ExcelJS.Worksheet, t: MappaTimesheet, m: TimesheetMes
       errorStyle: 'stop',
       errorTitle: 'Valore non accettato',
       error:
-        m.minutiGiorno != null
+        sanitarieScrivibili && rSanitarie.includes(riga)
+          ? `Malattia e infortunio valgono la giornata intera: scrivi ${formattaOre(m.minutiGiorno!)} (cella C${t.rPres}) o 0, e solo in un giorno senza ore sui progetti né altre assenze.`
+          : m.minutiGiorno != null
           ? `Progetti e assenze del giorno insieme arrivano al massimo alle ore giornaliere da contratto (cella C${t.rPres}: ${formattaOre(m.minutiGiorno)}): un giorno di ferie non prende ore lavorate, un permesso sì ma insieme non oltre C${t.rPres}.`
           : 'Un giorno di ferie non prende ore lavorate: o ore sui progetti o ferie e permessi (riga ASS-01).',
     };
@@ -365,9 +381,11 @@ function coloraMaschera(f: ExcelJS.Worksheet, t: MappaTimesheet, m: TimesheetMes
     if (!f.getCell(riga, 1).value) [1, 2].forEach((c) => daScrivere(riga, c));
   }
   for (const { riga, r } of t.assenze) {
-    // nei mesi di Copilota si scrivono ferie e permessi (diventano assenze approvate), la malattia no
+    // nei mesi di Copilota si scrivono ferie e permessi e (12/12/2026 sera) malattia e infortunio a giornata intera:
+    // diventano assenze approvate, le ultime due con la password di HR all'import
     if (r.voce === 'FERIE_PERMESSI') giorni(riga, true, calendario ? bloccatoFerie : bloccato);
-    else giorni(riga, !calendario);
+    else if (calendario) giorni(riga, sanitarieScrivibili, bloccatoFerie);
+    else giorni(riga, true);
     tariffa(riga);
   }
 
@@ -381,6 +399,15 @@ function coloraMaschera(f: ExcelJS.Worksheet, t: MappaTimesheet, m: TimesheetMes
     const rosso = { fill: { type: 'pattern' as const, pattern: 'solid' as const, bgColor: { argb: SFONDO_INCONGRUENZA } }, font: { color: { argb: 'FF8E2A1F' }, bold: true } };
     f.addConditionalFormatting({ ref: `${da}${primaPrj}:${a}${ultimaPrj}`, rules: [{ type: 'expression', priority: 1, formulae: [`AND(N(${da}${primaPrj})>0,N(${da}$${rFerie})>0,${oltre})`], style: rosso }] });
     f.addConditionalFormatting({ ref: `${da}${rFerie}:${a}${rFerie}`, rules: [{ type: 'expression', priority: 2, formulae: [`AND(N(${da}${rFerie})>0,SUM(${da}$${primaPrj}:${da}$${ultimaPrj})>0,${oltre})`], style: rosso }] });
+    if (sanitarieScrivibili && rSanitarie.length) {
+      // malattia o infortunio non a giornata intera, o con ore e altre assenze nello stesso giorno (somma oltre C6)
+      const sanitarie = rSanitarie.map((r) => `N(${da}$${r})`).join('+');
+      for (const r of rSanitarie) {
+        f.addConditionalFormatting({ ref: `${da}${r}:${a}${r}`, rules: [{ type: 'expression', priority: 3, formulae: [`AND(N(${da}${r})>0,OR(N(${da}${r})<>$C$${t.rPres},${oltre}))`], style: rosso }] });
+      }
+      // ore dei progetti in un giorno di malattia o infortunio
+      f.addConditionalFormatting({ ref: `${da}${primaPrj}:${a}${ultimaPrj}`, rules: [{ type: 'expression', priority: 4, formulae: [`AND(N(${da}${primaPrj})>0,${sanitarie}>0)`], style: rosso }] });
+    }
   }
   // Senza password protect() lavora subito (la promessa serve solo per l'hash della password).
   void f.protect('', { selectLockedCells: true, selectUnlockedCells: true, formatColumns: true, formatRows: true });

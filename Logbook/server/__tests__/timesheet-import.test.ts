@@ -166,12 +166,19 @@ describe('maschera', () => {
     // dopo oggi (23/11) nei mesi gestiti da Copilota: ore bloccate
     expect(nov.getCell(riga(nov, 'PRG-001'), colonna(nov, '2026-11-24')).protection?.locked).not.toBe(false);
     // ferie e permessi: si scrivono anche nei giorni futuri del mese (le ferie si programmano), con la stessa
-    // convalida della colonna (ferie + ore del giorno ≤ C6); la malattia resta grigia
+    // convalida della colonna (ferie + ore del giorno ≤ C6)
     const ferie = nov.getCell(rFerie, colonna(nov, '2026-11-20'));
     expect(ferie.protection?.locked).toBe(false);
     expect(ferie.dataValidation.formulae?.[0]).toBe(scrivibile.dataValidation.formulae?.[0]);
     expect(nov.getCell(rFerie, colonna(nov, '2026-11-25')).protection?.locked).toBe(false);
-    expect(nov.getCell(riga(nov, 'ASS-02'), colonna(nov, '2026-11-20')).protection?.locked).not.toBe(false);
+    // malattia (ASS-02) e infortunio (ASS-03) dal 12/12/2026 sera: gialle anche loro, con la giornata intera (0 o C6)
+    for (const codice of ['ASS-02', 'ASS-03']) {
+      const cella = nov.getCell(riga(nov, codice), colonna(nov, '2026-11-20'));
+      expect(cella.protection?.locked).toBe(false);
+      expect(cella.dataValidation.formulae?.[0]).toBe(`AND(${scrivibile.dataValidation.formulae?.[0]},OR(N(${cella.address})=0,N(${cella.address})=$C$6))`);
+      expect(cella.dataValidation.error).toMatch(/valgono la giornata intera/);
+    }
+    expect(riga(nov, 'ASS-03')).toBe(riga(nov, 'ASS-02') + 1);
     // celle rosse (formattazione condizionale) quando un giorno ha ore sui progetti e anche ferie o permessi e insieme
     // vanno oltre C6 (ferie di tutto il giorno con ore, o permesso troppo lungo)
     const condizionali = (nov as unknown as { conditionalFormattings: { ref: string; rules: { formulae?: string[] }[] }[] }).conditionalFormattings;
@@ -249,15 +256,14 @@ describe('mesi gestiti da Copilota: ore in calendario', () => {
     expect(await db.prisma.registrazioneOraria.count({ where: { dipendenteId: idMario } })).toBe(prima);
   });
 
-  it('assenze e tariffa della riga non si importano: solo un avviso', async () => {
+  it('tariffa della riga e PRES non si importano: solo un avviso', async () => {
+    // (fino al 12/12/2026 sera anche la malattia ASS-02 era solo un avviso: ora si importa, vedi «malattia e infortunio»)
     const libro = await maschera('2026-11', '2026-11');
     const nov = libro.getWorksheet('2026-11')!;
-    scrivi(nov, 'ASS-02', '2026-11-04', 8);
     nov.getCell(riga(nov, 'PRG-001'), 3).value = 99;
     scrivi(nov, 'PRES', '2026-11-04', 7.5);
     const a = await anteprima(libro);
     expect(a.corpo.riepilogo.errori).toBe(0);
-    expect(a.corpo.mesi[0].avvisi.join(' ')).toMatch(/richieste approvate/);
     expect(a.corpo.mesi[0].avvisi.join(' ')).toMatch(/foglio Tariffe/);
     expect(a.corpo.mesi[0].avvisi.join(' ')).toMatch(/\(PRES\)/);
     expect(a.corpo.mesi[0].presenze).toEqual([]);
@@ -279,9 +285,10 @@ describe('mesi gestiti da Copilota: ferie e permessi, o ore lavorate o ferie (12
     expect(a.corpo.riepilogo.errori).toBe(0);
     expect(a.corpo.riepilogo.assenze).toBe(2);
     expect(a.corpo.mesi[0].assenze).toEqual([
-      { data: giorno, prima: 0, dopo: 480 },
-      { data: '2026-11-25', prima: 0, dopo: 210 },
+      { voce: 'FERIE_PERMESSI', data: giorno, prima: 0, dopo: 480 },
+      { voce: 'FERIE_PERMESSI', data: '2026-11-25', prima: 0, dopo: 210 },
     ]);
+    expect(a.corpo.conferma).toBeNull(); // niente malattia né infortunio: nessuna password
     expect(a.corpo.importabile).toBe(true);
     const c = await conferma(libro);
     expect(c.stato).toBe(200);
