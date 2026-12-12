@@ -709,11 +709,33 @@ export function schemaMeseStorico(mese: string) {
 }
 
 /**
+ * Regola del 12/12/2026 sera («se ho inserito ore lavorate non devo poter inserire ferie o permessi. se nei file
+ * caricati appare questa incongruenza segnala la cella in rosso»): un giorno è o lavorato (ore sui progetti) o di
+ * ferie/permesso (riga ASS-01), non tutte e due. Vale dove HR scrive le ore: griglia del timesheet del dipendente e
+ * del progetto, mese a mano, maschera Excel e suo import. La malattia (giornata intera) blocca già le ore da sé.
+ * Le assenze chieste dai dipendenti e approvate nella pagina Assenze non passano di qui.
+ */
+export const MESSAGGIO_ORE_E_FERIE = 'ha ore lavorate sui progetti e anche ferie o permessi: una giornata è o lavorata o di ferie/permesso. Togli uno dei due';
+
+/**
+ * Giorni con sia ore sui progetti sia ferie o permessi (> 0 tutte e due), in ordine. `progetti`: minuti per giorno di
+ * ogni riga di progetto; `ferie`: minuti per giorno della riga Ferie e permessi.
+ */
+export function giorniOreEFerie(progetti: readonly { minuti: Record<string, number> }[], ferie: Record<string, number> | undefined): string[] {
+  if (!ferie) return [];
+  return Object.keys(ferie)
+    .filter((d) => (ferie[d] ?? 0) > 0 && progetti.some((r) => (r.minuti[d] ?? 0) > 0))
+    .sort();
+}
+
+/**
  * Controlli sui giorni di un mese inserito a mano che dipendono dal dipendente (12/12/2026 sera, «rendi impossibile
  * inserire più ore di quelle massime e blocca le celle dei giorni festivi, sabati e domeniche»; sabato e domenica li
  * ferma già schemaMeseStorico):
  * - niente ore in un festivo o in un giorno fuori dal rapporto di lavoro;
- * - progetti e assenze del giorno insieme non oltre le ore giornaliere da contratto (ore settimanali ÷ 5).
+ * - progetti e assenze del giorno insieme non oltre le ore giornaliere da contratto (ore settimanali ÷ 5);
+ * - (12/12/2026 sera) o ore lavorate sui progetti o ferie e permessi, non tutte e due nello stesso giorno
+ *   (giorniOreEFerie, «se ho inserito ore lavorate non devo poter inserire ferie o permessi»).
  * Si guardano solo i giorni che cambiano rispetto a `prima` (le righe già salvate, o null per un mese nuovo): un
  * mese salvato prima di queste regole resta com'è finché non si toccano quei giorni. Usato dalla rotta PUT
  * /api/timesheet/:id/storico/:mese e dall'import (servizi/timesheet-import.ts#analizzaStorico).
@@ -736,8 +758,12 @@ export function erroriGiorniMeseAMano(dati: DatiTimesheet, righe: readonly RigaS
     const giorno = formattaData(d);
     const festivita = dati.festivita.get(d);
     const fuori = d < dati.dipendente.dataAssunzione || (dati.dipendente.dataCessazione != null && d > dati.dipendente.dataCessazione);
+    const suProgetti = conOre.filter((i) => righe[i].voce === 'PROGETTO');
+    const suFerie = conOre.filter((i) => righe[i].voce === 'FERIE_PERMESSI');
     if (festivita || fuori) {
       errori.push({ data: d, righe: conOre, messaggio: `Il ${giorno} è ${festivita ? `festivo (${festivita})` : 'fuori dal rapporto di lavoro'}: non si scrivono ore` });
+    } else if (suProgetti.length && suFerie.length) {
+      errori.push({ data: d, righe: [...suProgetti, ...suFerie], messaggio: `Il ${giorno} ${MESSAGGIO_ORE_E_FERIE}` });
     } else if (massimo != null && totale > massimo) {
       errori.push({ data: d, righe: conOre, messaggio: `Il ${giorno} progetti e assenze insieme arrivano al massimo a ${formattaOre(massimo)} ore (ore giornaliere da contratto): così sarebbero ${formattaOre(totale)}` });
     }

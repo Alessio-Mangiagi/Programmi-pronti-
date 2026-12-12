@@ -236,7 +236,12 @@ export function rotteTimesheet(prisma: PrismaClient, oggi: () => string, cartell
       return;
     }
     try {
-      res.json(await salvaImportTimesheet(prisma, id, analisi.piano, req.utente!.username));
+      // Ferie e permessi del file (mesi gestiti da Copilota, dal 12/12/2026 sera) diventano assenze approvate da chi
+      // importa, come dalla griglia; gli allegati delle assenze sparite si cancellano dopo la transazione.
+      const salvati = await salvaImportTimesheet(prisma, id, analisi.piano, req.utente!.username, 'IMPORT_EXCEL', req.utente!.id);
+      const { fileDaTogliere, ...totali } = salvati;
+      for (const fileId of fileDaTogliere) await eliminaFile(prisma, cartella, fileId);
+      res.json(totali); // presenze, fasce, mesi a mano, tariffe e giorni di ferie/permesso salvati
     } catch (e) {
       if (e instanceof ErroreHttp) throw e; // mese chiuso nel frattempo (409)
       console.error('[logbook] import timesheet fallito:', e);

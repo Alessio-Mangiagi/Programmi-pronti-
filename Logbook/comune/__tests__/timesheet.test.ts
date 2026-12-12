@@ -14,6 +14,8 @@ import {
   costruisciAnno,
   costruisciMese,
   erroriGiorniMeseAMano,
+  giorniOreEFerie,
+  MESSAGGIO_ORE_E_FERIE,
   minutiDaTestoOre,
   rigaConMinuti,
   primoAnno,
@@ -245,19 +247,33 @@ describe('mese a mano: festivi e ore da contratto (erroriGiorniMeseAMano)', () =
   const progetto = (minuti: Record<string, number>) => ({ voce: 'PROGETTO' as const, progettoId: 1, codice: '', descrizione: '', tariffaCent: null, minuti });
   const ferie = (minuti: Record<string, number>) => ({ voce: 'FERIE_PERMESSI' as const, progettoId: null, codice: '', descrizione: '', tariffaCent: null, minuti });
 
-  it('festivo o fuori rapporto con ore, progetti + assenze oltre le ore da contratto: un errore per giorno', () => {
+  it('festivo o fuori rapporto con ore, ore lavorate con ferie, oltre le ore da contratto: un errore per giorno', () => {
     const dati = datiEsempio();
     dati.dipendente.dataAssunzione = '2026-12-02';
-    const righe = [progetto({ '2026-12-01': h(4), '2026-12-03': h(6), '2026-12-04': h(8), '2026-12-08': h(2) }), ferie({ '2026-12-03': h(3) })];
+    // 03/12: 6 ore di progetto e 3 di ferie (regola del 12/12/2026 sera: o lavorato o ferie/permesso);
+    // 04/12: 9 ore su due progetti, oltre le 8 da contratto
+    const righe = [
+      progetto({ '2026-12-01': h(4), '2026-12-03': h(6), '2026-12-04': h(5), '2026-12-08': h(2) }),
+      ferie({ '2026-12-03': h(3) }),
+      { ...progetto({ '2026-12-04': h(4) }), progettoId: 2 },
+    ];
     const errori = erroriGiorniMeseAMano(dati, righe, null);
     expect(errori.map((e) => [e.data, e.righe])).toEqual([
       ['2026-12-01', [0]],
       ['2026-12-03', [0, 1]],
+      ['2026-12-04', [0, 2]],
       ['2026-12-08', [0]],
     ]);
     expect(errori[0].messaggio).toMatch(/fuori dal rapporto di lavoro/);
-    expect(errori[1].messaggio).toMatch(/al massimo a 8:00 ore .*così sarebbero 9:00/);
-    expect(errori[2].messaggio).toMatch(/festivo \(Immacolata Concezione\)/);
+    expect(errori[1].messaggio).toBe(`Il 03/12/2026 ${MESSAGGIO_ORE_E_FERIE}`);
+    expect(errori[2].messaggio).toMatch(/al massimo a 8:00 ore .*così sarebbero 9:00/);
+    expect(errori[3].messaggio).toMatch(/festivo \(Immacolata Concezione\)/);
+  });
+
+  it('giorniOreEFerie: i giorni con ore sui progetti e anche ferie o permessi', () => {
+    const progetti: { minuti: Record<string, number> }[] = [{ minuti: { '2026-12-03': h(4), '2026-12-04': h(8) } }, { minuti: { '2026-12-05': h(2) } }];
+    expect(giorniOreEFerie(progetti, { '2026-12-03': h(2), '2026-12-07': h(8), '2026-12-05': 0 })).toEqual(['2026-12-03']);
+    expect(giorniOreEFerie(progetti, undefined)).toEqual([]);
   });
 
   it('solo i giorni che cambiano: un mese salvato prima delle regole resta com\'è', () => {
