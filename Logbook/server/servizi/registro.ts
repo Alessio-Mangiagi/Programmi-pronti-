@@ -65,6 +65,8 @@ const ETICHETTE: [string, RegExp, string][] = [
   ['PUT', /^timesheet\/\d+\/tariffe/, 'Timesheet: tariffe per progetto salvate'],
   ['PUT', /^timesheet\/\d+\/storico/, 'Timesheet: mese inserito a mano salvato'],
   ['DELETE', /^timesheet\/\d+\/storico/, 'Timesheet: mese inserito a mano tolto'],
+  ['POST', /^timesheet\/\d+\/importa\/anteprima/, 'Timesheet: file Excel controllato'],
+  ['POST', /^timesheet\/\d+\/importa\/conferma/, 'Timesheet: import da Excel salvato (presenze, ore, mesi a mano, tariffe)'],
   ['POST', /^importa\/anteprima/, 'Import Excel: file controllato'],
   ['POST', /^importa\/conferma/, 'Import Excel: ore salvate (nuove, corrette, cancellate)'],
   ['POST', /^riepiloghi\/excel/, 'Riepiloghi: Excel scaricato'],
