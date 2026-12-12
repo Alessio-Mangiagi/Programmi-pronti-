@@ -112,6 +112,15 @@ export function limitiMese(mese: string): { da: string; a: string } {
   return { da: dataIso(anno, m, 1), a: dataIso(anno, m, giorniNelMese(anno, m)) };
 }
 
+/**
+ * Minuti retribuiti di un'assenza approvata in un giorno (regola della risposta 4c del 23/11/2026, usata anche
+ * dal timesheet del 12/12/2026, comune/timesheet.ts): ferie e malattia valgono le ore del contratto del giorno
+ * (ore settimanali / 5) solo nei giorni lavorativi; un permesso vale la sua durata.
+ */
+export function minutiAssenzaGiorno(tipo: TipoAssenzaEstratto, minutiPermesso: number | null, lavorativo: boolean, minutiGiornoContratto: number): number {
+  return tipo === 'PERMESSO' ? (minutiPermesso ?? 0) : lavorativo ? minutiGiornoContratto : 0;
+}
+
 const costo = (minuti: number, centOrari: number | null) => (centOrari == null ? null : Math.round((minuti * centOrari) / 60));
 
 export function costruisciEstratto(dati: DatiEstratto): EstrattoDipendente {
@@ -136,7 +145,7 @@ export function costruisciEstratto(dati: DatiEstratto): EstrattoDipendente {
       .map((x) => ({
         tipo: x.tipo,
         // Ferie/malattia retribuite solo nei giorni lavorativi; permesso = la sua durata.
-        minuti: x.tipo === 'PERMESSO' ? (x.minutiPermesso ?? 0) : lavorativo ? minutiGiornoContratto : 0,
+        minuti: minutiAssenzaGiorno(x.tipo, x.minutiPermesso, lavorativo, minutiGiornoContratto),
       }));
     const minutiRetribuiti = minutiLavorati + assenze.reduce((s, x) => s + x.minuti, 0);
 

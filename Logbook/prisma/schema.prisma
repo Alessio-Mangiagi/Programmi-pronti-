@@ -183,6 +183,11 @@ model Dipendente {
   timbrature           Timbratura[]
   /// Orari generali sui progetti, da convalidare giorno per giorno (11/12/2026).
   orariGenerali        OrarioGenerale[]
+  /// Timesheet e pagamenti (12/12/2026): tariffe per progetto, ore di presenza da cartellino e mesi
+  /// passati inseriti a mano (comune/timesheet.ts).
+  tariffeProgetto      TariffaProgetto[]
+  presenzeCartellino   PresenzaCartellino[]
+  mesiStorico          MeseStorico[]
   noteSpese            NotaSpesa[]
   documenti            DocumentoDipendente[]
   /// Progetti a cui HR ha assegnato il dipendente: solo su questi può registrare ore.
@@ -254,6 +259,8 @@ model Progetto {
   assegnazioni     AssegnazioneProgetto[]
   timbrature       Timbratura[]
   orariGenerali    OrarioGenerale[]
+  /// Tariffe orarie dei dipendenti su questo progetto (timesheet, 12/12/2026).
+  tariffe          TariffaProgetto[]
   noteSpese        NotaSpesa[]
   creatoIl         DateTime               @default(now())
   aggiornatoIl     DateTime               @updatedAt
@@ -823,4 +830,67 @@ model ConvalidaOrario {
   decisoIl DateTime       @default(now())
 
   @@unique([orarioId, data])
+}
+
+// ---------------------------------------------------------------------------
+// Timesheet e pagamenti per dipendente (12/12/2026)
+// ---------------------------------------------------------------------------
+
+/// Tariffa oraria di un dipendente su un progetto, per periodo (richiesta del 12/12/2026: "implementa per
+/// dipendente le informazioni basandoti sul foglio excel", il timesheet con quadratura e pagamenti; risposta
+/// 1b: tariffa per progetto, per periodi da mese a mese come la paga oraria). Vale da `dalMese` ad `alMese`
+/// compresi ("AAAA-MM"; alMese null = in corso); i periodi dello stesso dipendente sullo stesso progetto non
+/// si sovrappongono (comune/timesheet.ts, schemaTariffe). Un progetto senza tariffa nel mese usa la paga
+/// lorda del mese (PagaOraria). Centesimi di euro all'ora. Riservata a HR come il resto dei costi.
+model TariffaProgetto {
+  id           Int        @id @default(autoincrement())
+  dipendente   Dipendente @relation(fields: [dipendenteId], references: [id], onDelete: Cascade)
+  dipendenteId Int
+  progetto     Progetto   @relation(fields: [progettoId], references: [id], onDelete: Cascade)
+  progettoId   Int
+  dalMese      String
+  alMese       String?
+  tariffaCent  Int
+  creatoIl     DateTime   @default(now())
+  aggiornatoIl DateTime   @updatedAt
+
+  @@index([dipendenteId, progettoId, dalMese])
+  @@index([progettoId])
+}
+
+/// Ore di presenza rilevate (cartellino) di un dipendente in un giorno: le scrive HR nel timesheet (risposta
+/// 2 del 12/12/2026: "li vado a inserire sempre io"). Non sono ore su progetti: servono alla quadratura
+/// presenze − ore sui progetti, che a mese in ordine fa zero. Un giorno senza riga = nessuna presenza scritta.
+model PresenzaCartellino {
+  id           Int        @id @default(autoincrement())
+  dipendente   Dipendente @relation(fields: [dipendenteId], references: [id], onDelete: Cascade)
+  dipendenteId Int
+  /// "AAAA-MM-GG"
+  data         String
+  minuti       Int
+  /// Nome utente di HR che l'ha scritta l'ultima volta.
+  salvatoDa    String
+  aggiornatoIl DateTime   @updatedAt
+
+  @@unique([dipendenteId, data])
+}
+
+/// Mese passato del timesheet inserito a mano per costruire lo storico (risposta 1 del 12/12/2026: "devo
+/// inserire anche le schermate passate per costruire lo storico"): le righe che nei mesi gestiti da Copilota
+/// vengono dalle ore registrate e dalle assenze approvate, qui sono scritte da HR. Non sono ore di Copilota:
+/// non entrano nel calendario, nei costi dei progetti o nei riepiloghi, solo nel timesheet del dipendente.
+/// `righe` è il JSON di schemaRigheStorico (comune/timesheet.ts). Uno per dipendente e mese.
+model MeseStorico {
+  id           Int        @id @default(autoincrement())
+  dipendente   Dipendente @relation(fields: [dipendenteId], references: [id], onDelete: Cascade)
+  dipendenteId Int
+  /// "AAAA-MM"
+  mese         String
+  righe        String
+  note         String?
+  salvatoDa    String
+  creatoIl     DateTime   @default(now())
+  aggiornatoIl DateTime   @updatedAt
+
+  @@unique([dipendenteId, mese])
 }
