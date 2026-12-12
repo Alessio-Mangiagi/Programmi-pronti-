@@ -7,6 +7,10 @@
  *
  * API: POST /api/esporta/riepilogo | /calendario | /progetti (server/rotte/esporta.ts).
  *
+ * Stampa riassuntiva (12/12/2026): un pulsante scarica in un colpo solo tutto il periodo, diviso per progetto e per
+ * dipendente, in PDF (pronto da stampare) o in Excel con le formule: POST /api/esporta/stampa-riassuntiva/pdf|excel,
+ * stessi filtri di questa pagina, mesi interi, al massimo 12 (server/servizi/stampa-riassuntiva.ts).
+ *
  * Layout in flexbox (24/11/2026): le caselle di dipendenti e progetti e i due report
  * partono da 20rem e si affiancano quando c'è spazio, uno sotto l'altro sul telefono.
  */
@@ -23,6 +27,15 @@ import { periodiRapidi, Selezione } from '../componenti/Selezione';
 import { nomiSenzaOmonimie } from '../../comune/omonimi';
 
 type Riepilogo = { dipendenti: number; fasce: number; minuti: number; perDipendente: { id: number; nome: string; minuti: number }[] };
+type Scaricamento = 'calendario' | 'progetti' | 'consulente' | 'consulente-csv' | 'stampa-riassuntiva/pdf' | 'stampa-riassuntiva/excel';
+
+/** Mesi interi toccati dal periodo (la stampa riassuntiva lavora a mesi, come i timesheet): 0 se le date mancano. */
+function mesiToccati(da: string, a: string) {
+  if (!/^\d{4}-\d{2}/.test(da) || !/^\d{4}-\d{2}/.test(a) || a < da) return 0;
+  return (Number(a.slice(0, 4)) - Number(da.slice(0, 4))) * 12 + Number(a.slice(5, 7)) - Number(da.slice(5, 7)) + 1;
+}
+/** Come server/servizi/stampa-riassuntiva.ts#MAX_MESI_STAMPA. */
+const MAX_MESI_STAMPA = 12;
 
 export function Esporta() {
   const rapidi = periodiRapidi();
@@ -32,7 +45,7 @@ export function Esporta() {
   const [progettoIds, setProgettoIds] = useState<number[]>([]);
   const [riepilogo, setRiepilogo] = useState<Riepilogo | null>(null);
   const [errore, setErrore] = useState<string | null>(null);
-  const [scaricamento, setScaricamento] = useState<string | null>(null);
+  const [scaricamento, setScaricamento] = useState<Scaricamento | null>(null);
   const { dati: dipendenti } = usaDati<Dipendente[]>('/api/dipendenti');
   const { dati: progetti } = usaDati<Progetto[]>('/api/progetti');
   // Omonimi distinti dal codice fiscale (src/omonimi.ts).
@@ -40,6 +53,8 @@ export function Esporta() {
 
   const filtri = { da, a, dipendenteIds, progettoIds };
   const chiave = JSON.stringify(filtri);
+  const mesiStampa = mesiToccati(da, a);
+  const stampaPossibile = mesiStampa > 0 && mesiStampa <= MAX_MESI_STAMPA;
 
   // Riepilogo aggiornato a ogni cambio dei filtri (piccola attesa per non chiamare a ogni tasto).
   useEffect(() => {
@@ -53,7 +68,7 @@ export function Esporta() {
     return () => clearTimeout(timer);
   }, [chiave]);
 
-  const scarica = async (tipo: 'calendario' | 'progetti' | 'consulente' | 'consulente-csv') => {
+  const scarica = async (tipo: Scaricamento) => {
     setScaricamento(tipo);
     setErrore(null);
     try {
@@ -127,6 +142,32 @@ export function Esporta() {
           )}
         </div>
       )}
+
+      {/* Stampa riassuntiva (12/12/2026): tutto il periodo in un file, prima i progetti poi i dipendenti. */}
+      <div className="mb-3 scheda border-l-4 border-l-marchio p-4" id="stampa-riassuntiva">
+        <h2 className="flex items-center gap-2 font-semibold text-marchio"><Icona nome="stampa" dimensione={18} /> Stampa riassuntiva</h2>
+        <p className="mb-1 text-sm text-gray-600">
+          Tutto il periodo in un file solo, diviso per progetto e per dipendente. Prima i <b>progetti</b>: costo e ore per dipendente mese per mese, poi il timesheet del progetto di ogni mese.
+          Poi i <b>dipendenti</b>: ore e costo per progetto del periodo, e per ogni mese timesheet e pagamenti ed estratto giorno per giorno con le fasce orarie.
+        </p>
+        <p className="mb-3 text-xs text-gray-500">
+          Mesi interi{mesiStampa > 0 ? ` (${mesiStampa} ${mesiStampa === 1 ? 'mese' : 'mesi'})` : ''}, al massimo {MAX_MESI_STAMPA}.{' '}
+          {progettoIds.length ? `${progettoIds.length} ${progettoIds.length === 1 ? 'progetto scelto' : 'progetti scelti'}` : 'Tutti i progetti con ore'} e{' '}
+          {dipendenteIds.length ? `${dipendenteIds.length} ${dipendenteIds.length === 1 ? 'dipendente scelto' : 'dipendenti scelti'}` : progettoIds.length ? 'chi ci ha lavorato' : 'tutti i dipendenti con ore o assenze'}.
+          Il PDF ha un indice con le pagine; l'Excel un foglio per progetto e uno per dipendente, con le formule.
+        </p>
+        {!stampaPossibile && mesiStampa > MAX_MESI_STAMPA && (
+          <Avviso tipo="attenzione" className="mb-3">Il periodo tocca {mesiStampa} mesi: per la stampa riassuntiva accorcialo a {MAX_MESI_STAMPA} mesi al massimo.</Avviso>
+        )}
+        <div className="flex flex-wrap gap-2">
+          <Pulsante variante="primario" disabled={!!scaricamento || !stampaPossibile} onClick={() => scarica('stampa-riassuntiva/pdf')}>
+            {scaricamento === 'stampa-riassuntiva/pdf' ? 'Preparazione del PDF…' : <><Icona nome="stampa" dimensione={16} /> Scarica PDF da stampare</>}
+          </Pulsante>
+          <Pulsante disabled={!!scaricamento || !stampaPossibile} onClick={() => scarica('stampa-riassuntiva/excel')}>
+            {scaricamento === 'stampa-riassuntiva/excel' ? 'Preparazione dell’Excel…' : <><Icona nome="scarica" dimensione={16} /> Scarica Excel con formule</>}
+          </Pulsante>
+        </div>
+      </div>
 
       <div className="flex flex-wrap gap-3 [&>*]:min-w-0 [&>*]:flex-[1_1_20rem]">
         <div className="scheda p-4">
