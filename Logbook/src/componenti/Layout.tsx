@@ -23,6 +23,9 @@
  *
  * 11/12/2026 (miglioria 13): nell'intestazione il pulsante "Cerca" della ricerca veloce
  * (componenti/RicercaVeloce.tsx, anche con Ctrl+K), che cerca fra le stesse voci del menu.
+ *
+ * 12/12/2026: nell'intestazione il pulsante «Stampa» (componenti/StampaSchermata.tsx) stampa la schermata aperta, in
+ * ogni pagina; sul foglio compare in cima la riga con pagina, data, ora e chi ha stampato (RigaStampa).
  */
 import { conPercorso } from '../percorso';
 import { useState } from 'react';
@@ -32,6 +35,7 @@ import { useAuth } from '../auth';
 import { BloccoErrori } from './BloccoErrori';
 import { CambiaPassword } from './CambiaPassword';
 import { RicercaVeloce } from './RicercaVeloce';
+import { PulsanteStampa, RigaStampa } from './StampaSchermata';
 import { Notifiche } from './Segnalazioni';
 import { Icona, type NomeIcona } from './icone';
 
@@ -179,6 +183,8 @@ export function Layout() {
             {/* Giorno 20: segnalazioni dei dipendenti (solo HR, finestra anche all'accesso). */}
             {/* 11/12/2026: ricerca veloce fra le voci del menu, i dipendenti (HR) e i progetti. */}
             <RicercaVeloce admin={admin} pagine={voci.map((v) => ({ a: v.a, icona: v.icona, etichetta: !admin && v.etichettaDipendente ? v.etichettaDipendente : v.etichetta }))} />
+            {/* 12/12/2026: stampa della schermata aperta, in ogni pagina. */}
+            <PulsanteStampa />
             <Notifiche />
             <span className="truncate font-display font-medium text-testo-forte">{utente?.nomeVisualizzato}</span>
             <button type="button" className="inline-flex shrink-0 items-center gap-1.5 rounded p-1.5 text-marchio transition-colors hover:text-marchio-hover" onClick={() => setCambioPassword(true)} aria-label="Cambia password">
@@ -200,6 +206,7 @@ export function Layout() {
         )}
         {/* pb-24 sotto i 768px: spazio per la barra in basso (BarraInBasso), che altrimenti coprirebbe la fine della pagina. */}
         <main className="w-full min-w-0 flex-1 px-3 pt-4 pb-24 sm:px-4 md:px-6 md:py-6 xl:px-8 4xl:px-12">
+          <RigaStampa utente={utente?.nomeVisualizzato} />
           <BloccoErrori chiave={posizione.pathname}>
             <Outlet />
           </BloccoErrori>
