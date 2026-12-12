@@ -1,17 +1,21 @@
 // "><(((º> sabusabu <º)))><"
 /**
  * Calcolo del timesheet (comune/timesheet.ts, 12/12/2026). Il caso principale rifà l'esempio del foglio Excel
- * dell'utente: dicembre 2026, 64 ore di presenza tutte allocate (quadratura 0), PRJ-01 34 h a 45 €, PRJ-02 25 h
- * a 40 €, PRJ-03 5 h a 35 €, un giorno di ferie (8 h) a 20 € → 2.705 € sui progetti, 160 € di assenze,
- * 2.865 € in tutto. Qui le ore vengono da fasce di Copilota, le tariffe dai periodi per progetto e le ferie
- * dalla paga lorda del mese.
+ * dell'utente: dicembre 2026, PRJ-01 34 h a 45 €, PRJ-02 25 h a 40 €, PRJ-03 5 h a 35 €, un giorno di ferie (8 h)
+ * a 20 € → 2.705 € sui progetti, 160 € di assenze, 2.865 € in tutto. Qui le ore vengono da fasce di Copilota, le
+ * tariffe dai periodi per progetto e le ferie dalla paga lorda del mese.
+ * Dal 12/12/2026 sera la riga PRES sono le ore giornaliere da contratto meno le assenze (non più il cartellino):
+ * 21 giorni lavorativi (8 e 25 festivi) meno il 14 di ferie = 20 × 8 h = 160 h, di cui 64 sui progetti.
  */
 import { describe, expect, it } from 'vitest';
 import {
+  chiudiMese,
   costruisciAnni,
   costruisciAnno,
   costruisciMese,
+  erroriGiorniMeseAMano,
   minutiDaTestoOre,
+  rigaConMinuti,
   primoAnno,
   schemaMeseStorico,
   schemaTariffe,
@@ -72,9 +76,12 @@ describe('costruisciMese: l\'esempio del foglio dell\'utente', () => {
 
   it('ore, quadratura e importi come nel foglio Excel', () => {
     expect(m.origine).toBe('copilota');
-    expect(m.totali.presenze).toBe(h(64));
+    // PRES = ore da contratto dei giorni lavorativi meno le ferie del 14: restano da allocare i giorni senza ore
+    expect(m.totali.presenze).toBe(h(160));
     expect(m.totali.progetti).toBe(h(64));
-    expect(m.totali.quadratura).toBe(0);
+    expect(m.totali.quadratura).toBe(h(96));
+    expect(m.minutiGiorno).toBe(h(8));
+    expect(m.pagaCent).toBe(2000);
     expect(m.totali.assenze).toBe(h(8));
     expect(m.totali.generale).toBe(h(72));
     expect(m.totali.importoProgetti).toBe(270500);
@@ -113,14 +120,36 @@ describe('costruisciMese: l\'esempio del foglio dell\'utente', () => {
 });
 
 describe('costruisciMese: casi', () => {
-  it('quadratura diversa da zero se le presenze non tornano con le ore sui progetti', () => {
+  it('PRES: ore da contratto del giorno meno le assenze; niente nei festivi e fuori rapporto; il cartellino non conta', () => {
     const dati = datiEsempio();
-    dati.presenze.set('2026-12-02', h(9));
-    dati.presenze.delete('2026-12-03');
+    dati.presenze.set('2026-12-02', h(9)); // cartellino scritto prima del 12/12/2026 sera: ignorato
+    dati.assenze.push({ tipo: 'PERMESSO', dataInizio: '2026-12-15', dataFine: '2026-12-15', minutiPermesso: 90 });
+    dati.dipendente.dataCessazione = '2026-12-29';
     const m = costruisciMese(dati, '2026-12');
-    expect(m.perGiorno['2026-12-02'].quadratura).toBe(h(1));
-    expect(m.perGiorno['2026-12-03'].quadratura).toBe(-h(8));
-    expect(m.totali.quadratura).toBe(-h(7));
+    expect(m.presenze['2026-12-02']).toBe(h(8));
+    expect(m.presenze['2026-12-08']).toBeUndefined(); // festivo
+    expect(m.presenze['2026-12-14']).toBeUndefined(); // tutto di ferie
+    expect(m.presenze['2026-12-15']).toBe(h(8) - 90); // permesso di un'ora e mezza
+    expect(m.presenze['2026-12-30']).toBeUndefined(); // dopo la cessazione
+    expect(m.perGiorno['2026-12-15'].quadratura).toBe(h(8) - 90);
+    // contratto da 36 ore: 7:12 al giorno
+    dati.dipendente.oreSettimanali = 36;
+    expect(costruisciMese(dati, '2026-12').presenze['2026-12-02']).toBe(432);
+  });
+
+  it('chiudiMese e rigaConMinuti: lo stesso calcolo rifatto con ore non salvate (la griglia dal vivo)', () => {
+    const m = costruisciMese(datiEsempio(), '2026-12');
+    // con le stesse righe torna lo stesso mese
+    expect(chiudiMese(m, m.progetti, m.assenze)).toEqual(m);
+    // un'ora in più su PRJ-01 il 01/12 (6 invece di 5): +45 € sul giorno, sul progressivo e sul mese, quadratura −1
+    const prj1 = m.progetti[0];
+    const vivo = chiudiMese(m, [rigaConMinuti(prj1, { ...prj1.minuti, '2026-12-01': h(6) }), ...m.progetti.slice(1)], m.assenze);
+    expect(vivo.progetti[0]).toMatchObject({ totaleMinuti: h(35), importoCent: 35 * 4500 });
+    expect(vivo.perGiorno['2026-12-01']).toMatchObject({ progetti: h(9), quadratura: -h(1), importo: 6 * 4500 + 3 * 4000 });
+    expect(vivo.totali.importoTotale).toBe(286500 + 4500);
+    expect(Math.round(vivo.perGiorno['2026-12-31'].progressivo)).toBe(286500 + 4500);
+    // uno zero toglie il giorno dalla riga
+    expect(rigaConMinuti(prj1, { ...prj1.minuti, '2026-12-01': 0 }).minuti['2026-12-01']).toBeUndefined();
   });
 
   it('senza tariffa né paga l\'importo resta vuoto e il mese lo segnala', () => {
@@ -190,6 +219,9 @@ describe('anno e anni', () => {
     expect(a.periodi[11]).toMatchObject({ periodo: '2026-12', origine: 'copilota', importoTotale: 286500, costoMedioOrarioCent: Math.round((270500 * 60) / h(64)) });
     expect(a.periodi[10]).toMatchObject({ importoTotale: 20000 });
     expect(a.periodi[0].origine).toBe('vuoto');
+    // PRES (ore da contratto) conta solo nei mesi con dati: un mese vuoto non ha ore da allocare
+    expect(a.periodi[0]).toMatchObject({ presenze: 0, quadratura: 0 });
+    expect(a.periodi[11]).toMatchObject({ presenze: h(160), quadratura: h(96) });
     expect(a.voci.map((v) => v.codice)).toEqual(['PRJ-01', 'PRJ-02', 'PRJ-03', 'PRJ-04', 'ASS-01', 'ASS-02']);
     expect(a.totale.importoTotale).toBe(306500);
     expect(a.media.importoTotale).toBe(Math.round(306500 / 2));
@@ -206,6 +238,33 @@ describe('anno e anni', () => {
     expect(anni.periodi[0].importoTotale).toBe(5000);
     expect(anni.periodi[2].importoTotale).toBe(286500);
     expect(anni.voci.find((v) => v.codice === 'OLD-1')).toMatchObject({ tariffaAttualeCent: 1000, totaleMinuti: h(5) });
+  });
+});
+
+describe('mese a mano: festivi e ore da contratto (erroriGiorniMeseAMano)', () => {
+  const progetto = (minuti: Record<string, number>) => ({ voce: 'PROGETTO' as const, progettoId: 1, codice: '', descrizione: '', tariffaCent: null, minuti });
+  const ferie = (minuti: Record<string, number>) => ({ voce: 'FERIE_PERMESSI' as const, progettoId: null, codice: '', descrizione: '', tariffaCent: null, minuti });
+
+  it('festivo o fuori rapporto con ore, progetti + assenze oltre le ore da contratto: un errore per giorno', () => {
+    const dati = datiEsempio();
+    dati.dipendente.dataAssunzione = '2026-12-02';
+    const righe = [progetto({ '2026-12-01': h(4), '2026-12-03': h(6), '2026-12-04': h(8), '2026-12-08': h(2) }), ferie({ '2026-12-03': h(3) })];
+    const errori = erroriGiorniMeseAMano(dati, righe, null);
+    expect(errori.map((e) => [e.data, e.righe])).toEqual([
+      ['2026-12-01', [0]],
+      ['2026-12-03', [0, 1]],
+      ['2026-12-08', [0]],
+    ]);
+    expect(errori[0].messaggio).toMatch(/fuori dal rapporto di lavoro/);
+    expect(errori[1].messaggio).toMatch(/al massimo a 8:00 ore .*così sarebbero 9:00/);
+    expect(errori[2].messaggio).toMatch(/festivo \(Immacolata Concezione\)/);
+  });
+
+  it('solo i giorni che cambiano: un mese salvato prima delle regole resta com\'è', () => {
+    const dati = datiEsempio();
+    const prima = [progetto({ '2026-12-08': h(2), '2026-12-09': h(10) })];
+    expect(erroriGiorniMeseAMano(dati, [progetto({ '2026-12-08': h(2), '2026-12-09': h(10), '2026-12-10': h(4) })], prima)).toEqual([]);
+    expect(erroriGiorniMeseAMano(dati, [progetto({ '2026-12-08': h(2), '2026-12-09': h(9) })], prima).map((e) => e.data)).toEqual(['2026-12-09']);
   });
 });
 

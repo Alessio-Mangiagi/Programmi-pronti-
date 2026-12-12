@@ -134,6 +134,9 @@ export function valoreGrezzo(cella: ExcelJS.Cell): unknown {
   const v = cella.value;
   if (v && typeof v === 'object' && !(v instanceof Date)) {
     if ('result' in v) return v.result; // formula
+    // Formula senza risultato salvato: ExcelJS non scrive il risultato 0 (riga PRES di un giorno tutto di ferie,
+    // trovato il 12/12/2026 sera), e un file mai aperto in Excel non ne ha. Si legge come cella vuota.
+    if ('formula' in v || 'sharedFormula' in v) return null;
     if ('richText' in v) return v.richText.map((p) => p.text).join(''); // testo formattato
     if ('text' in v) return v.text; // collegamento ipertestuale
   }
