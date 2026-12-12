@@ -10,6 +10,11 @@
  *   righe dei mesi inseriti a mano, tariffe; errori e avvisi. «Conferma import» rimanda lo stesso file, che il server
  *   ricontrolla e salva tutto insieme (POST /importa/anteprima e /importa/conferma, servizi/timesheet-import.ts).
  *
+ * Dal 12/12/2026 sera la riga «Ferie e permessi» (ASS-01) dei mesi gestiti da Copilota si importa (diventa assenze
+ * approvate) e un giorno con ore lavorate non può avere anche ferie o permessi: se il file ha questa incongruenza
+ * (o un altro errore di cella) l'anteprima ridisegna il foglio del mese, con le lettere delle colonne di Excel, e
+ * colora in rosso le celle da correggere; in giallo quelle già così in Copilota, che l'import non cambia.
+ *
  * I pulsanti stanno nella barra della sezione; i riquadri (scelta dei mesi, anteprima) vanno a capo sotto la barra
  * a tutta larghezza (basis-full dentro il flex-wrap del genitore).
  */
@@ -35,6 +40,17 @@ type MeseAnalizzato = {
   righe: { codice: string; descrizione: string; nuova: boolean; prima: number; dopo: number; giorni: number; tariffaPrima: number | null; tariffaDopo: number | null }[];
   errori: string[];
   avvisi: string[];
+  /** Errore di ogni cella del file, chiave «R<riga Excel>.<data>»: la cella va in rosso. */
+  erroriCelle: Record<string, string>;
+  /** Celle da segnalare senza bloccare (già così in Copilota): vanno in giallo. */
+  avvisiCelle: Record<string, string>;
+  /** Ferie e permessi (riga ASS-01) che cambiano, in minuti. */
+  assenze: { data: string; prima: number; dopo: number }[];
+  /** Il foglio come è stato letto, solo se ha celle segnalate. */
+  griglia?: {
+    giorni: { data: string; colonna: string }[];
+    righe: { riga: number; codice: string; descrizione: string; minuti: Record<string, number> }[];
+  };
 };
 type Esito = {
   dipendente: string;
@@ -42,11 +58,11 @@ type Esito = {
   tariffe: { codice: string; nome: string; prima: string[]; dopo: string[] }[];
   errori: string[];
   avvisi: string[];
-  riepilogo: { mesi: number; mesiCambiati: number; presenze: number; oreCalendario: number; righeStorico: number; tariffe: number; errori: number };
+  riepilogo: { mesi: number; mesiCambiati: number; presenze: number; oreCalendario: number; assenze: number; righeStorico: number; tariffe: number; errori: number };
   importabile: boolean;
   erroreFile?: string;
 };
-type Salvato = { presenze: number; fasceNuove: number; fasceTolte: number; mesiAMano: number; tariffe: number };
+type Salvato = { presenze: number; fasceNuove: number; fasceTolte: number; mesiAMano: number; tariffe: number; assenze: number };
 
 const RE_MESE = /^\d{4}-(0[1-9]|1[0-2])$/;
 const ore = (m: number | null) => (m ? formattaOre(m) : '—');
@@ -123,6 +139,7 @@ export function ImportTimesheet({
       const parti = [
         r.presenze && plurale(r.presenze, 'giorno di presenza', 'giorni di presenza'),
         (r.fasceNuove || r.fasceTolte) && `${plurale(r.fasceNuove, 'fascia nuova', 'fasce nuove')} in calendario${r.fasceTolte ? ` (${r.fasceTolte} tolte)` : ''}`,
+        r.assenze && plurale(r.assenze, 'giorno di ferie o permesso', 'giorni di ferie o permesso'),
         r.mesiAMano && plurale(r.mesiAMano, 'mese inserito a mano', 'mesi inseriti a mano'),
         r.tariffe && plurale(r.tariffe, 'progetto con tariffe nuove', 'progetti con tariffe nuove'),
       ].filter(Boolean);
@@ -229,11 +246,12 @@ export function ImportTimesheet({
 /** Contenuto dell'anteprima: esito generale, poi un riquadro per ogni mese con differenze, errori o avvisi. */
 function Anteprima({ esito }: { esito: Esito }) {
   const r = esito.riepilogo;
-  const conQualcosa = esito.mesi.filter((m) => m.presenze.length + m.ore.length + m.righe.length + m.errori.length + m.avvisi.length > 0);
+  const conQualcosa = esito.mesi.filter((m) => m.presenze.length + m.ore.length + m.assenze.length + m.righe.length + m.errori.length + m.avvisi.length > 0);
   const senzaNulla = esito.mesi.filter((m) => !conQualcosa.includes(m));
   const numeri = [
     r.presenze && plurale(r.presenze, 'giorno di presenza', 'giorni di presenza'),
     r.oreCalendario && plurale(r.oreCalendario, 'cambio di ore in calendario', 'cambi di ore in calendario'),
+    r.assenze && plurale(r.assenze, 'giorno di ferie o permesso', 'giorni di ferie o permesso'),
     r.righeStorico && plurale(r.righeStorico, 'riga di mese a mano', 'righe di mesi a mano'),
     r.tariffe && plurale(r.tariffe, 'progetto con tariffe nuove', 'progetti con tariffe nuove'),
   ].filter(Boolean);
@@ -308,7 +326,7 @@ function MeseAnteprima({ m }: { m: MeseAnalizzato }) {
     <Etichetta colore="blu">Inserito a mano</Etichetta>
   );
   // I mesi molto lunghi partono chiusi: si aprono col clic sul titolo.
-  const aperto = m.errori.length > 0 || m.ore.length + m.righe.length + m.presenze.length <= 40;
+  const aperto = m.errori.length > 0 || m.ore.length + m.righe.length + m.presenze.length + m.assenze.length <= 40;
   return (
     <details open={aperto} className="rounded border border-gray-200 px-3 py-2">
       <summary className="flex cursor-pointer flex-wrap items-center gap-2 text-sm">
@@ -320,6 +338,17 @@ function MeseAnteprima({ m }: { m: MeseAnalizzato }) {
       <div className="mt-2 space-y-2">
         {m.errori.length > 0 && <Elenco voci={m.errori} tipo="errore" />}
         {m.avvisi.length > 0 && <Elenco voci={m.avvisi} tipo="attenzione" />}
+        {m.griglia && <FoglioSegnato m={m} griglia={m.griglia} />}
+        {m.assenze.length > 0 && (
+          <p className="text-xs">
+            <span className="font-semibold text-testo-forte">Ferie e permessi (diventano assenze approvate): </span>
+            {m.assenze.map((x) => (
+              <span key={x.data} className="mr-2 inline-block whitespace-nowrap">
+                {giorno(x.data)} <span className="text-gray-500">{ore(x.prima)}</span> → <strong>{ore(x.dopo)}</strong>
+              </span>
+            ))}
+          </p>
+        )}
         {m.presenze.length > 0 && (
           <p className="text-xs">
             <span className="font-semibold text-testo-forte">Presenze da cartellino: </span>
@@ -396,5 +425,86 @@ function MeseAnteprima({ m }: { m: MeseAnalizzato }) {
         )}
       </div>
     </details>
+  );
+}
+
+/**
+ * Il foglio del mese come è stato letto dal file (righe dei progetti e delle assenze), con le colonne di Excel
+ * (riga = numero di riga del foglio, giorni = lettera della colonna): le celle con un errore sono in rosso, quelle
+ * già così in Copilota (ore lavorate e ferie nello stesso giorno, non bloccano) in giallo. Il messaggio di ogni
+ * cella è nel suo title e, per i lettori di schermo, nell'aria-label.
+ */
+function FoglioSegnato({ m, griglia }: { m: MeseAnalizzato; griglia: NonNullable<MeseAnalizzato['griglia']> }) {
+  const chiave = (riga: number, data: string) => `R${riga}.${data}`;
+  // la legenda nomina solo i colori che ci sono nel foglio
+  const rosse = Object.keys(m.erroriCelle).length > 0;
+  const gialle = Object.keys(m.avvisiCelle).some((k) => !m.erroriCelle[k]);
+  return (
+    <div>
+      <p className="mb-1 text-xs text-gray-600">
+        Il foglio «{m.foglio}» come è stato letto:{' '}
+        {rosse && (
+          <>
+            <span className="rounded bg-[#fde8e6] px-1 font-semibold text-[#8e2a1f]">in rosso</span> le celle da correggere
+          </>
+        )}
+        {rosse && gialle && ', '}
+        {gialle && (
+          <>
+            <span className="rounded bg-[#fff4d6] px-1 text-[#6b4a00]">in giallo</span> quelle già così in Copilota (l'import non le cambia)
+          </>
+        )}
+        . Passa sopra una cella per il motivo.
+      </p>
+      <div className="overflow-x-auto rounded border border-gray-200">
+        <table className="text-[0.7rem] tabular-nums" aria-label={`Foglio ${m.foglio} con le celle segnalate`}>
+          <thead className="bg-gray-50 text-gray-500">
+            <tr>
+              <th className="sticky left-0 z-10 bg-gray-50 px-1 py-0.5 text-right font-medium">Riga</th>
+              <th className="sticky left-8 z-10 bg-gray-50 px-1 py-0.5 text-left font-medium">Voce</th>
+              {griglia.giorni.map((g) => (
+                <th key={g.data} className="min-w-[2.6rem] px-1 py-0.5 text-center font-medium" title={formattaData(g.data)}>
+                  <div>{g.colonna}</div>
+                  <div className="font-normal">{g.data.slice(8)}</div>
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {griglia.righe.map((r) => (
+              <tr key={r.riga} className="border-t border-gray-100">
+                <td className="sticky left-0 bg-white px-1 py-0.5 text-right text-gray-500">{r.riga}</td>
+                <td className="sticky left-8 max-w-[14rem] truncate bg-white px-1 py-0.5" title={`${r.codice} ${r.descrizione}`}>
+                  <strong>{r.codice}</strong> <span className="text-gray-500">{r.descrizione}</span>
+                </td>
+                {griglia.giorni.map((g) => {
+                  const k = chiave(r.riga, g.data);
+                  const errore = m.erroriCelle[k];
+                  const avviso = !errore ? m.avvisiCelle[k] : undefined;
+                  const testo = r.minuti[g.data] ? formattaOre(r.minuti[g.data]) : '';
+                  const motivo = errore ?? avviso;
+                  return (
+                    <td
+                      key={g.data}
+                      title={motivo ? `${g.colonna}${r.riga}: ${motivo}` : undefined}
+                      aria-label={motivo ? `Cella ${g.colonna}${r.riga}, ${testo || 'vuota'}: ${motivo}` : undefined}
+                      className={`px-1 py-0.5 text-center ${
+                        errore
+                          ? 'border border-errore bg-[#fde8e6] font-semibold text-[#8e2a1f]'
+                          : avviso
+                            ? 'border border-[#e0b44a] bg-[#fff4d6] text-[#6b4a00]'
+                            : 'text-gray-700'
+                      }`}
+                    >
+                      {testo}
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
   );
 }
