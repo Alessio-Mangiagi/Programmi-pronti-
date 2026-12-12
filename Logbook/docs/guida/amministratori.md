@@ -246,9 +246,14 @@ Dal primo giorno del mese dopo:
    con i dati del progetto, le ore, la manodopera, le note spese e il costo totale.
 6. Una correzione su un mese chiuso: **Riapri mese**, correzione, di nuovo **Chiudi mese**. Restano
    entrambe nel registro attività.
+7. **Timesheet e pagamenti** (dal 12/12/2026), nella scheda di ogni dipendente in fondo: scrivere (o
+   incollare da Excel) le **ore di presenza del cartellino**, controllare che la **quadratura** sia 0,
+   **Scarica Excel** per il foglio con quadratura e pagamenti. Le **tariffe per progetto** si scrivono
+   una volta nella stessa sezione. Prima di chiudere il mese: un mese chiuso non si modifica.
 
 Dettagli: [Chiusura del mese](README.md#chiusura-del-mese-solo-amministratori),
-[Presenze per il consulente](README.md#presenze-per-il-consulente-paghe).
+[Presenze per il consulente](README.md#presenze-per-il-consulente-paghe),
+[Timesheet e pagamenti](README.md#timesheet-e-pagamenti-dal-12122026-solo-hr).
 
 ---
 

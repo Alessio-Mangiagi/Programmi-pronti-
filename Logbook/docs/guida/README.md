@@ -499,8 +499,8 @@ Dall'11/12/2026 l'elenco ha anche:
 ![Scheda dipendente](img/06-scheda-dipendente.png)
 
 La scheda mostra **tutto nella stessa pagina**, senza schede da cambiare: anagrafica,
-contratto e costi in alto; sotto account, stato del rapporto e progetti assegnati; in fondo
-attestati e documenti. La riga di collegamenti in cima porta alle sezioni. Per un
+contratto e costi in alto; sotto account, stato del rapporto e progetti assegnati; poi
+attestati e documenti; in fondo, dal 12/12/2026, **Timesheet e pagamenti** (solo HR, vedi sotto). La riga di collegamenti in cima porta alle sezioni. Per un
 dipendente nuovo c'è solo il modulo in alto: dopo **Crea dipendente** compare il resto.
 
 **Omonimi**: se esiste già un dipendente con lo stesso nome, sotto l'anagrafica compare chi
@@ -577,6 +577,77 @@ I file si caricano con **Scegli file…**: PDF, immagini, Word, Excel, OpenDocum
 PDF firmati (.p7m), fino a 20 MB. Clic sul nome per aprirlo. Un file caricato e mai salvato
 in una scheda si cancella da solo dopo un giorno; ognuno può averne al massimo 20 in sospeso. Attestati e documenti del
 dipendente li vede solo HR.
+
+#### Timesheet e pagamenti (dal 12/12/2026, solo HR)
+
+In fondo alla scheda di ogni dipendente c'è il **timesheet del mese con quadratura e pagamenti**,
+come il foglio Excel che HR usava a mano. Si collega da solo ai dati del dipendente: ore registrate
+(calendario, timbrature, caposquadra, orario generale, import), assenze approvate, contratto, paga
+oraria per periodo, progetti assegnati, festività. Non toglie niente al resto della scheda.
+
+![Timesheet del mese nella scheda dipendente](img/82-timesheet-mese.png)
+
+- **Mese**: frecce ‹ › e **Mese di oggi**. L'etichetta dice da dove vengono i numeri: **Dati di
+  Copilota** oppure **Inserito a mano** (mese passato scritto da HR, vedi sotto).
+- **Indicatori** del mese: presenze, ore su progetti, **quadratura**, assenze, compenso sui progetti,
+  assenze retribuite, totale del mese (lordo).
+- **Ore del mese**, una colonna per giorno da lunedì a venerdì (festivi in arancio):
+  - **PRES – Ore presenza (cartellino)**: le scrive HR, cella per cella (8, 7,5 o 7:30), poi
+    **Salva presenze**. Si può anche **incollare una riga copiata da Excel**: i valori riempiono i
+    giorni da quella cella in poi. Una cella svuotata toglie la presenza di quel giorno;
+  - una riga per **progetto** con la sua **tariffa** (€/h) e le ore registrate; ci sono anche i
+    progetti assegnati senza ore nel mese, come le righe vuote del foglio;
+  - **TOT-PRJ**: totale ore sui progetti;
+  - **Quadratura** (presenze − ore sui progetti): **0:00 grigio = giornata in ordine**; in giallo
+    presenze non ancora messe su un progetto, in rosso più ore sui progetti che presenze;
+  - **Ferie e permessi** e **Malattia**: ferie e malattia valgono le ore del contratto del giorno,
+    un permesso la sua durata (come negli estratti mensili);
+  - **Totale giornata** (progetti + assenze) e, a destra, totale ore e importo di ogni riga.
+- **Pagamento del mese, giorno per giorno**: la stessa griglia in euro (ore × tariffa), il totale e
+  il **progressivo cumulato**.
+- **Progetti del mese**: tariffa, ore, importo e **% sul pagamento** (assenze comprese, come nel
+  foglio).
+- **Andamento dell'anno, mese per mese**: importi per voce, totale, progressivo, ore (presenze,
+  progetti, quadratura, assenze) e **costo medio orario** dei progetti, con il totale dell'anno e la
+  **media** sui mesi con un importo. Clic su un mese per aprirlo.
+- **Riepilogo per anno**: le stesse voci, un anno per colonna, dal primo anno con dati a oggi, con la
+  tariffa di oggi accanto.
+
+![Andamento dell'anno mese per mese](img/84-timesheet-andamento.png)
+
+**Tariffe per progetto** (in fondo alla sezione): una riga per periodo, come la paga oraria
+(progetto, dal mese, al mese vuoto = in corso, tariffa €/h). Lo stesso progetto può avere più
+periodi che non si sovrappongono: un aumento da gennaio non cambia i mesi prima. **Salva tariffe** e
+il timesheet si ricalcola. Dove un progetto non ha tariffa nel mese vale la **paga oraria lorda del
+mese** (in corsivo nella colonna €/h); senza neanche quella l'importo resta vuoto e un avviso lo dice.
+Le assenze retribuite valgono la paga lorda del mese.
+
+![Tariffe per progetto](img/85-tariffe-progetto.png)
+
+**Mesi passati inseriti a mano, per costruire lo storico.** In un mese passato in cui il dipendente
+non ha ore in Copilota compare **Inserisci questo mese a mano**: la griglia diventa un modulo.
+- Si scrivono (o si incollano da Excel, anche più righe di fila) presenze, ore per progetto, ferie e
+  permessi, malattia;
+- **+ Aggiungi un progetto…**: un progetto di Copilota oppure **un progetto che non è in Copilota**
+  (si scrivono codice e nome);
+- la **tariffa** sulla riga è facoltativa: vuota = tariffa del progetto in quel mese, o paga lorda;
+- una nota (es. «dal foglio di marzo») e **Salva il mese**.
+
+Il mese entra nell'andamento dell'anno e nel riepilogo per anno. **Modifica il mese a mano** lo
+corregge, **Togli il mese a mano** lo cancella. Le ore scritte così servono solo al timesheet: non
+entrano nel calendario, nei costi dei progetti o nei riepiloghi. Un mese che ha già ore in Copilota
+non si inserisce a mano (il timesheet le prende da lì), un mese chiuso non si modifica.
+
+![Mese passato inserito a mano](img/83-timesheet-mese-a-mano.png)
+
+**Scarica Excel**: un file con i **sette fogli** del foglio originale, con le formule vive:
+- *Timesheet Mensile* e *Riepilogo Pagamento*: la griglia delle ore e quella degli importi;
+- *Riepilogo Sintetico*: gli indicatori del mese;
+- *Andamento Mensile* e *Riepilogo Annuale*;
+- *Archivio Mesi* e *Archivio Anni*: li riempie Copilota, non si compilano più a mano.
+
+Cambiando nel file un'ora o una tariffa si ricalcolano totali, quadratura, pagamenti, sintesi e
+archivi. Le ore sono in decimali come nel foglio originale (7,50 = sette ore e mezza).
 
 ### Progetti
 
