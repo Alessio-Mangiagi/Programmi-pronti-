@@ -1813,3 +1813,32 @@ impossibile inserire più ore di quelle massime e blocca le celle dei giorni fes
   - 10 → 8, giornata piena → cella vuota, incolla 5/5 → 5 e 3;
   - mese a mano di giugno: festivo bloccato, ferie 4 → 2;
   - maschera: C6 = 8, foglio protetto, convalida, festivo e futuri bloccati; telefono 390 px.
+
+### Timesheet: ferie e permessi scritti nella griglia, come assenze approvate (12/12/2026 sera)
+
+Richiesta: «sì, pubblica online e nelle shermate rendi inseribili i dati anche in ferie e permessi». Pubblicato
+online prima (main 959b543: ore nei progetti, PRES da contratto, massimo, festivi bloccati, maschera), poi questo.
+
+- **Server** (`server/servizi/timesheet-assenze.ts`, nuovo): `pianoAssenzeGriglia` trasforma le celle della riga
+  ASS-01 in assenze della pagina Assenze: ore da contratto del giorno = FERIE, meno = PERMESSO (almeno 15 minuti),
+  0 = niente. Assenze nuove APPROVATE da chi salva, nota «Scritta da HR nella griglia del timesheet»; un periodo
+  di ferie con un giorno cambiato si divide (il primo pezzo tiene id, note e allegato); un'assenza di un giorno
+  cambia tipo o durata sul posto; ferie nuove di fila (anche col fine settimana in mezzo) in un periodo solo.
+  Errori per cella `F.<data>`: giorno non lavorativo, oltre le ore da contratto, permesso corto, malattia,
+  richiesta in attesa, giorno già pieno di ore sui progetti.
+- `analizzaOreGriglia` (`server/servizi/timesheet-import.ts`): analizza prima le assenze e rifà mese e regole
+  delle ore con le assenze «dopo», così nello stesso salvataggio si tolgono ore e si mettono ferie (o il
+  contrario); `salvaImportTimesheet` scrive le assenze nella stessa transazione delle fasce. `schemaOreGriglia`
+  (`comune/timesheet.ts`) ha `assenze: [{data, minuti}]`. Rotta `PUT /api/timesheet/:id/ore` risponde anche
+  `assenze` e cancella l'allegato delle assenze tolte (`rotteTimesheet` riceve la cartella dei file).
+  `ContestoOre` (`server/servizi/regole-ore.ts`) usa il tipo ristretto `AssenzaIntera`.
+- **Interfaccia** (`src/componenti/TimesheetDipendente.tsx`): riga «Ferie e permessi» scrivibile nei mesi di
+  Copilota, ogni giorno lavorativo anche futuro; massimo del giorno condiviso con i progetti (celle ridotte con
+  avviso), PRES, quadratura, pagamento e indicatori dal vivo; incolla; malattia di sola lettura.
+- Guida: README «Ferie e permessi dalla griglia» con la foto 94; guida amministratori punto 7.
+- **Verifica**: typecheck ok; `server/__tests__/timesheet-griglia.test.ts` 12 test (5 nuovi: ferie e permesso con
+  le ore nello stesso salvataggio, periodo diviso e cambio sul posto, periodo unico, errori per cella senza
+  salvare, mesi rifiutati). Giro dal vivo `scratchpad/prova_ferie_griglia.mts` (porta 5299) 20/20, 0 errori in
+  console: festivo bloccato, malattia sola lettura, giorno pieno → cella vuota con avviso, ferie 10/12 → PRES
+  vuota e 222,40 € nel pagamento, permesso 2 ore → PRES 6:00 e progetto fermato a 6, ferie future incollate,
+  salvato FERIE 10, PERMESSO 11, FERIE 15→16, PERMESSO 17; 0 toglie; telefono 390 px.
