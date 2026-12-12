@@ -76,8 +76,11 @@ export const api = {
   put: <T>(percorso: string, corpo: unknown) => richiesta<T>('PUT', percorso, corpo),
   patch: <T>(percorso: string, corpo: unknown) => richiesta<T>('PATCH', percorso, corpo),
   delete: <T>(percorso: string) => richiesta<T>('DELETE', percorso),
-  /** Invio di un file così com'è (import Excel). */
-  file: <T>(percorso: string, file: Blob) => richiesta<T>('POST', percorso, undefined, file),
+  /**
+   * Invio di un file così com'è (import Excel). `intestazioni`: per esempio X-Convalida-Hr, la password di HR per
+   * malattia e infortunio dell'import del timesheet (12/12/2026 sera), visto che il corpo è il file.
+   */
+  file: <T>(percorso: string, file: Blob, intestazioni: Record<string, string> = {}) => richiesta<T>('POST', percorso, undefined, file, intestazioni),
   /**
    * Carica un allegato nell'archivio (POST /api/file, server/rotte/file.ts): byte nel
    * corpo, nome nell'intestazione X-Nome-File. Restituisce { id, nome, tipo, dimensione }

@@ -15,6 +15,10 @@
  * (o un altro errore di cella) l'anteprima ridisegna il foglio del mese, con le lettere delle colonne di Excel, e
  * colora in rosso le celle da correggere; in giallo quelle già così in Copilota, che l'import non cambia.
  *
+ * Dal 12/12/2026 sera, più tardi (risposta 3a): anche malattia (ASS-02) e infortunio (ASS-03) si importano, a giornata
+ * intera. Se il file li cambia, «Conferma import» apre la finestra della password di HR (ConvalidaHr.tsx, come la
+ * griglia) e rimanda il file con l'intestazione X-Convalida-Hr (password e protocolli, JSON codificato).
+ *
  * I pulsanti stanno nella barra della sezione; i riquadri (scelta dei mesi, anteprima) vanno a capo sotto la barra
  * a tutta larghezza (basis-full dentro il flex-wrap del genitore).
  */
@@ -26,6 +30,8 @@ import { meseLeggibile } from '../../comune/paghe';
 import { api, ErroreApi, scaricaFile } from '../api';
 import { Icona } from './icone';
 import { CampoMese } from './PagheDipendente';
+import type { ConfermaSanitarie, VoceAssenza } from '../../comune/timesheet';
+import { ConvalidaHr } from './ConvalidaHr';
 import { Avviso, Etichetta, Pulsante } from './ui';
 
 /** Risposta di /importa/anteprima (EsitoImportTimesheet in servizi/timesheet-import.ts). */
@@ -44,8 +50,8 @@ type MeseAnalizzato = {
   erroriCelle: Record<string, string>;
   /** Celle da segnalare senza bloccare (già così in Copilota): vanno in giallo. */
   avvisiCelle: Record<string, string>;
-  /** Ferie e permessi (riga ASS-01) che cambiano, in minuti. */
-  assenze: { data: string; prima: number; dopo: number }[];
+  /** Righe di assenza che cambiano (ASS-01 ferie e permessi, ASS-02 malattia, ASS-03 infortunio), in minuti. */
+  assenze: { voce: VoceAssenza; data: string; prima: number; dopo: number }[];
   /** Il foglio come è stato letto, solo se ha celle segnalate. */
   griglia?: {
     giorni: { data: string; colonna: string }[];
@@ -61,6 +67,8 @@ type Esito = {
   riepilogo: { mesi: number; mesiCambiati: number; presenze: number; oreCalendario: number; assenze: number; righeStorico: number; tariffe: number; errori: number };
   importabile: boolean;
   erroreFile?: string;
+  /** Malattia e infortunio che il file cambia: la conferma vuole la password di HR. */
+  conferma: ConfermaSanitarie | null;
 };
 type Salvato = { presenze: number; fasceNuove: number; fasceTolte: number; mesiAMano: number; tariffe: number; assenze: number };
 
@@ -68,6 +76,12 @@ const RE_MESE = /^\d{4}-(0[1-9]|1[0-2])$/;
 const ore = (m: number | null) => (m ? formattaOre(m) : '—');
 const giorno = (d: string) => formattaData(d).slice(0, 5);
 const plurale = (n: number, uno: string, tanti: string) => `${n} ${n === 1 ? uno : tanti}`;
+/** Titolo dei cambi di ogni riga di assenza nell'anteprima. */
+const NOMI_VOCE: Record<VoceAssenza, string> = {
+  FERIE_PERMESSI: 'Ferie e permessi (diventano assenze approvate)',
+  MALATTIA: 'Malattia (assenze approvate, con la password di HR)',
+  INFORTUNIO: 'Infortunio (assenze approvate, con la password di HR)',
+};
 
 export function ImportTimesheet({
   dipendenteId,
@@ -91,6 +105,8 @@ export function ImportTimesheet({
   const [esito, setEsito] = useState<Esito | null>(null);
   const [lavoro, setLavoro] = useState<'scarica' | 'controllo' | 'salvataggio' | null>(null);
   const [messaggio, setMessaggio] = useState<{ tipo: 'errore' | 'successo'; testo: string } | null>(null);
+  // Finestra della password di HR aperta (il file cambia malattia o infortunio).
+  const [daConvalidare, setDaConvalidare] = useState<ConfermaSanitarie | null>(null);
   const input = useRef<HTMLInputElement>(null);
 
   const apriMaschera = () => {
@@ -130,16 +146,28 @@ export function ImportTimesheet({
     }
   };
 
-  const conferma = async () => {
+  /**
+   * «Conferma import». Con malattia o infortunio nel file prima si chiede la password di HR (finestra ConvalidaHr), che
+   * poi chiama salva con password e protocolli; senza, si salva subito.
+   */
+  const conferma = () => {
+    if (!file) return;
+    if (esito?.conferma) setDaConvalidare(esito.conferma);
+    else void salva();
+  };
+  /** Rimanda il file da salvare; `convalida` va nell'intestazione X-Convalida-Hr (il corpo è il file). */
+  const salva = async (convalida?: { password: string; protocolli: Record<string, string> }) => {
     if (!file) return;
     setLavoro('salvataggio');
     setMessaggio(null);
     try {
-      const r = await api.file<Salvato>(`/api/timesheet/${dipendenteId}/importa/conferma`, file);
+      const intestazioni = convalida ? { 'X-Convalida-Hr': encodeURIComponent(JSON.stringify(convalida)) } : undefined;
+      const r = await api.file<Salvato>(`/api/timesheet/${dipendenteId}/importa/conferma`, file, intestazioni);
+      setDaConvalidare(null);
       const parti = [
         r.presenze && plurale(r.presenze, 'giorno di presenza', 'giorni di presenza'),
         (r.fasceNuove || r.fasceTolte) && `${plurale(r.fasceNuove, 'fascia nuova', 'fasce nuove')} in calendario${r.fasceTolte ? ` (${r.fasceTolte} tolte)` : ''}`,
-        r.assenze && plurale(r.assenze, 'giorno di ferie o permesso', 'giorni di ferie o permesso'),
+        r.assenze && plurale(r.assenze, 'giorno di assenza', 'giorni di assenza'),
         r.mesiAMano && plurale(r.mesiAMano, 'mese inserito a mano', 'mesi inseriti a mano'),
         r.tariffe && plurale(r.tariffe, 'progetto con tariffe nuove', 'progetti con tariffe nuove'),
       ].filter(Boolean);
@@ -149,6 +177,15 @@ export function ImportTimesheet({
       setPannello(null);
       onImportato();
     } catch (e) {
+      // password sbagliata: la finestra resta aperta e mostra l'errore sotto il campo
+      if (e instanceof ErroreApi && e.campi.passwordHr) throw e;
+      // 428 senza che l'anteprima lo dicesse (file o dati cambiati nel frattempo): si chiede la password adesso
+      const chiesta = e instanceof ErroreApi && e.stato === 428 ? (e.dati as { conferma?: ConfermaSanitarie } | null)?.conferma : undefined;
+      if (chiesta) {
+        setDaConvalidare(chiesta);
+        return;
+      }
+      setDaConvalidare(null);
       // 400 con l'anteprima aggiornata: qualcosa è cambiato fra anteprima e conferma (come nella pagina Importa)
       setMessaggio({ tipo: 'errore', testo: e instanceof Error ? e.message : String(e) });
       if (e instanceof ErroreApi && e.stato === 400) await controlla(file);
@@ -227,6 +264,7 @@ export function ImportTimesheet({
           </div>
           {lavoro === 'controllo' && <p className="text-sm text-gray-600">Controllo il file…</p>}
           {esito && <Anteprima esito={esito} />}
+          <ConvalidaHr conferma={daConvalidare} chi={esito?.dipendente ?? ''} onConferma={(password, protocolli) => salva({ password, protocolli })} onAnnulla={() => setDaConvalidare(null)} />
           <div className="mt-3 flex flex-wrap gap-2">
             {esito?.importabile && (
               <Pulsante variante="primario" onClick={conferma} disabled={lavoro != null}>
@@ -251,7 +289,7 @@ function Anteprima({ esito }: { esito: Esito }) {
   const numeri = [
     r.presenze && plurale(r.presenze, 'giorno di presenza', 'giorni di presenza'),
     r.oreCalendario && plurale(r.oreCalendario, 'cambio di ore in calendario', 'cambi di ore in calendario'),
-    r.assenze && plurale(r.assenze, 'giorno di ferie o permesso', 'giorni di ferie o permesso'),
+    r.assenze && plurale(r.assenze, 'giorno di assenza', 'giorni di assenza'),
     r.righeStorico && plurale(r.righeStorico, 'riga di mese a mano', 'righe di mesi a mano'),
     r.tariffe && plurale(r.tariffe, 'progetto con tariffe nuove', 'progetti con tariffe nuove'),
   ].filter(Boolean);
@@ -339,16 +377,21 @@ function MeseAnteprima({ m }: { m: MeseAnalizzato }) {
         {m.errori.length > 0 && <Elenco voci={m.errori} tipo="errore" />}
         {m.avvisi.length > 0 && <Elenco voci={m.avvisi} tipo="attenzione" />}
         {m.griglia && <FoglioSegnato m={m} griglia={m.griglia} />}
-        {m.assenze.length > 0 && (
-          <p className="text-xs">
-            <span className="font-semibold text-testo-forte">Ferie e permessi (diventano assenze approvate): </span>
-            {m.assenze.map((x) => (
-              <span key={x.data} className="mr-2 inline-block whitespace-nowrap">
-                {giorno(x.data)} <span className="text-gray-500">{ore(x.prima)}</span> → <strong>{ore(x.dopo)}</strong>
-              </span>
-            ))}
-          </p>
-        )}
+        {(['FERIE_PERMESSI', 'MALATTIA', 'INFORTUNIO'] as const).map((voce) => {
+          // una riga per voce di assenza; malattia e infortunio si salvano con la password di HR
+          const cambi = m.assenze.filter((x) => (x.voce ?? 'FERIE_PERMESSI') === voce);
+          if (!cambi.length) return null;
+          return (
+            <p key={voce} className="text-xs">
+              <span className="font-semibold text-testo-forte">{NOMI_VOCE[voce]}: </span>
+              {cambi.map((x) => (
+                <span key={x.data} className="mr-2 inline-block whitespace-nowrap">
+                  {giorno(x.data)} <span className="text-gray-500">{ore(x.prima)}</span> → <strong>{ore(x.dopo)}</strong>
+                </span>
+              ))}
+            </p>
+          );
+        })}
         {m.presenze.length > 0 && (
           <p className="text-xs">
             <span className="font-semibold text-testo-forte">Presenze da cartellino: </span>

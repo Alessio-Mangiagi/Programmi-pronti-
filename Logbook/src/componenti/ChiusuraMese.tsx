@@ -10,13 +10,17 @@
  * Un mese chiuso non si modifica più: ore, assenze e festività di quel mese sono rifiutate
  * dal server (server/servizi/mesi-chiusi.ts), così l'estratto dato al consulente paghe resta
  * uguale a quello in Copilota. API: /api/mesi-chiusi.
+ *
+ * Dal 12/12/2026 sera («alla chiusura chiedi la convalida con la password del hr che sta lavorando in quel momento»)
+ * la finestra elenca malattie e infortuni del mese e chiede la password di chi chiude: il server la controlla
+ * (server/auth/convalida.ts) e la chiusura resta nel registro attività con chi l'ha convalidata.
  */
 import { useState } from 'react';
 import { formattaData } from '../../comune/date';
-import { api } from '../api';
+import { api, ErroreApi } from '../api';
 import { usaDati } from '../usaDati';
 import { Icona } from './icone';
-import { Avviso, Etichetta, Modale, Pulsante } from './ui';
+import { Avviso, Campo, classiInput, Etichetta, Modale, Pulsante } from './ui';
 
 export type MeseChiuso = { mese: string; chiusoIl: string; chiusoDa: string };
 type Controllo = {
@@ -25,9 +29,11 @@ type Controllo = {
   chiuso: MeseChiuso | null;
   richiesteInAttesa: { id: number; dipendente: string; tipo: string; dataInizio: string; dataFine: string }[];
   giorniSenzaOre: { dipendenteId: number; dipendente: string; giorni: string[] }[];
+  /** Malattie e infortuni approvati del mese: chi chiude li convalida con la password. */
+  malattieInfortuni?: { id: number; dipendente: string; tipo: string; dataInizio: string; dataFine: string; protocollo: string | null }[];
 };
 
-const NOMI_TIPO: Record<string, string> = { FERIE: 'ferie', PERMESSO: 'permesso', MALATTIA: 'malattia' };
+const NOMI_TIPO: Record<string, string> = { FERIE: 'ferie', PERMESSO: 'permesso', MALATTIA: 'malattia', INFORTUNIO: 'infortunio' };
 
 export function ChiusuraMese({ mese }: { mese: string }) {
   const valido = /^\d{4}-\d{2}$/.test(mese);
@@ -35,18 +41,24 @@ export function ChiusuraMese({ mese }: { mese: string }) {
   const [aperta, setAperta] = useState(false);
   const [errore, setErrore] = useState<string | null>(null);
   const [lavoro, setLavoro] = useState(false);
+  const [password, setPassword] = useState('');
+  const [errorePassword, setErrorePassword] = useState<string | undefined>();
 
   if (!valido || !dati) return null;
 
   const esegui = async (azione: () => Promise<unknown>) => {
     setErrore(null);
+    setErrorePassword(undefined);
     setLavoro(true);
     try {
       await azione();
       setAperta(false);
+      setPassword('');
       ricarica();
     } catch (e) {
-      setErrore(e instanceof Error ? e.message : String(e));
+      // password mancante (428) o sbagliata (400, campo passwordHr): l'errore va sotto il campo
+      if (e instanceof ErroreApi && (e.stato === 428 || e.campi.passwordHr)) setErrorePassword(e.campi.passwordHr ?? 'Scrivi la tua password');
+      else setErrore(e instanceof Error ? e.message : String(e));
     } finally {
       setLavoro(false);
     }
@@ -76,7 +88,7 @@ export function ChiusuraMese({ mese }: { mese: string }) {
           <Etichetta colore="grigio">Aperto</Etichetta>
           <span className="text-gray-600">{dati.finito ? 'ore e assenze si possono ancora modificare' : 'si potrà chiudere quando il mese è finito'}</span>
           <span className="flex-1" />
-          <Pulsante variante="primario" onClick={() => { setErrore(null); setAperta(true); }} disabled={!dati.finito}>
+          <Pulsante variante="primario" onClick={() => { setErrore(null); setErrorePassword(undefined); setPassword(''); setAperta(true); }} disabled={!dati.finito}>
             <Icona nome="lucchetto" dimensione={16} /> Chiudi mese
           </Pulsante>
         </>
@@ -116,13 +128,38 @@ export function ChiusuraMese({ mese }: { mese: string }) {
           ) : (
             dati.richiesteInAttesa.length === 0 && <Avviso tipo="successo">Tutto in ordine: nessuna richiesta in attesa e nessun giorno lavorativo senza ore.</Avviso>
           )}
+          {(dati.malattieInfortuni?.length ?? 0) > 0 && (
+            <Avviso tipo="attenzione">
+              <b>Malattie e infortuni del mese da convalidare:</b>
+              <ul className="mt-1 max-h-40 list-disc overflow-y-auto pl-5">
+                {dati.malattieInfortuni!.map((r) => (
+                  <li key={r.id}>
+                    {r.dipendente}: {NOMI_TIPO[r.tipo] ?? r.tipo}, {formattaData(r.dataInizio)}
+                    {r.dataFine !== r.dataInizio ? ` → ${formattaData(r.dataFine)}` : ''}
+                    {r.protocollo ? ` · protocollo ${r.protocollo}` : ' · senza protocollo'}
+                  </li>
+                ))}
+              </ul>
+            </Avviso>
+          )}
           {errore && <Avviso tipo="errore">{errore}</Avviso>}
-          <div className="flex justify-end gap-2 border-t border-gray-100 pt-3">
-            <Pulsante onClick={() => setAperta(false)}>Annulla</Pulsante>
-            <Pulsante variante="primario" disabled={lavoro || dati.richiesteInAttesa.length > 0} onClick={() => void esegui(() => api.post('/api/mesi-chiusi', { mese }))}>
-              {lavoro ? 'Chiusura…' : 'Chiudi mese'}
-            </Pulsante>
-          </div>
+          {/* Convalida di HR: la password di chi è collegato (non si salva, non va nel registro). */}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!lavoro && dati.richiesteInAttesa.length === 0) void esegui(() => api.post('/api/mesi-chiusi', { mese, password }));
+            }}
+          >
+            <Campo etichetta="La tua password (convalida di HR)" obbligatorio errore={errorePassword} aiuto="La stessa con cui sei entrato in Copilota: conferma che chiudi tu il mese">
+              <input type="password" autoComplete="current-password" className={classiInput(errorePassword)} value={password} onChange={(e) => setPassword(e.target.value)} disabled={dati.richiesteInAttesa.length > 0} />
+            </Campo>
+            <div className="mt-3 flex justify-end gap-2 border-t border-gray-100 pt-3">
+              <Pulsante type="button" onClick={() => setAperta(false)}>Annulla</Pulsante>
+              <Pulsante type="submit" variante="primario" disabled={lavoro || dati.richiesteInAttesa.length > 0 || !password}>
+                {lavoro ? 'Chiusura…' : 'Chiudi mese'}
+              </Pulsante>
+            </div>
+          </form>
         </div>
       </Modale>
     </div>

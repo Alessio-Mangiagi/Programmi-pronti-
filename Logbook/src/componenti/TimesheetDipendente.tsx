@@ -38,8 +38,8 @@
  * gestiti da Copilota anche la riga «Ferie e permessi» ha le celle da scrivere, in ogni giorno lavorativo del mese
  * (anche futuro: le ferie si programmano). Ore da contratto del giorno = un giorno di ferie, meno = un permesso, vuota =
  * niente; con «Salva le ore» diventano assenze approvate (server/servizi/timesheet-assenze.ts). Il massimo del giorno
- * vale insieme ai progetti: scrivere ferie toglie posto ai progetti e viceversa. La malattia resta di sola lettura
- * (vuole il certificato, si inserisce nella pagina Assenze).
+ * vale insieme ai progetti: scrivere ferie toglie posto ai progetti e viceversa. La malattia restava di sola lettura
+ * (vuole il certificato, si inseriva nella pagina Assenze) fino alla richiesta più sotto.
  *
  * Dal 12/12/2026 sera, più tardi («se ho inserito ore lavorate non devo poter inserire ferie o permessi», risposta 2b):
  * un giorno di ferie (le ore da contratto intere) non prende ore lavorate; un permesso sì, ma insieme non oltre le ore
@@ -48,6 +48,14 @@
  * giorno (un permesso scritto su un giorno con ore si ferma alle ore che restano). Un giorno già fuori regola (per
  * esempio ferie approvate prima in un giorno con ore) ha le celle in rosso. Vale anche nel mese inserito a mano. Il
  * server lo ricontrolla (comune/timesheet.ts#incongruenzaOreFerie).
+ *
+ * Dal 12/12/2026 sera, ancora dopo («nei dipendenti malattie e infortuni devono poter essere inseriti dal timesheet ma
+ * alla chiusura chiedi la convalida con la password del hr che sta lavorando in quel momento», risposte 1c 2a 4b):
+ * anche le righe «Malattia» (ASS-02) e «Infortunio» (ASS-03, tipo a sé) hanno le celle da scrivere, celle «M.<data>»
+ * e «I.<data>». Valgono la giornata intera: un valore più di zero diventa le ore da contratto (con un avviso), vuota =
+ * niente; in un giorno con ore o altre assenze la cella è ferma. Se «Salva le ore» cambia malattia o infortunio il
+ * server risponde 428 e si apre la finestra della password (ConvalidaHr.tsx), con il protocollo facoltativo dei
+ * periodi nuovi; la richiesta riparte con `convalida`. Senza ore settimanali nel contratto restano di sola lettura.
  *
  * Mesi passati senza ore in Copilota: «Inserisci questo mese a mano» trasforma la griglia in un modulo (risposta 1:
  * «devo inserire anche le schermate passate per costruire lo storico»). Nelle celle si scrive 8, 7,5 o 7:30, e si
@@ -61,14 +69,19 @@ import { formattaOre } from '../../comune/orari';
 import { meseLeggibile, spostaMese } from '../../comune/paghe';
 import { erroriPerCampo } from '../../comune/schemi';
 import {
+  chiaveCellaAssenza,
   chiudiMese,
   ferieIntere,
   incongruenzaOreFerie,
   minutiDaTestoOre,
+  PREFISSI_ASSENZA,
   RIGHE_ASSENZA,
   rigaConMinuti,
   schemaMeseStorico,
   tariffaDelMese,
+  VOCI_ASSENZA,
+  voceSanitaria,
+  type ConfermaSanitarie,
   type GiornoMese,
   type OrigineTariffa,
   type RiepilogoPeriodi,
@@ -84,6 +97,7 @@ import { Icona } from './icone';
 import { ImportTimesheet } from './ImportTimesheet';
 import { MESE_MINIMO, SceltaMese } from './SceltaMese';
 import { TariffeProgetto, type ProgettoScelta } from './TariffeProgetto';
+import { ConvalidaHr } from './ConvalidaHr';
 import { Avviso, Caricamento, classiInput, Etichetta, Pulsante } from './ui';
 
 type RispostaTimesheet = {
@@ -102,6 +116,9 @@ type RispostaTimesheet = {
 
 /** Riga del mese inserito a mano, come nei campi (ore e tariffa come testo). */
 type RigaBozza = { chiave: number; voce: VoceRiga; progettoId: number | null; codice: string; descrizione: string; tariffa: string; ore: Record<string, string> };
+
+/** Riga della griglia (lettera delle chiavi «F.<data>», «M.<data>», «I.<data>») → voce di assenza. */
+const VOCE_DA_RIGA: Record<string, VoceAssenza> = Object.fromEntries(Object.entries(PREFISSI_ASSENZA).map(([voce, lettera]) => [lettera, voce as VoceAssenza]));
 
 const INIZIALI = ['D', 'L', 'M', 'M', 'G', 'V', 'S'];
 let prossimaChiave = 1;
@@ -147,7 +164,7 @@ export function TimesheetDipendente({ dipendenteId }: { dipendenteId: number }) 
   const [mese, setMese] = useState<string | null>(null);
   const { dati, errore, caricamento, ricarica } = usaDati<RispostaTimesheet>(`/api/timesheet/${dipendenteId}${mese ? `?mese=${mese}` : ''}`);
   // Celle scritte e non salvate (12/12/2026 sera): ore dei progetti per «<progettoId>.<data>», ferie e permessi per
-  // «F.<data>».
+  // «F.<data>», malattia «M.<data>» e infortunio «I.<data>» (comune/timesheet.ts#chiaveCellaAssenza).
   const [bozzaOre, setBozzaOre] = useState<Record<string, string>>({});
   const [bozzaStorico, setBozzaStorico] = useState<RigaBozza[] | null>(null);
   const [noteStorico, setNoteStorico] = useState('');
@@ -155,6 +172,8 @@ export function TimesheetDipendente({ dipendenteId }: { dipendenteId: number }) 
   // «attenzione»: una cella fermata al massimo del giorno (le ore da contratto).
   const [messaggio, setMessaggio] = useState<{ tipo: 'errore' | 'successo' | 'attenzione'; testo: string } | null>(null);
   const [invio, setInvio] = useState(false);
+  // Salvataggio fermo in attesa della password di HR (428 del server: malattia o infortunio cambiati).
+  const [daConvalidare, setDaConvalidare] = useState<{ corpo: Record<string, unknown>; conferma: ConfermaSanitarie } | null>(null);
 
   // Mese nuovo o dati ricaricati: le modifiche non salvate ripartono da zero.
   useEffect(() => {
@@ -204,14 +223,19 @@ export function TimesheetDipendente({ dipendenteId }: { dipendenteId: number }) 
     const scritto = r.progettoId != null ? bozza[`${r.progettoId}.${d}`] : undefined;
     return scritto != null ? minutiCella(scritto) : (r.minuti[d] ?? 0);
   };
-  // Righe delle assenze del mese salvato: ferie e permessi si scrivono (celle «F.<data>»), la malattia no.
-  const rigaFerie = m.assenze.find((r) => r.voce === 'FERIE_PERMESSI');
-  const minutiMalattia = (d: string) => m.assenze.find((r) => r.voce === 'MALATTIA')?.minuti[d] ?? 0;
-  /** Minuti di ferie e permessi in un giorno: quelli scritti e non salvati, se ci sono, se no quelli approvati. */
-  const minutiFerie = (d: string, bozza = bozzaOre) => {
-    const scritto = bozza[`F.${d}`];
-    return scritto != null ? minutiCella(scritto) : (rigaFerie?.minuti[d] ?? 0);
+  // Righe delle assenze del mese salvato: ferie e permessi (celle «F.<data>»), dal 12/12/2026 sera anche malattia
+  // («M.<data>») e infortunio («I.<data>»), a giornata intera e con la password di HR al salvataggio.
+  const rigaVoce = (voce: VoceAssenza) => m.assenze.find((r) => r.voce === voce);
+  /** Minuti di una riga di assenza in un giorno: quelli scritti e non salvati, se ci sono, se no quelli approvati. */
+  const minutiAssenza = (voce: VoceAssenza, d: string, bozza = bozzaOre) => {
+    const scritto = bozza[chiaveCellaAssenza(voce, d)];
+    return scritto != null ? minutiCella(scritto) : (rigaVoce(voce)?.minuti[d] ?? 0);
   };
+  const minutiFerie = (d: string, bozza = bozzaOre) => minutiAssenza('FERIE_PERMESSI', d, bozza);
+  /** Malattia e infortunio del giorno (scritti o approvati): giornata intera, niente altro quel giorno. */
+  const minutiSanitari = (d: string, bozza = bozzaOre) => minutiAssenza('MALATTIA', d, bozza) + minutiAssenza('INFORTUNIO', d, bozza);
+  /** Malattia e infortunio si scrivono nei mesi gestiti da Copilota con le ore da contratto (la giornata intera). */
+  const celleSanitarie = celleProgetti && m.minutiGiorno != null;
   /** Tutte le ore dei progetti di un giorno, scritte o salvate, tranne quelle del progetto `tranne`. */
   const minutiProgettiGiorno = (d: string, bozza = bozzaOre, tranne?: number) =>
     m.progetti.filter((r) => tranne == null || r.progettoId !== tranne).reduce((s, r) => s + minutiProgetto(r, d, bozza), 0);
@@ -219,6 +243,8 @@ export function TimesheetDipendente({ dipendenteId }: { dipendenteId: number }) 
   // ── Ferie intere e ore lavorate (12/12/2026 sera, risposta 2b) ──
   const TESTO_GIORNO_PIENO = 'Giornata già piena di ore lavorate: niente ferie né permessi (togli prima delle ore)';
   const TESTO_GIORNO_FERIE = 'Giorno di ferie: niente ore lavorate nello stesso giorno (togli prima le ferie)';
+  const TESTO_GIORNO_SANITARIO = 'Giorno di malattia o infortunio: niente ore lavorate né altre assenze (togli prima la malattia o l\'infortunio)';
+  const TESTO_GIORNO_OCCUPATO = 'Giorno con ore lavorate o altre assenze: niente malattia né infortunio (togli prima quelle)';
   /** Un testo scritto che vale più di zero ore (anche a metà, come «7:»): quello che la regola deve fermare. */
   const piuDiZero = (testo: string) => {
     try {
@@ -232,8 +258,11 @@ export function TimesheetDipendente({ dipendenteId }: { dipendenteId: number }) 
   /** Giornata senza posto per ferie o permessi: ore sui progetti (e malattia) arrivano già alle ore da contratto. */
   const giornoPieno = (d: string) => {
     const ore = minutiProgettiGiorno(d);
-    return ore > 0 && (m.minutiGiorno == null || ore + minutiMalattia(d) >= m.minutiGiorno);
+    return ore > 0 && (m.minutiGiorno == null || ore + minutiSanitari(d) >= m.minutiGiorno);
   };
+  /** Quanto c'è nel giorno oltre alla riga `voce`: progetti e le altre righe di assenza (scritti o salvati). */
+  const altroNelGiorno = (voce: VoceAssenza, d: string, bozza = bozzaOre) =>
+    minutiProgettiGiorno(d, bozza) + VOCI_ASSENZA.filter((v) => v !== voce).reduce((t, v) => t + minutiAssenza(v, d, bozza), 0);
   /** Motivo di un giorno fuori regola fra ore e ferie/permessi (incongruenzaOreFerie), per le celle in rosso. */
   const fuoriRegola = (ferie: number, ore: number) => {
     const t = incongruenzaOreFerie(ferie, ore, m.minutiGiorno);
@@ -242,13 +271,19 @@ export function TimesheetDipendente({ dipendenteId }: { dipendenteId: number }) 
   /** Messaggio di incongruenza di una cella (griglia o mese a mano), se la cella ha ore in un giorno fuori regola. */
   const incongruenzaCella = (riga: string, data: string): string | undefined => {
     if (riga === 'F') return fuoriRegola(minutiFerie(data), minutiProgettiGiorno(data));
+    if (riga === 'M' || riga === 'I') {
+      // malattia o infortunio con ore o altre assenze nello stesso giorno (scritti, o già così in Copilota)
+      const voce = VOCE_DA_RIGA[riga];
+      return minutiAssenza(voce, data) > 0 && altroNelGiorno(voce, data) > 0 ? TESTO_GIORNO_SANITARIO : undefined;
+    }
     if (riga.startsWith('P')) {
       const r = m.progetti.find((x) => x.progettoId === Number(riga.slice(1)));
-      return r && minutiProgetto(r, data) > 0 ? fuoriRegola(minutiFerie(data), minutiProgettiGiorno(data)) : undefined;
+      if (!r || minutiProgetto(r, data) <= 0) return undefined;
+      return minutiSanitari(data) > 0 ? TESTO_GIORNO_SANITARIO : fuoriRegola(minutiFerie(data), minutiProgettiGiorno(data));
     }
     if (riga.startsWith('S') && bozzaStorico) {
       const r0 = bozzaStorico.find((x) => x.chiave === Number(riga.slice(1)));
-      if (!r0 || r0.voce === 'MALATTIA' || !minutiCella(r0.ore[data])) return undefined;
+      if (!r0 || voceSanitaria(r0.voce) || !minutiCella(r0.ore[data])) return undefined;
       const somma = (voce: string) => bozzaStorico.filter((x) => x.voce === voce).reduce((t, x) => t + minutiCella(x.ore[data]), 0);
       return fuoriRegola(somma('FERIE_PERMESSI'), somma('PROGETTO'));
     }
@@ -284,8 +319,8 @@ export function TimesheetDipendente({ dipendenteId }: { dipendenteId: number }) 
       ? chiudiMese(
           m,
           m.progetti.map((r) => (r.progettoId == null ? r : rigaConMinuti(r, Object.fromEntries([...new Set([...Object.keys(r.minuti), ...m.giorni.map((g) => g.data)])].map((d) => [d, minutiProgetto(r, d)]))))),
-          // ferie e permessi scritti: la riga PRES del giorno scende e il pagamento delle assenze segue
-          m.assenze.map((r) => (r.voce === 'FERIE_PERMESSI' ? rigaConMinuti(r, Object.fromEntries([...new Set([...Object.keys(r.minuti), ...m.giorni.map((g) => g.data)])].map((d) => [d, minutiFerie(d)]))) : r)),
+          // assenze scritte (ferie e permessi, malattia, infortunio): la riga PRES del giorno scende e il pagamento segue
+          m.assenze.map((r) => rigaConMinuti(r, Object.fromEntries([...new Set([...Object.keys(r.minuti), ...m.giorni.map((g) => g.data)])].map((d) => [d, minutiAssenza(r.voce as VoceAssenza, d)])))),
         )
       : m;
 
@@ -315,28 +350,30 @@ export function TimesheetDipendente({ dipendenteId }: { dipendenteId: number }) 
 
   // ── Ore dei progetti, ferie e permessi scritti nella griglia (12/12/2026 sera) ──
   const valoreOre = (r: RigaMese, d: string) => bozzaOre[`${r.progettoId}.${d}`] ?? testoOre(r.minuti[d]);
-  const valoreFerie = (d: string) => bozzaOre[`F.${d}`] ?? testoOre(rigaFerie?.minuti[d]);
+  const valoreAssenza = (voce: VoceAssenza, d: string) => bozzaOre[chiaveCellaAssenza(voce, d)] ?? testoOre(rigaVoce(voce)?.minuti[d]);
   /**
-   * Salva le celle cambiate (PUT /api/timesheet/:id/ore): ore dei progetti (`ore`, in calendario) e ferie e permessi
-   * (`assenze`, assenze approvate). Il server le ricontrolla con il massimo del giorno e le regole del calendario e
-   * delle assenze e, se una cella non va, non salva nulla e dice quali celle segnare in rosso.
+   * Salva le celle cambiate (PUT /api/timesheet/:id/ore): ore dei progetti (`ore`, in calendario) e righe di assenza
+   * (`assenze` con la voce: ferie e permessi, malattia, infortunio, che diventano assenze approvate). Il server le
+   * ricontrolla con il massimo del giorno e le regole del calendario e delle assenze e, se una cella non va, non salva
+   * nulla e dice quali celle segnare in rosso. Se cambiano malattia o infortunio risponde 428: si apre la finestra
+   * della password (ConvalidaHr) e la stessa richiesta riparte con `convalida` (inviaOre).
    */
   const salvaOre = async () => {
     setMessaggio(null);
     const nuoviErrori: Record<string, string> = {};
     const celle: { progettoId: number; data: string; minuti: number }[] = [];
-    const assenze: { data: string; minuti: number }[] = [];
+    const assenze: { voce: VoceAssenza; data: string; minuti: number }[] = [];
     for (const [chiave, testo] of Object.entries(bozzaOre)) {
       const [id, data] = chiave.split('.');
-      const ferie = id === 'F';
-      const r = ferie ? rigaFerie : m.progetti.find((x) => x.progettoId === Number(id));
+      const voce = VOCE_DA_RIGA[id] as VoceAssenza | undefined;
+      const r = voce ? rigaVoce(voce) : m.progetti.find((x) => x.progettoId === Number(id));
       try {
         const minuti = minutiDaTestoOre(testo) ?? 0;
         if (minuti === (r?.minuti[data] ?? 0)) continue;
-        if (ferie) assenze.push({ data, minuti });
+        if (voce) assenze.push({ voce, data, minuti });
         else celle.push({ progettoId: Number(id), data, minuti });
       } catch (e) {
-        nuoviErrori[ferie ? `F.${data}` : `P${id}.${data}`] = (e as Error).message;
+        nuoviErrori[voce ? chiave : `P${id}.${data}`] = (e as Error).message;
       }
     }
     if (Object.keys(nuoviErrori).length) {
@@ -351,20 +388,45 @@ export function TimesheetDipendente({ dipendenteId }: { dipendenteId: number }) 
     setErrori({});
     setInvio(true);
     try {
-      const esito = await api.put<{ celle: number; assenze: number; fasceNuove: number; fasceTolte: number }>(`/api/timesheet/${dipendenteId}/ore`, { mese: m.mese, ore: celle, assenze });
-      const parti = [
-        ...(esito.celle ? [`${esito.celle} ${esito.celle === 1 ? 'cella' : 'celle'} di ore sui progetti (nel calendario dalle 08:00)`] : []),
-        ...(esito.assenze ? [`${esito.assenze} ${esito.assenze === 1 ? 'giorno' : 'giorni'} di ferie e permessi (assenze approvate, pagina Assenze)`] : []),
-      ];
-      setMessaggio({ tipo: 'successo', testo: parti.length ? `Salvato: ${parti.join(' e ')}` : 'Niente da cambiare: i valori sono quelli già salvati' });
-      await ricarica();
+      await inviaOre({ mese: m.mese, ore: celle, assenze });
     } catch (e) {
-      if (e instanceof ErroreApi) {
+      if (e instanceof ErroreApi && e.stato === 428 && (e.dati as { conferma?: ConfermaSanitarie } | null)?.conferma) {
+        // malattia o infortunio cambiati: serve la password di chi salva (finestra ConvalidaHr)
+        setDaConvalidare({ corpo: { mese: m.mese, ore: celle, assenze }, conferma: (e.dati as { conferma: ConfermaSanitarie }).conferma });
+      } else if (e instanceof ErroreApi) {
         setErrori(e.campi);
         setMessaggio({ tipo: 'errore', testo: e.message });
       }
     } finally {
       setInvio(false);
+    }
+  };
+  /** Manda le celle al server e, se va bene, dice cosa è stato salvato e ricarica il mese. */
+  const inviaOre = async (corpo: Record<string, unknown>) => {
+    const esito = await api.put<{ celle: number; assenze: number; fasceNuove: number; fasceTolte: number }>(`/api/timesheet/${dipendenteId}/ore`, corpo);
+    const parti = [
+      ...(esito.celle ? [`${esito.celle} ${esito.celle === 1 ? 'cella' : 'celle'} di ore sui progetti (nel calendario dalle 08:00)`] : []),
+      ...(esito.assenze ? [`${esito.assenze} ${esito.assenze === 1 ? 'giorno' : 'giorni'} di assenze (approvate, pagina Assenze)`] : []),
+    ];
+    setMessaggio({ tipo: 'successo', testo: parti.length ? `Salvato: ${parti.join(' e ')}` : 'Niente da cambiare: i valori sono quelli già salvati' });
+    await ricarica();
+  };
+  /**
+   * Password di HR scritta nella finestra: la stessa richiesta con `convalida`. Un errore di password lo mostra la
+   * finestra (resta aperta); gli altri errori chiudono la finestra e vanno sulle celle, come un salvataggio normale.
+   */
+  const convalidaEInvia = async (password: string, protocolli: Record<string, string>) => {
+    if (!daConvalidare) return;
+    try {
+      await inviaOre({ ...daConvalidare.corpo, convalida: { password, protocolli } });
+      setDaConvalidare(null);
+    } catch (e) {
+      if (e instanceof ErroreApi && e.campi.passwordHr) throw e;
+      setDaConvalidare(null);
+      if (e instanceof ErroreApi) {
+        setErrori(e.campi);
+        setMessaggio({ tipo: 'errore', testo: e.message });
+      } else throw e;
     }
   };
   const annullaModifiche = () => {
@@ -459,7 +521,7 @@ export function TimesheetDipendente({ dipendenteId }: { dipendenteId: number }) 
   // Righe: quelle dei progetti scrivibili («P<id>») e Ferie e permessi («F»), o quelle del mese a mano («S<chiave>»);
   // la riga PRES non si scrive più (ore da contratto). Colonne: da lunedì a venerdì, come le righe copiate dal foglio.
   const righeProgetti = celleProgetti ? m.progetti.filter((r) => r.progettoId != null) : [];
-  const righeModificabili: string[] = [...righeProgetti.map((r) => `P${r.progettoId}`), ...(celleProgetti ? ['F'] : []), ...(bozzaStorico ?? []).map((r) => `S${r.chiave}`)];
+  const righeModificabili: string[] = [...righeProgetti.map((r) => `P${r.progettoId}`), ...(celleProgetti ? ['F'] : []), ...(celleSanitarie ? ['M', 'I'] : []), ...(bozzaStorico ?? []).map((r) => `S${r.chiave}`)];
   const giorniModificabili = m.giorni.filter((g) => g.giornoSettimana !== 0 && g.giornoSettimana !== 6).map((g) => g.data);
   /**
    * Scrive una cella. Un giorno che non si scrive (festivo, sabato, domenica, fuori rapporto, futuro) resta com'è anche
@@ -478,7 +540,26 @@ export function TimesheetDipendente({ dipendenteId }: { dipendenteId: number }) 
           setMessaggio({ tipo: 'attenzione', testo: `${formattaData(data)}: ${TESTO_GIORNO_PIENO}.` });
           return b;
         }
-        return { ...b, [`F.${data}`]: conMassimo(data, minutiProgettiGiorno(data, b) + minutiMalattia(data), testo, 'Ferie e permessi', 'progetti o malattia') };
+        return { ...b, [`F.${data}`]: conMassimo(data, minutiProgettiGiorno(data, b) + minutiSanitari(data, b), testo, 'Ferie e permessi', 'progetti, malattia o infortunio') };
+      });
+    } else if (riga === 'M' || riga === 'I') {
+      // Malattia e infortunio (12/12/2026 sera): giornata intera. Ogni giorno lavorativo del mese, come le ferie; un
+      // valore più di zero diventa le ore da contratto, in un giorno con altro (ore o altre assenze) non si scrive.
+      if (!giornoLavorativo(data) || m.minutiGiorno == null) return;
+      const voce = VOCE_DA_RIGA[riga];
+      const nome = RIGHE_ASSENZA[voce].descrizione;
+      const intera = m.minutiGiorno;
+      setBozzaOre((b) => {
+        const chiave = chiaveCellaAssenza(voce, data);
+        if (!piuDiZero(testo)) return { ...b, [chiave]: testo };
+        if (altroNelGiorno(voce, data, b) > 0) {
+          setMessaggio({ tipo: 'attenzione', testo: `${formattaData(data)}, ${nome}: ${TESTO_GIORNO_OCCUPATO}.` });
+          return b;
+        }
+        if (minutiCella(testo) !== intera) {
+          setMessaggio({ tipo: 'attenzione', testo: `${formattaData(data)}, ${nome}: vale la giornata intera, scritto ${formattaOre(intera)} (le ore da contratto). Per toglierla svuota la cella.` });
+        }
+        return { ...b, [chiave]: testoOre(intera) };
       });
     } else if (riga.startsWith('P')) {
       if (!giornoScrivibile(data)) return;
@@ -486,12 +567,12 @@ export function TimesheetDipendente({ dipendenteId }: { dipendenteId: number }) 
       const nome = m.progetti.find((r) => r.progettoId === id)?.codice ?? 'progetto';
       setBozzaOre((b) => {
         // un giorno di ferie intere non prende ore lavorate: la cella resta com'è (un permesso abbassa solo il massimo)
-        if (piuDiZero(testo) && giornoDiFerie(data, b)) {
-          setMessaggio({ tipo: 'attenzione', testo: `${formattaData(data)}, ${nome}: ${TESTO_GIORNO_FERIE}.` });
+        if (piuDiZero(testo) && (giornoDiFerie(data, b) || minutiSanitari(data, b) > 0)) {
+          setMessaggio({ tipo: 'attenzione', testo: `${formattaData(data)}, ${nome}: ${giornoDiFerie(data, b) ? TESTO_GIORNO_FERIE : TESTO_GIORNO_SANITARIO}.` });
           return b;
         }
-        // tutto il resto del giorno: gli altri progetti, ferie e permessi (scritti o salvati) e la malattia
-        const altri = minutiProgettiGiorno(data, b, id) + minutiFerie(data, b) + minutiMalattia(data);
+        // tutto il resto del giorno: gli altri progetti, ferie e permessi, malattia e infortunio (scritti o salvati)
+        const altri = minutiProgettiGiorno(data, b, id) + minutiFerie(data, b) + minutiSanitari(data, b);
         return { ...b, [`${id}.${data}`]: conMassimo(data, altri, testo, nome) };
       });
     } else {
@@ -598,6 +679,7 @@ export function TimesheetDipendente({ dipendenteId }: { dipendenteId: number }) 
         />
       </div>
       {messaggio && <Avviso tipo={messaggio.tipo} className="mb-3">{messaggio.testo}</Avviso>}
+      <ConvalidaHr conferma={daConvalidare?.conferma ?? null} chi={`${dati.dipendente.cognome} ${dati.dipendente.nome}`} onConferma={convalidaEInvia} onAnnulla={() => setDaConvalidare(null)} />
       {m.origine === 'storico' && m.minutiCopilota > 0 && (
         <Avviso tipo="attenzione" className="mb-3">
           In questo mese ci sono anche {formattaOre(m.minutiCopilota)} ore registrate in Copilota che il timesheet non conta, perché il mese è inserito a mano. Togli il
@@ -661,7 +743,11 @@ export function TimesheetDipendente({ dipendenteId }: { dipendenteId: number }) 
                           ? null
                           : giornoDiFerie(d) && minutiProgetto(r, d) === 0
                             ? cellaFerma(d, r.codice, TESTO_GIORNO_FERIE)
-                            : cella(`P${r.progettoId}`, d, valoreOre(r, d), r.codice, errori[`P${r.progettoId}.${d}`])
+                            : // malattia o infortunio scritti o approvati: la cella vuota del progetto si ferma subito,
+                              // come per le ferie intere (quella che ha già ore resta, in rosso, per poterla svuotare)
+                              minutiSanitari(d) > 0 && minutiProgetto(r, d) === 0
+                              ? cellaFerma(d, r.codice, TESTO_GIORNO_SANITARIO)
+                              : cella(`P${r.progettoId}`, d, valoreOre(r, d), r.codice, errori[`P${r.progettoId}.${d}`])
                       }
                     />
                   ) : (
@@ -708,7 +794,7 @@ export function TimesheetDipendente({ dipendenteId }: { dipendenteId: number }) 
                   .filter((r) => r.voce !== 'PROGETTO')
                   .map((r) => <RigaModulo key={r.chiave} r={r} viva={righeBozza?.find((x) => x.chiave === `S${r.chiave}`)} indice={bozzaStorico.indexOf(r)} m={m} progetti={dati.progetti} errori={errori} cella={cella} onCambia={cambiaRiga} />)
               : mv.assenze.map((r) =>
-                  // Ferie e permessi scrivibili nei mesi gestiti da Copilota (12/12/2026 sera); la malattia no
+                  // Ferie e permessi scrivibili nei mesi gestiti da Copilota (12/12/2026 sera)
                   celleProgetti && r.voce === 'FERIE_PERMESSI' ? (
                     <RigaLettura
                       key={r.chiave}
@@ -717,10 +803,25 @@ export function TimesheetDipendente({ dipendenteId }: { dipendenteId: number }) 
                       cellaScrivibile={(d) =>
                         !giornoLavorativo(d)
                           ? null
-                          : giornoPieno(d) && minutiFerie(d) === 0
-                            ? cellaFerma(d, 'Ferie e permessi', TESTO_GIORNO_PIENO)
-                            : cella('F', d, valoreFerie(d), 'Ferie e permessi', errori[`F.${d}`])
+                          : (giornoPieno(d) || minutiSanitari(d) > 0) && minutiFerie(d) === 0
+                            ? cellaFerma(d, 'Ferie e permessi', minutiSanitari(d) > 0 ? TESTO_GIORNO_SANITARIO : TESTO_GIORNO_PIENO)
+                            : cella('F', d, valoreAssenza('FERIE_PERMESSI', d), 'Ferie e permessi', errori[`F.${d}`])
                       }
+                    />
+                  ) : celleSanitarie && voceSanitaria(r.voce) ? (
+                    // malattia e infortunio (12/12/2026 sera): giornata intera, password di HR al salvataggio
+                    <RigaLettura
+                      key={r.chiave}
+                      r={r}
+                      m={m}
+                      cellaScrivibile={(d) => {
+                        if (!giornoLavorativo(d)) return null;
+                        const voce = r.voce as VoceAssenza;
+                        const nome = RIGHE_ASSENZA[voce].descrizione;
+                        if (minutiAssenza(voce, d) === 0 && altroNelGiorno(voce, d) > 0) return cellaFerma(d, nome, TESTO_GIORNO_OCCUPATO);
+                        const chiave = chiaveCellaAssenza(voce, d);
+                        return cella(PREFISSI_ASSENZA[voce], d, valoreAssenza(voce, d), nome, errori[chiave]);
+                      }}
                     />
                   ) : (
                     <RigaLettura key={r.chiave} r={r} m={m} />
@@ -966,7 +1067,7 @@ function RigaModulo({
   onTogli?: () => void;
 }) {
   const p = r.progettoId != null ? progetti.find((x) => x.id === r.progettoId) : undefined;
-  const nome = r.voce === 'FERIE_PERMESSI' ? 'Ferie e permessi' : r.voce === 'MALATTIA' ? 'Malattia' : p ? `${p.codice} ${p.nome}` : r.descrizione || 'Progetto';
+  const nome = r.voce === 'FERIE_PERMESSI' ? 'Ferie e permessi' : r.voce !== 'PROGETTO' ? RIGHE_ASSENZA[r.voce].descrizione : p ? `${p.codice} ${p.nome}` : r.descrizione || 'Progetto';
   const err = (campo: string) => errori[`righe.${indice}.${campo}`];
   return (
     <tr className="border-b border-gray-100 bg-[#fbfcfe]">
@@ -978,7 +1079,7 @@ function RigaModulo({
           </span>
         ) : (
           <>
-            <span className="block text-[0.62rem] uppercase tracking-wide text-gray-500">{r.voce === 'PROGETTO' ? p?.codice : r.voce === 'FERIE_PERMESSI' ? 'ASS-01' : 'ASS-02'}</span>
+            <span className="block text-[0.62rem] uppercase tracking-wide text-gray-500">{r.voce === 'PROGETTO' ? p?.codice : RIGHE_ASSENZA[r.voce].codice}</span>
             <span className="block truncate" title={nome}>
               {r.voce === 'PROGETTO' ? p?.nome : nome}
             </span>
