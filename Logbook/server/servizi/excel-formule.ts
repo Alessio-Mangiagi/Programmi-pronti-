@@ -39,7 +39,7 @@ export const dataExcel = (iso: string) => aDateUtc(iso);
 export const dataFormula = (iso: string) => `DATE(${Number(iso.slice(0, 4))},${Number(iso.slice(5, 7))},${Number(iso.slice(8, 10))})`;
 
 /** Scrive una formula con il suo risultato già calcolato. */
-export function conFormula(cella: ExcelJS.Cell, formula: string, risultato: number | string | null | undefined, formato?: string) {
+export function conFormula(cella: ExcelJS.Cell, formula: string, risultato: number | string | Date | null | undefined, formato?: string) {
   cella.value = { formula, result: risultato ?? undefined } as ExcelJS.CellFormulaValue;
   if (formato) cella.numFmt = formato;
 }
