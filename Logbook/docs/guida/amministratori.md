@@ -255,7 +255,10 @@ Dal primo giorno del mese dopo:
    dei progetti scrivere (o incollare da Excel) le **ore su ogni progetto**, che insieme non superano la
    riga PRES (sabati, domeniche e festivi sono bloccati; il pagamento del mese si aggiorna mentre si
    scrive); nella riga **Ferie e permessi** le ore da contratto del giorno = ferie, meno = permesso.
-   Un giorno è **o lavorato o di ferie/permesso**, non tutte e due (le celle in rosso lo segnalano).
+   Un giorno di **ferie** non prende ore lavorate; un **permesso** sì, ma ore e permesso insieme non
+   passano le ore da contratto (le celle in rosso segnalano i giorni fuori regola; la pagina Assenze
+   ferma già la richiesta). Cliccando sul nome del mese si apre il **calendario dei mesi** (fino a
+   gennaio 2020).
    **Salva le ore** (le ore vanno nel calendario dalle 08:00 con le regole di Copilota, ferie e permessi
    diventano assenze approvate), controllare che la **quadratura** sia 0,
    **Scarica Excel** per il foglio con quadratura e pagamenti. Le **tariffe per progetto** si scrivono
