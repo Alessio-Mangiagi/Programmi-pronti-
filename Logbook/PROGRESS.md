@@ -1642,7 +1642,8 @@ passate per costruire lo storico»; 2 (le presenze le scrive sempre HR); 3b (tip
   i risultati di Copilota. Giro dal vivo (`scratchpad/prova_timesheet.mts`): presenze scritte e
   incollate, Excel scaricato, marzo 2025 inserito a mano, telefono, 0 errori in console.
 - Guida: README (sezione «Timesheet e pagamenti»), foto 82-85; guida amministratori, «A fine mese»
-  punto 7. Solo su questo PC: online si porta su richiesta.
+  punto 7.
+- **Pubblicato online il 12/12/2026** insieme a maschera e import (voce sotto).
 
 ### Timesheet: maschera da compilare e import da Excel (12/12/2026)
 
@@ -1685,5 +1686,12 @@ anche il «Timesheet Mensile» esportato); 3b (cella vuota = dato invariato, si 
   Giro dal vivo (`scratchpad/prova_import_ts.mts`): maschera settembre-dicembre, settembre a mano,
   novembre in calendario (08:00–12:00, 13:00–17:00), tariffa, anteprima con errori, telefono 390 px
   senza sbordi, 0 errori in console.
-- Guida: README («Maschera e import da Excel»), foto 86-88; guida amministratori punto 7. Solo su
-  questo PC: online si porta su richiesta.
+- Guida: README («Maschera e import da Excel»), foto 86-88; guida amministratori punto 7.
+- **Pubblicato online lo stesso giorno** su richiesta («sì, si importa tutto anche su vercel»):
+  - worktree da `origin/main`, cherry-pick dei 7 commit del timesheet senza conflitti (la cartella
+    Logbook di main era identica a quella del ramo);
+  - nel worktree: typecheck, 64 file e 432 test, schema per PostgreSQL validato;
+  - push fast-forward su `main`. Build di Vercel pronta; `prisma db push` ha creato su Neon le tabelle
+    `TariffaProgetto`, `PresenzaCartellino` e `MeseStorico`, senza toccare i dati di esempio;
+  - sul sito pubblico: pagine 200, rotte nuove 401 senza login, interfaccia con «Scarica maschera» e
+    «Importa da Excel». La prova da loggato la fa l'utente (l'accesso admin chiede il codice via email).
