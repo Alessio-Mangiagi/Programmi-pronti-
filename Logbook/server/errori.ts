@@ -5,7 +5,8 @@
  * Le rotte lanciano ErroreHttp (o lasciano passare errori di Zod/Prisma); Express 5
  * inoltra da solo al gestore anche gli errori delle funzioni async. Il client riceve
  * sempre JSON nella forma { errore: string, campi?: { nomeCampo: messaggio } }:
- * `campi` serve ai moduli per mostrare l'errore accanto al campo sbagliato.
+ * `campi` serve ai moduli per mostrare l'errore accanto al campo sbagliato. `dati` (12/12/2026 sera) aggiunge altro
+ * al corpo, per esempio i periodi di malattia da convalidare del 428 di server/auth/convalida.ts.
  */
 import type { NextFunction, Request, Response } from 'express';
 import { ZodError } from 'zod';
@@ -16,6 +17,7 @@ export class ErroreHttp extends Error {
     public stato: number,
     messaggio: string,
     public campi?: Record<string, string>,
+    public dati?: Record<string, unknown>,
   ) {
     super(messaggio);
   }
@@ -38,7 +40,7 @@ function campiDaZod(err: ZodError): Record<string, string> {
 /** Gestore finale degli errori: da montare per ultimo in server/app.ts. */
 export function gestoreErrori(err: unknown, _req: Request, res: Response, _next: NextFunction) {
   if (err instanceof ErroreHttp) {
-    res.status(err.stato).json({ errore: err.message, ...(err.campi ? { campi: err.campi } : {}) });
+    res.status(err.stato).json({ ...(err.dati ?? {}), errore: err.message, ...(err.campi ? { campi: err.campi } : {}) });
     return;
   }
   if (err instanceof ZodError) {

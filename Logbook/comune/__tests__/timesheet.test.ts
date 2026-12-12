@@ -109,6 +109,7 @@ describe('costruisciMese: l\'esempio del foglio dell\'utente', () => {
     expect(m.assenze.map((r) => [r.codice, r.totaleMinuti, r.tariffaCent, r.importoCent])).toEqual([
       ['ASS-01', h(8), 2000, 16000],
       ['ASS-02', 0, 2000, 0],
+      ['ASS-03', 0, 2000, 0], // infortunio, riga a sé dal 12/12/2026 sera
     ]);
   });
 
@@ -225,7 +226,7 @@ describe('anno e anni', () => {
     // PRES (ore da contratto) conta solo nei mesi con dati: un mese vuoto non ha ore da allocare
     expect(a.periodi[0]).toMatchObject({ presenze: 0, quadratura: 0 });
     expect(a.periodi[11]).toMatchObject({ presenze: h(160), quadratura: h(96) });
-    expect(a.voci.map((v) => v.codice)).toEqual(['PRJ-01', 'PRJ-02', 'PRJ-03', 'PRJ-04', 'ASS-01', 'ASS-02']);
+    expect(a.voci.map((v) => v.codice)).toEqual(['PRJ-01', 'PRJ-02', 'PRJ-03', 'PRJ-04', 'ASS-01', 'ASS-02', 'ASS-03']);
     expect(a.totale.importoTotale).toBe(306500);
     expect(a.media.importoTotale).toBe(Math.round(306500 / 2));
     expect(a.periodi[11].progressivo).toBe(306500);

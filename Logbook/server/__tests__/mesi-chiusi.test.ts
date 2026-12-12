@@ -5,7 +5,9 @@
  * - si chiude solo un mese finito e senza richieste di assenza in attesa, solo da HR;
  * - nel mese chiuso non si toccano ore (giornata, blocco, cancellazione), assenze e festività;
  * - riaperto il mese tutto torna modificabile;
- * - "Cancella tutti i dati" toglie anche le chiusure.
+ * - "Cancella tutti i dati" toglie anche le chiusure;
+ * - (12/12/2026 sera) si chiude solo con la password di chi chiude: senza 428, sbagliata 400 (campo passwordHr), nel
+ *   registro attività la convalida OK o NEGATO; il controllo elenca malattie e infortuni del mese da convalidare.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { CREDENZIALI_DEMO, semina } from '../../prisma/seed';
@@ -65,10 +67,27 @@ describe('chiusura del mese', () => {
     expect(conAttesa.corpo.errore).toMatch(/una richiesta di assenza/);
 
     expect((await admin.chiama('POST', `/api/assenze/${richiesta.id}/decisione`, { stato: 'APPROVATA' })).stato).toBe(200);
-    const chiuso = await admin.chiama('POST', '/api/mesi-chiusi', { mese: '2026-10' });
+    // un infortunio approvato del mese: il controllo lo mostra fra quelli da convalidare alla chiusura
+    await db.prisma.assenza.create({ data: { dipendenteId: rossi.id, tipo: 'INFORTUNIO', dataInizio: '2026-10-26', dataFine: '2026-10-27', stato: 'APPROVATA', protocolloCertificato: 'INAIL-77' } });
+    const daConvalidare = (await admin.chiama('GET', '/api/mesi-chiusi/2026-10/controllo')).corpo.malattieInfortuni;
+    expect(daConvalidare).toContainEqual(expect.objectContaining({ dipendente: 'Rossi Mario', tipo: 'INFORTUNIO', dataInizio: '2026-10-26', dataFine: '2026-10-27', protocollo: 'INAIL-77' }));
+    const nPeriodi = daConvalidare.length;
+    // la chiusura vuole la password di chi chiude (convalida di HR, 12/12/2026 sera)
+    const senza = await admin.chiama('POST', '/api/mesi-chiusi', { mese: '2026-10' });
+    expect(senza.stato).toBe(428);
+    expect(senza.corpo).toMatchObject({ serveConvalida: true });
+    const sbagliata = await admin.chiama('POST', '/api/mesi-chiusi', { mese: '2026-10', password: 'non-è-questa' });
+    expect(sbagliata.stato).toBe(400);
+    expect(sbagliata.corpo.campi).toMatchObject({ passwordHr: 'Password non corretta' });
+    expect(await db.prisma.meseChiuso.count()).toBe(0);
+    const chiuso = await admin.chiama('POST', '/api/mesi-chiusi', { mese: '2026-10', password: CREDENZIALI_DEMO.admin.password });
     expect(chiuso.stato).toBe(201);
+    const registro = await db.prisma.registroAttivita.findMany({ where: { azione: 'Convalida HR con password' }, orderBy: { id: 'asc' } });
+    expect(registro.map((r) => r.esito)).toEqual(['NEGATO', 'OK']);
+    expect(registro[1].dettaglio).toBe(`Chiusura di ottobre 2026 con ${nPeriodi} ${nPeriodi === 1 ? 'periodo' : 'periodi'} di malattia o infortunio`);
+    expect(JSON.stringify(registro)).not.toContain(CREDENZIALI_DEMO.admin.password);
     expect(chiuso.corpo).toMatchObject({ mese: '2026-10', chiusoDa: 'admin' });
-    expect((await admin.chiama('POST', '/api/mesi-chiusi', { mese: '2026-10' })).stato).toBe(409);
+    expect((await admin.chiama('POST', '/api/mesi-chiusi', { mese: '2026-10', password: CREDENZIALI_DEMO.admin.password })).stato).toBe(409);
     expect((await mario.chiama('GET', '/api/mesi-chiusi')).corpo.map((m: { mese: string }) => m.mese)).toEqual(['2026-10']);
 
     // Mese chiuso: niente ore, assenze, festività.

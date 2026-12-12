@@ -44,7 +44,8 @@ import { proprietariDi, proprietarioDaAmbiente, rotteProprietario, type ConfigPr
 import { cartellaDocumentiPredefinita } from './servizi/archivio-file';
 import { creaAvvisi, indirizzoDaAmbiente } from './servizi/avvisi';
 import { invioDaAmbiente, type InviaEmail } from './servizi/email';
-import { limitatoreSuDatabase } from './servizi/limitatore';
+import { limitatoreInMemoria, limitatoreSuDatabase } from './servizi/limitatore';
+import { creaConvalida } from './auth/convalida';
 import { registroRichieste, rotteRegistro } from './servizi/registro';
 import { suPostgres } from './database-url';
 import { suVercel } from './vercel';
@@ -167,6 +168,9 @@ export function creaApp(prisma: PrismaClient, opzioni: OpzioniApp = {}) {
   const inviaEmail = opzioni.inviaEmail !== undefined ? opzioni.inviaEmail : invioDaAmbiente();
   // 26/11/2026: avvisi via email (richieste, esiti, ore mancanti, attestati): servizi/avvisi.ts.
   const avvisi = creaAvvisi(prisma, { inviaEmail, emailProprietario: proprietario.email, indirizzo: indirizzoDaAmbiente(), adesso: opzioni.adesso });
+  // 12/12/2026 sera: convalida di HR con la propria password (malattia e infortunio dal timesheet, chiusura del mese).
+  // Blocco dei tentativi sbagliati come il login: nel database su PostgreSQL (Vercel), in memoria sul PC.
+  const convalida = creaConvalida(prisma, (opzioni.limitatoreSuDatabase ?? suPostgres()) ? limitatoreSuDatabase(prisma, opzioni.adesso) : limitatoreInMemoria(opzioni.adesso));
 
   /**
    * Avvisi del giorno chiamati da Vercel Cron (vercel-build.mjs li pianifica ogni mattina).
@@ -208,7 +212,7 @@ export function creaApp(prisma: PrismaClient, opzioni: OpzioniApp = {}) {
   // 11/12/2026: orario generale per dipendente e progetto, proposto ogni giorno e convalidato da HR.
   api.use('/orari-generali', rotteOrariGenerali(prisma, oggi));
   // 12/12/2026: timesheet e pagamenti per dipendente (tariffe per progetto, presenze, storico, Excel), solo HR.
-  api.use('/timesheet', rotteTimesheet(prisma, oggi, cartellaDocumenti));
+  api.use('/timesheet', rotteTimesheet(prisma, oggi, cartellaDocumenti, convalida));
   // 12/12/2026 sera: lo stesso timesheet letto per progetto (righe = dipendenti), con griglia, tariffe ed Excel.
   api.use('/timesheet-progetti', rotteTimesheetProgetti(prisma, oggi));
   // 04/12/2026: import massivo (dipendenti, progetti, assegnazioni, assenze, ore), solo per gli autorizzati.
@@ -238,7 +242,7 @@ export function creaApp(prisma: PrismaClient, opzioni: OpzioniApp = {}) {
     }),
   );
   // Giorno 37 (26/11/2026): chiusura del mese (servizi/mesi-chiusi.ts).
-  api.use('/mesi-chiusi', rotteMesiChiusi(prisma, oggi));
+  api.use('/mesi-chiusi', rotteMesiChiusi(prisma, oggi, convalida));
   // Giorno 38 (26/11/2026): saldo ferie e permessi (rotte/saldi.ts, calcolo in comune/saldi.ts).
   api.use('/saldi', rotteSaldi(prisma, oggi));
   // Giorno 41 (26/11/2026): costo della manodopera per commessa, solo HR (rotte/costi-progetti.ts).
