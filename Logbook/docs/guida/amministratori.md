@@ -261,10 +261,17 @@ Dal primo giorno del mese dopo:
    una volta nella stessa sezione. Prima di chiudere il mese: un mese chiuso non si modifica.
    Per più mesi insieme (anche lo storico di prima di Copilota): **Scarica maschera**, compilarla in
    Excel, **Importa da Excel**, controllare l'anteprima e **Conferma import**.
+8. **Timesheet e costi del progetto** (dal 12/12/2026 sera), in fondo alla pagina di ogni progetto
+   (pulsante **Timesheet** in alto): lo stesso timesheet letto per progetto, una riga per dipendente.
+   Le ore si scrivono anche da qui, con lo stesso massimo del giorno e gli stessi giorni bloccati;
+   **Salva le ore** le mette nel calendario di ogni dipendente (tutte o nessuna). Sotto: costi giorno
+   per giorno, andamento, riepilogo per anno, **tariffe dei dipendenti** sul progetto (le stesse della
+   scheda del dipendente) e **Scarica Excel** con le formule.
 
 Dettagli: [Chiusura del mese](README.md#chiusura-del-mese-solo-amministratori),
 [Presenze per il consulente](README.md#presenze-per-il-consulente-paghe),
-[Timesheet e pagamenti](README.md#timesheet-e-pagamenti-dal-12122026-solo-hr).
+[Timesheet e pagamenti](README.md#timesheet-e-pagamenti-dal-12122026-solo-hr),
+[Timesheet e costi del progetto](README.md#timesheet-e-costi-del-progetto-dal-12122026-solo-hr).
 
 ---
 

@@ -827,6 +827,9 @@ Dall'11/12/2026:
 - in fondo alla pagina del progetto, a tutta larghezza, **Presenze del progetto**: la griglia delle
   persone assegnate con l'orario generale e i giorni da convalidare (vedi «Presenze partendo dal
   progetto»). Il pulsante **Presenze** in alto ci porta.
+- dal 12/12/2026, sotto le presenze, **Timesheet e costi del progetto**: ore e costi di ogni
+  dipendente sul progetto giorno per giorno, da scrivere anche qui (vedi «Timesheet e costi del
+  progetto»). Il pulsante **Timesheet** in alto ci porta.
 
 ![Pagina del progetto per HR](img/26-progetto-hr.png)
 
@@ -900,6 +903,40 @@ Da sapere:
   paga di oggi anche per i mesi passati. Nel dettaglio per dipendente, la colonna del costo
   orario dice **varia nel periodo** quando le sue ore cadono in periodi con paghe diverse;
 - i dipendenti non vedono né questo riquadro né il preventivo.
+
+#### Timesheet e costi del progetto (dal 12/12/2026, solo HR)
+
+In fondo alla pagina del progetto, sotto le presenze, c'è il **timesheet del progetto**: è il
+timesheet dei dipendenti (scheda del dipendente → *Timesheet e pagamenti*) letto per progetto, con
+le stesse operazioni. Il pulsante **Timesheet** in alto ci porta.
+
+- **una riga per dipendente**: gli assegnati e chi ha ore sul progetto nel mese. I numeri sono
+  proprio quelli del timesheet di ognuno (ore, tariffa, importo), mesi inseriti a mano compresi:
+  costo del progetto e pagamenti dei dipendenti tornano sempre;
+- **indicatori**: ore e costo del mese, dipendenti con ore, costo medio orario, costo e ore fino a
+  oggi e quanta parte del **preventivo** è già usata;
+- **le ore si scrivono nella griglia** (nei mesi gestiti da Copilota, aperti e già cominciati):
+  8, 7,5 o 7:30, anche incollando un blocco copiato da Excel. Ogni dipendente arriva al massimo
+  alle sue ore da contratto del giorno meno ferie, permessi, malattia e ore sugli altri progetti, e
+  non oltre le **ore massime al giorno** del progetto: un valore oltre si ferma al massimo, con un
+  avviso giallo. Festivi, sabati, domeniche, giorni futuri e giorni fuori dal rapporto o dal periodo
+  del progetto sono grigi (passando il mouse si legge il motivo). Mentre si scrive si aggiornano ore
+  del giorno, **costo del giorno**, progressivo e indicatori;
+- **Salva le ore** mette le ore nel calendario di ogni dipendente dalle 08:00, con le regole di
+  Copilota (come la griglia del dipendente): se una cella non va **non si salva nulla** e le celle
+  sbagliate diventano rosse. Un dipendente con il mese inserito a mano si corregge dal suo timesheet;
+- sotto: **costi del mese giorno per giorno**, il **peso di ogni dipendente** sul costo del mese,
+  l'**andamento** dei 12 mesi (clic su un mese per aprirlo) e il **riepilogo per anno**;
+- **Tariffe dei dipendenti su questo progetto**: una riga per periodo (dipendente, dal mese, al
+  mese, €/ora). Sono le stesse tariffe della scheda del dipendente: cambiate qui si vedono lì, e
+  viceversa. Senza tariffa vale la paga oraria lorda del mese del dipendente (in corsivo);
+- **Scarica Excel**: quattro fogli con le **formule vive** (timesheet del progetto con costo del
+  giorno e progressivo, riepilogo sintetico col preventivo, andamento mensile, riepilogo annuale).
+  Cambiando ore o tariffe nel file si ricalcola tutto.
+
+![Timesheet del progetto: ore dei dipendenti, costo del giorno e progressivo](img/95-timesheet-progetto.png)
+
+![Andamento del progetto, riepilogo per anno e tariffe dei dipendenti](img/96-timesheet-progetto-andamento.png)
 
 #### Stampa del progetto
 
