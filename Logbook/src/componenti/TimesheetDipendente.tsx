@@ -5,7 +5,9 @@
  * informazioni di ogni dipendente»; risposta 4: una sezione in più con l'esportazione, senza togliere niente.
  *
  * Tutto sulla stessa pagina, una parte sotto l'altra (regola del Giorno 18: niente schede che nascondono i dati):
- * 1. mese da vedere, origine dei numeri, «Scarica Excel» (gli stessi sette fogli del file dell'utente);
+ * 1. mese da vedere, origine dei numeri, «Scarica Excel» (gli stessi sette fogli del file dell'utente) e, dal
+ *    12/12/2026, «Scarica maschera» e «Importa da Excel» (ImportTimesheet.tsx: maschera di più mesi già compilata,
+ *    anteprima e conferma dell'import);
  * 2. indicatori del mese (foglio «Riepilogo sintetico»);
  * 3. griglia delle ore (foglio «Timesheet mensile»): presenze da cartellino scritte da HR (risposta 2), ore per
  *    progetto con la tariffa, totale progetti, quadratura presenze − progetti, assenze, totale della giornata;
@@ -37,6 +39,7 @@ import {
 import { api, ErroreApi, scaricaFile } from '../api';
 import { usaDati } from '../usaDati';
 import { Icona } from './icone';
+import { ImportTimesheet } from './ImportTimesheet';
 import { TariffeProgetto, type ProgettoScelta } from './TariffeProgetto';
 import { Avviso, Caricamento, classiInput, Etichetta, Pulsante } from './ui';
 
@@ -317,6 +320,16 @@ export function TimesheetDipendente({ dipendenteId }: { dipendenteId: number }) 
         <Pulsante className="ml-auto" onClick={scarica} disabled={inModifica}>
           <Icona nome="scarica" dimensione={15} /> Scarica Excel
         </Pulsante>
+        <ImportTimesheet
+          dipendenteId={dipendenteId}
+          meseVisto={m.mese}
+          oggiMese={oggiMese}
+          bloccato={inModifica}
+          onImportato={() => {
+            setMessaggio(null);
+            void ricarica();
+          }}
+        />
       </div>
       {messaggio && <Avviso tipo={messaggio.tipo} className="mb-3">{messaggio.testo}</Avviso>}
       {m.origine === 'storico' && m.minutiCopilota > 0 && (
