@@ -4,9 +4,9 @@
  *
  * Due viste, mai insieme (richiesta del 12/12/2026: «quando clicco su dipendente mi devi mostrare le parti
  * implementate e in alto modifica anagrafica. non insieme»):
- * - /dipendenti/:id → la SCHEDA: account e stato del rapporto, progetti, attestati, documenti, timesheet e
- *   pagamenti, tutto nella stessa pagina (regola del Giorno 18, 24/11/2026: niente schede da cambiare). In alto
- *   il pulsante «Modifica anagrafica»;
+ * - /dipendenti/:id → la SCHEDA: prima timesheet e pagamenti, poi account e stato del rapporto, progetti,
+ *   attestati e documenti, tutto nella stessa pagina (regola del Giorno 18, 24/11/2026: niente schede da
+ *   cambiare). In alto il pulsante «Modifica anagrafica»;
  * - /dipendenti/:id?vista=anagrafica → solo il modulo Anagrafica, Contratto e Paga oraria (si salvano insieme).
  *   «Salva modifiche» e «Annulla» riportano alla scheda. La vista sta nell'indirizzo, così il tasto Indietro
  *   del browser e un link diretto funzionano.
@@ -82,11 +82,12 @@ const righeDa = (d: Dipendente | null): RigaPaga[] =>
  * vista, aperta da «Modifica anagrafica».
  */
 const SEZIONI = [
+  // 12/12/2026 («prima i Timesheet e dopo gli altri elementi»): il timesheet è la prima sezione della scheda.
+  ['timesheet', 'Timesheet e pagamenti'],
   ['account', 'Account e stato'],
   ['progetti', 'Progetti'],
   ['attestati', 'Attestati'],
   ['documenti', 'Documenti'],
-  ['timesheet', 'Timesheet e pagamenti'],
 ] as const;
 
 /** Riquadro di una sezione con titolo; `id` serve ai collegamenti in cima e alla dashboard. */
@@ -151,11 +152,24 @@ export function SchedaDipendente() {
   }, [id, nuovo]);
 
   // ?scheda=attestati (dalla dashboard): a pagina caricata scorre fino alla sezione (solo nella vista scheda).
+  // Le sezioni sopra (il timesheet in cima, i progetti) caricano i loro dati dopo la pagina e si allungano,
+  // spingendo giù la sezione cercata: finché la pagina cresce si riporta la sezione in cima. Il controllo
+  // dura al massimo 4 secondi e si ferma appena chi legge usa rotella, tastiera o dito.
   const sezioneDaLink = parametri.get('scheda');
   useEffect(() => {
     if (!sezioneDaLink || caricamento || !dipendente || vistaAnagrafica) return;
-    const t = setTimeout(() => document.getElementById(sezioneDaLink)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 300);
-    return () => clearTimeout(t);
+    const vai = () => document.getElementById(sezioneDaLink)?.scrollIntoView({ block: 'start' });
+    const osservatore = new ResizeObserver(vai); // chiama subito `vai` e poi a ogni cambio di altezza
+    osservatore.observe(document.body);
+    const ferma = () => osservatore.disconnect();
+    const eventi = ['wheel', 'touchstart', 'keydown'] as const;
+    eventi.forEach((e) => window.addEventListener(e, ferma, { passive: true }));
+    const fine = setTimeout(ferma, 4000);
+    return () => {
+      clearTimeout(fine);
+      ferma();
+      eventi.forEach((e) => window.removeEventListener(e, ferma));
+    };
   }, [sezioneDaLink, caricamento, dipendente, vistaAnagrafica]);
 
   /**
@@ -461,10 +475,18 @@ export function SchedaDipendente() {
         </Avviso>
       )}
 
-      {/* Vista scheda: le sezioni, senza il modulo dell'anagrafica (che si apre da «Modifica anagrafica»). */}
+      {/*
+        Vista scheda: le sezioni, senza il modulo dell'anagrafica (che si apre da «Modifica anagrafica»).
+        Ordine (richiesta del 12/12/2026, «prima i Timesheet e dopo gli altri elementi»): Timesheet e pagamenti
+        in cima, a tutta larghezza; sotto account, stato del rapporto e progetti; in fondo attestati e documenti.
+      */}
       {!vistaAnagrafica && dipendente && (
         <>
-          <div id="account" className="flex scroll-mt-20 flex-wrap items-start gap-4 [&>*]:min-w-0 [&>*]:flex-[1_1_22rem]">
+          {/* Timesheet e pagamenti come il foglio Excel di HR (TimesheetDipendente.tsx), a tutta larghezza. */}
+          <Sezione id="timesheet" titolo="Timesheet e pagamenti">
+            <TimesheetDipendente dipendenteId={dipendente.id} />
+          </Sezione>
+          <div id="account" className="mt-4 flex scroll-mt-20 flex-wrap items-start gap-4 [&>*]:min-w-0 [&>*]:flex-[1_1_22rem]">
             <BloccoAccount dipendente={dipendente} onAggiornato={(utente) => setDipendente({ ...dipendente, utente })} />
             <BloccoStato
               dipendente={dipendente}
@@ -487,10 +509,6 @@ export function SchedaDipendente() {
               <DocumentiDipendente dipendenteId={dipendente.id} />
             </Sezione>
           </div>
-          {/* 12/12/2026: timesheet e pagamenti come il foglio Excel di HR (TimesheetDipendente.tsx), a tutta larghezza. */}
-          <Sezione id="timesheet" titolo="Timesheet e pagamenti" classe="mt-4">
-            <TimesheetDipendente dipendenteId={dipendente.id} />
-          </Sezione>
         </>
       )}
     </>
