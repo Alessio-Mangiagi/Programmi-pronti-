@@ -214,6 +214,16 @@ La richiesta resta **In attesa** finché HR non la approva o la rifiuta (con il 
 Finché è in attesa si può modificare o ritirare. Nel calendario le richieste in attesa
 compaiono tratteggiate, quelle approvate piene, quelle rifiutate non compaiono.
 
+Dal 12/12/2026 sera Copilota ferma **subito** la richiesta che non torna con le ore già
+registrate, con il motivo in rosso sopra il modulo e sul campo da cambiare:
+- **ferie** in giorni che hanno ore lavorate: un giorno di ferie non prende ore lavorate
+  (Copilota dice quali giorni); si cambiano le date o si chiede a HR di togliere le ore;
+- **permesso** in un giorno con ore lavorate: va bene finché ore e permesso insieme non passano
+  le ore da contratto del giorno (con 6 ore lavorate su 8 il permesso arriva al massimo a 2 ore,
+  e Copilota lo scrive sotto la durata).
+
+![Permesso fermato: il giorno ha già le 8 ore da contratto lavorate](img/101-assenze-permesso-bloccato.png)
+
 ---
 
 ## 3. Per HR (amministrazione)
@@ -616,8 +626,13 @@ oraria per periodo, progetti assegnati, festività. Non toglie niente al resto d
 
 ![Timesheet del mese nella scheda dipendente](img/82-timesheet-mese.png)
 
-- **Mese**: frecce ‹ › e **Mese di oggi**. L'etichetta dice da dove vengono i numeri: **Dati di
-  Copilota** oppure **Inserito a mano** (mese passato scritto da HR, vedi sotto).
+- **Mese**: frecce ‹ › e **Mese di oggi**. **Cliccando sul nome del mese** (es. *Dicembre 2026*) si
+  apre un **calendario dei mesi**: frecce per l'anno e un clic sul mese per andarci; Esc o un clic
+  fuori lo chiude. Si torna indietro **fino a gennaio 2020**, non oltre (prima non si inseriscono
+  dati): da gennaio 2020 anche la freccia ‹ si ferma. L'etichetta dice da dove vengono i numeri:
+  **Dati di Copilota** oppure **Inserito a mano** (mese passato scritto da HR, vedi sotto).
+
+![Il calendario dei mesi: si apre cliccando sul mese, arriva fino a gennaio 2020](img/100-scelta-mese.png)
 - **Indicatori** del mese: ore da contratto, ore su progetti, **quadratura**, assenze, compenso sui
   progetti, assenze retribuite, totale del mese (lordo).
 - **Ore del mese**, una colonna per giorno da lunedì a venerdì (festivi in arancio):
@@ -687,15 +702,19 @@ ferie si programmano).
 - **Le ore da contratto del giorno** (8 con 40 ore settimanali) = **un giorno di ferie**; **meno ore** =
   **un permesso** di quella durata (almeno 15 minuti); **0** o la cella svuotata = niente ferie né
   permessi quel giorno. Si può incollare una riga da Excel.
-- **Un giorno è o lavorato o di ferie/permesso**, non tutte e due (dal 12/12/2026 sera): in un giorno
-  con ore sui progetti la cella delle ferie è **grigia tratteggiata** e non si scrive; in un giorno di
-  ferie o permesso lo sono le celle dei progetti (passando il mouse si legge il motivo). Incollando una
-  riga da Excel quei giorni restano com'erano e un avviso giallo lo dice. Per cambiare un giorno
-  lavorato in ferie si tolgono prima le ore, anche nello stesso salvataggio, e viceversa.
-- Un giorno che ha **già** tutte e due (per esempio un permesso approvato nella pagina Assenze in un
-  giorno con ore) ha le celle **in rosso**: si sistema togliendo le ore o il permesso.
-- Un permesso abbassa la riga PRES (ore da contratto meno il permesso); siccome quel giorno non prende
-  ore sui progetti, la sua quadratura resta aperta.
+- **Un giorno di ferie non prende ore lavorate; un permesso sì**, ma insieme non oltre le ore da
+  contratto (dal 12/12/2026 sera). In un giorno di **ferie** le celle dei progetti sono **grigie
+  tratteggiate** e non si scrivono; in un giorno già **pieno** di ore sui progetti (8 su 8) lo è la
+  cella delle ferie. In un giorno con un **permesso** le ore sui progetti arrivano al massimo alle ore da
+  contratto meno il permesso (permesso di 2 ore → al massimo 6:00): un valore oltre si ferma lì, con
+  un avviso giallo; allo stesso modo un permesso si ferma alle ore che il giorno lascia libere.
+  Passando il mouse su una cella grigia si legge il motivo. Incollando una riga da Excel quei giorni
+  restano com'erano e un avviso giallo lo dice. Per cambiare un giorno lavorato in ferie si tolgono
+  prima le ore, anche nello stesso salvataggio, e viceversa.
+- Un giorno che è **già** fuori regola (per esempio ferie approvate nella pagina Assenze prima della
+  regola in un giorno con ore) ha le celle **in rosso**: si sistema togliendo le ore o le ferie.
+- Un permesso abbassa la riga PRES (ore da contratto meno il permesso): con 2 ore di permesso e 6 ore
+  sui progetti la quadratura del giorno fa 0.
 - Pagamento delle assenze, indicatori e quadratura si aggiornano mentre si scrive.
 - **Salva le ore** salva insieme ore dei progetti e assenze. Ferie e permessi diventano **assenze
   approvate** della pagina Assenze (decise da chi salva, con la nota «Scritta da HR nella griglia del
@@ -704,7 +723,7 @@ ferie si programmano).
 - Non si scrivono: sabati, domeniche, festivi, giorni di **malattia**, giorni con una **richiesta in
   attesa** (va prima approvata o rifiutata nella pagina Assenze). La malattia resta di sola lettura.
 
-![Un giorno è o lavorato o di ferie/permesso: grigie tratteggiate le celle che non si scrivono, in rosso il 4 che ha tutte e due](img/94-timesheet-ferie-permessi.png)
+![Ferie e permessi nella griglia: grigie tratteggiate le celle che non si scrivono, l'11 con 2 ore di permesso e 6 sul progetto, in rosso il 4 (ferie e 8 ore)](img/94-timesheet-ferie-permessi.png)
 
 Nei mesi inseriti a mano le ore dei progetti si cambiano con **Modifica il mese a mano**. Nei mesi di
 prima di Copilota si usa **Inserisci questo mese a mano**, che dal 12/12/2026 sera compare solo lì.
@@ -754,7 +773,7 @@ riportarli in Copilota tutti insieme.
 
 ![Scarica maschera: da che mese a che mese](img/86-timesheet-maschera.png)
 
-![La maschera: in giallo le celle da compilare (anche ferie e permessi), in grigio i giorni bloccati, in rosso i giorni con ore e ferie insieme (qui il 4, il 7 e il 10)](img/93-maschera-celle.png)
+![La maschera: in giallo le celle da compilare (anche ferie e permessi), in grigio i giorni bloccati, in rosso i giorni dove ore e ferie/permessi insieme passano le ore da contratto (qui l'1, il 4, il 7 e il 10; l'11, permesso di 2 ore e 6 lavorate, va bene)](img/93-maschera-celle.png)
 
 1. **Scarica maschera**: si sceglie **dal mese** e **al mese** (al massimo 36 mesi, fino al mese in
    corso) e **Scarica la maschera**. Il file ha:
@@ -798,7 +817,9 @@ Come si importa ogni mese:
   PRES: ore da contratto meno le assenze approvate). Dal 12/12/2026 sera la riga **ASS-01 ferie e
   permessi** si importa come nella griglia (ore da contratto = ferie, meno = permesso, 0 = niente) e
   diventa **assenze approvate**, con la nota «Scritta da HR con l'import Excel del timesheet». Un giorno
-  è **o lavorato o di ferie/permesso**: ore e ferie scritte nello stesso giorno sono un errore. La
+  di **ferie** non prende ore lavorate e un **permesso** più le ore non passa le ore da contratto: nel
+  file è un errore sulla cella scritta (ferie in un giorno lavorato, ore in un giorno di ferie, permesso
+  troppo lungo). La
   malattia viene dalle richieste approvate e non si importa (avviso), la tariffa si cambia nel foglio
   *Tariffe*.
 - **Mesi di prima di Copilota**: diventano **inseriti a mano** (etichetta *Diventa «inserito a
@@ -813,10 +834,10 @@ Come si importa ogni mese:
 Gli errori indicano **foglio e cella** (es. *Foglio 2026-12, cella D8*), da correggere in Excel prima
 di scegliere di nuovo il file. Sotto gli errori l'anteprima ridisegna il **foglio come è stato letto**,
 con le lettere delle colonne e i numeri di riga di Excel: **in rosso** le celle da correggere, **in
-giallo** quelle di un giorno che in Copilota ha già ore e ferie insieme (solo un avviso: l'import non
-le cambia e non si ferma). Passando il mouse su una cella si legge il motivo.
+giallo** quelle di un giorno che in Copilota è già fuori regola, per esempio ferie e ore insieme (solo
+un avviso: l'import non le cambia e non si ferma). Passando il mouse su una cella si legge il motivo.
 
-![Anteprima con errori: il foglio con le celle da correggere in rosso; non si salva nulla](img/88-timesheet-import-errori.png)
+![Anteprima con errori: in rosso ore in un giorno di ferie, ferie in un giorno lavorato e un permesso in un giorno già pieno; non si salva nulla](img/88-timesheet-import-errori.png)
 
 ![Ferie e permessi dal file: diventano assenze approvate; in giallo un giorno già così in Copilota](img/99-timesheet-import-ferie.png)
 
@@ -950,9 +971,10 @@ le stesse operazioni. Il pulsante **Timesheet** in alto ci porta.
   alle sue ore da contratto del giorno meno ferie, permessi, malattia e ore sugli altri progetti, e
   non oltre le **ore massime al giorno** del progetto: un valore oltre si ferma al massimo, con un
   avviso giallo. Festivi, sabati, domeniche, giorni futuri e giorni fuori dal rapporto o dal periodo
-  del progetto sono grigi (passando il mouse si legge il motivo), come i giorni di **ferie o
-  permesso** del dipendente: un giorno è o lavorato o di ferie/permesso, e se ha già tutte e due la
-  cella è in rosso. Mentre si scrive si aggiornano ore
+  del progetto sono grigi (passando il mouse si legge il motivo), come i giorni di **ferie** del
+  dipendente (un giorno di ferie non prende ore lavorate); con un **permesso** si scrive fino alle ore
+  da contratto meno il permesso. Un giorno già fuori regola ha la cella in rosso. Mentre si scrive si
+  aggiornano ore
   del giorno, **costo del giorno**, progressivo e indicatori;
 - **Salva le ore** mette le ore nel calendario di ogni dipendente dalle 08:00, con le regole di
   Copilota (come la griglia del dipendente): se una cella non va **non si salva nulla** e le celle
@@ -1004,7 +1026,10 @@ vedendo il resto dell'anno. La ricerca dell'elenco trova anche matricola e codic
   **Approva** e **Rifiuta** sono anche sulla riga, senza aprirla; le
   colonne vuote (note, allegato, note HR) non si vedono.
 - Non si approvano ferie o malattia su giorni che hanno già ore registrate: prima vanno
-  tolte o spostate (Copilota indica quali giorni).
+  tolte o spostate (Copilota indica quali giorni). Un **permesso** invece si approva anche in un
+  giorno con ore, se ore e permesso insieme non passano le ore da contratto del giorno. Dal
+  12/12/2026 sera questi controlli valgono già quando la richiesta viene **inserita** (per ferie e
+  permessi; la malattia, che non si sceglie, solo all'approvazione), come nella griglia del timesheet.
 - **+ Nuova assenza** registra un'assenza per un dipendente, anche già approvata (es.
   malattia comunicata per telefono). Il dipendente si sceglie scrivendo nome, matricola o
   codice fiscale.

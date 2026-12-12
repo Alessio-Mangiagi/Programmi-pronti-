@@ -1952,3 +1952,39 @@ file caricati appare questa incongruenza segnala la cella in rosso».
   formattazione condizionale; mese a mano; griglia del progetto); tutti i test 67 file. Giro dal vivo
   `scratchpad/prova_ore_ferie.mts` 23/23, 0 errori in console; maschera aperta con LibreOffice: rosso sui giorni
   giusti.
+
+### Timesheet: ferie intere senza ore, permessi fino al contratto; calendario dei mesi; blocco nella pagina Assenze (12/12/2026 sera)
+
+Richiesta: «1b 2b, quando clicco su dicembre nel foglio di timesheet apri un calendario per selezionare il mese che non
+va a ritroso oltre il gennaio 2020, blocca anche nella pagina Assenze e pubblica». 1b = la pagina Assenze non colora
+in rosso (resta com'è per la segnalazione); 2b = un permesso convive con le ore fino alle ore da contratto, solo le
+ferie di tutto il giorno escludono le ore.
+
+- **Regola 2b** (`comune/timesheet.ts`): `ferieIntere(ferie, massimo)` (ferie ≥ ore da contratto, o senza contratto
+  ogni ferie) e `incongruenzaOreFerie(ferie, ore, massimo)` (ferie intere con ore → `MESSAGGIO_ORE_E_FERIE`; permesso
+  + ore oltre il contratto → testo del permesso oltre); `giorniOreEFerie` prende il massimo. Nel mese a mano la regola
+  delle ferie vale solo per le ferie intere, il resto lo copre il massimo del giorno.
+- **Server**: `analizzaMeseCalendario` (`timesheet-import.ts`) dà errore su ferie intere scritte in un giorno lavorato,
+  ore scritte in un giorno di ferie e permesso scritto che porta il giorno oltre il contratto; `segnalaOreEFerie` ha
+  il testo per giorno. Maschera (`timesheet-excel.ts`): con C6 la convalida è solo `progetti + assenze ≤ C6` (basta
+  per le ferie intere), senza C6 resta l'esclusione; formattazione rossa solo quando i due insieme passano C6.
+  Griglia del progetto (`comune/timesheet-progetto.ts`): il permesso non ferma più la cella (il massimo del giorno lo
+  copre), senza contratto le ferie fermano il giorno.
+- **Pagina Assenze** (`server/rotte/assenze.ts#controllaOreNelPeriodo`): il controllo delle ore vale già alla
+  richiesta di ferie e permessi (prima solo all'approvazione); ferie in giorni con ore → 409 sul campo `dataInizio`;
+  permesso con ore oltre il contratto → 409 sul campo `minutiPermesso` col massimo possibile. La malattia resta
+  controllata all'approvazione. Il modulo (`SchedaAssenza.tsx`) mostra già messaggio e campo.
+- **Calendario dei mesi** (`src/componenti/SceltaMese.tsx`, nuovo): clic sul nome del mese nel timesheet del
+  dipendente e del progetto → finestra con anno e 12 mesi, da gennaio 2020 (`MESE_MINIMO` da `DATA_MINIMA`) fino
+  all'anno dopo oggi; Esc o clic fuori la chiude; disattivato con modifiche non salvate. Anche «Mese prima» si ferma
+  a gennaio 2020.
+- **Interfaccia**: `TimesheetDipendente.tsx` ferma le ore in un giorno di ferie intere e le ferie in un giorno pieno,
+  il permesso si ferma alle ore libere (e le ore alle ore da contratto meno il permesso) con l'avviso giallo;
+  `TimesheetProgetto.tsx` rosso solo per i giorni oltre il massimo con ferie.
+- Guida: README (calendario dei mesi con foto 100, regola nella griglia, maschera, import, progetto; richiesta di
+  assenza con foto 101; HR Assenze), amministratori punto 7; foto 93, 94, 88, 99 rifatte.
+- **Verifica**: typecheck e build ok; test aggiornati e nuovi (comune: `incongruenzaOreFerie`; griglia: ferie intere,
+  permesso oltre e permesso con ore; import e maschera: convalida, formattazione, errori, già così; progetto: permesso
+  fino a 6:00 e ferie intere ferme; assenze: ferie alla richiesta e permesso oltre il contratto → 409, nel contratto →
+  201 e approvato) — 67 file, 471 test. Giro dal vivo `scratchpad/prova_2b.mts` 34/34, 0 errori in console;
+  maschera vista con LibreOffice: rosso su 1, 4, 7, 10, non sull'11 (permesso 2 + 6 ore).
