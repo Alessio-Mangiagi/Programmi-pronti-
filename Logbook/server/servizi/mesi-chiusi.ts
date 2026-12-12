@@ -130,8 +130,14 @@ export function rotteMesiChiusi(prisma: PrismaClient, oggi: () => string, conval
     res.status(201).json(creato);
   });
 
+  // Riapertura (controllo di sicurezza del 12/12/2026): anche qui la password di chi è collegato, nel corpo
+  // {password}. Senza, da un PC lasciato aperto si riapriva un mese chiuso con la password e si cambiavano ore e
+  // assenze già convalidate. 404 prima della password: un mese non chiuso non fa consumare tentativi.
   router.delete('/:mese', richiediAdmin, async (req, res) => {
     const mese = schemaMese.parse(req.params.mese);
+    const { password } = z.object({ password: z.string().max(200).optional() }).parse(req.body ?? {});
+    if (!(await prisma.meseChiuso.findUnique({ where: { mese } }))) throw new ErroreHttp(404, `Il mese di ${nomeMese(mese)} non è chiuso`);
+    await convalida(req, password, `Riapertura di ${nomeMese(mese)}`);
     const tolti = await prisma.meseChiuso.deleteMany({ where: { mese } });
     if (!tolti.count) throw new ErroreHttp(404, `Il mese di ${nomeMese(mese)} non è chiuso`);
     res.json({ ok: true });

@@ -75,7 +75,8 @@ export const api = {
   post: <T>(percorso: string, corpo?: unknown) => richiesta<T>('POST', percorso, corpo ?? {}),
   put: <T>(percorso: string, corpo: unknown) => richiesta<T>('PUT', percorso, corpo),
   patch: <T>(percorso: string, corpo: unknown) => richiesta<T>('PATCH', percorso, corpo),
-  delete: <T>(percorso: string) => richiesta<T>('DELETE', percorso),
+  /** `corpo` facoltativo: per esempio la password di HR per riaprire un mese chiuso. */
+  delete: <T>(percorso: string, corpo?: unknown) => richiesta<T>('DELETE', percorso, corpo),
   /**
    * Invio di un file così com'è (import Excel). `intestazioni`: per esempio X-Convalida-Hr, la password di HR per
    * malattia e infortunio dell'import del timesheet (12/12/2026 sera), visto che il corpo è il file.

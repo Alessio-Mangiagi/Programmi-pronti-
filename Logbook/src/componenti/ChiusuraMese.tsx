@@ -39,6 +39,8 @@ export function ChiusuraMese({ mese }: { mese: string }) {
   const valido = /^\d{4}-\d{2}$/.test(mese);
   const { dati, ricarica } = usaDati<Controllo>(valido ? `/api/mesi-chiusi/${mese}/controllo` : null);
   const [aperta, setAperta] = useState(false);
+  // finestra della password per riaprire un mese chiuso (stessa convalida di HR della chiusura)
+  const [riapertura, setRiapertura] = useState(false);
   const [errore, setErrore] = useState<string | null>(null);
   const [lavoro, setLavoro] = useState(false);
   const [password, setPassword] = useState('');
@@ -53,6 +55,7 @@ export function ChiusuraMese({ mese }: { mese: string }) {
     try {
       await azione();
       setAperta(false);
+      setRiapertura(false);
       setPassword('');
       ricarica();
     } catch (e) {
@@ -64,8 +67,10 @@ export function ChiusuraMese({ mese }: { mese: string }) {
     }
   };
   const riapri = () => {
-    if (!window.confirm(`Riaprire ${dati.nome}? Ore e assenze del mese torneranno modificabili. Ricorda di richiuderlo dopo la correzione.`)) return;
-    void esegui(() => api.delete(`/api/mesi-chiusi/${mese}`));
+    setErrore(null);
+    setErrorePassword(undefined);
+    setPassword('');
+    setRiapertura(true);
   };
   const giorniScoperti = dati.giorniSenzaOre.reduce((s, r) => s + r.giorni.length, 0);
 
@@ -93,7 +98,7 @@ export function ChiusuraMese({ mese }: { mese: string }) {
           </Pulsante>
         </>
       )}
-      {errore && !aperta && <Avviso tipo="errore" className="basis-full">{errore}</Avviso>}
+      {errore && !aperta && !riapertura && <Avviso tipo="errore" className="basis-full">{errore}</Avviso>}
 
       <Modale titolo={`Chiudere ${dati.nome}?`} aperta={aperta} onChiudi={() => setAperta(false)}>
         <div className="space-y-3 text-sm">
@@ -161,6 +166,29 @@ export function ChiusuraMese({ mese }: { mese: string }) {
             </div>
           </form>
         </div>
+      </Modale>
+
+      {/* Riapertura: anche questa con la password di chi è collegato (il server risponde 428 senza, 400 se sbagliata). */}
+      <Modale titolo={`Riaprire ${dati.nome}?`} aperta={riapertura} onChiudi={() => setRiapertura(false)}>
+        <form
+          className="space-y-3 text-sm"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!lavoro) void esegui(() => api.delete(`/api/mesi-chiusi/${mese}`, { password }));
+          }}
+        >
+          <p>Ore e assenze di {dati.nome} torneranno modificabili. Ricorda di richiuderlo dopo la correzione.</p>
+          {errore && <Avviso tipo="errore">{errore}</Avviso>}
+          <Campo etichetta="La tua password (convalida di HR)" obbligatorio errore={errorePassword} aiuto="La stessa con cui sei entrato in Copilota: conferma che riapri tu il mese">
+            <input type="password" autoComplete="current-password" className={classiInput(errorePassword)} value={password} onChange={(e) => setPassword(e.target.value)} autoFocus />
+          </Campo>
+          <div className="flex justify-end gap-2 border-t border-gray-100 pt-3">
+            <Pulsante type="button" onClick={() => setRiapertura(false)}>Annulla</Pulsante>
+            <Pulsante type="submit" variante="primario" disabled={lavoro || !password}>
+              {lavoro ? 'Riapertura…' : 'Riapri mese'}
+            </Pulsante>
+          </div>
+        </form>
       </Modale>
     </div>
   );
