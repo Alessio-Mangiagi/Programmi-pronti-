@@ -19,6 +19,10 @@
  * Quale mese è «gestito da Copilota» (modoMese): quello in cui il dipendente ha ore registrate, o che viene dopo
  * la prima ora mai registrata in Copilota (da allora il programma è in uso). I mesi di prima sono storico e si
  * inseriscono a mano, come con «Inserisci questo mese a mano»; un mese già inserito a mano resta tale.
+ *
+ * Dal 12/12/2026 sera la stessa analisi del calendario serve anche la griglia della sezione Timesheet
+ * (analizzaOreGriglia, rotta PUT /api/timesheet/:id/ore): HR scrive le ore dei progetti direttamente nelle celle e
+ * diventano fasce in calendario come quelle del file. Gli errori lì nominano riga e data invece di foglio e cella.
  */
 import type ExcelJS from 'exceljs';
 import type { PrismaClient, Progetto } from '../../generated/prisma/client';
@@ -37,6 +41,7 @@ import {
   tariffaRiga,
   type DatiTimesheet,
   type RigaStorico,
+  type OreGriglia,
   type TariffaPeriodo,
   type TimesheetMese,
   type VoceAssenza,
@@ -265,7 +270,16 @@ type FoglioMese = {
   progetti: RigaLetta[];
   errori: string[];
   avvisi: string[];
+  /**
+   * Solo per la griglia della sezione Timesheet (analizzaOreGriglia), che non è un foglio Excel: come si chiama
+   * una cella nei messaggi («PRG-001, 03/12/2026») e la sua chiave per evidenziarla («P12.2026-12-03»).
+   * Senza, i messaggi dicono foglio e cella del file.
+   */
+  griglia?: { nome: (r: RigaLetta, data: string) => string; chiave: (r: RigaLetta, data: string) => string };
 };
+
+/** Nome della cella di un giorno nei messaggi: cella del foglio Excel, o riga e data della griglia. */
+const cellaGiorno = (fm: FoglioMese, r: RigaLetta, data: string) => (fm.griglia ? fm.griglia.nome(r, data) : posizione(fm.foglio, r.colonne.get(data)!, r.riga));
 
 type TariffaLetta = { riga: number; codice: string; dalMese: string | null; alMese: string | null; tariffaCent: number | null };
 
@@ -451,7 +465,15 @@ export type MeseAnalizzato = {
   righe: CambioRiga[];
   errori: string[];
   avvisi: string[];
+  /** Solo dalla griglia (analizzaOreGriglia): errore di ogni cella, per chiave («PRES.2026-12-03», «P12.2026-12-03»). */
+  erroriCelle: Record<string, string>;
 };
+
+/** Errore della cella di un giorno: nel testo, col nome della cella (o `prefisso`), e nella griglia sotto la sua chiave. */
+function erroreCella(fm: FoglioMese, out: MeseAnalizzato, r: RigaLetta, data: string, messaggio: string, prefisso = cellaGiorno(fm, r, data)) {
+  out.errori.push(`${prefisso}: ${messaggio}`);
+  if (fm.griglia) out.erroriCelle[fm.griglia.chiave(r, data)] ??= messaggio;
+}
 
 export type EsitoImportTimesheet = {
   dipendente: string;
@@ -496,7 +518,7 @@ function analizzaPresenze(c: Contesto, fm: FoglioMese, out: MeseAnalizzato, pian
     const prima = c.dati.presenze.get(data) ?? 0;
     if (minuti === prima) continue;
     if (isFineSettimana(data)) {
-      out.errori.push(`${posizione(fm.foglio, fm.pres.colonne.get(data)!, fm.pres.riga)}: sabato e domenica non si inseriscono, come nel resto di Copilota`);
+      erroreCella(fm, out, fm.pres, data, 'sabato e domenica non si inseriscono, come nel resto di Copilota');
       continue;
     }
     out.presenze.push({ data, prima: prima || null, dopo: minuti || null });
@@ -558,17 +580,17 @@ function analizzaCalendario(c: Contesto, fm: FoglioMese, m: TimesheetMese, out: 
     const restano = esistenti.filter((f) => !toccati.has(f.progettoId)).map((f) => ({ oraInizio: f.oraInizio, oraFine: f.oraFine, progettoId: f.progettoId }));
     const occupate: FasciaOraria[] = restano.map((f) => ({ oraInizio: f.oraInizio, oraFine: f.oraFine }));
     const nuove: (FasciaOraria & { progettoId: number })[] = [];
-    const cella = (x: Cambio) => posizione(fm.foglio, x.r.colonne.get(data)!, x.r.riga);
+    const cella = (x: Cambio) => cellaGiorno(fm, x.r, data);
     for (const x of delGiorno) {
       if (x.dopo === 0) continue; // si tolgono le fasce e basta: togliere ore è sempre possibile
       const errori = erroriRegole(c.ctx, { dipendenteId: c.dip.id, data, progettoId: x.p.id }, giaPresenti);
       if (errori.length) {
-        errori.forEach((e) => out.errori.push(`${cella(x)}: ${e.messaggio}`));
+        errori.forEach((e) => erroreCella(fm, out, x.r, data, e.messaggio));
         continue;
       }
       const fasce = fasceDaMinuti(x.dopo, occupate);
       if (minutiFasce(fasce) < x.dopo) {
-        out.errori.push(`${cella(x)}: il ${formattaData(data)} non c'è posto per ${formattaOre(x.dopo)} ore su ${x.p.codice} accanto alle ore degli altri progetti`);
+        erroreCella(fm, out, x.r, data, `il ${formattaData(data)} non c'è posto per ${formattaOre(x.dopo)} ore su ${x.p.codice} accanto alle ore degli altri progetti`);
         continue;
       }
       x.fasce = fasce;
@@ -579,10 +601,14 @@ function analizzaCalendario(c: Contesto, fm: FoglioMese, m: TimesheetMese, out: 
     if (scritti.length) {
       const finali = [...restano, ...nuove];
       const tetto = erroreTettoGiorno(c.ctx, c.dip.id, finali);
-      if (tetto) out.errori.push(`${cella(scritti[0])} (${formattaData(data)}): ${tetto}`);
+      if (tetto) {
+        // Il tetto è della giornata: un messaggio solo; nella griglia si evidenziano tutte le celle scritte quel giorno.
+        erroreCella(fm, out, scritti[0].r, data, tetto, fm.griglia ? undefined : `${cella(scritti[0])} (${formattaData(data)})`);
+        if (fm.griglia) for (const x of scritti.slice(1)) out.erroriCelle[fm.griglia.chiave(x.r, data)] ??= tetto;
+      }
       for (const o of superamentiMassimo(finali, massimi)) {
         const x = scritti.find((s) => s.p.id === o.progettoId);
-        if (x) out.errori.push(`${cella(x)}: ${messaggioMassimo(x.p.codice, o.minuti, o.massimo)}`);
+        if (x) erroreCella(fm, out, x.r, data, messaggioMassimo(x.p.codice, o.minuti, o.massimo));
       }
     }
     // In un giorno con errori le fasce calcolate non si salverebbero: nell'anteprima non si mostrano.
@@ -758,6 +784,30 @@ function analizzaTariffe(c: Contesto, lette: TariffaLetta[], errori: string[], p
   return cambi;
 }
 
+/**
+ * Quello che serve ad analizzare dei mesi del dipendente, caricato una volta: regole delle ore (caricaContestoOre),
+ * sue fasce nel periodo, mesi chiusi, primo mese con ore in Copilota (per il modo del mese).
+ */
+async function caricaContesto(prisma: PrismaClient, dip: DipendenteTimesheet, dati: DatiTimesheet, mesi: string[], oggi: string) {
+  const ordinati = [...mesi].sort();
+  const da = ordinati.length ? estremiMese(ordinati[0]).da : oggi;
+  const a = ordinati.length ? estremiMese(ordinati[ordinati.length - 1]).a : oggi;
+  const [ctx, fasce, chiusi, meseInizio] = await Promise.all([
+    caricaContestoOre(prisma, { dipendenteIds: [dip.id], da, a, oggi }),
+    prisma.registrazioneOraria.findMany({ where: { dipendenteId: dip.id, data: { gte: da, lte: a } }, select: { id: true, progettoId: true, data: true, oraInizio: true, oraFine: true } }),
+    prisma.meseChiuso.findMany({ where: { mese: { in: ordinati } }, select: { mese: true } }),
+    meseInizioCopilota(prisma, oggi),
+  ]);
+  const c: Contesto = {
+    dip,
+    dati,
+    ctx,
+    perCodice: new Map([...ctx.progetti.values()].map((p) => [p.codice.toUpperCase(), p])),
+    fasce: fasce.reduce((m, f) => m.set(f.data, [...(m.get(f.data) ?? []), f]), new Map<string, FasciaEsistente[]>()),
+  };
+  return { c, meseChiuso: new Set(chiusi.map((x) => x.mese)), meseInizio };
+}
+
 const esitoVuoto = (dipendente: string, erroreFile: string): EsitoImportTimesheet => ({
   dipendente,
   mesi: [],
@@ -819,29 +869,13 @@ export async function analizzaImportTimesheet(
     return !altro && fm.mese <= oggi.slice(0, 7);
   });
 
-  const ordinati = [...mesi].map((fm) => fm.mese).sort();
-  const da = ordinati.length ? estremiMese(ordinati[0]).da : oggi;
-  const a = ordinati.length ? estremiMese(ordinati[ordinati.length - 1]).a : oggi;
-  const [ctx, fasce, chiusi, meseInizio] = await Promise.all([
-    caricaContestoOre(prisma, { dipendenteIds: [dip.id], da, a, oggi }),
-    prisma.registrazioneOraria.findMany({ where: { dipendenteId: dip.id, data: { gte: da, lte: a } }, select: { id: true, progettoId: true, data: true, oraInizio: true, oraFine: true } }),
-    prisma.meseChiuso.findMany({ where: { mese: { in: ordinati } }, select: { mese: true } }),
-    meseInizioCopilota(prisma, oggi),
-  ]);
-  const c: Contesto = {
-    dip,
-    dati,
-    ctx,
-    perCodice: new Map([...ctx.progetti.values()].map((p) => [p.codice.toUpperCase(), p])),
-    fasce: fasce.reduce((m, f) => m.set(f.data, [...(m.get(f.data) ?? []), f]), new Map<string, FasciaEsistente[]>()),
-  };
-  const meseChiuso = new Set(chiusi.map((x) => x.mese));
+  const { c, meseChiuso, meseInizio } = await caricaContesto(prisma, dip, dati, mesi.map((fm) => fm.mese), oggi);
 
   const analizzati: MeseAnalizzato[] = [];
   for (const fm of mesi.sort((x, y) => x.mese.localeCompare(y.mese))) {
     const m = costruisciMese(dati, fm.mese);
     const modo = modoMese(dati, fm.mese, meseInizio);
-    const out: MeseAnalizzato = { mese: fm.mese, foglio: fm.foglio, modo, nuovoStorico: false, chiuso: meseChiuso.has(fm.mese), presenze: [], ore: [], righe: [], errori: [...fm.errori], avvisi: [...fm.avvisi] };
+    const out: MeseAnalizzato = { mese: fm.mese, foglio: fm.foglio, modo, nuovoStorico: false, chiuso: meseChiuso.has(fm.mese), presenze: [], ore: [], righe: [], errori: [...fm.errori], avvisi: [...fm.avvisi], erroriCelle: {} };
     const pianoMese = pianoVuoto();
     analizzaPresenze(c, fm, out, pianoMese);
     if (modo === 'calendario') analizzaCalendario(c, fm, m, out, pianoMese);
@@ -888,11 +922,87 @@ export async function analizzaImportTimesheet(
   return { esito, piano };
 }
 
+/** Esito dell'analisi della griglia: cosa cambierebbe e gli errori, anche per cella (chiavi «PRES.data», «P<id>.data»). */
+export type EsitoOreGriglia = { modo: ModoMese; errori: string[]; erroriCelle: Record<string, string>; presenze: CambioPresenza[]; ore: CambioOre[] };
+
 /**
- * Scrive un piano senza errori in una transazione: presenze, fasce tolte e nuove (origine IMPORT_EXCEL, come
- * l'import delle ore), mesi inseriti a mano, tariffe dei progetti del foglio. Prima ricontrolla i mesi chiusi.
+ * Ore scritte da HR nella griglia della sezione Timesheet (richiesta del 12/12/2026: «le ore devo inserirle nei
+ * progetti e si devono scalare dal computo totale. riferito sempre all'anagrafica di inserimento»).
+ *
+ * Stessa analisi dell'import da Excel di un mese gestito da Copilota, fatta su un «foglio» costruito dalla griglia:
+ * - le presenze cambiate come nel foglio (analizzaPresenze);
+ * - per ogni progetto e giorno cambiato, le sue fasce di quel giorno si sostituiscono con fasce nuove dalle 08:00
+ *   intorno alle ore degli altri progetti, con le regole di Copilota (giorno, progetto assegnato al dipendente e
+ *   aperto, tetto da contratto, massimo del progetto). 0 = si tolgono le sue ore.
+ * Le ore così entrano nel calendario del dipendente e la quadratura presenze − progetti scende.
+ * Non scrive nulla: il piano lo salva salvaImportTimesheet (origine INTERFACCIA). Rifiuta (errori di mese) un mese
+ * futuro, chiuso, inserito a mano o di prima di Copilota: lì le ore dei progetti si scrivono nel mese a mano.
+ * null se il dipendente non esiste.
  */
-export async function salvaImportTimesheet(prisma: PrismaClient, dipendenteId: number, piano: PianoImport, salvatoDa: string) {
+export async function analizzaOreGriglia(prisma: PrismaClient, dipendenteId: number, input: OreGriglia, oggi: string): Promise<{ esito: EsitoOreGriglia; piano: PianoImport } | null> {
+  const caricati = await caricaDatiTimesheet(prisma, dipendenteId, oggi);
+  if (!caricati) return null;
+  const { dipendente: dip, dati } = caricati;
+  const { mese } = input;
+  const { c, meseChiuso, meseInizio } = await caricaContesto(prisma, dip, dati, [mese], oggi);
+  const modo = modoMese(dati, mese, meseInizio);
+  const out: MeseAnalizzato = { mese, foglio: 'griglia', modo, nuovoStorico: false, chiuso: meseChiuso.has(mese), presenze: [], ore: [], righe: [], errori: [], avvisi: [], erroriCelle: {} };
+  const piano = pianoVuoto();
+  const fine = () => ({ esito: { modo, errori: out.errori, erroriCelle: out.erroriCelle, presenze: out.presenze, ore: out.ore }, piano });
+
+  // Errori del mese intero: niente analisi delle celle.
+  if (mese > oggi.slice(0, 7)) out.errori.push(`${meseLeggibile(mese)} non è ancora cominciato`);
+  else if (out.chiuso) out.errori.push(`${meseLeggibile(mese)} è chiuso (Esporta → Estratti mensili): per correggerlo va riaperto`);
+  else if (input.ore.length && modo !== 'calendario') {
+    out.errori.push(
+      dati.storico.has(mese)
+        ? `${meseLeggibile(mese)} è inserito a mano: le ore dei progetti si cambiano con «Modifica il mese a mano»`
+        : `${meseLeggibile(mese)} viene prima delle ore registrate in Copilota (da ${meseLeggibile(meseInizio)}): per lo storico usa «Inserisci questo mese a mano»`,
+    );
+  }
+  if (out.errori.length) return fine();
+
+  // Le righe della griglia come se fossero lette da un foglio: PRES e una riga per progetto.
+  const riga = (codice: string, descrizione: string, minuti: Map<string, number>): RigaLetta => ({ riga: 0, codice: codice.toUpperCase(), codiceScritto: codice, descrizione, tariffaCent: undefined, minuti, colonne: new Map() });
+  const pres = Object.keys(input.presenze).length ? riga('PRES', 'Ore presenza (cartellino)', new Map(Object.entries(input.presenze).map(([d, x]) => [d, x ?? 0]))) : null;
+  const perProgetto = new Map<number, Map<string, number>>();
+  for (const o of input.ore) perProgetto.set(o.progettoId, (perProgetto.get(o.progettoId) ?? new Map<string, number>()).set(o.data, o.minuti));
+  const idDiRiga = new Map<RigaLetta, number>();
+  const progetti: RigaLetta[] = [];
+  for (const [id, minuti] of perProgetto) {
+    const p = c.ctx.progetti.get(id);
+    if (!p) {
+      out.errori.push(`Il progetto #${id} non esiste più: ricarica la pagina`);
+      continue;
+    }
+    const r = riga(p.codice, p.nome, minuti);
+    idDiRiga.set(r, id);
+    progetti.push(r);
+  }
+  const fm: FoglioMese = {
+    foglio: 'griglia',
+    mese,
+    pres,
+    assenze: new Map(),
+    progetti,
+    errori: [],
+    avvisi: [],
+    griglia: {
+      nome: (r, data) => `${r === pres ? 'Presenze' : r.codiceScritto}, ${formattaData(data)}`,
+      chiave: (r, data) => (r === pres ? `PRES.${data}` : `P${idDiRiga.get(r)}.${data}`),
+    },
+  };
+  analizzaPresenze(c, fm, out, piano);
+  if (progetti.length) analizzaCalendario(c, fm, costruisciMese(dati, mese), out, piano);
+  return fine();
+}
+
+/**
+ * Scrive un piano senza errori in una transazione: presenze, fasce tolte e nuove, mesi inseriti a mano, tariffe
+ * dei progetti del foglio. Prima ricontrolla i mesi chiusi. Le fasce nuove hanno origine IMPORT_EXCEL (import del
+ * file, come l'import delle ore) o INTERFACCIA (scritte nella griglia del timesheet).
+ */
+export async function salvaImportTimesheet(prisma: PrismaClient, dipendenteId: number, piano: PianoImport, salvatoDa: string, origine: 'IMPORT_EXCEL' | 'INTERFACCIA' = 'IMPORT_EXCEL') {
   const date = [
     ...piano.presenze.map((p) => p.data),
     ...piano.fasceNuove.map((f) => f.data),
@@ -913,7 +1023,7 @@ export async function salvaImportTimesheet(prisma: PrismaClient, dipendenteId: n
       }
     }
     if (piano.fasceDaTogliere.length) await tx.registrazioneOraria.deleteMany({ where: { dipendenteId, id: { in: piano.fasceDaTogliere.map((f) => f.id) } } });
-    if (piano.fasceNuove.length) await tx.registrazioneOraria.createMany({ data: piano.fasceNuove.map((f) => ({ ...f, dipendenteId, origine: 'IMPORT_EXCEL' as const })) });
+    if (piano.fasceNuove.length) await tx.registrazioneOraria.createMany({ data: piano.fasceNuove.map((f) => ({ ...f, dipendenteId, origine })) });
     for (const s of piano.storico) {
       const righe = JSON.stringify(s.righe);
       await tx.meseStorico.upsert({

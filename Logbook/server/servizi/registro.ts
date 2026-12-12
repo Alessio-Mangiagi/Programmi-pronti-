@@ -62,6 +62,7 @@ const ETICHETTE: [string, RegExp, string][] = [
   ['POST', /^orari-generali\/convalida/, 'Ore: orario generale convalidato'],
   ['POST', /^orari-generali\/scarta/, 'Orario generale: giorni scartati'],
   ['PUT', /^timesheet\/\d+\/presenze/, 'Timesheet: ore di presenza salvate'],
+  ['PUT', /^timesheet\/\d+\/ore/, 'Timesheet: ore dei progetti (e presenze) scritte nella griglia, in calendario'],
   ['PUT', /^timesheet\/\d+\/tariffe/, 'Timesheet: tariffe per progetto salvate'],
   ['PUT', /^timesheet\/\d+\/storico/, 'Timesheet: mese inserito a mano salvato'],
   ['DELETE', /^timesheet\/\d+\/storico/, 'Timesheet: mese inserito a mano tolto'],
