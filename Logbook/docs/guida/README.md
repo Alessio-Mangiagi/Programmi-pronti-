@@ -503,9 +503,9 @@ Dal 12/12/2026 la scheda ha **due viste, mai insieme**:
 - **la scheda**, che si apre con il clic sul dipendente: sotto il nome ci sono matricola, codice
   fiscale, mansione, contratto e ore settimanali. Poi, **tutte nella stessa pagina** e senza schede
   da cambiare, ci sono:
-  - account, stato del rapporto e progetti assegnati;
-  - attestati e documenti;
-  - **Timesheet e pagamenti** (solo HR, vedi sotto).
+  - per primo **Timesheet e pagamenti** (solo HR, vedi sotto);
+  - sotto, account, stato del rapporto e progetti assegnati;
+  - in fondo, attestati e documenti.
 
   La riga di collegamenti in cima porta alle sezioni.
 - **Modifica anagrafica**, il pulsante in alto a destra: apre **da solo** il modulo con anagrafica,
