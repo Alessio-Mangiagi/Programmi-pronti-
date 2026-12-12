@@ -20,13 +20,18 @@
  * 5. peso di ogni dipendente sul costo del mese;
  * 6. andamento dei 12 mesi dell'anno e riepilogo per anno;
  * 7. tariffe dei dipendenti sul progetto (le stesse della scheda del dipendente, TariffeProgetto.tsx).
+ *
+ * Regola del 12/12/2026 sera («se ho inserito ore lavorate non devo poter inserire ferie o permessi»): un giorno di
+ * ferie o permesso del dipendente non prende ore lavorate (cella grigia col motivo, da comune/timesheet-progetto.ts);
+ * una cella che ha già ore in un giorno con ferie o permesso (permesso approvato nella pagina Assenze) è rossa e si
+ * può solo svuotare.
  */
 import { useEffect, useState, type ClipboardEvent, type ReactNode } from 'react';
 import { formattaData } from '../../comune/date';
 import { euroDaCentesimi, formattaEuro } from '../../comune/importi';
 import { formattaOre } from '../../comune/orari';
 import { meseLeggibile, spostaMese } from '../../comune/paghe';
-import { minutiDaTestoOre } from '../../comune/timesheet';
+import { MESSAGGIO_ORE_E_FERIE, minutiDaTestoOre } from '../../comune/timesheet';
 import {
   chiudiMeseProgetto,
   rigaDipendenteConMinuti,
@@ -119,6 +124,11 @@ export function TimesheetProgetto({ progettoId }: { progettoId: number }) {
    */
   const scriviCella = (r: RigaDipendente, data: string, testo: string) => {
     if (!scrivibile(r, data)) return;
+    // o ore lavorate o ferie/permessi: in un giorno di ferie o permesso del dipendente si può solo svuotare la cella
+    if (r.ferie[data] && /[1-9]/.test(testo)) {
+      setMessaggio({ tipo: 'attenzione', testo: `${formattaData(data)}, ${r.descrizione}: giorno di ferie o permesso, niente ore lavorate nello stesso giorno (togli prima ferie o permesso).` });
+      return;
+    }
     let finale = testo;
     const massimo = r.massimi[data];
     if (massimo != null && testo.trim()) {
@@ -211,12 +221,14 @@ export function TimesheetProgetto({ progettoId }: { progettoId: number }) {
   };
 
   const cella = (r: RigaDipendente, data: string) => {
-    const err = errori[`D${r.dipendenteId}.${data}`];
+    // rossa con un errore del server o con ore in un giorno di ferie o permesso del dipendente
+    const err = errori[`D${r.dipendenteId}.${data}`] ?? (r.ferie[data] && minutiDaTestoOreSicuro(valore(r, data)) > 0 ? `Questo giorno ${MESSAGGIO_ORE_E_FERIE}` : undefined);
     return (
       <input
         aria-label={`${r.descrizione} ${formattaData(data)}`}
+        aria-invalid={err ? true : undefined}
         inputMode="decimal"
-        className={`w-[3.1rem] rounded border px-1 py-0.5 text-right text-[0.78rem] focus:outline-none focus:ring-2 focus:ring-marchio-chiaro ${err ? 'border-errore' : 'border-gray-200'}`}
+        className={`w-[3.1rem] rounded border px-1 py-0.5 text-right text-[0.78rem] focus:outline-none focus:ring-2 focus:ring-marchio-chiaro ${err ? 'border-errore bg-[#fde8e6] font-semibold text-[#8e2a1f]' : 'border-gray-200'}`}
         value={valore(r, data)}
         title={err ?? (r.massimi[data] != null ? `Al massimo ${formattaOre(r.massimi[data])}` : undefined)}
         onChange={(e) => scriviCella(r, data, e.target.value)}
@@ -579,4 +591,13 @@ function TabellaPeriodi({
       </table>
     </div>
   );
+}
+
+/** Minuti di un testo scritto in una cella, 0 se non è (ancora) un'ora valida. */
+function minutiDaTestoOreSicuro(testo: string): number {
+  try {
+    return minutiDaTestoOre(testo) ?? 0;
+  } catch {
+    return 0;
+  }
 }

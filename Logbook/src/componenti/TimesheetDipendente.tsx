@@ -41,6 +41,13 @@
  * vale insieme ai progetti: scrivere ferie toglie posto ai progetti e viceversa. La malattia resta di sola lettura
  * (vuole il certificato, si inserisce nella pagina Assenze).
  *
+ * Dal 12/12/2026 sera, più tardi («se ho inserito ore lavorate non devo poter inserire ferie o permessi»): un giorno è
+ * o lavorato o di ferie/permesso. In un giorno con ore sui progetti la cella di ferie e permessi è ferma (grigia, col
+ * motivo), in un giorno di ferie o permesso lo sono le celle vuote dei progetti; un valore che metterebbe insieme le
+ * due cose non si scrive (avviso). Un giorno che le ha già tutte e due (permesso approvato nella pagina Assenze in un
+ * giorno lavorato) ha le celle in rosso: si sistema svuotando una delle due. Vale anche nel mese inserito a mano. Il
+ * server lo ricontrolla (comune/timesheet.ts#MESSAGGIO_ORE_E_FERIE).
+ *
  * Mesi passati senza ore in Copilota: «Inserisci questo mese a mano» trasforma la griglia in un modulo (risposta 1:
  * «devo inserire anche le schermate passate per costruire lo storico»). Nelle celle si scrive 8, 7,5 o 7:30, e si
  * può incollare una riga (o più righe di fila) copiata da Excel: i valori riempiono i giorni da quella cella in poi.
@@ -55,6 +62,7 @@ import { erroriPerCampo } from '../../comune/schemi';
 import {
   chiudiMese,
   minutiDaTestoOre,
+  MESSAGGIO_ORE_E_FERIE,
   RIGHE_ASSENZA,
   rigaConMinuti,
   schemaMeseStorico,
@@ -204,6 +212,37 @@ export function TimesheetDipendente({ dipendenteId }: { dipendenteId: number }) 
   /** Tutte le ore dei progetti di un giorno, scritte o salvate, tranne quelle del progetto `tranne`. */
   const minutiProgettiGiorno = (d: string, bozza = bozzaOre, tranne?: number) =>
     m.progetti.filter((r) => tranne == null || r.progettoId !== tranne).reduce((s, r) => s + minutiProgetto(r, d, bozza), 0);
+
+  // ── O ore lavorate o ferie/permessi (12/12/2026 sera) ──
+  const TESTO_GIORNO_LAVORATO = 'Giorno con ore lavorate sui progetti: ferie e permessi non vanno nello stesso giorno (togli prima le ore)';
+  const TESTO_GIORNO_FERIE = 'Giorno di ferie o permesso: niente ore lavorate nello stesso giorno (togli prima ferie o permesso)';
+  const TESTO_INCONGRUENZA = `Questo giorno ${MESSAGGIO_ORE_E_FERIE}`;
+  /** Un testo scritto che vale più di zero ore (anche a metà, come «7:»): quello che la regola deve fermare. */
+  const piuDiZero = (testo: string) => {
+    try {
+      return (minutiDaTestoOre(testo) ?? 0) > 0;
+    } catch {
+      return /[1-9]/.test(testo);
+    }
+  };
+  /** Giorno con ore sui progetti e anche ferie o permessi (salvati o scritti): le sue celle si mostrano in rosso. */
+  const oreEFerie = (d: string) => minutiFerie(d) > 0 && minutiProgettiGiorno(d) > 0;
+  /** Messaggio di incongruenza di una cella (griglia o mese a mano), se la cella ha ore in un giorno che ha tutte e due. */
+  const incongruenzaCella = (riga: string, data: string): string | undefined => {
+    if (riga === 'F') return oreEFerie(data) ? TESTO_INCONGRUENZA : undefined;
+    if (riga.startsWith('P')) {
+      const r = m.progetti.find((x) => x.progettoId === Number(riga.slice(1)));
+      return r && minutiProgetto(r, data) > 0 && oreEFerie(data) ? TESTO_INCONGRUENZA : undefined;
+    }
+    if (riga.startsWith('S') && bozzaStorico) {
+      const r0 = bozzaStorico.find((x) => x.chiave === Number(riga.slice(1)));
+      if (!r0 || r0.voce === 'MALATTIA' || !minutiCella(r0.ore[data])) return undefined;
+      const conFerie = bozzaStorico.some((x) => x.voce === 'FERIE_PERMESSI' && minutiCella(x.ore[data]) > 0);
+      const conOre = bozzaStorico.some((x) => x.voce === 'PROGETTO' && minutiCella(x.ore[data]) > 0);
+      return conFerie && conOre ? TESTO_INCONGRUENZA : undefined;
+    }
+    return undefined;
+  };
   /**
    * Tariffa di una riga del mese a mano, come la sceglie il server (comune/timesheet.ts#tariffaRiga): quella scritta
    * sulla riga, poi il periodo del progetto nel mese, poi la paga oraria lorda del mese.
@@ -421,12 +460,24 @@ export function TimesheetDipendente({ dipendenteId }: { dipendenteId: number }) 
       // Ferie e permessi: ogni giorno lavorativo del mese, anche futuro (le ferie si programmano). Il resto del giorno
       // sono le ore dei progetti (scritte o salvate) e la malattia approvata.
       if (!giornoLavorativo(data)) return;
-      setBozzaOre((b) => ({ ...b, [`F.${data}`]: conMassimo(data, minutiProgettiGiorno(data, b) + minutiMalattia(data), testo, 'Ferie e permessi', 'progetti o malattia') }));
+      setBozzaOre((b) => {
+        // o ore lavorate o ferie/permessi: con ore sui progetti quel giorno la cella resta com'è
+        if (piuDiZero(testo) && minutiProgettiGiorno(data, b) > 0) {
+          setMessaggio({ tipo: 'attenzione', testo: `${formattaData(data)}: ${TESTO_GIORNO_LAVORATO}.` });
+          return b;
+        }
+        return { ...b, [`F.${data}`]: conMassimo(data, minutiProgettiGiorno(data, b) + minutiMalattia(data), testo, 'Ferie e permessi', 'progetti o malattia') };
+      });
     } else if (riga.startsWith('P')) {
       if (!giornoScrivibile(data)) return;
       const id = Number(riga.slice(1));
       const nome = m.progetti.find((r) => r.progettoId === id)?.codice ?? 'progetto';
       setBozzaOre((b) => {
+        // o ore lavorate o ferie/permessi: in un giorno di ferie o permesso la cella resta com'è
+        if (piuDiZero(testo) && minutiFerie(data, b) > 0) {
+          setMessaggio({ tipo: 'attenzione', testo: `${formattaData(data)}, ${nome}: ${TESTO_GIORNO_FERIE}.` });
+          return b;
+        }
         // tutto il resto del giorno: gli altri progetti, ferie e permessi (scritti o salvati) e la malattia
         const altri = minutiProgettiGiorno(data, b, id) + minutiFerie(data, b) + minutiMalattia(data);
         return { ...b, [`${id}.${data}`]: conMassimo(data, altri, testo, nome) };
@@ -438,6 +489,15 @@ export function TimesheetDipendente({ dipendenteId }: { dipendenteId: number }) 
         if (!rr) return rr;
         const riga0 = rr.find((r) => r.chiave === chiave);
         const nome = riga0 ? rigaDaBozza(riga0).codice || 'riga' : 'riga';
+        // o ore lavorate o ferie/permessi, come nella griglia dei mesi di Copilota
+        if (riga0 && piuDiZero(testo)) {
+          const conFerie = rr.some((r) => r.voce === 'FERIE_PERMESSI' && minutiCella(r.ore[data]) > 0);
+          const conOre = rr.some((r) => r.voce === 'PROGETTO' && r.chiave !== chiave && minutiCella(r.ore[data]) > 0);
+          if ((riga0.voce === 'PROGETTO' && conFerie) || (riga0.voce === 'FERIE_PERMESSI' && conOre)) {
+            setMessaggio({ tipo: 'attenzione', testo: `${formattaData(data)}, ${nome}: ${riga0.voce === 'PROGETTO' ? TESTO_GIORNO_FERIE : TESTO_GIORNO_LAVORATO}.` });
+            return rr;
+          }
+        }
         // nel mese a mano progetti e assenze insieme stanno nelle ore da contratto del giorno
         const altri = rr.filter((r) => r.chiave !== chiave).reduce((s, r) => s + minutiCella(r.ore[data]), 0);
         return rr.map((r) => (r.chiave === chiave ? { ...r, ore: { ...r.ore, [data]: conMassimo(data, altri, testo, nome) } } : r));
@@ -462,16 +522,25 @@ export function TimesheetDipendente({ dipendenteId }: { dipendenteId: number }) 
     });
   };
 
-  const cella = (riga: string, data: string, valore: string, etichetta: string, erroreCella?: string) => (
+  /** Campo di una cella; in rosso con un errore del server o un giorno con ore e ferie/permessi insieme. */
+  const cella = (riga: string, data: string, valore: string, etichetta: string, erroreServer?: string) => {
+    const erroreCella = erroreServer ?? incongruenzaCella(riga, data);
+    return (
     <input
       aria-label={`${etichetta} ${formattaData(data)}`}
+      aria-invalid={erroreCella ? true : undefined}
       inputMode="decimal"
-      className={`w-[3.1rem] rounded border px-1 py-0.5 text-right text-[0.78rem] focus:outline-none focus:ring-2 focus:ring-marchio-chiaro ${erroreCella ? 'border-errore' : 'border-gray-200'}`}
+      className={`w-[3.1rem] rounded border px-1 py-0.5 text-right text-[0.78rem] focus:outline-none focus:ring-2 focus:ring-marchio-chiaro ${erroreCella ? 'border-errore bg-[#fde8e6] font-semibold text-[#8e2a1f]' : 'border-gray-200'}`}
       value={valore}
       title={erroreCella}
       onChange={(e) => scriviCella(riga, data, e.target.value)}
       onPaste={(e) => incolla(e, riga, data)}
     />
+    );
+  };
+  /** Cella ferma per la regola «o ore lavorate o ferie/permessi»: grigia, col motivo. */
+  const cellaFerma = (data: string, etichetta: string, motivo: string) => (
+    <div role="img" aria-label={`${etichetta} ${formattaData(data)}: ${motivo}`} title={motivo} className="ml-auto h-[1.6rem] w-[3.1rem] rounded border border-dashed border-gray-300 bg-gray-100" />
   );
 
   return (
@@ -561,7 +630,18 @@ export function TimesheetDipendente({ dipendenteId }: { dipendenteId: number }) 
                   ))
               : mv.progetti.map((r) =>
                   celleProgetti && r.progettoId != null ? (
-                    <RigaLettura key={r.chiave} r={r} m={m} cellaScrivibile={(d) => (giornoScrivibile(d) ? cella(`P${r.progettoId}`, d, valoreOre(r, d), r.codice, errori[`P${r.progettoId}.${d}`]) : null)} />
+                    <RigaLettura
+                      key={r.chiave}
+                      r={r}
+                      m={m}
+                      cellaScrivibile={(d) =>
+                        !giornoScrivibile(d)
+                          ? null
+                          : minutiFerie(d) > 0 && minutiProgetto(r, d) === 0
+                            ? cellaFerma(d, r.codice, TESTO_GIORNO_FERIE)
+                            : cella(`P${r.progettoId}`, d, valoreOre(r, d), r.codice, errori[`P${r.progettoId}.${d}`])
+                      }
+                    />
                   ) : (
                     <RigaLettura key={r.chiave} r={r} m={m} />
                   ),
@@ -608,7 +688,18 @@ export function TimesheetDipendente({ dipendenteId }: { dipendenteId: number }) 
               : mv.assenze.map((r) =>
                   // Ferie e permessi scrivibili nei mesi gestiti da Copilota (12/12/2026 sera); la malattia no
                   celleProgetti && r.voce === 'FERIE_PERMESSI' ? (
-                    <RigaLettura key={r.chiave} r={r} m={m} cellaScrivibile={(d) => (giornoLavorativo(d) ? cella('F', d, valoreFerie(d), 'Ferie e permessi', errori[`F.${d}`]) : null)} />
+                    <RigaLettura
+                      key={r.chiave}
+                      r={r}
+                      m={m}
+                      cellaScrivibile={(d) =>
+                        !giornoLavorativo(d)
+                          ? null
+                          : minutiProgettiGiorno(d) > 0 && minutiFerie(d) === 0
+                            ? cellaFerma(d, 'Ferie e permessi', TESTO_GIORNO_LAVORATO)
+                            : cella('F', d, valoreFerie(d), 'Ferie e permessi', errori[`F.${d}`])
+                      }
+                    />
                   ) : (
                     <RigaLettura key={r.chiave} r={r} m={m} />
                   ),
