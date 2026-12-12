@@ -1876,3 +1876,43 @@ stampa riassuntiva di Esporta (PDF unico + Excel) e il pulsante Stampa su ogni s
   `scratchpad/prova_timesheet_progetto.mts` (porta 5298) 18/18, 0 errori in console: festivo e futuro bloccati col
   motivo, 10 → 8 con avviso, costo dal vivo, incolla 8 e 6, salvate 3 celle in calendario dalle 08:00, Excel a
   quattro fogli, tariffa 31,50 nella griglia, gennaio 2027 senza celle, telefono 390 px.
+
+### Stampa riassuntiva in Esporta (PDF + Excel con formule) e pulsante «Stampa» in ogni schermata (12/12/2026 sera)
+
+Blocchi 2 e 3 della richiesta «aggiungi la possibilità di stampare tutte le schermate o importa il pulsante stampa
+riassuntiva su esporta per stampare in automatico tutto sempre diviso per progetto e per dipendente» (risposte 1c:
+tutte e due; 2 «tutto»: timesheet e pagamenti, estratto mensile, ore e costo per progetto; 4c: PDF unico dal server e
+anche Excel con formule).
+
+- **Dati** (`server/servizi/stampa-riassuntiva.ts`): `schemaStampaRiassuntiva` (da, a, dipendenteIds, progettoIds;
+  mesi interi, al massimo 12), `caricaStampaRiassuntiva` sceglie progetti (scelti, o tutti quelli con ore nel periodo,
+  ristretti ai dipendenti scelti) e dipendenti (scelti, o chi ha ore sui progetti scelti, o chi ha ore, assenze o mesi
+  a mano), stima le pagine (oltre 600 → 400) e carica timesheet dei progetti, dei dipendenti ed estratti mensili.
+  Nuovi `costruisciMesi` (`comune/timesheet.ts`) e `costruisciMesiProgetto` (`comune/timesheet-progetto.ts`): il
+  riepilogo con una colonna per mese del periodo.
+- **PDF** (`server/servizi/stampa-riassuntiva-pdf.ts`, libreria nuova **pdf-lib**, niente browser sul server: va
+  anche su Vercel): A4 orizzontale, impaginatore con intestazione ripetuta, tabelle che si stringono e ripetono la
+  testata a cambio pagina, «Pagina X di N»; indice con le pagine, poi per progetto riepilogo del periodo e timesheet di
+  ogni mese, per dipendente riepilogo, timesheet e pagamenti ed estratto di ogni mese. Progressivi fermi a oggi.
+- **Excel** (`server/servizi/stampa-riassuntiva-excel.ts`): foglio Indice (collegamenti ai fogli, ore e importi
+  presi con formule dai riepiloghi), un foglio per progetto (riepilogo in alto con formule sui blocchi dei mesi,
+  sotto `bloccoMeseProgetto` per mese), uno per dipendente (riepilogo, poi per mese `bloccoMeseDipendente` con PRES =
+  MAX(0, ore da contratto − assenze), quadratura, pagamento del giorno con SUMPRODUCT, progressivo, ed estratto con le
+  fasce). PRES e quadratura nel riepilogo puntano ai blocchi solo nei mesi con dati, come `riepiloga`.
+- **Rotte**: POST `/api/esporta/stampa-riassuntiva/pdf` e `/excel` (solo HR, `server/rotte/esporta.ts`, ora riceve
+  `oggi` da `app.ts`); registro attività «Stampa riassuntiva scaricata».
+- **Interfaccia**: in Esporta il riquadro «Stampa riassuntiva» (mesi toccati, cosa entra, avviso oltre 12 mesi,
+  pulsanti PDF ed Excel). In ogni schermata il pulsante **Stampa** nell'intestazione
+  (`src/componenti/StampaSchermata.tsx`, `Layout.tsx`): mette la classe `stampa-schermata` su `<html>` e chiama la
+  stampa; le regole in `src/index.css` valgono solo con quella classe (tabelle intere e strette, colonna ferma
+  normale, intestazioni ripetute, riga «Copilota · pagina · stampata il … da …»), così le stampe dedicate già esistenti
+  non cambiano.
+- Guida: README «Stampare una schermata» (foto 98) e «Stampa riassuntiva: PDF ed Excel» (foto 97); guida
+  amministratori punto 9.
+- **Verifica**: typecheck e build ok; `server/__tests__/stampa-riassuntiva.test.ts` 5 test (scelte di progetti e
+  dipendenti, stessi numeri dei timesheet, PDF vero con le pagine attese, Excel con indice collegato e formule sui
+  blocchi, 400 oltre 12 mesi / date al contrario / periodo vuoto, 403 per i dipendenti); tutti i test 67 file / 462.
+  Giro dal vivo `scratchpad/prova_stampa_riassuntiva.mts` 21/21, 0 errori in console (PDF di 48 pagine in 0,5 s per 3
+  progetti e 5 dipendenti su 3 mesi, Excel a 9 fogli, solo un dipendente 12 pagine, 23 mesi bloccato, Stampa in 5
+  pagine con la classe tolta dopo, telefono 390 px). Excel ricalcolato con LibreOffice (profilo con ricalcolo al
+  caricamento): 3331 formule, 0 errori, 0 differenze; +10 ore in un mese di PRG-001 → indice +315 € (10 × 31,50).

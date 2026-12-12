@@ -267,11 +267,18 @@ Dal primo giorno del mese dopo:
    **Salva le ore** le mette nel calendario di ogni dipendente (tutte o nessuna). Sotto: costi giorno
    per giorno, andamento, riepilogo per anno, **tariffe dei dipendenti** sul progetto (le stesse della
    scheda del dipendente) e **Scarica Excel** con le formule.
+9. **Stampa riassuntiva** (dal 12/12/2026 sera), nella pagina **Esporta**: scegliere il periodo (mesi
+   interi, al massimo 12) ed eventualmente dipendenti o progetti, poi **Scarica PDF da stampare** (indice,
+   prima i progetti, poi i dipendenti con timesheet ed estratto di ogni mese) o **Scarica Excel con
+   formule** (un foglio per progetto e uno per dipendente). Per una sola pagina invece basta il pulsante
+   **Stampa** in alto, che c'è in ogni schermata.
 
 Dettagli: [Chiusura del mese](README.md#chiusura-del-mese-solo-amministratori),
 [Presenze per il consulente](README.md#presenze-per-il-consulente-paghe),
 [Timesheet e pagamenti](README.md#timesheet-e-pagamenti-dal-12122026-solo-hr),
-[Timesheet e costi del progetto](README.md#timesheet-e-costi-del-progetto-dal-12122026-solo-hr).
+[Timesheet e costi del progetto](README.md#timesheet-e-costi-del-progetto-dal-12122026-solo-hr),
+[Stampa riassuntiva](README.md#stampa-riassuntiva-pdf-ed-excel-dal-12122026),
+[Stampare una schermata](README.md#stampare-una-schermata).
 
 ---
 

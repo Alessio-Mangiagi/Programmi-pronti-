@@ -80,6 +80,19 @@ matricola, codice, cliente). Frecce per scegliere, **Invio** per aprire, **Esc**
 
 ![Ricerca veloce](img/75-ricerca-veloce.png)
 
+### Stampare una schermata
+
+Dal 12/12/2026 in alto, accanto a **Cerca**, c'è il pulsante **Stampa** (sul telefono solo l'icona della
+stampante): stampa la pagina aperta, qualunque sia. Sul foglio spariscono menu e intestazione, in cima
+compare la riga «Copilota · nome della pagina · stampata il … alle … da …» e le tabelle larghe (per esempio
+il timesheet di un mese intero) si stringono per stare nel foglio orizzontale. Per un PDF scegliete
+«Salva come PDF» nella finestra di stampa.
+
+![Il pulsante Stampa nell'intestazione](img/98-pulsante-stampa.png)
+
+Per stampare in un colpo solo tutti i progetti e i dipendenti di un periodo c'è invece la
+[stampa riassuntiva](#stampa-riassuntiva-pdf-ed-excel-dal-12122026) nella pagina Esporta.
+
 ## 2. Per i dipendenti
 
 Il menu ha quattro voci (cinque per i capisquadra, con **La mia squadra**): **Dashboard**, **Calendario**, **I miei progetti**, **Le mie
@@ -1289,6 +1302,42 @@ calendario. Poi:
   paga di quel mese e il costo) e il foglio **Paghe**.
 
 Le ore nei file Excel sono in formato ore:minuti (es. 7:30) e si possono sommare.
+
+#### Stampa riassuntiva: PDF ed Excel (dal 12/12/2026)
+
+Nella pagina **Esporta**, sotto le caselle di dipendenti e progetti, il riquadro **Stampa riassuntiva**
+prepara in un colpo solo tutto il periodo, **diviso per progetto e per dipendente**, con gli stessi numeri
+delle pagine dei timesheet:
+
+1. scegliete il periodo con **Dal** e **Al**: la stampa prende i **mesi interi** toccati (al massimo
+   **12**; con un periodo più lungo i pulsanti si spengono e compare l'avviso);
+2. se serve spuntate dipendenti o progetti. Senza spunte entrano **tutti i progetti con ore** nel periodo e
+   **tutti i dipendenti con ore o assenze**; spuntando un dipendente entrano solo lui e i suoi progetti,
+   spuntando un progetto solo il progetto e chi ci ha lavorato;
+3. **Scarica PDF da stampare** oppure **Scarica Excel con formule**.
+
+![Stampa riassuntiva in Esporta](img/97-stampa-riassuntiva.png)
+
+Cosa c'è dentro, nell'ordine:
+
+- **Indice**: progetti e dipendenti con ore e importo del periodo e la pagina (nel PDF) o il foglio
+  (nell'Excel, con il collegamento) dove cominciano;
+- **ogni progetto**: il riepilogo del periodo (ore del periodo, costo, dipendenti, costo medio orario,
+  costo fino a oggi e preventivo usato; costo e ore di ogni dipendente mese per mese, con progressivo), poi
+  per ogni mese il **timesheet del progetto** (una riga per dipendente, ore giorno per giorno, costo del
+  giorno e progressivo), come nella sezione [Timesheet e costi del progetto](#timesheet-e-costi-del-progetto-dal-12122026-solo-hr);
+- **ogni dipendente**: ore e costo per progetto del periodo (mese per mese, con assenze retribuite, totale
+  pagamento e quadratura), poi per ogni mese il **timesheet e pagamenti** (PRES, progetti, quadratura,
+  assenze, pagamento del giorno e progressivo) e l'**estratto giorno per giorno** con le fasce orarie, le
+  ore per progetto, le assenze, le ore retribuite e il costo lordo.
+
+Il **PDF** è già impaginato per la stampa (A4 orizzontale, pagine numerate «Pagina X di N», in testa a
+ogni pagina il periodo, la data di stampa e chi l'ha fatta). L'**Excel** ha un foglio **Indice**, un foglio
+per progetto e uno per dipendente; i riepiloghi in alto sono **formule** che leggono i mesi più sotto e
+l'indice legge i riepiloghi: cambiando un'ora o una tariffa in un mese si aggiornano il mese, il riepilogo
+del foglio e l'indice. Con molti dipendenti il PDF può arrivare a centinaia di pagine: oltre 600 Copilota
+chiede di scegliere meno mesi, progetti o dipendenti. Ogni stampa riassuntiva scaricata finisce nel
+registro attività.
 
 #### Lavorare sugli Excel: le formule
 
