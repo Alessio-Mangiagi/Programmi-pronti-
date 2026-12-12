@@ -562,6 +562,36 @@ export const schemaPresenze = z
     for (const d of Object.keys(p.giorni)) controllaGiorno(p.mese, d, ctx, ['giorni', d]);
   });
 
+/**
+ * Ore scritte nella griglia del timesheet di un mese gestito da Copilota (12/12/2026, rotta PUT
+ * /api/timesheet/:id/ore; richiesta «le ore devo inserirle nei progetti e si devono scalare dal computo totale»):
+ * - presenze cambiate, come schemaPresenze (null = togli);
+ * - ore per progetto e giorno: i minuti che il progetto deve avere quel giorno (0 = togli le sue ore).
+ * Le regole sul giorno (futuro, festivo, assenza, progetto assegnato e aperto, tetto) le controlla il server.
+ */
+export const schemaOreGriglia = z
+  .object({
+    mese: z.string().regex(RE_MESE, 'Mese non valido (AAAA-MM)'),
+    presenze: z.record(z.string(), minutiGiorno.nullable()).default({}),
+    ore: z
+      .array(z.object({ progettoId: z.number().int().positive('Progetto non valido'), data: z.string(), minuti: minutiGiorno }))
+      .max(1500, 'Troppe celle in una volta')
+      .default([]),
+  })
+  .superRefine((p, ctx) => {
+    if (Object.keys(p.presenze).length > 31) ctx.addIssue({ code: 'custom', path: ['presenze'], message: 'Troppi giorni' });
+    for (const d of Object.keys(p.presenze)) controllaGiorno(p.mese, d, ctx, ['presenze', d]);
+    const viste = new Set<string>();
+    p.ore.forEach((o, i) => {
+      controllaGiorno(p.mese, o.data, ctx, ['ore', i, 'data']);
+      const chiave = `${o.progettoId}.${o.data}`;
+      if (viste.has(chiave)) ctx.addIssue({ code: 'custom', path: ['ore', i], message: 'La stessa cella è scritta due volte' });
+      viste.add(chiave);
+    });
+    if (!Object.keys(p.presenze).length && !p.ore.length) ctx.addIssue({ code: 'custom', path: ['ore'], message: 'Nessuna ora da salvare' });
+  });
+export type OreGriglia = z.infer<typeof schemaOreGriglia>;
+
 export const schemaRigaStorico = z.object({
   voce: z.enum(['PROGETTO', 'FERIE_PERMESSI', 'MALATTIA']),
   progettoId: z.number().int().positive().nullable().default(null),

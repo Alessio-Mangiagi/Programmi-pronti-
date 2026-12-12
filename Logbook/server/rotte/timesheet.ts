@@ -9,6 +9,9 @@
  *                                    tariffe per progetto e i progetti da scegliere
  * - PUT    /:id/presenze             {mese, giorni:{data: minuti|null}}: ore di presenza da cartellino, scritte da
  *                                    HR (risposta 2); null o 0 toglie il giorno
+ * - PUT    /:id/ore                  {mese, presenze, ore:[{progettoId,data,minuti}]} (12/12/2026 sera): presenze e
+ *                                    ore dei progetti scritte nella griglia di un mese gestito da Copilota; le ore
+ *                                    diventano fasce in calendario dalle 08:00 con le regole (come l'import)
  * - PUT    /:id/tariffe              {tariffe:[{progettoId,dalMese,alMese,tariffaCent}]}: sostituisce tutte le
  *                                    tariffe del dipendente (risposta 1b, periodi da mese a mese)
  * - PUT    /:id/storico/:mese        {righe, note}: mese passato inserito a mano (risposta 1, «inserire anche le
@@ -31,14 +34,14 @@ import type { PrismaClient } from '../../generated/prisma/client';
 import { RE_MESE } from '../../comune/estratto-mese';
 import { durataMinuti, formattaOre } from '../../comune/orari';
 import { meseLeggibile } from '../../comune/paghe';
-import { costruisciAnni, costruisciAnno, costruisciMese, schemaMeseStorico, schemaPresenze, schemaTariffe } from '../../comune/timesheet';
+import { costruisciAnni, costruisciAnno, costruisciMese, schemaMeseStorico, schemaOreGriglia, schemaPresenze, schemaTariffe } from '../../comune/timesheet';
 import { nonTrovato, richiestaNonValida, ErroreHttp } from '../errori';
 import { idDaParametro, richiediAdmin } from '../middleware';
 import { inviaExcel } from '../servizi/excel';
 import { controllaMesiAperti, estremiMese } from '../servizi/mesi-chiusi';
 import { caricaDatiTimesheet } from '../servizi/timesheet';
 import { creaExcelTimesheet } from '../servizi/timesheet-excel';
-import { analizzaImportTimesheet, creaMaschera, MAX_MESI_MASCHERA, meseInizioCopilota, mesiFra, salvaImportTimesheet } from '../servizi/timesheet-import';
+import { analizzaImportTimesheet, analizzaOreGriglia, creaMaschera, MAX_MESI_MASCHERA, meseInizioCopilota, mesiFra, modoMese, salvaImportTimesheet } from '../servizi/timesheet-import';
 
 /** Mese dalla query o dal percorso: "AAAA-MM" dal 2020; vuoto = il mese di oggi. */
 function meseDa(valore: unknown, oggi: string): string {
@@ -61,10 +64,11 @@ export function rotteTimesheet(prisma: PrismaClient, oggi: () => string) {
     const id = idDaParametro(req.params.id)!;
     const mese = meseDa(req.query.mese, oggi());
     const { dipendente, dati } = await carica(id);
-    const [chiuso, storico, tariffe] = await Promise.all([
+    const [chiuso, storico, tariffe, meseInizio] = await Promise.all([
       prisma.meseChiuso.findUnique({ where: { mese } }),
       prisma.meseStorico.findUnique({ where: { dipendenteId_mese: { dipendenteId: id, mese } }, select: { note: true, salvatoDa: true, aggiornatoIl: true } }),
       prisma.tariffaProgetto.findMany({ where: { dipendenteId: id }, orderBy: [{ progettoId: 'asc' }, { dalMese: 'asc' }] }),
+      meseInizioCopilota(prisma, oggi()),
     ]);
     const progetti = [...dati.progetti.values()]
       .map((p) => ({ id: p.id, codice: p.codice, nome: p.nome, assegnato: dati.assegnati.includes(p.id) }))
@@ -76,6 +80,9 @@ export function rotteTimesheet(prisma: PrismaClient, oggi: () => string) {
       anno: costruisciAnno(dati, Number(mese.slice(0, 4))),
       anni: costruisciAnni(dati),
       meseChiuso: Boolean(chiuso),
+      // 12/12/2026 sera: le celle dei progetti si scrivono nella griglia solo nei mesi gestiti da Copilota (aperti e
+      // già cominciati); nei mesi a mano e in quelli di prima di Copilota si usa il mese inserito a mano.
+      oreNeiProgetti: !chiuso && mese <= oggi().slice(0, 7) && modoMese(dati, mese, meseInizio) === 'calendario',
       storico,
       tariffe: tariffe.map((t) => ({ progettoId: t.progettoId, dalMese: t.dalMese, alMese: t.alMese, tariffaCent: t.tariffaCent })),
       progetti,
@@ -106,6 +113,28 @@ export function rotteTimesheet(prisma: PrismaClient, oggi: () => string) {
       }
     });
     res.json({ salvate, tolte });
+  });
+
+  /**
+   * Ore scritte nella griglia del timesheet (12/12/2026 sera, «le ore devo inserirle nei progetti e si devono
+   * scalare dal computo totale»): presenze e ore per progetto e giorno di un mese gestito da Copilota, analizzate
+   * come l'import (servizi/timesheet-import.ts#analizzaOreGriglia) e salvate in una transazione, fasce con origine
+   * INTERFACCIA. Con anche un solo errore non si salva nulla: 400 col primo messaggio e `campi` = l'errore di ogni
+   * cella, con le chiavi delle celle dell'interfaccia («PRES.<data>», «P<progettoId>.<data>»).
+   */
+  router.put('/:id/ore', richiediAdmin, async (req, res) => {
+    const id = idDaParametro(req.params.id)!;
+    const input = schemaOreGriglia.parse(req.body);
+    const analisi = await analizzaOreGriglia(prisma, id, input, oggi());
+    if (!analisi) throw nonTrovato('Dipendente');
+    const { esito, piano } = analisi;
+    if (esito.errori.length) {
+      const altri = esito.errori.length - 1;
+      const campi = Object.keys(esito.erroriCelle).length ? esito.erroriCelle : undefined;
+      throw richiestaNonValida(altri ? `${esito.errori[0]} (e ${altri === 1 ? 'un altro errore' : `altri ${altri} errori`}: celle in rosso). Non è stato salvato nulla` : `${esito.errori[0]}. Non è stato salvato nulla`, campi);
+    }
+    const salvati = await salvaImportTimesheet(prisma, id, piano, req.utente!.username, 'INTERFACCIA');
+    res.json({ presenze: salvati.presenze, celle: esito.ore.length, fasceNuove: salvati.fasceNuove, fasceTolte: salvati.fasceTolte });
   });
 
   router.put('/:id/tariffe', richiediAdmin, async (req, res) => {
