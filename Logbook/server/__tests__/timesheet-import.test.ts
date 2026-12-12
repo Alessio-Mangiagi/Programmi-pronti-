@@ -11,8 +11,9 @@
  *   (solo un avviso se il foglio ne ha di diverse); nella maschera le celle gialle sono le sole sbloccate, con la
  *   convalida «progetti + assenze del giorno ≤ C6», e i giorni bloccati sono grigi;
  * - dal 12/12/2026 sera, più tardi: nei mesi di Copilota la riga ASS-01 (ferie e permessi) si scrive e diventa
- *   assenze approvate; un giorno è o lavorato o di ferie/permesso (convalida e celle rosse nella maschera; all'import
- *   errore con la cella «R<riga>.<data>» e il foglio per l'anteprima; se è già così in Copilota solo un avviso);
+ *   assenze approvate; un giorno di ferie non prende ore lavorate, un permesso sì ma insieme non oltre C6 (convalida
+ *   e celle rosse nella maschera; all'import errore con la cella «R<riga>.<data>» e il foglio per l'anteprima; se è
+ *   già così in Copilota solo un avviso);
  * - mesi di prima di Copilota: diventano «inseriti a mano», poi si correggono cella per cella;
  * - foglio Tariffe, mese chiuso, foglio di un altro dipendente, file non Excel;
  * - il foglio «Timesheet Mensile» di «Scarica Excel» si reimporta.
@@ -152,30 +153,32 @@ describe('maschera', () => {
     const pres = nov.getCell(riga(nov, 'PRES'), colonna(nov, '2026-11-20'));
     expect((pres.value as ExcelJS.CellFormulaValue).formula).toMatch(/^MAX\(0,\$C\$6-SUM\(/);
     expect(pres.protection?.locked).not.toBe(false);
-    // un giorno passato si scrive, con la convalida: somma della colonna (progetti e assenze) ≤ C6 e, dal 12/12/2026
-    // sera, niente ore sul progetto se nello stesso giorno ci sono ferie o permessi (riga ASS-01)
+    // un giorno passato si scrive, con la convalida: somma della colonna (progetti e assenze) ≤ C6. Basta questa per
+    // la regola «un giorno di ferie non prende ore lavorate» (ferie di tutto il giorno = C6, ogni ora in più la supera),
+    // mentre un permesso lascia le ore fino a C6 meno il permesso
     const rFerie = riga(nov, 'ASS-01');
     const scrivibile = nov.getCell(riga(nov, 'PRG-001'), colonna(nov, '2026-11-20'));
     const l = scrivibile.address.replace(/\d+$/, '');
     expect(scrivibile.protection?.locked).toBe(false);
     expect(scrivibile.dataValidation).toMatchObject({ type: 'custom', showErrorMessage: true });
-    expect(scrivibile.dataValidation.formulae?.[0]).toMatch(/^AND\(SUM\([A-Z]+\$7:[A-Z]+\$\d+\)\+SUM\([A-Z]+\$\d+:[A-Z]+\$\d+\)<=\$C\$6,/);
-    expect(scrivibile.dataValidation.formulae?.[0]).toMatch(new RegExp(`,OR\\(N\\(${scrivibile.address}\\)=0,N\\(${l}\\$${rFerie}\\)=0\\)\\)$`));
-    expect(scrivibile.dataValidation.error).toMatch(/o lavorato .* o di ferie\/permesso/);
+    expect(scrivibile.dataValidation.formulae?.[0]).toMatch(new RegExp(`^SUM\\(${l}\\$7:${l}\\$\\d+\\)\\+SUM\\(${l}\\$\\d+:${l}\\$\\d+\\)<=\\$C\\$6$`));
+    expect(scrivibile.dataValidation.error).toMatch(/un giorno di ferie non prende ore lavorate, un permesso sì/);
     // dopo oggi (23/11) nei mesi gestiti da Copilota: ore bloccate
     expect(nov.getCell(riga(nov, 'PRG-001'), colonna(nov, '2026-11-24')).protection?.locked).not.toBe(false);
-    // ferie e permessi: si scrivono anche nei giorni futuri del mese (le ferie si programmano);
-    // la convalida rifiuta ferie in un giorno con ore sui progetti; la malattia resta grigia
+    // ferie e permessi: si scrivono anche nei giorni futuri del mese (le ferie si programmano), con la stessa
+    // convalida della colonna (ferie + ore del giorno ≤ C6); la malattia resta grigia
     const ferie = nov.getCell(rFerie, colonna(nov, '2026-11-20'));
     expect(ferie.protection?.locked).toBe(false);
-    expect(ferie.dataValidation.formulae?.[0]).toMatch(new RegExp(`,OR\\(N\\(${ferie.address}\\)=0,SUM\\(${l}\\$\\d+:${l}\\$\\d+\\)=0\\)\\)$`));
+    expect(ferie.dataValidation.formulae?.[0]).toBe(scrivibile.dataValidation.formulae?.[0]);
     expect(nov.getCell(rFerie, colonna(nov, '2026-11-25')).protection?.locked).toBe(false);
     expect(nov.getCell(riga(nov, 'ASS-02'), colonna(nov, '2026-11-20')).protection?.locked).not.toBe(false);
-    // celle rosse (formattazione condizionale) quando un giorno ha ore sui progetti e anche ferie o permessi
+    // celle rosse (formattazione condizionale) quando un giorno ha ore sui progetti e anche ferie o permessi e insieme
+    // vanno oltre C6 (ferie di tutto il giorno con ore, o permesso troppo lungo)
     const condizionali = (nov as unknown as { conditionalFormattings: { ref: string; rules: { formulae?: string[] }[] }[] }).conditionalFormattings;
     const regole = condizionali.map((x) => [x.ref, x.rules[0].formulae?.[0]]);
-    expect(regole).toContainEqual([expect.stringMatching(/^[A-Z]+7:[A-Z]+\d+$/), expect.stringMatching(new RegExp(`^AND\\(N\\([A-Z]+7\\)>0,N\\([A-Z]+\\$${rFerie}\\)>0\\)$`))]);
-    expect(regole).toContainEqual([expect.stringMatching(new RegExp(`^[A-Z]+${rFerie}:[A-Z]+${rFerie}$`)), expect.stringMatching(/^AND\(N\([A-Z]+\d+\)>0,SUM\([A-Z]+\$7:[A-Z]+\$\d+\)>0\)$/)]);
+    const oltre = 'SUM\\([A-Z]+\\$7:[A-Z]+\\$\\d+\\)\\+SUM\\([A-Z]+\\$\\d+:[A-Z]+\\$\\d+\\)>\\$C\\$6';
+    expect(regole).toContainEqual([expect.stringMatching(/^[A-Z]+7:[A-Z]+\d+$/), expect.stringMatching(new RegExp(`^AND\\(N\\([A-Z]+7\\)>0,N\\([A-Z]+\\$${rFerie}\\)>0,${oltre}\\)$`))]);
+    expect(regole).toContainEqual([expect.stringMatching(new RegExp(`^[A-Z]+${rFerie}:[A-Z]+${rFerie}$`)), expect.stringMatching(new RegExp(`^AND\\(N\\([A-Z]+\\d+\\)>0,SUM\\([A-Z]+\\$7:[A-Z]+\\$\\d+\\)>0,${oltre}\\)$`))]);
     // nel mese da inserire a mano le assenze e la tariffa della riga si scrivono
     const set = libro.getWorksheet('2026-09')!;
     expect(set.getCell(riga(set, 'ASS-01'), colonna(set, '2026-09-01')).protection?.locked).toBe(false);
@@ -296,7 +299,7 @@ describe('mesi gestiti da Copilota: ferie e permessi, o ore lavorate o ferie (12
     const libro = await maschera('2026-11', '2026-11');
     const nov = libro.getWorksheet('2026-11')!;
     scrivi(nov, 'PRG-003', giornoFerie, 2); // ore in un giorno di ferie
-    scrivi(nov, 'ASS-01', lavorato, 2); // permesso in un giorno lavorato
+    scrivi(nov, 'ASS-01', lavorato, 8); // ferie di tutto il giorno in un giorno lavorato
     const fascePrima = await db.prisma.registrazioneOraria.count();
     const a = await anteprima(libro);
     const m = a.corpo.mesi[0];
@@ -304,21 +307,22 @@ describe('mesi gestiti da Copilota: ferie e permessi, o ore lavorate o ferie (12
     expect(a.corpo.importabile).toBe(false);
     const rFerie = riga(nov, 'ASS-01');
     const rPrg3 = riga(nov, 'PRG-003');
-    expect(m.erroriCelle[`R${rPrg3}.${giornoFerie}`]).toMatch(/c'è un giorno di ferie: niente ore lavorate nello stesso giorno/);
-    expect(m.erroriCelle[`R${rFerie}.${lavorato}`]).toMatch(/ore lavorate sui progetti: ferie e permessi non vanno nello stesso giorno/);
+    expect(m.erroriCelle[`R${rPrg3}.${giornoFerie}`]).toMatch(/è un giorno di ferie: niente ore lavorate nello stesso giorno/);
+    expect(m.erroriCelle[`R${rFerie}.${lavorato}`]).toMatch(/ore lavorate sui progetti: un giorno di ferie non prende ore lavorate/);
     expect(m.errori.every((e: string) => /^Foglio 2026-11, cella [A-Z]+\d+/.test(e))).toBe(true);
-    expect(m.assenze).toEqual([]); // il permesso del giorno lavorato non compare fra quelle che diventano assenze
+    expect(m.assenze).toEqual([]); // le ferie del giorno lavorato non compaiono fra quelle che diventano assenze
     // il foglio come è stato letto: lettere delle colonne di Excel, righe dei progetti e delle assenze
     expect(m.griglia.giorni.find((g: { data: string }) => g.data === lavorato).colonna).toBe(nov.getCell(rFerie, colonna(nov, lavorato)).address.replace(/\d+$/, ''));
     expect(m.griglia.righe.map((r: { riga: number }) => r.riga)).toEqual(expect.arrayContaining([rPrg3, rFerie]));
-    expect(m.griglia.righe.find((r: { riga: number }) => r.riga === rFerie).minuti[lavorato]).toBe(120);
+    expect(m.griglia.righe.find((r: { riga: number }) => r.riga === rFerie).minuti[lavorato]).toBe(480);
     expect((await conferma(libro)).stato).toBe(400);
     expect(await db.prisma.registrazioneOraria.count()).toBe(fascePrima);
   });
 
-  it('già così in Copilota (permesso approvato in un giorno lavorato): solo un avviso, celle segnalate, il resto si importa', async () => {
+  it('già così in Copilota (ferie approvate in un giorno lavorato): solo un avviso, celle segnalate, il resto si importa', async () => {
     const giorno = await giornoConPrg1();
-    await db.prisma.assenza.create({ data: { dipendenteId: idMario, tipo: 'PERMESSO', dataInizio: giorno, dataFine: giorno, minutiPermesso: 60, stato: 'APPROVATA' } });
+    // scritte direttamente nel database: dalle rotte non si potrebbe (sono i dati di prima della regola)
+    await db.prisma.assenza.create({ data: { dipendenteId: idMario, tipo: 'FERIE', dataInizio: giorno, dataFine: giorno, stato: 'APPROVATA' } });
     const altro = await giornoConPrg1([giorno]);
     const libro = await maschera('2026-11', '2026-11');
     const nov = libro.getWorksheet('2026-11')!;
@@ -328,7 +332,7 @@ describe('mesi gestiti da Copilota: ferie e permessi, o ore lavorate o ferie (12
     const m = a.corpo.mesi[0];
     expect(a.corpo.riepilogo.errori).toBe(0);
     expect(a.corpo.importabile).toBe(true);
-    expect(m.avvisi.join(' ')).toMatch(/ha ore lavorate sui progetti e anche ferie o permessi.*è già così in Copilota/);
+    expect(m.avvisi.join(' ')).toMatch(/ed è un giorno di ferie.*è già così in Copilota/);
     expect(Object.keys(m.erroriCelle)).toEqual([]);
     expect(m.avvisiCelle[`R${riga(nov, 'PRG-001')}.${giorno}`]).toMatch(/già così/);
     expect(m.avvisiCelle[`R${riga(nov, 'ASS-01')}.${giorno}`]).toMatch(/già così/);

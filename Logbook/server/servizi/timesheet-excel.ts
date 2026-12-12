@@ -270,7 +270,7 @@ export function foglioTimesheet(libro: ExcelJS.Workbook, dip: DipendenteTimeshee
 
   if (maschera) {
     coloraMaschera(f, mappa, m, maschera);
-    nota(f, `A${riga + 2}`, 'Celle in giallo: da compilare (8, 7,5 o 7:30), progetti + assenze del giorno fino alle ore da contratto (C6). Un giorno è o lavorato o di ferie/permesso: in rosso se ha tutte e due. Cella vuota = il dato in Copilota resta com\'è; 0 = lo toglie. In grigio: bloccate. Istruzioni complete nel foglio «Istruzioni».');
+    nota(f, `A${riga + 2}`, 'Celle in giallo: da compilare (8, 7,5 o 7:30), progetti + assenze del giorno fino alle ore da contratto (C6). Un giorno di ferie non prende ore lavorate; un permesso sì, ma insieme non oltre C6: in rosso se succede. Cella vuota = il dato in Copilota resta com\'è; 0 = lo toglie. In grigio: bloccate. Istruzioni complete nel foglio «Istruzioni».');
     nota(f, `A${riga + 3}`, 'Non cambiare il nome del foglio, la colonna A (codici), la riga 4 (date) e la cella B2 (collaboratore): servono a Copilota per leggere il file.');
     return mappa;
   }
@@ -299,8 +299,11 @@ export function foglioTimesheet(libro: ExcelJS.Workbook, dip: DipendenteTimeshee
  * ferie o permessi. se nei file caricati appare questa incongruenza segnala la cella in rosso»):
  * - nei mesi gestiti da Copilota la riga ASS-01 (ferie e permessi) è gialla nei giorni lavorativi, anche futuri del
  *   mese (le ferie si programmano), e all'import diventa assenze approvate; la malattia resta grigia;
- * - la convalida rifiuta anche un valore che mette nello stesso giorno ore sui progetti e ferie o permessi;
- * - formattazione condizionale: le celle di un giorno che ha tutte e due (scritte, incollate o già così) sono rosse.
+ * - con la risposta 2b un giorno di ferie (C6 intere) non prende ore e un permesso con le ore resta entro C6: la
+ *   convalida «progetti + assenze ≤ C6» lo copre già; senza ore da contratto (C6 vuota) la convalida rifiuta ore e
+ *   ferie nello stesso giorno;
+ * - formattazione condizionale: le celle di un giorno con ore e ferie/permessi oltre C6 (scritte, incollate o già
+ *   così) sono rosse.
  */
 function coloraMaschera(f: ExcelJS.Worksheet, t: MappaTimesheet, m: TimesheetMese, maschera: NonNullable<OpzioniFoglioTimesheet['maschera']>) {
   const { calendario, oggi } = maschera;
@@ -319,25 +322,29 @@ function coloraMaschera(f: ExcelJS.Worksheet, t: MappaTimesheet, m: TimesheetMes
   const primaPrj = t.rPres + 1;
   const ultimaPrj = t.rTotPrj - 1;
   /**
-   * Convalida di una cella di un giorno: la somma della colonna (progetti e assenze) entro C6 e, dal 12/12/2026 sera,
-   * niente ore sui progetti in un giorno di ferie/permesso né ferie/permesso in un giorno con ore (N() vale 0 sulle
-   * celle vuote).
+   * Convalida di una cella di un giorno: la somma della colonna (progetti e assenze) entro C6. Con la regola del
+   * 12/12/2026 sera (risposta 2b) basta questa: un giorno di ferie (C6 intere) più qualsiasi ora la passa, e un permesso
+   * con le ore resta entro C6. Senza ore da contratto ogni ferie vale un giorno intero: ore e ferie nello stesso giorno
+   * si rifiutano a parte (N() vale 0 sulle celle vuote).
    */
   const convalida = (riga: number, col: number): ExcelJS.DataValidation | null => {
     const l = lettera(col);
-    const condizioni: string[] = [];
-    if (m.minutiGiorno != null) condizioni.push(`SUM(${l}$${primaPrj}:${l}$${ultimaPrj})+SUM(${l}$${primaAss}:${l}$${ultimaAss})<=$C$${t.rPres}`);
-    if (rFerie != null && riga === rFerie) condizioni.push(`OR(N(${l}${riga})=0,SUM(${l}$${primaPrj}:${l}$${ultimaPrj})=0)`);
-    else if (rFerie != null && riga >= primaPrj && riga <= ultimaPrj) condizioni.push(`OR(N(${l}${riga})=0,N(${l}$${rFerie})=0)`);
-    if (!condizioni.length) return null;
+    let formula: string | null = null;
+    if (m.minutiGiorno != null) formula = `SUM(${l}$${primaPrj}:${l}$${ultimaPrj})+SUM(${l}$${primaAss}:${l}$${ultimaAss})<=$C$${t.rPres}`;
+    else if (rFerie != null && riga === rFerie) formula = `OR(N(${l}${riga})=0,SUM(${l}$${primaPrj}:${l}$${ultimaPrj})=0)`;
+    else if (rFerie != null && riga >= primaPrj && riga <= ultimaPrj) formula = `OR(N(${l}${riga})=0,N(${l}$${rFerie})=0)`;
+    if (!formula) return null;
     return {
       type: 'custom',
       allowBlank: true,
-      formulae: [condizioni.length === 1 ? condizioni[0] : `AND(${condizioni.join(',')})`],
+      formulae: [formula],
       showErrorMessage: true,
       errorStyle: 'stop',
       errorTitle: 'Valore non accettato',
-      error: `${m.minutiGiorno != null ? `Progetti e assenze del giorno insieme arrivano al massimo alle ore giornaliere da contratto (cella C${t.rPres}: ${formattaOre(m.minutiGiorno)}). ` : ''}Un giorno è o lavorato (ore sui progetti) o di ferie/permesso (riga ASS-01), non tutte e due.`,
+      error:
+        m.minutiGiorno != null
+          ? `Progetti e assenze del giorno insieme arrivano al massimo alle ore giornaliere da contratto (cella C${t.rPres}: ${formattaOre(m.minutiGiorno)}): un giorno di ferie non prende ore lavorate, un permesso sì ma insieme non oltre C${t.rPres}.`
+          : 'Un giorno di ferie non prende ore lavorate: o ore sui progetti o ferie e permessi (riga ASS-01).',
     };
   };
   const giorni = (riga: number, scrivibile: boolean, fermo = bloccato) =>
@@ -364,13 +371,16 @@ function coloraMaschera(f: ExcelJS.Worksheet, t: MappaTimesheet, m: TimesheetMes
     tariffa(riga);
   }
 
-  // Celle rosse: un giorno con ore sui progetti e anche ferie o permessi (scritti, incollati o già così in Copilota).
+  // Celle rosse: un giorno con ore sui progetti e ferie o permessi che insieme passano C6, cioè ferie intere con ore o
+  // permesso oltre il contratto (scritti, incollati o già così in Copilota). Con C6 vuota (niente contratto) $C$6 vale
+  // 0: basta avere tutte e due.
   if (rFerie != null && m.giorni.length && ultimaPrj >= primaPrj) {
     const da = lettera(t.c0);
     const a = lettera(t.c0 + m.giorni.length - 1);
+    const oltre = `SUM(${da}$${primaPrj}:${da}$${ultimaPrj})+SUM(${da}$${primaAss}:${da}$${ultimaAss})>$C$${t.rPres}`;
     const rosso = { fill: { type: 'pattern' as const, pattern: 'solid' as const, bgColor: { argb: SFONDO_INCONGRUENZA } }, font: { color: { argb: 'FF8E2A1F' }, bold: true } };
-    f.addConditionalFormatting({ ref: `${da}${primaPrj}:${a}${ultimaPrj}`, rules: [{ type: 'expression', priority: 1, formulae: [`AND(N(${da}${primaPrj})>0,N(${da}$${rFerie})>0)`], style: rosso }] });
-    f.addConditionalFormatting({ ref: `${da}${rFerie}:${a}${rFerie}`, rules: [{ type: 'expression', priority: 2, formulae: [`AND(N(${da}${rFerie})>0,SUM(${da}$${primaPrj}:${da}$${ultimaPrj})>0)`], style: rosso }] });
+    f.addConditionalFormatting({ ref: `${da}${primaPrj}:${a}${ultimaPrj}`, rules: [{ type: 'expression', priority: 1, formulae: [`AND(N(${da}${primaPrj})>0,N(${da}$${rFerie})>0,${oltre})`], style: rosso }] });
+    f.addConditionalFormatting({ ref: `${da}${rFerie}:${a}${rFerie}`, rules: [{ type: 'expression', priority: 2, formulae: [`AND(N(${da}${rFerie})>0,SUM(${da}$${primaPrj}:${da}$${ultimaPrj})>0,${oltre})`], style: rosso }] });
   }
   // Senza password protect() lavora subito (la promessa serve solo per l'hash della password).
   void f.protect('', { selectLockedCells: true, selectUnlockedCells: true, formatColumns: true, formatRows: true });

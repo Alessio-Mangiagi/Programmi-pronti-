@@ -28,7 +28,8 @@
  * Dal 12/12/2026 sera (più tardi, «ferie anche nella maschera. se ho inserito ore lavorate non devo poter inserire
  * ferie o permessi. se nei file caricati appare questa incongruenza segnala la cella in rosso»): nei mesi gestiti da
  * Copilota anche la riga ASS-01 (ferie e permessi) del foglio si importa e diventa assenze approvate, come nella
- * griglia (analizzaMeseCalendario); un giorno è o lavorato o di ferie/permesso. Ogni errore di una cella del file ha la
+ * griglia (analizzaMeseCalendario); un giorno di ferie non prende ore lavorate e un permesso con le ore del giorno
+ * non passa le ore da contratto (risposta 2b, comune/timesheet.ts#incongruenzaOreFerie). Ogni errore di una cella del file ha la
  * sua chiave «R<riga>.<data>» e l'anteprima disegna il foglio con quelle celle in rosso (MeseAnalizzato.griglia).
  */
 import type ExcelJS from 'exceljs';
@@ -38,12 +39,13 @@ import { centesimiDaEuro, formattaEuro } from '../../comune/importi';
 import { adattaFasce, fasceBrevi, minutiFasce, type FasciaOraria } from '../../comune/orario-generale';
 import { durataMinuti, formattaOre } from '../../comune/orari';
 import { meseLeggibile, periodoLeggibile, RE_MESE_PAGA, spostaMese } from '../../comune/paghe';
-import { messaggioMassimo, superamentiMassimo } from '../../comune/registrazioni';
+import { messaggioMassimo, minutiMassimiGiorno, superamentiMassimo } from '../../comune/registrazioni';
 import {
   costruisciMese,
   erroriGiorniMeseAMano,
+  ferieIntere,
   giorniOreEFerie,
-  MESSAGGIO_ORE_E_FERIE,
+  incongruenzaOreFerie,
   minutiDaTestoOre,
   RIGHE_ASSENZA,
   schemaMeseStorico,
@@ -145,7 +147,7 @@ export function fasceDaMinuti(minuti: number, occupate: FasciaOraria[]): FasciaO
 function notaMese(modo: ModoMese, chiuso: boolean, giaAMano: boolean): string {
   if (chiuso) return 'Mese chiuso (Esporta → Estratti mensili): questo foglio non si importa finché HR non lo riapre.';
   if (modo === 'calendario') {
-    return 'Mese gestito da Copilota: le ore dei progetti diventano ore in calendario (fasce dalle 08:00, con tutte le regole di Copilota), al massimo la riga PRES del giorno. Ferie e permessi (ASS-01) diventano assenze approvate. Un giorno è o lavorato o di ferie/permesso (in rosso se ha tutte e due). Malattia e tariffa della riga (in grigio) non si importano.';
+    return 'Mese gestito da Copilota: le ore dei progetti diventano ore in calendario (fasce dalle 08:00, con tutte le regole di Copilota), al massimo la riga PRES del giorno. Ferie e permessi (ASS-01) diventano assenze approvate. Un giorno di ferie non prende ore lavorate; un permesso sì, ma insieme non oltre C6 (in rosso se succede). Malattia e tariffa della riga (in grigio) non si importano.';
   }
   return giaAMano
     ? 'Mese inserito a mano: si importano righe di progetti e assenze e la tariffa della riga. Progetti + assenze del giorno fino alle ore da contratto (C6).'
@@ -230,7 +232,7 @@ function foglioIstruzioni(libro: ExcelJS.Workbook, dip: DipendenteTimesheet, mes
     ['Un foglio per mese (nome AAAA-MM), con le righe del foglio «Timesheet Mensile»: PRES (ore giornaliere da contratto meno le assenze, calcolate: non si scrivono e non si importano), un progetto per riga (codice in colonna A), ASS-01 ferie e permessi, ASS-02 malattia.', 'testo'],
     ['Nelle celle gialle dei giorni si scrivono le ore: 8, 7,5 oppure 7:30. Cella vuota = il dato in Copilota resta com\'è. 0 = toglie il dato. I fogli sono già compilati con i dati di oggi.', 'testo'],
     ['Ore massime: in un giorno progetti e assenze insieme non vanno oltre le ore giornaliere da contratto (cella C6, ore settimanali ÷ 5). Excel rifiuta un valore che le supera; i valori incollati li ricontrolla Copilota all\'import.', 'testo'],
-    ['Un giorno è o lavorato (ore sui progetti) o di ferie/permesso (riga ASS-01), non tutte e due: Excel rifiuta il secondo valore e colora di rosso le celle di un giorno che li ha tutti e due (per esempio dopo un incolla). All\'import Copilota mostra quelle celle in rosso e non salva un giorno cambiato così.', 'testo'],
+    ['Un giorno di ferie (ore da contratto intere nella riga ASS-01) non prende ore sui progetti; un permesso sì, ma progetti e permesso insieme non oltre C6: Excel rifiuta il valore che passa il limite e colora di rosso le celle di un giorno fuori regola (per esempio dopo un incolla). All\'import Copilota mostra quelle celle in rosso e non salva un giorno cambiato così.', 'testo'],
     ['Sabati, domeniche, festivi, giorni fuori dal rapporto di lavoro e, nei mesi gestiti da Copilota, i giorni futuri sono in grigio e bloccati (il foglio è protetto senza password: le celle gialle sono le sole da scrivere).', 'testo'],
     ['Per aggiungere un progetto usa una delle righe vuote sotto i progetti: codice in colonna A (vedi il foglio «Progetti»), ore nei giorni.', 'testo'],
     ['Totali, quadratura e importi sono formule: si aggiornano in Excel e all\'import si ricalcolano in Copilota.', 'testo'],
@@ -705,11 +707,12 @@ type FerieScritte = {
  * cambiano, poi le ore dei progetti (analizzaCalendario) sul mese rifatto con le assenze di dopo, così nello stesso
  * salvataggio si possono togliere le ore di un giorno e metterci ferie, o il contrario.
  *
- * Regola del 12/12/2026 sera («se ho inserito ore lavorate non devo poter inserire ferie o permessi»): in un giorno che
- * cambia non possono restare insieme ore sui progetti e ferie o permessi; l'errore va sulle celle scritte quel giorno
- * (ferie e permessi se sono state scritte, le ore dei progetti scritte) e quelle celle non passano alle altre regole,
- * che direbbero altro sullo stesso giorno. Un giorno che il foglio non cambia resta com'è: se è già così in Copilota
- * (un permesso approvato nella pagina Assenze in un giorno lavorato) lo segnala segnalaOreEFerie, senza bloccare.
+ * Regola del 12/12/2026 sera («se ho inserito ore lavorate non devo poter inserire ferie o permessi»), con la risposta
+ * 2b: in un giorno che cambia un giorno di ferie intero non resta insieme a ore sui progetti (errore sulle celle scritte
+ * quel giorno, che non passano alle altre regole); un permesso scritto non porta il giorno oltre le ore da contratto
+ * (errore sulla sua cella; le ore scritte su un giorno di permesso le ferma analizzaCalendario col massimo del giorno,
+ * cioè la riga PRES = ore da contratto meno il permesso). Un giorno che il foglio non cambia resta com'è: se è già fuori
+ * regola in Copilota lo segnala segnalaOreEFerie, senza bloccare.
  * `piano` è quello del solo mese: l'import unisce poi i piani dei mesi (unisciPianiAssenze).
  */
 function analizzaMeseCalendario(c0: Contesto, fm: FoglioMese, out: MeseAnalizzato, piano: PianoImport, ferie: FerieScritte | null): void {
@@ -750,52 +753,65 @@ function analizzaMeseCalendario(c0: Contesto, fm: FoglioMese, out: MeseAnalizzat
   };
   const ferieScritta = new Set(out.assenze.filter((x) => x.dopo > 0).map((x) => x.data));
   const toccati = new Set([...ferieScritta, ...[...scritte].filter(([, x]) => [...x.values()].some((y) => y > 0)).map(([d]) => d)]);
+  /** Giorni di ferie intere con ore: le loro celle scritte non passano alle altre regole. */
   const incongruenti = new Set<string>();
+  /** Giorni con un errore sulla cella di ferie e permessi. */
+  const ferieSbagliate = new Set<string>();
+  const massimo = m.minutiGiorno;
   for (const data of [...toccati].sort()) {
     const fp = ferieDopo[data] ?? 0;
     const lavorate = oreDopo(data);
     if (!fp || !lavorate) continue;
-    incongruenti.add(data);
     const giorno = formattaData(data);
-    if (ferieScritta.has(data)) ferie?.segnala(data, `il ${giorno} ci sono ${formattaOre(lavorate)} ore lavorate sui progetti: ferie e permessi non vanno nello stesso giorno. Togli prima le ore`);
-    const assenza = m.minutiGiorno != null && fp >= m.minutiGiorno ? 'un giorno di ferie' : `un permesso di ${formattaOre(fp)} ore`;
-    for (const r of fm.progetti) {
-      const p = c.perCodice.get(r.codice);
-      if (p && (scritte.get(data)?.get(p.id) ?? 0) > 0) erroreCella(fm, out, r, data, `il ${giorno} c'è ${assenza}: niente ore lavorate nello stesso giorno. Togli prima ferie o permesso`);
+    if (ferieIntere(fp, massimo)) {
+      incongruenti.add(data);
+      if (ferieScritta.has(data)) {
+        ferieSbagliate.add(data);
+        ferie?.segnala(data, `il ${giorno} ci sono ${formattaOre(lavorate)} ore lavorate sui progetti: un giorno di ferie non prende ore lavorate. Togli prima le ore`);
+      }
+      for (const r of fm.progetti) {
+        const p = c.perCodice.get(r.codice);
+        if (p && (scritte.get(data)?.get(p.id) ?? 0) > 0) erroreCella(fm, out, r, data, `il ${giorno} è un giorno di ferie: niente ore lavorate nello stesso giorno. Togli prima le ferie`);
+      }
+    } else if (massimo != null && ferieScritta.has(data) && fp + lavorate > massimo) {
+      // permesso scritto che con le ore del giorno passa le ore da contratto
+      ferieSbagliate.add(data);
+      ferie?.segnala(data, `il ${giorno} ci sono già ${formattaOre(lavorate)} ore sui progetti: ferie e permessi arrivano al massimo a ${formattaOre(Math.max(0, massimo - lavorate))}. Togli prima delle ore`);
     }
   }
-  // Le ferie dei giorni incongruenti non si mostrano fra quelle che diventano assenze approvate (con l'errore non si
+  // Le ferie dei giorni con errore non si mostrano fra quelle che diventano assenze approvate (con l'errore non si
   // salva nulla, e l'anteprima non deve far credere il contrario).
-  if (incongruenti.size) out.assenze = out.assenze.filter((x) => !incongruenti.has(x.data));
+  if (ferieSbagliate.size) out.assenze = out.assenze.filter((x) => !ferieSbagliate.has(x.data));
   // Le celle dei giorni incongruenti non passano alle altre regole (copie delle righe: chiavi e nomi restano quelli).
   const fmOre: FoglioMese = incongruenti.size
     ? { ...fm, progetti: fm.progetti.map((r) => ({ ...r, minuti: new Map([...r.minuti].filter(([d, x]) => !(incongruenti.has(d) && x > 0))) })) }
     : fm;
   if (fmOre.progetti.length || fmOre.assenze.size) analizzaCalendario(c, fmOre, m, out, piano);
 
-  // Giorni che restano con ore e ferie/permessi senza che il file li cambi: solo un avviso, celle in rosso.
+  // Giorni che restano fuori regola senza che il file li cambi: solo un avviso, celle segnalate.
   const oreProgetto = (id: number, data: string) => scritte.get(data)?.get(id) ?? (c.fasce.get(data) ?? []).filter((f) => f.progettoId === id).reduce((x, f) => x + durataMinuti(f.oraInizio, f.oraFine), 0);
   const rigaFerie = fm.assenze.get('FERIE_PERMESSI');
   segnalaOreEFerie(
     fm,
     out,
-    m.giorni.map((g) => g.data).filter((d) => !incongruenti.has(d) && (ferieDopo[d] ?? 0) > 0 && oreDopo(d) > 0),
+    m.giorni.map((g) => g.data).filter((d) => !incongruenti.has(d) && incongruenzaOreFerie(ferieDopo[d] ?? 0, oreDopo(d), massimo) != null),
+    (d) => incongruenzaOreFerie(ferieDopo[d] ?? 0, oreDopo(d), massimo)!,
     (d) => [...fm.progetti.filter((r) => { const p = c.perCodice.get(r.codice); return p != null && oreProgetto(p.id, d) > 0; }), ...(rigaFerie ? [rigaFerie] : [])],
   );
 }
 
 /**
- * Giorni che nel file hanno ore lavorate e ferie o permessi insieme e che l'import non cambia (già così in Copilota,
- * per esempio un permesso approvato nella pagina Assenze in un giorno lavorato): un avviso e le celle in rosso, senza
- * bloccare l'import («se nei file caricati appare questa incongruenza segnala la cella in rosso»). I giorni che hanno
- * già un errore non si ripetono. Solo per il file: la griglia li colora da sé.
+ * Giorni che nel file sono fuori regola fra ore lavorate e ferie/permessi (incongruenzaOreFerie) e che l'import non
+ * cambia (già così in Copilota, per esempio un permesso approvato prima della regola): un avviso e le celle segnalate,
+ * senza bloccare l'import («se nei file caricati appare questa incongruenza segnala la cella in rosso»). `testoDi` dà il
+ * motivo del giorno. I giorni che hanno già un errore non si ripetono. Solo per il file: la griglia li colora da sé.
  */
-function segnalaOreEFerie(fm: FoglioMese, out: MeseAnalizzato, giorni: string[], righeDelGiorno: (data: string) => RigaLetta[]) {
+function segnalaOreEFerie(fm: FoglioMese, out: MeseAnalizzato, giorni: string[], testoDi: (data: string) => string, righeDelGiorno: (data: string) => RigaLetta[]) {
   if (fm.griglia) return;
   const conErrore = new Set(Object.keys(out.erroriCelle).map((k) => k.slice(k.indexOf('.') + 1)));
   for (const d of giorni) {
     if (conErrore.has(d)) continue;
-    const testo = `il ${formattaData(d)} ${MESSAGGIO_ORE_E_FERIE} (è già così in Copilota: l'import non lo cambia)`;
+    const testo = `il ${formattaData(d)} ${testoDi(d)} (è già così in Copilota: l'import non lo cambia)`;
     out.avvisi.push(`Foglio ${fm.foglio}: ${testo}`);
     for (const r of righeDelGiorno(d)) if (r.colonne.has(d)) out.avvisiCelle[`R${r.riga}.${d}`] ??= testo;
   }
@@ -848,14 +864,20 @@ function analizzaStorico(c: Contesto, fm: FoglioMese, m: TimesheetMese, out: Mes
   /** Riga del foglio da cui viene ogni riga del mese (per segnare in rosso le celle dei giorni sbagliati). */
   const daFoglio = new Map<RigaStorico, RigaLetta>();
   let cambiato = false;
-  /** Giorni con ore sui progetti e ferie o permessi che il foglio non cambia: avviso e celle in rosso. */
-  const segnalaGiaCosi = () =>
+  /** Giorni fuori regola fra ore sui progetti e ferie/permessi che il foglio non cambia: avviso e celle segnalate. */
+  const segnalaGiaCosi = () => {
+    const massimo = minutiMassimiGiorno(c.dati.dipendente.oreSettimanali);
+    const progetti = righe.filter((r) => r.voce === 'PROGETTO');
+    const ferie = righe.find((r) => r.voce === 'FERIE_PERMESSI')?.minuti;
+    const oreDi = (d: string) => progetti.reduce((x, r) => x + (r.minuti[d] ?? 0), 0);
     segnalaOreEFerie(
       fm,
       out,
-      giorniOreEFerie(righe.filter((r) => r.voce === 'PROGETTO'), righe.find((r) => r.voce === 'FERIE_PERMESSI')?.minuti),
+      giorniOreEFerie(progetti, ferie, massimo),
+      (d) => incongruenzaOreFerie(ferie?.[d] ?? 0, oreDi(d), massimo)!,
       (d) => righe.filter((r) => r.voce !== 'MALATTIA' && (r.minuti[d] ?? 0) > 0).flatMap((r) => (daFoglio.has(r) ? [daFoglio.get(r)!] : [])),
     );
+  };
 
   /** Riga di destinazione di una riga del foglio, o null (errore già segnalato). */
   const destinazione = (r: RigaLetta, voce: VoceAssenza | null): RigaStorico | null => {
@@ -1195,8 +1217,9 @@ export type EsitoOreGriglia = { modo: ModoMese; errori: string[]; erroriCelle: R
  * Ferie e permessi (12/12/2026 sera, «rendi inseribili i dati anche in ferie e permessi»): le celle della riga ASS-01
  * (`input.assenze`) diventano assenze approvate (servizi/timesheet-assenze.ts#pianoAssenzeGriglia). Si analizzano per
  * prime: il mese e le regole delle ore si rifanno con le assenze «come saranno dopo», così nello stesso salvataggio si
- * può togliere un giorno di ferie e scriverci ore, o mettere ferie dove si tolgono le ore. Un giorno che cambia è o
- * lavorato o di ferie/permesso, non tutte e due (analizzaMeseCalendario, stessa analisi del file).
+ * può togliere un giorno di ferie e scriverci ore, o mettere ferie dove si tolgono le ore. In un giorno che cambia: un
+ * giorno di ferie intero non ha ore sui progetti, un permesso con le ore resta nelle ore da contratto (analizzaMeseCalendario,
+ * stessa analisi del file).
  *
  * Non scrive nulla: il piano lo salva salvaImportTimesheet (origine INTERFACCIA). Rifiuta (errori di mese) un mese
  * futuro, chiuso, inserito a mano o di prima di Copilota: lì le ore dei progetti si scrivono nel mese a mano.
