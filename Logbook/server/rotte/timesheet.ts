@@ -15,11 +15,18 @@
  *                                    schermate passate per costruire lo storico»)
  * - DELETE /:id/storico/:mese        toglie il mese inserito a mano: tornano a valere le ore di Copilota
  * - GET    /:id/excel?mese=AAAA-MM   il file Excel con i fogli del foglio dell'utente e le formule vive
+ * - GET    /:id/maschera?da=&a=      maschera di import (servizi/timesheet-import.ts): un foglio per mese da `da` ad
+ *                                    `a` (AAAA-MM, al massimo 36, fino al mese in corso), già compilati, più i fogli
+ *                                    «Tariffe», «Progetti» e «Istruzioni»
+ * - POST   /:id/importa/anteprima    corpo = il file .xlsx (maschera o Excel esportato): cosa cambierebbe, mese per
+ *                                    mese, con errori e avvisi; non scrive nulla
+ * - POST   /:id/importa/conferma     stesso file: ricontrollato e, se non ha errori, salvato tutto in una transazione;
+ *                                    altrimenti 400 con l'anteprima (come /api/importa)
  *
  * Un mese chiuso (Esporta → Estratti mensili) non si modifica, come ovunque in Copilota: né presenze né mese a
  * mano. Le tariffe invece, come le paghe orarie, si possono cambiare anche per mesi chiusi.
  */
-import { Router } from 'express';
+import express, { Router } from 'express';
 import type { PrismaClient } from '../../generated/prisma/client';
 import { RE_MESE } from '../../comune/estratto-mese';
 import { durataMinuti, formattaOre } from '../../comune/orari';
@@ -31,6 +38,7 @@ import { inviaExcel } from '../servizi/excel';
 import { controllaMesiAperti, estremiMese } from '../servizi/mesi-chiusi';
 import { caricaDatiTimesheet } from '../servizi/timesheet';
 import { creaExcelTimesheet } from '../servizi/timesheet-excel';
+import { analizzaImportTimesheet, creaMaschera, MAX_MESI_MASCHERA, meseInizioCopilota, mesiFra, salvaImportTimesheet } from '../servizi/timesheet-import';
 
 /** Mese dalla query o dal percorso: "AAAA-MM" dal 2020; vuoto = il mese di oggi. */
 function meseDa(valore: unknown, oggi: string): string {
@@ -160,6 +168,56 @@ export function rotteTimesheet(prisma: PrismaClient, oggi: () => string) {
     const { dipendente, dati } = await carica(id);
     const libro = creaExcelTimesheet(dipendente, dati, mese);
     await inviaExcel(res, libro, `Copilota - timesheet ${dipendente.cognome} ${dipendente.nome} ${mese}.xlsx`);
+  });
+
+  /** Maschera di import da un mese a un altro (risposta 2a); senza `a` un mese solo, senza `da` il mese di oggi. */
+  router.get('/:id/maschera', richiediAdmin, async (req, res) => {
+    const id = idDaParametro(req.params.id)!;
+    const da = meseDa(req.query.da, oggi());
+    const a = req.query.a === undefined || req.query.a === '' ? da : meseDa(req.query.a, oggi());
+    if (a < da) throw richiestaNonValida('Il mese finale viene prima di quello iniziale');
+    if (a > oggi().slice(0, 7)) throw richiestaNonValida('La maschera arriva al massimo al mese in corso: i mesi futuri non hanno ancora dati');
+    const mesi = mesiFra(da, a);
+    if (mesi.length > MAX_MESI_MASCHERA) throw richiestaNonValida(`Al massimo ${MAX_MESI_MASCHERA} mesi per file: dividi il periodo in più maschere`);
+    const { dipendente, dati } = await carica(id);
+    const [progetti, chiusi, meseInizio] = await Promise.all([
+      prisma.progetto.findMany(),
+      prisma.meseChiuso.findMany({ where: { mese: { in: mesi } }, select: { mese: true } }),
+      meseInizioCopilota(prisma, oggi()),
+    ]);
+    const libro = creaMaschera({ dip: dipendente, dati, mesi, meseInizio, chiusi: new Set(chiusi.map((c) => c.mese)), progetti, oggi: oggi() });
+    await inviaExcel(res, libro, `Copilota - maschera timesheet ${dipendente.cognome} ${dipendente.nome} ${da === a ? da : `${da} ${a}`}.xlsx`);
+  });
+
+  // Import: il file viaggia due volte (anteprima e conferma) come in /api/importa, niente stato sul server.
+  const corpoFile = express.raw({ type: 'application/octet-stream', limit: '10mb' });
+  const fileDaRichiesta = (corpo: unknown): Buffer => {
+    if (!Buffer.isBuffer(corpo) || corpo.length === 0) throw richiestaNonValida('Nessun file ricevuto');
+    return corpo;
+  };
+
+  router.post('/:id/importa/anteprima', richiediAdmin, corpoFile, async (req, res) => {
+    const analisi = await analizzaImportTimesheet(prisma, idDaParametro(req.params.id)!, fileDaRichiesta(req.body), oggi());
+    if (!analisi) throw nonTrovato('Dipendente');
+    res.json(analisi.esito);
+  });
+
+  router.post('/:id/importa/conferma', richiediAdmin, corpoFile, async (req, res) => {
+    const id = idDaParametro(req.params.id)!;
+    const analisi = await analizzaImportTimesheet(prisma, id, fileDaRichiesta(req.body), oggi());
+    if (!analisi) throw nonTrovato('Dipendente');
+    if (!analisi.esito.importabile) {
+      // 400 con l'anteprima aggiornata: qualcosa è cambiato fra anteprima e conferma, o il file ha errori
+      res.status(400).json({ errore: analisi.esito.erroreFile ?? 'Il file contiene errori: non è stato salvato nulla', ...analisi.esito });
+      return;
+    }
+    try {
+      res.json(await salvaImportTimesheet(prisma, id, analisi.piano, req.utente!.username));
+    } catch (e) {
+      if (e instanceof ErroreHttp) throw e; // mese chiuso nel frattempo (409)
+      console.error('[logbook] import timesheet fallito:', e);
+      throw new ErroreHttp(500, 'Import non riuscito: non è stato salvato nulla');
+    }
   });
 
   return router;

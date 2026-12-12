@@ -24,7 +24,8 @@ import { stileIntestazione } from './excel';
 import { costruisciAnni, costruisciAnno, costruisciMese, type DatiTimesheet, type RiepilogoPeriodi, type RigaMese, type TimesheetMese } from '../../comune/timesheet';
 import type { DipendenteTimesheet } from './timesheet';
 
-const F_TS = 'Timesheet Mensile';
+/** Nome del primo foglio: l'import (servizi/timesheet-import.ts) lo riconosce anche nel file esportato. */
+export const F_TS = 'Timesheet Mensile';
 const F_PAG = 'Riepilogo Pagamento';
 const F_SINT = 'Riepilogo Sintetico';
 const F_AND = 'Andamento Mensile';
@@ -42,6 +43,9 @@ const SFONDO_TOTALE = 'FFE8EEF5';
 const SFONDO_FESTIVO = 'FFFDE7D2';
 
 const GIORNI_BREVI = ['Dom', 'Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab'];
+/** Maschera di import: celle da compilare (giallo chiaro) e celle che in quel mese non si importano (grigio). */
+const SFONDO_DA_COMPILARE = 'FFFFFBEB';
+const SFONDO_NON_SI_IMPORTA = 'FFF3F4F6';
 
 /** "Rossi Mario (IND-0001)": cella B2 del timesheet, ripresa dagli altri fogli. */
 const nomeCollaboratore = (dip: DipendenteTimesheet) => `${dip.cognome} ${dip.nome} (${dip.matricola})`;
@@ -49,7 +53,7 @@ const nomeCollaboratore = (dip: DipendenteTimesheet) => `${dip.cognome} ${dip.no
 const etichettaGiorno = (g: TimesheetMese['giorni'][number]) => (g.festivita ? 'Fest.' : GIORNI_BREVI[g.giornoSettimana]);
 
 /** 1 → "A", 27 → "AA". */
-function lettera(n: number): string {
+export function lettera(n: number): string {
   let s = '';
   for (let x = n; x > 0; x = Math.floor((x - 1) / 26)) s = String.fromCharCode(65 + ((x - 1) % 26)) + s;
   return s;
@@ -106,10 +110,22 @@ type MappaTimesheet = {
   rTot: number;
 };
 
+/**
+ * Opzioni del foglio per la maschera di import (12/12/2026, servizi/timesheet-import.ts): stesso schema del
+ * «Timesheet Mensile», così maschera ed esportazione si leggono con lo stesso codice.
+ * - nome: nome del foglio ("AAAA-MM" nella maschera);
+ * - maschera.calendario: mese gestito da Copilota (le ore dei progetti diventano fasce in calendario, assenze e
+ *   tariffa della riga non si importano e sono in grigio) o mese inserito a mano (si importa tutto);
+ * - maschera.righeVuote: righe senza codice sotto i progetti, per aggiungerne uno;
+ * - maschera.nota: testo della riga 2, che dice all'utente come verrà importato il mese.
+ */
+export type OpzioniFoglioTimesheet = { nome?: string; maschera?: { calendario: boolean; righeVuote: number; nota: string } };
+
 // ── 1. Timesheet Mensile ─────────────────────────────────────────────────────────────────
 
-function foglioTimesheet(libro: ExcelJS.Workbook, dip: DipendenteTimesheet, m: TimesheetMese): MappaTimesheet {
-  const f = libro.addWorksheet(F_TS, { views: [{ state: 'frozen', xSplit: 3, ySplit: 5 }] });
+export function foglioTimesheet(libro: ExcelJS.Workbook, dip: DipendenteTimesheet, m: TimesheetMese, opz: OpzioniFoglioTimesheet = {}): MappaTimesheet {
+  const maschera = opz.maschera;
+  const f = libro.addWorksheet(opz.nome ?? F_TS, { views: [{ state: 'frozen', xSplit: 3, ySplit: 5 }] });
   const c0 = 4;
   const cTot = c0 + m.giorni.length;
   const cImp = cTot + 1;
@@ -120,7 +136,7 @@ function foglioTimesheet(libro: ExcelJS.Workbook, dip: DipendenteTimesheet, m: T
   f.getColumn(cTot).width = 12;
   f.getColumn(cImp).width = 15;
 
-  titolo(f, 'TIMESHEET MENSILE – QUADRATURA ORE SU PROGETTI E PRESENZE');
+  titolo(f, maschera ? `MASCHERA DI IMPORT – TIMESHEET MENSILE ${m.mese}` : 'TIMESHEET MENSILE – QUADRATURA ORE SU PROGETTI E PRESENZE');
   etichetta(f, 'A2', 'Collaboratore:');
   f.getCell('B2').value = nomeCollaboratore(dip);
   etichetta(f, 'C2', 'Mese:');
@@ -132,7 +148,9 @@ function foglioTimesheet(libro: ExcelJS.Workbook, dip: DipendenteTimesheet, m: T
   nota(
     f,
     cella(c0 + 5, 2),
-    m.origine === 'storico'
+    maschera
+      ? maschera.nota
+      : m.origine === 'storico'
       ? 'Mese inserito a mano in Copilota (storico). Presenze scritte da HR. Quadratura = presenze − ore progetti: a mese in ordine fa 0.'
       : 'Ore su progetti e assenze da Copilota; presenze (riga PRES) scritte da HR. Quadratura = presenze − ore progetti: a mese in ordine fa 0.',
   );
@@ -154,8 +172,9 @@ function foglioTimesheet(libro: ExcelJS.Workbook, dip: DipendenteTimesheet, m: T
   /** Una riga di ore: valori per giorno, totale = SUM, importo = totale × tariffa (se richiesto). */
   const rigaOre = (riga: number, codice: string, voce: string, tariffaCent: number | null, minuti: (d: string) => number, conImporto: boolean) => {
     const r = f.getRow(riga);
-    r.getCell(1).value = codice;
-    r.getCell(2).value = voce;
+    // le righe vuote della maschera restano senza codice e nome: si scrivono per aggiungere un progetto
+    r.getCell(1).value = codice || null;
+    r.getCell(2).value = voce || null;
     if (conImporto) {
       r.getCell(3).value = euro(tariffaCent);
       r.getCell(3).numFmt = FORMATO_EURO;
@@ -181,12 +200,14 @@ function foglioTimesheet(libro: ExcelJS.Workbook, dip: DipendenteTimesheet, m: T
     mappa.progetti.push({ riga, r });
     riga++;
   }
+  // Maschera: righe vuote per i progetti da aggiungere (entrano nel totale progetti come le altre).
+  for (let k = 0; k < (maschera?.righeVuote ?? 0); k++) rigaOre(riga++, '', '', null, () => 0, true);
 
   // Totale ore su progetti, per giorno e del mese.
   mappa.rTotPrj = riga;
   const primaPrj = 7;
   const ultimaPrj = riga - 1;
-  const sommaPrj = (col: number) => (m.progetti.length ? `SUM(${cella(col, primaPrj)}:${cella(col, ultimaPrj)})` : '0');
+  const sommaPrj = (col: number) => (ultimaPrj >= primaPrj ? `SUM(${cella(col, primaPrj)}:${cella(col, ultimaPrj)})` : '0');
   f.getCell(riga, 1).value = 'TOT-PRJ';
   f.getCell(riga, 2).value = 'Totale ore allocate su progetti';
   m.giorni.forEach((g, i) => conFormula(f.getCell(riga, c0 + i), sommaPrj(c0 + i), ore(m.perGiorno[g.data].progetti), FORMATO_ORE_DEC));
@@ -223,9 +244,37 @@ function foglioTimesheet(libro: ExcelJS.Workbook, dip: DipendenteTimesheet, m: T
   conFormula(f.getCell(riga, cImp), totaleCol(cImp), euro(m.totali.importoTotale), FORMATO_EURO);
   stileTotale(f, riga, cImp);
 
+  if (maschera) {
+    coloraMaschera(f, mappa, m, maschera.calendario);
+    nota(f, `A${riga + 2}`, 'Celle in giallo: da compilare (8, 7,5 o 7:30). Cella vuota = il dato in Copilota resta com\'è; 0 = lo toglie. Istruzioni complete nel foglio «Istruzioni».');
+    nota(f, `A${riga + 3}`, 'Non cambiare il nome del foglio, la colonna A (codici), la riga 4 (date) e la cella B2 (collaboratore): servono a Copilota per leggere il file.');
+    return mappa;
+  }
   nota(f, `A${riga + 2}`, 'Tariffa: quella del progetto nel periodo (scheda dipendente → Timesheet e pagamenti); dove manca, la paga oraria lorda del mese. Ferie e malattia valgono le ore del contratto del giorno, un permesso la sua durata.');
   nota(f, `A${riga + 3}`, 'Cambiando ore o tariffe in questo foglio si ricalcolano totali, quadratura, pagamenti, sintesi e archivi del mese.');
+  nota(f, `A${riga + 4}`, 'Questo foglio si può reimportare (Timesheet e pagamenti → Importa da Excel): presenze, ore e, nei mesi inseriti a mano, assenze e tariffe della riga.');
   return mappa;
+}
+
+/**
+ * Colori della maschera: giallo dove si scrive (presenze, ore dei progetti, righe vuote; nei mesi inseriti a
+ * mano anche assenze e tariffa della riga), grigio dove il valore c'è ma non si importa (assenze e tariffa nei
+ * mesi gestiti da Copilota: vengono dalle richieste approvate e dal foglio «Tariffe»).
+ */
+function coloraMaschera(f: ExcelJS.Worksheet, t: MappaTimesheet, m: TimesheetMese, calendario: boolean) {
+  const sfondo = (riga: number, col: number, argb: string) => (f.getCell(riga, col).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb } });
+  const giorni = (riga: number, argb: string) => m.giorni.forEach((_, i) => sfondo(riga, t.c0 + i, argb));
+  giorni(t.rPres, SFONDO_DA_COMPILARE);
+  for (let riga = t.rPres + 1; riga < t.rTotPrj; riga++) {
+    giorni(riga, SFONDO_DA_COMPILARE);
+    sfondo(riga, 3, calendario ? SFONDO_NON_SI_IMPORTA : SFONDO_DA_COMPILARE);
+    // righe vuote: si scrivono anche codice e nome
+    if (!f.getCell(riga, 1).value) [1, 2].forEach((c) => sfondo(riga, c, SFONDO_DA_COMPILARE));
+  }
+  for (const { riga } of t.assenze) {
+    giorni(riga, calendario ? SFONDO_NON_SI_IMPORTA : SFONDO_DA_COMPILARE);
+    sfondo(riga, 3, calendario ? SFONDO_NON_SI_IMPORTA : SFONDO_DA_COMPILARE);
+  }
 }
 
 // ── 2. Riepilogo Pagamento ───────────────────────────────────────────────────────────────

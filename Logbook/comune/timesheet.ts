@@ -146,8 +146,11 @@ export function tariffaDelMese(tariffe: readonly TariffaPeriodo[], progettoId: n
   return tariffe.find((t) => t.progettoId === progettoId && t.dalMese <= mese && (t.alMese == null || mese <= t.alMese)) ?? null;
 }
 
-/** Tariffa di una riga nel mese: quella scritta sulla riga, poi il periodo del progetto, poi la paga lorda del mese. */
-function tariffaRiga(dati: DatiTimesheet, mese: string, progettoId: number | null, scritta: number | null): { tariffaCent: number | null; origineTariffa: OrigineTariffa } {
+/**
+ * Tariffa di una riga nel mese: quella scritta sulla riga, poi il periodo del progetto, poi la paga lorda del mese.
+ * Esportata per l'import del timesheet: una tariffa del file uguale a quella che vale già non si «congela» sulla riga.
+ */
+export function tariffaRiga(dati: DatiTimesheet, mese: string, progettoId: number | null, scritta: number | null): { tariffaCent: number | null; origineTariffa: OrigineTariffa } {
   if (scritta != null) return { tariffaCent: scritta, origineTariffa: 'riga' };
   const t = progettoId != null ? tariffaDelMese(dati.tariffe, progettoId, mese) : null;
   if (t) return { tariffaCent: t.tariffaCent, origineTariffa: 'progetto' };

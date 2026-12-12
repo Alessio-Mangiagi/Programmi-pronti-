@@ -1,0 +1,937 @@
+// "><(((º> sabusabu <º)))><"
+/**
+ * Maschera e import del timesheet di un dipendente (12/12/2026). Richiesta: «l'esportazione deve dare un foglio
+ * excel con i dati inseriti e devo poter scaricare la maschera da usare come import per i medesimi dati».
+ * Risposte dell'utente:
+ * - 1b: si importano presenze da cartellino, mesi inseriti a mano (righe di progetti e assenze, con la tariffa
+ *   della riga) e tariffe per progetto; nei mesi gestiti da Copilota le ore dei progetti del file diventano ore
+ *   in calendario: Copilota crea le fasce dalle 08:00 e applica tutte le regole delle ore (progetto assegnato e
+ *   aperto, niente weekend, festivi, ferie e giorni futuri, ore massime del progetto, tetto da contratto);
+ * - 2a: un file per dipendente da un mese a un altro, un foglio per mese («AAAA-MM») con le righe del foglio
+ *   «Timesheet Mensile», già compilato con i dati che ci sono, più i fogli «Tariffe», «Progetti», «Istruzioni»;
+ *   si reimporta anche il foglio «Timesheet Mensile» del file di «Scarica Excel» (servizi/timesheet-excel.ts);
+ * - 3b: cella vuota = il dato resta com'è; si importa solo quello che è scritto (0 toglie il dato).
+ *
+ * Flusso come la pagina Importa (rotte/importa.ts): l'anteprima dice mese per mese cosa cambia senza scrivere
+ * nulla; la conferma rimanda lo stesso file, lo ricontrolla e salva tutto in una transazione. Con anche un solo
+ * errore non si salva nulla. I mesi chiusi non si toccano: le loro differenze sono segnalate e lasciate fuori.
+ *
+ * Quale mese è «gestito da Copilota» (modoMese): quello in cui il dipendente ha ore registrate, o che viene dopo
+ * la prima ora mai registrata in Copilota (da allora il programma è in uso). I mesi di prima sono storico e si
+ * inseriscono a mano, come con «Inserisci questo mese a mano»; un mese già inserito a mano resta tale.
+ */
+import type ExcelJS from 'exceljs';
+import type { PrismaClient, Progetto } from '../../generated/prisma/client';
+import { formattaData, isFineSettimana } from '../../comune/date';
+import { centesimiDaEuro, formattaEuro } from '../../comune/importi';
+import { adattaFasce, fasceBrevi, minutiFasce, type FasciaOraria } from '../../comune/orario-generale';
+import { durataMinuti, formattaOre } from '../../comune/orari';
+import { meseLeggibile, periodoLeggibile, RE_MESE_PAGA, spostaMese } from '../../comune/paghe';
+import { messaggioMassimo, superamentiMassimo } from '../../comune/registrazioni';
+import {
+  costruisciMese,
+  minutiDaTestoOre,
+  RIGHE_ASSENZA,
+  schemaMeseStorico,
+  schemaTariffe,
+  tariffaRiga,
+  type DatiTimesheet,
+  type RigaStorico,
+  type TariffaPeriodo,
+  type TimesheetMese,
+  type VoceAssenza,
+} from '../../comune/timesheet';
+import { caricaLibro, dataCella, stileIntestazione, testoCella, valoreGrezzo } from './excel';
+import { dataExcel, FORMATO_EURO, nuovoLibro } from './excel-formule';
+import { controllaMesiAperti, estremiMese } from './mesi-chiusi';
+import { caricaContestoOre, erroreTettoGiorno, erroriRegole, type ContestoOre } from './regole-ore';
+import { caricaDatiTimesheet, type DipendenteTimesheet } from './timesheet';
+import { F_TS, foglioTimesheet, lettera } from './timesheet-excel';
+import { inTransazione } from './transazioni';
+
+/** Mesi al massimo in una maschera: tre anni bastano per lo storico e il file resta leggero. */
+export const MAX_MESI_MASCHERA = 36;
+/** Righe senza codice sotto i progetti di ogni mese, per aggiungerne uno. */
+const RIGHE_VUOTE = 3;
+const F_ISTR = 'Istruzioni';
+const F_TAR = 'Tariffe';
+const F_PRJ = 'Progetti';
+const RE_FOGLIO_MESE = /^\d{4}-\d{2}$/;
+/** Righe calcolate del «Timesheet Mensile» (e della maschera): si saltano, i totali li rifà Copilota. */
+const RIGHE_CALCOLATE = new Set(['TOT-PRJ', 'SUBTOT', 'PROG.', 'CODICE']);
+const CODICI_ASSENZA = new Map<string, VoceAssenza>(Object.entries(RIGHE_ASSENZA).map(([voce, r]) => [r.codice, voce as VoceAssenza]));
+
+/**
+ * Giornata tipo da cui nascono le fasce delle ore importate (risposta 1b: «dalle 08:00»), in ordine di
+ * preferenza: mattina, pomeriggio dalle 13:00, poi la pausa pranzo e la notte solo se il resto è pieno.
+ * Il tetto da contratto (8 ore per 40 settimanali) di solito si ferma molto prima.
+ */
+const GIORNATA_TIPO: FasciaOraria[] = [
+  { oraInizio: '08:00', oraFine: '12:00' },
+  { oraInizio: '13:00', oraFine: '23:59' },
+  { oraInizio: '12:00', oraFine: '13:00' },
+  { oraInizio: '00:00', oraFine: '08:00' },
+];
+
+// ── Modo del mese ───────────────────────────────────────────────────────────────────────
+
+export type ModoMese = 'calendario' | 'storico';
+
+/** Come si importa un mese (vedi l'intestazione del file). `meseInizio`: primo mese con ore in Copilota. */
+export function modoMese(dati: DatiTimesheet, mese: string, meseInizio: string): ModoMese {
+  if (dati.storico.has(mese)) return 'storico';
+  if (dati.fasce.some((f) => f.data.startsWith(mese))) return 'calendario';
+  return mese < meseInizio ? 'storico' : 'calendario';
+}
+
+/** Primo mese con ore registrate in Copilota, di chiunque: da lì il programma è in uso. Senza ore, il mese di oggi. */
+export async function meseInizioCopilota(prisma: PrismaClient, oggi: string): Promise<string> {
+  const prima = await prisma.registrazioneOraria.findFirst({ orderBy: { data: 'asc' }, select: { data: true } });
+  return prima ? prima.data.slice(0, 7) : oggi.slice(0, 7);
+}
+
+/** Mesi "AAAA-MM" da `da` ad `a` compresi. */
+export function mesiFra(da: string, a: string): string[] {
+  const mesi: string[] = [];
+  for (let m = da; m <= a; m = spostaMese(m, 1)) mesi.push(m);
+  return mesi;
+}
+
+/**
+ * Fasce per `minuti` ore in una giornata in cui `occupate` sono già prese (ore di altri progetti): si riempie la
+ * giornata tipo dalle 08:00 saltando i tratti occupati; i tratti che si toccano si uniscono. Se la giornata non
+ * ha abbastanza posto le fasce coprono meno minuti di quelli chiesti (lo segnala chi chiama).
+ * Esempio: 6 ore con 08:00–10:00 già occupate → 10:00–12:00 e 13:00–17:00.
+ */
+export function fasceDaMinuti(minuti: number, occupate: FasciaOraria[]): FasciaOraria[] {
+  const scelte: FasciaOraria[] = [];
+  let resto = minuti;
+  for (const blocco of GIORNATA_TIPO) {
+    if (resto <= 0) break;
+    // adattaFasce toglie i tratti occupati e, se avanza tempo, taglia dalla fine: si tengono le prime ore
+    const { fasce, minuti: presi } = adattaFasce([blocco], [...occupate, ...scelte], resto);
+    scelte.push(...fasce);
+    resto -= presi;
+  }
+  return scelte
+    .sort((a, b) => a.oraInizio.localeCompare(b.oraInizio))
+    .reduce<FasciaOraria[]>((unite, f) => {
+      const ultima = unite[unite.length - 1];
+      if (ultima && ultima.oraFine === f.oraInizio) ultima.oraFine = f.oraFine;
+      else unite.push({ ...f });
+      return unite;
+    }, []);
+}
+
+// ── Maschera ────────────────────────────────────────────────────────────────────────────
+
+/** Testo della riga 2 di un foglio mese: dice come verrà importato. */
+function notaMese(modo: ModoMese, chiuso: boolean, giaAMano: boolean): string {
+  if (chiuso) return 'Mese chiuso (Esporta → Estratti mensili): questo foglio non si importa finché HR non lo riapre.';
+  if (modo === 'calendario') {
+    return 'Mese gestito da Copilota: le ore dei progetti diventano ore in calendario (fasce dalle 08:00, con tutte le regole di Copilota). Assenze e tariffa della riga (in grigio) non si importano.';
+  }
+  return giaAMano
+    ? 'Mese inserito a mano: si importano presenze, righe di progetti e assenze e la tariffa della riga.'
+    : 'Mese di prima di Copilota, da inserire a mano: si importano presenze, righe di progetti e assenze e la tariffa della riga.';
+}
+
+/** Mese "AAAA-MM" → data del primo del mese, per le celle «mese» del foglio Tariffe. */
+const meseExcel = (mese: string) => dataExcel(`${mese}-01`);
+
+/**
+ * La maschera di import di un dipendente da `mesi[0]` all'ultimo mese (risposta 2a): «Istruzioni», un foglio per
+ * mese già compilato con i dati di oggi, «Tariffe» (tutti i periodi del dipendente), «Progetti» (codici validi).
+ */
+export function creaMaschera(opz: {
+  dip: DipendenteTimesheet;
+  dati: DatiTimesheet;
+  mesi: string[];
+  meseInizio: string;
+  chiusi: Set<string>;
+  progetti: Progetto[];
+  oggi: string;
+}): ExcelJS.Workbook {
+  const { dip, dati, mesi } = opz;
+  const libro = nuovoLibro();
+  foglioIstruzioni(libro, dip, mesi, opz.oggi);
+  for (const mese of mesi) {
+    const m = costruisciMese(dati, mese);
+    const modo = modoMese(dati, mese, opz.meseInizio);
+    foglioTimesheet(libro, dip, m, {
+      nome: mese,
+      maschera: { calendario: modo === 'calendario', righeVuote: RIGHE_VUOTE, nota: notaMese(modo, opz.chiusi.has(mese), dati.storico.has(mese)) },
+    });
+  }
+
+  const perId = new Map(opz.progetti.map((p) => [p.id, p]));
+  const tar = libro.addWorksheet(F_TAR, { views: [{ state: 'frozen', ySplit: 1 }] });
+  tar.columns = [{ width: 18 }, { width: 40 }, { width: 12 }, { width: 24 }, { width: 14 }, { width: 3 }, { width: 100 }];
+  tar.getRow(1).values = ['Codice progetto', 'Nome progetto', 'Dal mese', 'Al mese (vuoto = in corso)', 'Tariffa (€/h)'];
+  stileIntestazione(tar.getRow(1));
+  const tariffe = [...dati.tariffe].sort((a, b) => (perId.get(a.progettoId)?.codice ?? '').localeCompare(perId.get(b.progettoId)?.codice ?? '', 'it') || a.dalMese.localeCompare(b.dalMese));
+  tariffe.forEach((t, i) => {
+    const r = tar.getRow(2 + i);
+    r.values = [perId.get(t.progettoId)?.codice ?? '', perId.get(t.progettoId)?.nome ?? '', meseExcel(t.dalMese), t.alMese ? meseExcel(t.alMese) : null, t.tariffaCent / 100];
+    r.getCell(3).numFmt = 'mm/yyyy';
+    r.getCell(4).numFmt = 'mm/yyyy';
+    r.getCell(5).numFmt = FORMATO_EURO;
+  });
+  [
+    'Una riga per periodo: da che mese a che mese vale la tariffa oraria del dipendente su quel progetto (mesi come 03/2025 o 2025-03).',
+    'Per i progetti scritti in questo foglio i periodi diventano quelli del foglio; i progetti che non compaiono restano come sono in Copilota.',
+    'Per togliere tutte le tariffe di un progetto usa la scheda dipendente (Timesheet e pagamenti → Tariffe per progetto).',
+    'Dove non c\'è una tariffa per il mese vale la paga oraria lorda del dipendente.',
+  ].forEach((testo, i) => {
+    const c = tar.getCell(3 + i, 7);
+    c.value = testo;
+    c.font = { italic: true, size: 9, color: { argb: 'FF6B7280' } };
+  });
+
+  const prj = libro.addWorksheet(F_PRJ, { views: [{ state: 'frozen', ySplit: 1 }] });
+  prj.columns = [{ width: 18 }, { width: 44 }, { width: 10 }, { width: 12 }, { width: 12 }, { width: 22 }, { width: 18 }];
+  prj.getRow(1).values = ['Codice', 'Nome', 'Stato', 'Inizio', 'Fine', `Assegnato a ${dip.cognome} ${dip.nome}`, 'Ore massime al giorno'];
+  stileIntestazione(prj.getRow(1));
+  [...opz.progetti]
+    .sort((a, b) => a.codice.localeCompare(b.codice, 'it'))
+    .forEach((p, i) => {
+      const r = prj.getRow(2 + i);
+      r.values = [p.codice, p.nome, p.stato, dataExcel(p.dataInizio), p.dataFine ? dataExcel(p.dataFine) : null, dati.assegnati.includes(p.id) ? 'sì' : 'no', p.maxMinutiGiorno ? p.maxMinutiGiorno / 60 : null];
+      r.getCell(4).numFmt = 'dd/mm/yyyy';
+      r.getCell(5).numFmt = 'dd/mm/yyyy';
+    });
+  return libro;
+}
+
+function foglioIstruzioni(libro: ExcelJS.Workbook, dip: DipendenteTimesheet, mesi: string[], oggi: string) {
+  const f = libro.addWorksheet(F_ISTR);
+  f.getColumn(1).width = 130;
+  const righe: [string, 'titolo' | 'sezione' | 'testo'][] = [
+    ['MASCHERA DI IMPORT DEL TIMESHEET', 'titolo'],
+    [`Collaboratore: ${dip.cognome} ${dip.nome} (${dip.matricola}). Mesi: da ${meseLeggibile(mesi[0])} a ${meseLeggibile(mesi[mesi.length - 1])}. Scaricata da Copilota il ${formattaData(oggi)}.`, 'testo'],
+    ['', 'testo'],
+    ['Come si compila', 'sezione'],
+    ['Un foglio per mese (nome AAAA-MM), con le righe del foglio «Timesheet Mensile»: PRES (presenze da cartellino), un progetto per riga (codice in colonna A), ASS-01 ferie e permessi, ASS-02 malattia.', 'testo'],
+    ['Nelle celle dei giorni si scrivono le ore: 8, 7,5 oppure 7:30. Cella vuota = il dato in Copilota resta com\'è. 0 = toglie il dato. I fogli sono già compilati con i dati di oggi.', 'testo'],
+    ['Per aggiungere un progetto usa una delle righe vuote sotto i progetti: codice in colonna A (vedi il foglio «Progetti»), ore nei giorni.', 'testo'],
+    ['Totali, quadratura e importi sono formule: si aggiornano in Excel e all\'import si ricalcolano in Copilota.', 'testo'],
+    ['', 'testo'],
+    ['Mesi gestiti da Copilota (scritto nella riga 2 di ogni foglio)', 'sezione'],
+    ['Le ore dei progetti diventano ore in calendario. Copilota crea le fasce dalle 08:00 (08:00–12:00, poi dalle 13:00) lasciando dove sono le ore degli altri progetti.', 'testo'],
+    ['Valgono tutte le regole del calendario: progetto assegnato e aperto, niente sabato, domenica, festivi, ferie o malattia, niente giorni futuri, ore massime del progetto, tetto giornaliero da contratto.', 'testo'],
+    ['Cambiare il numero di ore di un progetto in un giorno sostituisce le fasce di quel progetto in quel giorno. Ferie, permessi e malattia vengono dalle richieste approvate e non si importano; la tariffa si cambia nel foglio «Tariffe».', 'testo'],
+    ['', 'testo'],
+    ['Mesi inseriti a mano (prima che si usasse Copilota)', 'sezione'],
+    ['Si importano le righe come sono scritte: progetti, ferie e permessi, malattia. La tariffa scritta sulla riga (vale solo per quel mese) si importa per i progetti che in Copilota non ci sono e per le assenze; per i progetti di Copilota la tariffa si cambia nel foglio «Tariffe».', 'testo'],
+    ['Un progetto che in Copilota non c\'è si scrive in una riga vuota con codice e nome (colonne A e B).', 'testo'],
+    ['', 'testo'],
+    ['Import', 'sezione'],
+    ['Scheda del dipendente → Timesheet e pagamenti → Importa da Excel. Prima Copilota mostra l\'anteprima mese per mese; con anche un solo errore non salva nulla.', 'testo'],
+    ['I mesi chiusi (Esporta → Estratti mensili) non si toccano. Si può importare anche il foglio «Timesheet Mensile» del file di «Scarica Excel».', 'testo'],
+    ['Usa una maschera appena scaricata: un file vecchio riporta i dati di quando l\'hai scaricato e, reimportato, rimetterebbe quei valori (l\'anteprima mostra sempre il prima e il dopo).', 'testo'],
+    ['Non cambiare il nome dei fogli, la colonna A (codici), la riga 4 (date dei giorni) e la cella B2 (collaboratore): servono a Copilota per leggere il file.', 'testo'],
+  ];
+  righe.forEach(([testo, tipo], i) => {
+    const c = f.getCell(1 + i, 1);
+    c.value = testo || null;
+    c.alignment = { wrapText: true, vertical: 'top' };
+    if (tipo === 'titolo') c.font = { bold: true, size: 14, color: { argb: 'FF0C4577' } };
+    if (tipo === 'sezione') c.font = { bold: true, color: { argb: 'FF0C4577' } };
+  });
+}
+
+// ── Lettura del file ────────────────────────────────────────────────────────────────────
+
+/** Una riga letta da un foglio mese: solo le celle scritte (risposta 3b). */
+type RigaLetta = {
+  riga: number;
+  /** Codice in maiuscolo (per i confronti) e come è scritto (per i messaggi e le righe libere). */
+  codice: string;
+  codiceScritto: string;
+  descrizione: string;
+  /** Tariffa in centesimi; undefined = cella vuota. */
+  tariffaCent: number | undefined;
+  /** Minuti per giorno delle celle scritte (0 = togli). */
+  minuti: Map<string, number>;
+  /** Colonna di ogni giorno, per indicare la cella nei messaggi. */
+  colonne: Map<string, number>;
+};
+
+type FoglioMese = {
+  foglio: string;
+  mese: string;
+  pres: RigaLetta | null;
+  assenze: Map<VoceAssenza, RigaLetta>;
+  progetti: RigaLetta[];
+  errori: string[];
+  avvisi: string[];
+};
+
+type TariffaLetta = { riga: number; codice: string; dalMese: string | null; alMese: string | null; tariffaCent: number | null };
+
+/** "Foglio 2025-03, cella F8" */
+const posizione = (foglio: string, col: number, riga: number) => `Foglio ${foglio}, cella ${lettera(col)}${riga}`;
+
+/** Ore di una cella: undefined = vuota, minuti (anche 0), o l'errore da mostrare. */
+export function leggiOre(cella: ExcelJS.Cell): { minuti?: number; errore?: string } {
+  const v = valoreGrezzo(cella);
+  if (v == null || v === '') return {};
+  if (v instanceof Date) {
+    // 7:30 scritto in Excel diventa una frazione di giorno: ExcelJS la legge come 30/12/1899 07:30
+    const minuti = Math.round((v.getTime() - Date.UTC(1899, 11, 30)) / 60_000);
+    return minuti >= 0 && minuti <= 1440 ? { minuti } : { errore: "c'è una data al posto delle ore" };
+  }
+  if (typeof v === 'number') {
+    if (!Number.isFinite(v) || v < 0) return { errore: `ore non valide (${v})` };
+    const minuti = Math.round(v * 60);
+    return minuti > 1440 ? { errore: 'più di 24 ore in un giorno' } : { minuti };
+  }
+  if (typeof v === 'string') {
+    try {
+      const minuti = minutiDaTestoOre(v);
+      if (minuti == null) return {};
+      return minuti > 1440 ? { errore: 'più di 24 ore in un giorno' } : { minuti };
+    } catch (e) {
+      return { errore: (e as Error).message };
+    }
+  }
+  if (typeof v === 'object' && 'error' in v) return { errore: `la formula dà errore (${String((v as { error: unknown }).error)})` };
+  return { errore: 'valore non riconosciuto' };
+}
+
+/** Tariffa in euro di una cella → centesimi; undefined = vuota. */
+function leggiTariffa(cella: ExcelJS.Cell): { cent?: number; errore?: string } {
+  const v = valoreGrezzo(cella);
+  if (v == null || v === '') return {};
+  if (typeof v === 'number') return Number.isFinite(v) && v >= 0 ? { cent: Math.round(v * 100) } : { errore: `tariffa non valida (${v})` };
+  if (typeof v === 'string') {
+    try {
+      const cent = centesimiDaEuro(v);
+      return cent == null ? {} : { cent };
+    } catch (e) {
+      return { errore: (e as Error).message };
+    }
+  }
+  return { errore: 'tariffa non riconosciuta' };
+}
+
+/** Mese di una cella del foglio Tariffe: data di Excel, "03/2025", "2025-03" o "01/03/2025"; null = vuota. */
+function leggiMese(cella: ExcelJS.Cell): { mese?: string | null; errore?: string } {
+  const testo = testoCella(cella);
+  if (!testo) return { mese: null };
+  const data = dataCella(cella);
+  let mese: string | null = data ? data.slice(0, 7) : null;
+  if (!mese) {
+    const am = /^(\d{4})[-/.](\d{1,2})$/.exec(testo);
+    const ma = /^(\d{1,2})[-/.](\d{4})$/.exec(testo);
+    if (am) mese = `${am[1]}-${am[2].padStart(2, '0')}`;
+    else if (ma) mese = `${ma[2]}-${ma[1].padStart(2, '0')}`;
+  }
+  return mese && RE_MESE_PAGA.test(mese) ? { mese } : { errore: `mese non valido: "${testo}" (es. 03/2025)` };
+}
+
+/**
+ * Legge un foglio mese (maschera «AAAA-MM» o «Timesheet Mensile» esportato): riga con «Codice» in colonna A e le
+ * date dei giorni, B2 con «Cognome Nome (MATRICOLA)», poi PRES, progetti, ASS-01/ASS-02 fino a TOTALE.
+ */
+function leggiFoglioMese(f: ExcelJS.Worksheet, matricola: string): FoglioMese | { foglio: string; errore: string } {
+  const foglio = f.name;
+  let rInt = 0;
+  for (let r = 1; r <= Math.min(15, f.rowCount); r++) {
+    if (testoCella(f.getCell(r, 1)).toLowerCase() === 'codice') {
+      rInt = r;
+      break;
+    }
+  }
+  if (!rInt) return { foglio, errore: `Foglio ${foglio}: non trovo la riga con «Codice» in colonna A e le date dei giorni` };
+  const giorni: { col: number; data: string }[] = [];
+  for (let c = 4; c <= f.columnCount; c++) {
+    const data = dataCella(f.getCell(rInt, c));
+    if (!data) break;
+    giorni.push({ col: c, data });
+  }
+  if (!giorni.length) return { foglio, errore: `Foglio ${foglio}: nella riga ${rInt}, dalla colonna D, non ci sono le date dei giorni` };
+  const mese = giorni[0].data.slice(0, 7);
+  if (giorni.some((g) => !g.data.startsWith(mese))) return { foglio, errore: `Foglio ${foglio}: le date della riga ${rInt} sono di mesi diversi` };
+  if (RE_FOGLIO_MESE.test(foglio) && foglio !== mese) return { foglio, errore: `Foglio ${foglio}: il nome dice ${foglio} ma le date della riga ${rInt} sono di ${mese}` };
+
+  const letto: FoglioMese = { foglio, mese, pres: null, assenze: new Map(), progetti: [], errori: [], avvisi: [] };
+  const collaboratore = testoCella(f.getCell(2, 2));
+  const matricolaFoglio = /\(([^()]+)\)\s*$/.exec(collaboratore)?.[1]?.trim();
+  if (matricolaFoglio && matricolaFoglio.toUpperCase() !== matricola.toUpperCase()) {
+    return { foglio, errore: `Foglio ${foglio}: è di ${collaboratore}, non di questo dipendente (matricola ${matricola})` };
+  }
+  if (!matricolaFoglio) letto.avvisi.push(`Foglio ${foglio}: in B2 non c'è la matricola, il foglio si importa sul dipendente aperto`);
+
+  for (let r = rInt + 1; r <= f.rowCount; r++) {
+    const codiceScritto = testoCella(f.getCell(r, 1));
+    const codice = codiceScritto.toUpperCase();
+    const descrizione = testoCella(f.getCell(r, 2));
+    if (codice === 'TOTALE') break; // sotto ci sono solo le note
+    if (RIGHE_CALCOLATE.has(codice)) continue;
+    if (r === rInt + 1 && !codice && !descrizione) continue; // riga dei giorni della settimana
+    const riga: RigaLetta = { riga: r, codice, codiceScritto, descrizione, tariffaCent: undefined, minuti: new Map(), colonne: new Map() };
+    for (const g of giorni) {
+      riga.colonne.set(g.data, g.col);
+      const o = leggiOre(f.getCell(r, g.col));
+      if (o.errore) letto.errori.push(`${posizione(foglio, g.col, r)}: ${o.errore}`);
+      else if (o.minuti !== undefined) riga.minuti.set(g.data, o.minuti);
+    }
+    const t = leggiTariffa(f.getCell(r, 3));
+    if (t.errore) letto.errori.push(`${posizione(foglio, 3, r)}: ${t.errore}`);
+    riga.tariffaCent = t.cent;
+    if (!codice && !descrizione) {
+      if (riga.minuti.size || riga.tariffaCent !== undefined) letto.errori.push(`Foglio ${foglio}, riga ${r}: ci sono valori ma manca il codice del progetto in colonna A`);
+      continue;
+    }
+    if (codice === 'PRES') {
+      if (letto.pres) letto.errori.push(`Foglio ${foglio}, riga ${r}: la riga PRES c'è due volte`);
+      letto.pres = riga;
+    } else if (CODICI_ASSENZA.has(codice)) {
+      const voce = CODICI_ASSENZA.get(codice)!;
+      if (letto.assenze.has(voce)) letto.errori.push(`Foglio ${foglio}, riga ${r}: la riga ${codice} c'è due volte`);
+      letto.assenze.set(voce, riga);
+    } else {
+      letto.progetti.push(riga);
+    }
+  }
+  return letto;
+}
+
+/** Legge il foglio «Tariffe»: una riga per periodo; le righe con solo il codice non dicono nulla e si saltano. */
+function leggiFoglioTariffe(f: ExcelJS.Worksheet, errori: string[]): TariffaLetta[] {
+  let rInt = 0;
+  for (let r = 1; r <= Math.min(10, f.rowCount); r++) {
+    if (testoCella(f.getCell(r, 1)).toLowerCase().startsWith('codice')) {
+      rInt = r;
+      break;
+    }
+  }
+  if (!rInt) {
+    errori.push('Foglio Tariffe: non trovo la riga con «Codice progetto» in colonna A');
+    return [];
+  }
+  const lette: TariffaLetta[] = [];
+  for (let r = rInt + 1; r <= f.rowCount; r++) {
+    const codice = testoCella(f.getCell(r, 1)).toUpperCase();
+    const dal = leggiMese(f.getCell(r, 3));
+    const al = leggiMese(f.getCell(r, 4));
+    const t = leggiTariffa(f.getCell(r, 5));
+    const vuota = dal.mese == null && !dal.errore && al.mese == null && !al.errore && t.cent === undefined && !t.errore;
+    if (vuota) continue; // riga vuota, o solo codice e nome: nulla da importare (risposta 3b)
+    if (!codice) {
+      errori.push(`Foglio Tariffe, riga ${r}: manca il codice del progetto`);
+      continue;
+    }
+    for (const [x, col] of [[dal, 'C'], [al, 'D']] as const) if (x.errore) errori.push(`Foglio Tariffe, cella ${col}${r}: ${x.errore}`);
+    if (t.errore) errori.push(`Foglio Tariffe, cella E${r}: ${t.errore}`);
+    lette.push({ riga: r, codice, dalMese: dal.mese ?? null, alMese: al.mese ?? null, tariffaCent: t.cent ?? null });
+  }
+  return lette;
+}
+
+// ── Analisi ─────────────────────────────────────────────────────────────────────────────
+
+export type CambioPresenza = { data: string; prima: number | null; dopo: number | null };
+export type CambioOre = { codice: string; progetto: string; data: string; prima: number; dopo: number; fasce: string };
+export type CambioRiga = { codice: string; descrizione: string; nuova: boolean; prima: number; dopo: number; giorni: number; tariffaPrima: number | null; tariffaDopo: number | null };
+export type CambioTariffe = { codice: string; nome: string; prima: string[]; dopo: string[] };
+
+export type MeseAnalizzato = {
+  mese: string;
+  foglio: string;
+  modo: ModoMese;
+  /** Mese di prima di Copilota che con l'import diventa «inserito a mano». */
+  nuovoStorico: boolean;
+  chiuso: boolean;
+  presenze: CambioPresenza[];
+  /** Mesi gestiti da Copilota: ore per progetto e giorno, con le fasce che verranno create. */
+  ore: CambioOre[];
+  /** Mesi inseriti a mano: righe che cambiano. */
+  righe: CambioRiga[];
+  errori: string[];
+  avvisi: string[];
+};
+
+export type EsitoImportTimesheet = {
+  dipendente: string;
+  mesi: MeseAnalizzato[];
+  tariffe: CambioTariffe[];
+  /** Errori del file e del foglio Tariffe (quelli dei mesi sono nei mesi). */
+  errori: string[];
+  avvisi: string[];
+  riepilogo: { mesi: number; mesiCambiati: number; presenze: number; oreCalendario: number; righeStorico: number; tariffe: number; errori: number };
+  importabile: boolean;
+  erroreFile?: string;
+};
+
+/** Quello che la conferma scrive, in una transazione (salvaImportTimesheet). */
+export type PianoImport = {
+  presenze: { data: string; minuti: number | null }[];
+  fasceDaTogliere: { id: number; data: string }[];
+  fasceNuove: { progettoId: number; data: string; oraInizio: string; oraFine: string }[];
+  storico: { mese: string; righe: RigaStorico[] }[];
+  tariffe: { progettoId: number; periodi: TariffaPeriodo[] }[];
+};
+
+type FasciaEsistente = { id: number; progettoId: number; data: string; oraInizio: string; oraFine: string };
+
+/** Quello che serve all'analisi dei mesi, caricato una volta. */
+type Contesto = {
+  dip: DipendenteTimesheet;
+  dati: DatiTimesheet;
+  ctx: ContestoOre;
+  /** Progetti di Copilota per codice in maiuscolo. */
+  perCodice: Map<string, Progetto>;
+  /** Fasce del dipendente nei mesi del file, per giorno. */
+  fasce: Map<string, FasciaEsistente[]>;
+};
+
+const pianoVuoto = (): PianoImport => ({ presenze: [], fasceDaTogliere: [], fasceNuove: [], storico: [], tariffe: [] });
+
+/** Presenze del foglio che cambiano (uguale per i due modi). */
+function analizzaPresenze(c: Contesto, fm: FoglioMese, out: MeseAnalizzato, piano: PianoImport) {
+  if (!fm.pres) return;
+  for (const [data, minuti] of fm.pres.minuti) {
+    const prima = c.dati.presenze.get(data) ?? 0;
+    if (minuti === prima) continue;
+    if (isFineSettimana(data)) {
+      out.errori.push(`${posizione(fm.foglio, fm.pres.colonne.get(data)!, fm.pres.riga)}: sabato e domenica non si inseriscono, come nel resto di Copilota`);
+      continue;
+    }
+    out.presenze.push({ data, prima: prima || null, dopo: minuti || null });
+    piano.presenze.push({ data, minuti: minuti || null });
+  }
+}
+
+/**
+ * Mese gestito da Copilota: per ogni progetto e giorno con un valore diverso dalle ore registrate, le fasce di quel
+ * progetto quel giorno si sostituiscono con fasce nuove dalle 08:00 (0 = si tolgono e basta). Regole sulla
+ * giornata come sarà dopo l'import: quelle di ogni fascia (erroriRegole), tetto da contratto, massimo del progetto.
+ */
+function analizzaCalendario(c: Contesto, fm: FoglioMese, m: TimesheetMese, out: MeseAnalizzato, piano: PianoImport) {
+  for (const [voce, r] of fm.assenze) {
+    const calcolata = m.assenze.find((a) => a.voce === voce)!;
+    if ([...r.minuti].some(([d, x]) => x !== (calcolata.minuti[d] ?? 0))) {
+      out.avvisi.push(`Foglio ${fm.foglio}, riga ${r.riga} (${r.codiceScritto}): nei mesi gestiti da Copilota ferie, permessi e malattia vengono dalle richieste approvate (pagina Assenze); i valori del foglio non si importano`);
+    }
+    if (r.tariffaCent !== undefined && r.tariffaCent !== calcolata.tariffaCent) {
+      out.avvisi.push(`${posizione(fm.foglio, 3, r.riga)}: la tariffa delle assenze è la paga oraria lorda della scheda; quella del foglio non si importa`);
+    }
+  }
+
+  type Cambio = { r: RigaLetta; p: Progetto; data: string; prima: number; dopo: number; fasce: FasciaOraria[] | null };
+  const cambi: Cambio[] = [];
+  const visti = new Set<number>();
+  for (const r of fm.progetti) {
+    const p = c.perCodice.get(r.codice);
+    if (!p) {
+      out.errori.push(
+        `${posizione(fm.foglio, 1, r.riga)}: ${r.codice ? `il codice ${r.codiceScritto} non è un progetto di Copilota` : 'manca il codice del progetto'}. In un mese gestito da Copilota le ore vanno su progetti di Copilota (foglio Progetti)`,
+      );
+      continue;
+    }
+    if (visti.has(p.id)) {
+      out.errori.push(`${posizione(fm.foglio, 1, r.riga)}: il progetto ${p.codice} c'è già in un'altra riga`);
+      continue;
+    }
+    visti.add(p.id);
+    const tariffaOra = tariffaRiga(c.dati, fm.mese, p.id, null).tariffaCent;
+    if (r.tariffaCent !== undefined && r.tariffaCent !== tariffaOra) {
+      out.avvisi.push(`${posizione(fm.foglio, 3, r.riga)}: nei mesi gestiti da Copilota la tariffa si cambia nel foglio Tariffe; quella scritta sulla riga non si importa`);
+    }
+    for (const [data, dopo] of r.minuti) {
+      const prima = (c.fasce.get(data) ?? []).filter((f) => f.progettoId === p.id).reduce((s, f) => s + durataMinuti(f.oraInizio, f.oraFine), 0);
+      if (dopo !== prima) cambi.push({ r, p, data, prima, dopo, fasce: null });
+    }
+  }
+
+  const massimi = new Map([...c.ctx.progetti.values()].map((p) => [p.id, p.maxMinutiGiorno]));
+  const giorni = [...new Set(cambi.map((x) => x.data))].sort();
+  for (const data of giorni) {
+    const delGiorno = cambi.filter((x) => x.data === data);
+    const erroriPrima = out.errori.length;
+    const esistenti = c.fasce.get(data) ?? [];
+    const toccati = new Set(delGiorno.map((x) => x.p.id));
+    const giaPresenti = new Set(esistenti.map((f) => f.progettoId));
+    // le ore degli altri progetti restano dove sono: le fasce nuove si mettono intorno
+    const restano = esistenti.filter((f) => !toccati.has(f.progettoId)).map((f) => ({ oraInizio: f.oraInizio, oraFine: f.oraFine, progettoId: f.progettoId }));
+    const occupate: FasciaOraria[] = restano.map((f) => ({ oraInizio: f.oraInizio, oraFine: f.oraFine }));
+    const nuove: (FasciaOraria & { progettoId: number })[] = [];
+    const cella = (x: Cambio) => posizione(fm.foglio, x.r.colonne.get(data)!, x.r.riga);
+    for (const x of delGiorno) {
+      if (x.dopo === 0) continue; // si tolgono le fasce e basta: togliere ore è sempre possibile
+      const errori = erroriRegole(c.ctx, { dipendenteId: c.dip.id, data, progettoId: x.p.id }, giaPresenti);
+      if (errori.length) {
+        errori.forEach((e) => out.errori.push(`${cella(x)}: ${e.messaggio}`));
+        continue;
+      }
+      const fasce = fasceDaMinuti(x.dopo, occupate);
+      if (minutiFasce(fasce) < x.dopo) {
+        out.errori.push(`${cella(x)}: il ${formattaData(data)} non c'è posto per ${formattaOre(x.dopo)} ore su ${x.p.codice} accanto alle ore degli altri progetti`);
+        continue;
+      }
+      x.fasce = fasce;
+      occupate.push(...fasce);
+      nuove.push(...fasce.map((f) => ({ ...f, progettoId: x.p.id })));
+    }
+    const scritti = delGiorno.filter((x) => x.fasce);
+    if (scritti.length) {
+      const finali = [...restano, ...nuove];
+      const tetto = erroreTettoGiorno(c.ctx, c.dip.id, finali);
+      if (tetto) out.errori.push(`${cella(scritti[0])} (${formattaData(data)}): ${tetto}`);
+      for (const o of superamentiMassimo(finali, massimi)) {
+        const x = scritti.find((s) => s.p.id === o.progettoId);
+        if (x) out.errori.push(`${cella(x)}: ${messaggioMassimo(x.p.codice, o.minuti, o.massimo)}`);
+      }
+    }
+    // In un giorno con errori le fasce calcolate non si salverebbero: nell'anteprima non si mostrano.
+    const giornoConErrori = out.errori.length > erroriPrima;
+    for (const x of delGiorno) {
+      for (const f of esistenti) if (f.progettoId === x.p.id) piano.fasceDaTogliere.push({ id: f.id, data });
+      out.ore.push({ codice: x.p.codice, progetto: x.p.nome, data, prima: x.prima, dopo: x.dopo, fasce: x.fasce && !giornoConErrori ? fasceBrevi(x.fasce) : '' });
+    }
+    for (const f of nuove) piano.fasceNuove.push({ progettoId: f.progettoId, data, oraInizio: f.oraInizio, oraFine: f.oraFine });
+  }
+}
+
+/** Minuti con ore (> 0) di una riga, ordinati: per confrontare righe prima e dopo. */
+const soloOre = (minuti: Record<string, number>) => Object.fromEntries(Object.entries(minuti).filter(([, x]) => x > 0).sort(([a], [b]) => a.localeCompare(b)));
+const totale = (minuti: Record<string, number>) => Object.values(minuti).reduce((s, x) => s + (x > 0 ? x : 0), 0);
+
+/**
+ * Mese inserito a mano: le righe del foglio si fondono cella per cella con quelle salvate (o, per un mese nuovo,
+ * con quelle che la sezione mostra oggi: progetti assegnati e assenze approvate). Si salva solo se qualcosa cambia.
+ */
+function analizzaStorico(c: Contesto, fm: FoglioMese, m: TimesheetMese, out: MeseAnalizzato, piano: PianoImport) {
+  const salvate = c.dati.storico.get(fm.mese);
+  out.nuovoStorico = !salvate;
+  const righe: RigaStorico[] = salvate
+    ? salvate.map((r) => ({ ...r, minuti: { ...r.minuti } }))
+    : [...m.progetti, ...m.assenze].map((r) => ({
+        voce: r.voce,
+        progettoId: r.progettoId,
+        // come «Inserisci questo mese a mano»: codice e nome si scrivono solo per i progetti che in Copilota non ci sono
+        codice: r.progettoId == null && r.voce === 'PROGETTO' ? r.codice : '',
+        descrizione: r.progettoId == null && r.voce === 'PROGETTO' ? r.descrizione : '',
+        tariffaCent: null,
+        minuti: { ...r.minuti },
+      }));
+  const prima = new Map(righe.map((r) => [r, { minuti: soloOre(r.minuti), tariffa: tariffaRiga(c.dati, fm.mese, r.progettoId, r.tariffaCent).tariffaCent }]));
+  const usate = new Set<RigaStorico>();
+  let cambiato = false;
+
+  /** Riga di destinazione di una riga del foglio, o null (errore già segnalato). */
+  const destinazione = (r: RigaLetta, voce: VoceAssenza | null): RigaStorico | null => {
+    if (voce) {
+      let x = righe.find((y) => y.voce === voce);
+      if (!x) righe.push((x = { voce, progettoId: null, codice: '', descrizione: '', tariffaCent: null, minuti: {} }));
+      return x;
+    }
+    // prima una riga scritta a mano già salvata con quel codice (o quel nome, se il codice manca), poi un progetto di Copilota
+    const libera = righe.find(
+      (y) => y.voce === 'PROGETTO' && y.progettoId == null && (r.codice ? y.codice.toUpperCase() === r.codice : y.descrizione.toLowerCase() === r.descrizione.toLowerCase()),
+    );
+    if (libera) return libera;
+    const p = r.codice ? c.perCodice.get(r.codice) : undefined;
+    if (p) {
+      let x = righe.find((y) => y.voce === 'PROGETTO' && y.progettoId === p.id);
+      if (!x) righe.push((x = { voce: 'PROGETTO', progettoId: p.id, codice: '', descrizione: '', tariffaCent: null, minuti: {} }));
+      return x;
+    }
+    if (!r.descrizione) {
+      out.errori.push(`${posizione(fm.foglio, 2, r.riga)}: il codice ${r.codiceScritto} non è un progetto di Copilota; per un progetto che in Copilota non c'è scrivi anche il nome in colonna B`);
+      return null;
+    }
+    const nuova: RigaStorico = { voce: 'PROGETTO', progettoId: null, codice: r.codiceScritto, descrizione: r.descrizione, tariffaCent: null, minuti: {} };
+    righe.push(nuova);
+    return nuova;
+  };
+
+  const lette: [RigaLetta, VoceAssenza | null][] = [...fm.progetti.map((r) => [r, null] as [RigaLetta, null]), ...[...fm.assenze].map(([v, r]) => [r, v] as [RigaLetta, VoceAssenza])];
+  for (const [r, voce] of lette) {
+    const x = destinazione(r, voce);
+    if (!x) continue;
+    if (usate.has(x)) {
+      out.errori.push(`${posizione(fm.foglio, 1, r.riga)}: ${r.codiceScritto || r.descrizione} c'è già in un'altra riga del foglio`);
+      continue;
+    }
+    usate.add(x);
+    for (const [data, minuti] of r.minuti) {
+      if ((x.minuti[data] ?? 0) === minuti) continue;
+      cambiato = true;
+      if (minuti > 0) x.minuti[data] = minuti;
+      else delete x.minuti[data];
+    }
+    // Tariffa della riga (colonna C). Una tariffa uguale a quella che vale già (periodo del progetto o paga lorda)
+    // non si «congela» sulla riga, e su una riga senza ore non conta nulla. Prova dal vivo del 12/12/2026: una
+    // maschera scaricata prima di cambiare le tariffe ha in colonna C quelle di allora, e reimportata creava un mese
+    // a mano fatto solo di una tariffa vecchia. Per i progetti di Copilota la tariffa si cambia nel foglio Tariffe
+    // (risposta 1b, periodi da mese a mese): dalla riga si importa solo se la riga ne aveva già una sua.
+    const vale = tariffaRiga(c.dati, fm.mese, x.progettoId, x.tariffaCent).tariffaCent;
+    if (r.tariffaCent !== undefined && r.tariffaCent !== vale && totale(x.minuti) > 0) {
+      if (x.voce === 'PROGETTO' && x.progettoId != null && x.tariffaCent == null) {
+        out.avvisi.push(`${posizione(fm.foglio, 3, r.riga)}: la tariffa dei progetti di Copilota si cambia nel foglio Tariffe (periodi da mese a mese); quella scritta sulla riga non si importa`);
+      } else {
+        x.tariffaCent = r.tariffaCent;
+        cambiato = true;
+      }
+    }
+  }
+  if (!cambiato) return;
+
+  // Le righe senza ore né tariffa non servono (come lasciare vuota una riga del modulo), tranne quelle già salvate
+  // in un mese a mano: lì si tengono come HR le aveva lasciate.
+  const finali = righe
+    .filter((r) => (salvate && prima.has(r)) || totale(r.minuti) > 0 || r.tariffaCent != null)
+    .map((r) => ({ ...r, minuti: soloOre(r.minuti) }));
+  const controllo = schemaMeseStorico(fm.mese).safeParse({ righe: finali, note: null });
+  if (!controllo.success) {
+    for (const issue of controllo.error.issues) {
+      const i = typeof issue.path[1] === 'number' ? issue.path[1] : -1;
+      const r = finali[i];
+      const nome = !r ? '' : r.voce !== 'PROGETTO' ? RIGHE_ASSENZA[r.voce].codice : r.progettoId != null ? (c.dati.progetti.get(r.progettoId)?.codice ?? '') : r.codice || r.descrizione;
+      out.errori.push(`Foglio ${fm.foglio}${nome ? ` (${nome})` : ''}: ${issue.message}`);
+    }
+  }
+  for (const r of righe) {
+    // una riga nuova «prima» era vuota, con la tariffa che il mese già le darebbe (quella che la maschera mostra)
+    const p = prima.get(r) ?? { minuti: {}, tariffa: tariffaRiga(c.dati, fm.mese, r.progettoId, null).tariffaCent };
+    const dopo = soloOre(r.minuti);
+    const tariffaDopo = tariffaRiga(c.dati, fm.mese, r.progettoId, r.tariffaCent).tariffaCent;
+    const giorni = new Set([...Object.keys(p.minuti), ...Object.keys(dopo)].filter((d) => (p.minuti[d] ?? 0) !== (dopo[d] ?? 0))).size;
+    if (!giorni && tariffaDopo === p.tariffa) continue;
+    const progetto = r.progettoId != null ? c.dati.progetti.get(r.progettoId) : undefined;
+    out.righe.push({
+      codice: r.voce !== 'PROGETTO' ? RIGHE_ASSENZA[r.voce].codice : (progetto?.codice ?? r.codice),
+      descrizione: r.voce !== 'PROGETTO' ? RIGHE_ASSENZA[r.voce].descrizione : (progetto?.nome ?? r.descrizione),
+      nuova: !prima.has(r),
+      prima: totale(p.minuti),
+      dopo: totale(dopo),
+      giorni,
+      tariffaPrima: p.tariffa,
+      tariffaDopo,
+    });
+  }
+  piano.storico.push({ mese: fm.mese, righe: finali });
+}
+
+/**
+ * Foglio Tariffe: i progetti scritti nel foglio prendono i periodi del foglio, gli altri restano come sono. Le
+ * regole sono quelle della scheda (schemaTariffe) sull'elenco completo che ne risulta.
+ */
+function analizzaTariffe(c: Contesto, lette: TariffaLetta[], errori: string[], piano: PianoImport): CambioTariffe[] {
+  const perProgetto = new Map<number, { p: Progetto; righe: TariffaLetta[] }>();
+  for (const r of lette) {
+    const p = c.perCodice.get(r.codice);
+    if (!p) {
+      errori.push(`Foglio Tariffe, riga ${r.riga}: il codice ${r.codice} non è un progetto di Copilota`);
+      continue;
+    }
+    if (!perProgetto.has(p.id)) perProgetto.set(p.id, { p, righe: [] });
+    perProgetto.get(p.id)!.righe.push(r);
+  }
+  const elenco: { t: { progettoId: number; dalMese: string | null; alMese: string | null; tariffaCent: number | null }; riga: number | null }[] = [
+    ...c.dati.tariffe.filter((t) => !perProgetto.has(t.progettoId)).map((t) => ({ t, riga: null })),
+    ...[...perProgetto.values()].flatMap(({ p, righe }) => righe.map((r) => ({ t: { progettoId: p.id, dalMese: r.dalMese, alMese: r.alMese, tariffaCent: r.tariffaCent }, riga: r.riga }))),
+  ];
+  const controllo = schemaTariffe.safeParse({ tariffe: elenco.map((e) => e.t) });
+  if (!controllo.success) {
+    for (const issue of controllo.error.issues) {
+      const i = typeof issue.path[1] === 'number' ? issue.path[1] : -1;
+      const riga = elenco[i]?.riga;
+      const p = elenco[i] ? c.ctx.progetti.get(elenco[i].t.progettoId) : undefined;
+      errori.push(`Foglio Tariffe${riga ? `, riga ${riga}` : p ? ` (periodo di ${p.codice} già in Copilota)` : ''}: ${issue.message}`);
+    }
+    return [];
+  }
+  const testo = (t: TariffaPeriodo) => `${periodoLeggibile(t)}: ${formattaEuro(t.tariffaCent)}/h`;
+  const firma = (tt: TariffaPeriodo[]) => tt.map((t) => `${t.dalMese}|${t.alMese ?? ''}|${t.tariffaCent}`).join(';');
+  const cambi: CambioTariffe[] = [];
+  for (const { p, righe } of perProgetto.values()) {
+    const prima = c.dati.tariffe.filter((t) => t.progettoId === p.id).sort((a, b) => a.dalMese.localeCompare(b.dalMese));
+    const dopo = righe.map((r) => ({ progettoId: p.id, dalMese: r.dalMese!, alMese: r.alMese, tariffaCent: r.tariffaCent! })).sort((a, b) => a.dalMese.localeCompare(b.dalMese));
+    if (firma(prima) === firma(dopo)) continue;
+    cambi.push({ codice: p.codice, nome: p.nome, prima: prima.map(testo), dopo: dopo.map(testo) });
+    piano.tariffe.push({ progettoId: p.id, periodi: dopo });
+  }
+  return cambi;
+}
+
+const esitoVuoto = (dipendente: string, erroreFile: string): EsitoImportTimesheet => ({
+  dipendente,
+  mesi: [],
+  tariffe: [],
+  errori: [erroreFile],
+  avvisi: [],
+  riepilogo: { mesi: 0, mesiCambiati: 0, presenze: 0, oreCalendario: 0, righeStorico: 0, tariffe: 0, errori: 1 },
+  importabile: false,
+  erroreFile,
+});
+
+/**
+ * Controlla un file (maschera o Excel esportato) per il dipendente: cosa cambierebbe mese per mese e cosa
+ * scriverebbe la conferma. Non scrive nulla. null se il dipendente non esiste.
+ */
+export async function analizzaImportTimesheet(
+  prisma: PrismaClient,
+  dipendenteId: number,
+  file: Buffer,
+  oggi: string,
+): Promise<{ esito: EsitoImportTimesheet; piano: PianoImport } | null> {
+  const caricati = await caricaDatiTimesheet(prisma, dipendenteId, oggi);
+  if (!caricati) return null;
+  const { dipendente: dip, dati } = caricati;
+  const nome = `${dip.cognome} ${dip.nome} (${dip.matricola})`;
+  const piano = pianoVuoto();
+
+  let libro: ExcelJS.Workbook;
+  try {
+    libro = await caricaLibro(file);
+  } catch (e) {
+    return { esito: esitoVuoto(nome, (e as Error).message), piano };
+  }
+
+  const errori: string[] = [];
+  const avvisi: string[] = [];
+  const fogliMese: FoglioMese[] = [];
+  let lette: TariffaLetta[] | null = null;
+  for (const f of libro.worksheets) {
+    if (RE_FOGLIO_MESE.test(f.name) || f.name === F_TS) {
+      const letto = leggiFoglioMese(f, dip.matricola);
+      if ('errore' in letto) errori.push(letto.errore);
+      else fogliMese.push(letto);
+    } else if (f.name === F_TAR) {
+      lette = leggiFoglioTariffe(f, errori);
+    }
+  }
+  if (!fogliMese.length && lette == null && !errori.length) {
+    return { esito: esitoVuoto(nome, `Nel file non c'è nessun foglio da importare: servono i fogli dei mesi (AAAA-MM) della maschera, il foglio «${F_TS}» o il foglio «${F_TAR}»`), piano };
+  }
+
+  // Un mese in due fogli darebbe due versioni dello stesso mese; i mesi futuri non hanno ancora dati.
+  const visti = new Map<string, string>();
+  const mesi = fogliMese.filter((fm) => {
+    const altro = visti.get(fm.mese);
+    if (altro) errori.push(`Il mese ${fm.mese} è sia nel foglio ${altro} sia nel foglio ${fm.foglio}: lasciane uno solo`);
+    visti.set(fm.mese, fm.foglio);
+    if (fm.mese > oggi.slice(0, 7)) errori.push(`Foglio ${fm.foglio}: ${meseLeggibile(fm.mese)} non è ancora cominciato`);
+    return !altro && fm.mese <= oggi.slice(0, 7);
+  });
+
+  const ordinati = [...mesi].map((fm) => fm.mese).sort();
+  const da = ordinati.length ? estremiMese(ordinati[0]).da : oggi;
+  const a = ordinati.length ? estremiMese(ordinati[ordinati.length - 1]).a : oggi;
+  const [ctx, fasce, chiusi, meseInizio] = await Promise.all([
+    caricaContestoOre(prisma, { dipendenteIds: [dip.id], da, a, oggi }),
+    prisma.registrazioneOraria.findMany({ where: { dipendenteId: dip.id, data: { gte: da, lte: a } }, select: { id: true, progettoId: true, data: true, oraInizio: true, oraFine: true } }),
+    prisma.meseChiuso.findMany({ where: { mese: { in: ordinati } }, select: { mese: true } }),
+    meseInizioCopilota(prisma, oggi),
+  ]);
+  const c: Contesto = {
+    dip,
+    dati,
+    ctx,
+    perCodice: new Map([...ctx.progetti.values()].map((p) => [p.codice.toUpperCase(), p])),
+    fasce: fasce.reduce((m, f) => m.set(f.data, [...(m.get(f.data) ?? []), f]), new Map<string, FasciaEsistente[]>()),
+  };
+  const meseChiuso = new Set(chiusi.map((x) => x.mese));
+
+  const analizzati: MeseAnalizzato[] = [];
+  for (const fm of mesi.sort((x, y) => x.mese.localeCompare(y.mese))) {
+    const m = costruisciMese(dati, fm.mese);
+    const modo = modoMese(dati, fm.mese, meseInizio);
+    const out: MeseAnalizzato = { mese: fm.mese, foglio: fm.foglio, modo, nuovoStorico: false, chiuso: meseChiuso.has(fm.mese), presenze: [], ore: [], righe: [], errori: [...fm.errori], avvisi: [...fm.avvisi] };
+    const pianoMese = pianoVuoto();
+    analizzaPresenze(c, fm, out, pianoMese);
+    if (modo === 'calendario') analizzaCalendario(c, fm, m, out, pianoMese);
+    else analizzaStorico(c, fm, m, out, pianoMese);
+    if (out.chiuso) {
+      // Mese chiuso: non si tocca (come ovunque in Copilota). Le differenze si dicono, senza bloccare il resto.
+      const differenze = out.presenze.length + out.ore.length + out.righe.length;
+      out.presenze = [];
+      out.ore = [];
+      out.righe = [];
+      out.errori = [];
+      out.nuovoStorico = false;
+      if (differenze) out.avvisi = [`${meseLeggibile(fm.mese)} è chiuso (Esporta → Estratti mensili): ${differenze} ${differenze === 1 ? 'differenza' : 'differenze'} del foglio non si importano`];
+    } else {
+      piano.presenze.push(...pianoMese.presenze);
+      piano.fasceDaTogliere.push(...pianoMese.fasceDaTogliere);
+      piano.fasceNuove.push(...pianoMese.fasceNuove);
+      piano.storico.push(...pianoMese.storico);
+    }
+    analizzati.push(out);
+  }
+
+  const tariffe = lette ? analizzaTariffe(c, lette, errori, piano) : [];
+  const nErrori = errori.length + analizzati.reduce((s, x) => s + x.errori.length, 0);
+  const daFare = piano.presenze.length + piano.fasceDaTogliere.length + piano.fasceNuove.length + piano.storico.length + piano.tariffe.length;
+  const esito: EsitoImportTimesheet = {
+    dipendente: nome,
+    mesi: analizzati,
+    tariffe,
+    errori,
+    avvisi,
+    riepilogo: {
+      mesi: analizzati.length,
+      mesiCambiati: analizzati.filter((x) => x.presenze.length + x.ore.length + x.righe.length > 0).length,
+      presenze: piano.presenze.length,
+      oreCalendario: analizzati.reduce((s, x) => s + x.ore.length, 0),
+      righeStorico: analizzati.reduce((s, x) => s + x.righe.length, 0),
+      tariffe: tariffe.length,
+      errori: nErrori,
+    },
+    importabile: nErrori === 0 && daFare > 0,
+    ...(nErrori === 0 && daFare === 0 ? { erroreFile: "Il file non ha differenze con Copilota: non c'è nulla da salvare" } : {}),
+  };
+  return { esito, piano };
+}
+
+/**
+ * Scrive un piano senza errori in una transazione: presenze, fasce tolte e nuove (origine IMPORT_EXCEL, come
+ * l'import delle ore), mesi inseriti a mano, tariffe dei progetti del foglio. Prima ricontrolla i mesi chiusi.
+ */
+export async function salvaImportTimesheet(prisma: PrismaClient, dipendenteId: number, piano: PianoImport, salvatoDa: string) {
+  const date = [
+    ...piano.presenze.map((p) => p.data),
+    ...piano.fasceNuove.map((f) => f.data),
+    ...piano.fasceDaTogliere.map((f) => f.data),
+    ...piano.storico.map((s) => `${s.mese}-01`),
+  ];
+  await controllaMesiAperti(prisma, date);
+  await inTransazione(prisma, async (tx) => {
+    for (const p of piano.presenze) {
+      if (p.minuti) {
+        await tx.presenzaCartellino.upsert({
+          where: { dipendenteId_data: { dipendenteId, data: p.data } },
+          create: { dipendenteId, data: p.data, minuti: p.minuti, salvatoDa },
+          update: { minuti: p.minuti, salvatoDa },
+        });
+      } else {
+        await tx.presenzaCartellino.deleteMany({ where: { dipendenteId, data: p.data } });
+      }
+    }
+    if (piano.fasceDaTogliere.length) await tx.registrazioneOraria.deleteMany({ where: { dipendenteId, id: { in: piano.fasceDaTogliere.map((f) => f.id) } } });
+    if (piano.fasceNuove.length) await tx.registrazioneOraria.createMany({ data: piano.fasceNuove.map((f) => ({ ...f, dipendenteId, origine: 'IMPORT_EXCEL' as const })) });
+    for (const s of piano.storico) {
+      const righe = JSON.stringify(s.righe);
+      await tx.meseStorico.upsert({
+        where: { dipendenteId_mese: { dipendenteId, mese: s.mese } },
+        create: { dipendenteId, mese: s.mese, righe, salvatoDa },
+        update: { righe, salvatoDa },
+      });
+    }
+    for (const t of piano.tariffe) {
+      await tx.tariffaProgetto.deleteMany({ where: { dipendenteId, progettoId: t.progettoId } });
+      await tx.tariffaProgetto.createMany({ data: t.periodi.map((x) => ({ dipendenteId, progettoId: x.progettoId, dalMese: x.dalMese, alMese: x.alMese, tariffaCent: x.tariffaCent })) });
+    }
+  });
+  return {
+    presenze: piano.presenze.length,
+    fasceNuove: piano.fasceNuove.length,
+    fasceTolte: piano.fasceDaTogliere.length,
+    mesiAMano: piano.storico.length,
+    tariffe: piano.tariffe.length,
+  };
+}

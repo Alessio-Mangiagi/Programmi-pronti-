@@ -126,8 +126,11 @@ async function senzaNote(dati: Buffer): Promise<Buffer> {
   return Buffer.from(await zip.generateAsync({ type: 'nodebuffer' }));
 }
 
-/** Valore "semplice" della cella: risolve formule, testo formattato e collegamenti. */
-function valoreGrezzo(cella: ExcelJS.Cell): unknown {
+/**
+ * Valore "semplice" della cella: risolve formule, testo formattato e collegamenti. Esportato per l'import del
+ * timesheet (servizi/timesheet-import.ts), che deve distinguere numeri, orari e testo nelle celle delle ore.
+ */
+export function valoreGrezzo(cella: ExcelJS.Cell): unknown {
   const v = cella.value;
   if (v && typeof v === 'object' && !(v instanceof Date)) {
     if ('result' in v) return v.result; // formula
