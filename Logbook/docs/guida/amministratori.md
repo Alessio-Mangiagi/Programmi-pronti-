@@ -114,11 +114,15 @@ Menu **Dipendenti** → **+ Nuovo dipendente**.
 3. **Contratto**: tipo, data di assunzione, **ore settimanali** (servono per le ore attese e i saldi).
 4. **Paga oraria per periodo**: almeno un periodo con la **paga lorda** (costo aziendale all'ora);
    la netta è facoltativa. Senza paga le ore contano, i costi no.
-5. **Crea dipendente**. Compaiono le altre sezioni della scheda.
+5. **Crea dipendente**. Si apre la scheda con le altre sezioni (account, progetti, attestati, documenti,
+   timesheet).
 6. **Account di accesso**: **Nome utente** e **Password** provvisoria (almeno 8 caratteri, lettere e
    numeri), spunta **Account attivo (può entrare)**, **Crea account**.
 
 ![Scheda dipendente](img/06-scheda-dipendente.png)
+
+Per cambiare in seguito anagrafica, contratto o paga oraria: pulsante **Modifica anagrafica** in alto
+nella scheda. Il modulo si apre da solo; **Salva modifiche** o **Annulla** riportano alla scheda.
 
 Dettagli: [Dipendenti](README.md#dipendenti).
 

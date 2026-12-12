@@ -498,10 +498,25 @@ Dall'11/12/2026 l'elenco ha anche:
 
 ![Scheda dipendente](img/06-scheda-dipendente.png)
 
-La scheda mostra **tutto nella stessa pagina**, senza schede da cambiare: anagrafica,
-contratto e costi in alto; sotto account, stato del rapporto e progetti assegnati; poi
-attestati e documenti; in fondo, dal 12/12/2026, **Timesheet e pagamenti** (solo HR, vedi sotto). La riga di collegamenti in cima porta alle sezioni. Per un
-dipendente nuovo c'è solo il modulo in alto: dopo **Crea dipendente** compare il resto.
+Dal 12/12/2026 la scheda ha **due viste, mai insieme**:
+
+- **la scheda**, che si apre con il clic sul dipendente: sotto il nome ci sono matricola, codice
+  fiscale, mansione, contratto e ore settimanali. Poi, **tutte nella stessa pagina** e senza schede
+  da cambiare, ci sono:
+  - account, stato del rapporto e progetti assegnati;
+  - attestati e documenti;
+  - **Timesheet e pagamenti** (solo HR, vedi sotto).
+
+  La riga di collegamenti in cima porta alle sezioni.
+- **Modifica anagrafica**, il pulsante in alto a destra: apre **da solo** il modulo con anagrafica,
+  contratto e paga oraria. **Salva modifiche** salva e torna alla scheda («Anagrafica salvata»).
+  **Annulla** o **← Torna alla scheda** tornano indietro senza salvare. Il tasto Indietro del browser
+  non ripropone il modulo dopo il salvataggio.
+
+![Modifica anagrafica, da sola](img/89-modifica-anagrafica.png)
+
+Per un dipendente nuovo c'è solo il modulo: dopo **Crea dipendente** si apre la scheda, dove creare
+l'account, assegnare i progetti e caricare attestati e documenti.
 
 **Omonimi**: se esiste già un dipendente con lo stesso nome, sotto l'anagrafica compare chi
 è, con matricola e codice fiscale. È il codice fiscale a distinguere le persone: in tutti gli
@@ -538,7 +553,8 @@ accanto al nome (es. «Rossi Mario (CF RSSMRA8)»).
   mese (o il mese dopo la fine dell'ultimo periodo) e chiude al mese prima il periodo che era in
   corso; mesi e importi si correggono a mano. **Togli** cancella una riga. I periodi non si
   possono sovrapporre: se succede, la riga sbagliata si colora di rosso e dice con quale periodo
-  si sovrappone. Si salvano con **Salva** insieme al resto della scheda.
+  si sovrappone. Si salvano con **Salva modifiche** insieme ad anagrafica e contratto, nella vista
+  **Modifica anagrafica**.
 
   Il costo di ogni giornata usa la paga **del suo mese**: un aumento da ottobre non cambia il
   costo di settembre. Le ore di un mese senza paga contano nelle ore ma non negli euro. In
@@ -1337,8 +1353,8 @@ con tutte le voci sempre visibili; su uno schermo molto basso scorrono solo le v
 **Sugli schermi grandi e ultra wide**
 
 La pagina usa tutta la larghezza e affianca i riquadri finché c'è spazio: la dashboard mette
-i pannelli uno accanto all'altro, la scheda del dipendente affianca anagrafica, contratto e
-costi, gli estratti mensili mostrano due o tre dipendenti per riga. La stampa non cambia:
+i pannelli uno accanto all'altro, la scheda del dipendente affianca le sezioni e «Modifica
+anagrafica» affianca anagrafica e contratto, gli estratti mensili mostrano due o tre dipendenti per riga. La stampa non cambia:
 sempre un dipendente per pagina A4.
 
 ![Dashboard su uno schermo ultra wide (3440 px)](img/20-ultra-wide-dashboard.png)

@@ -1695,3 +1695,29 @@ anche il «Timesheet Mensile» esportato); 3b (cella vuota = dato invariato, si 
     `TariffaProgetto`, `PresenzaCartellino` e `MeseStorico`, senza toccare i dati di esempio;
   - sul sito pubblico: pagine 200, rotte nuove 401 senza login, interfaccia con «Scarica maschera» e
     «Importa da Excel». La prova da loggato la fa l'utente (l'accesso admin chiede il codice via email).
+
+### Scheda dipendente: le sezioni da una parte, «Modifica anagrafica» dall'altra (12/12/2026)
+
+Richiesta: «quando clicco su dipendente mi devi mostrare le parti implementate e in alto modifica
+anagrafica. non insieme. implementalo su entrambe le versioni» (Copilota di questo PC e versione online).
+
+- `src/pagine/SchedaDipendente.tsx`, due viste che non si mostrano mai insieme:
+  - `/dipendenti/:id` è la **scheda**: account e stato del rapporto, progetti, attestati, documenti,
+    timesheet e pagamenti, tutte nella stessa pagina come prima. Sotto il nome c'è un riassunto
+    (matricola, CF, mansione, contratto, ore settimanali). In alto il pulsante **Modifica anagrafica**;
+  - `/dipendenti/:id?vista=anagrafica` mostra **solo il modulo** con anagrafica, contratto e paga oraria.
+    **Salva modifiche** («Anagrafica salvata») e **Annulla** / **← Torna alla scheda** riportano alla
+    scheda. Se il modulo è stato aperto dalla scheda si torna indietro nella cronologia, così il tasto
+    Indietro del browser non lo ripropone; con un link diretto si sostituisce l'indirizzo. Riaprendo il
+    modulo si riparte dai dati salvati;
+  - dipendente nuovo: solo il modulo; dopo «Crea dipendente» si apre la scheda.
+- Il collegamento della dashboard `?scheda=attestati` scorre agli attestati come prima.
+- Guida: README (sezione Dipendenti, foto 06 rifatta e foto 89 nuova), guida amministratori passo 5.
+- **Verifica**: typecheck; giro dal vivo `scratchpad/prova_scheda_viste.mts` (porta 5297, database di
+  prova) con 21 controlli tutti ok:
+  - clic in elenco → scheda senza modulo, 5 sezioni;
+  - «Modifica anagrafica» → solo il modulo;
+  - Annulla non salva; Salva salva (38 ore nel database) e torna alla scheda; Indietro porta all'elenco;
+  - link diretto a `?vista=anagrafica` e collegamento agli attestati funzionano;
+  - con un dipendente nuovo si vede solo il modulo, e dopo la creazione si apre la scheda;
+  - telefono 390 px senza sbordi nelle due viste; 0 errori in console.
