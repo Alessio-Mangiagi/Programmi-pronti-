@@ -562,43 +562,58 @@ export function minutiDaTestoOre(testo: string): number | null {
 const RE_DATA = /^\d{4}-\d{2}-\d{2}$/;
 const meseTariffa = (etichetta: string) => z.string({ error: `${etichetta}: campo obbligatorio` }).trim().regex(RE_MESE_PAGA, `${etichetta}: mese non valido`);
 
+/** Campi di un periodo di tariffa: da mese a mese (al vuoto = in corso), tariffa maggiore di zero. */
+export const campiPeriodoTariffa = {
+  dalMese: meseTariffa('Dal mese'),
+  alMese: z.preprocess((v) => (v === '' || v === undefined ? null : v), meseTariffa('Al mese').nullable()),
+  tariffaCent: z.number({ error: 'Tariffa: campo obbligatorio' }).int('Importo non valido').min(1, 'Tariffa: campo obbligatorio').max(100_000, 'Importo troppo alto'),
+};
+
+/** Il periodo non finisce prima di cominciare (superRefine dei periodi di tariffa). */
+export function controllaPeriodo(t: { dalMese: string; alMese: string | null }, ctx: z.RefinementCtx) {
+  if (t.alMese && t.alMese < t.dalMese) ctx.addIssue({ code: 'custom', path: ['alMese'], message: 'Il periodo finisce prima di cominciare' });
+}
+
+/**
+ * Periodi di tariffa raggruppati per `chiave` (il progetto per le tariffe di un dipendente, il dipendente per quelle
+ * di un progetto): niente sovrapposizioni e solo l'ultimo periodo aperto. Gli errori vanno sull'elemento giusto.
+ */
+export function controllaPeriodiTariffe<T extends { dalMese: string; alMese: string | null }>(tariffe: T[], chiave: (t: T) => number, ctx: z.RefinementCtx) {
+  const gruppi = new Map<number, { t: T; i: number }[]>();
+  tariffe.forEach((t, i) => {
+    const lista = gruppi.get(chiave(t));
+    if (lista) lista.push({ t, i });
+    else gruppi.set(chiave(t), [{ t, i }]);
+  });
+  for (const elenco of gruppi.values()) {
+    elenco.sort((a, b) => a.t.dalMese.localeCompare(b.t.dalMese));
+    for (let k = 0; k + 1 < elenco.length; k++) {
+      const { t } = elenco[k];
+      const dopo = elenco[k + 1];
+      if (t.alMese == null) {
+        ctx.addIssue({ code: 'custom', path: [elenco[k].i, 'alMese'], message: `Solo l'ultimo periodo può restare aperto: indica fino a che mese vale (dopo c'è ${meseLeggibile(dopo.t.dalMese)})` });
+      } else if (t.alMese >= dopo.t.dalMese) {
+        ctx.addIssue({ code: 'custom', path: [dopo.i, 'dalMese'], message: `Si sovrappone al periodo ${periodoLeggibile(t)}` });
+      }
+    }
+  }
+}
+
 /** Un periodo di tariffa: progetto, da mese a mese (al vuoto = in corso), tariffa maggiore di zero. */
 export const schemaTariffa = z
-  .object({
-    progettoId: z.number({ error: 'Scegli il progetto' }).int().positive('Scegli il progetto'),
-    dalMese: meseTariffa('Dal mese'),
-    alMese: z.preprocess((v) => (v === '' || v === undefined ? null : v), meseTariffa('Al mese').nullable()),
-    tariffaCent: z.number({ error: 'Tariffa: campo obbligatorio' }).int('Importo non valido').min(1, 'Tariffa: campo obbligatorio').max(100_000, 'Importo troppo alto'),
-  })
-  .superRefine((t, ctx) => {
-    if (t.alMese && t.alMese < t.dalMese) ctx.addIssue({ code: 'custom', path: ['alMese'], message: 'Il periodo finisce prima di cominciare' });
-  });
+  .object({ progettoId: z.number({ error: 'Scegli il progetto' }).int().positive('Scegli il progetto'), ...campiPeriodoTariffa })
+  .superRefine(controllaPeriodo);
 
 /** Tutte le tariffe di un dipendente: per ogni progetto niente sovrapposizioni e solo l'ultimo periodo aperto. */
 export const schemaTariffe = z.object({
   tariffe: z
     .array(schemaTariffa)
     .max(500, 'Troppi periodi')
-    .superRefine((tariffe, ctx) => {
-      const perProgetto = new Map<number, { t: z.infer<typeof schemaTariffa>; i: number }[]>();
-      tariffe.forEach((t, i) => perProgetto.set(t.progettoId, [...(perProgetto.get(t.progettoId) ?? []), { t, i }]));
-      for (const elenco of perProgetto.values()) {
-        elenco.sort((a, b) => a.t.dalMese.localeCompare(b.t.dalMese));
-        for (let k = 0; k + 1 < elenco.length; k++) {
-          const { t } = elenco[k];
-          const dopo = elenco[k + 1];
-          if (t.alMese == null) {
-            ctx.addIssue({ code: 'custom', path: [elenco[k].i, 'alMese'], message: `Solo l'ultimo periodo può restare aperto: indica fino a che mese vale (dopo c'è ${meseLeggibile(dopo.t.dalMese)})` });
-          } else if (t.alMese >= dopo.t.dalMese) {
-            ctx.addIssue({ code: 'custom', path: [dopo.i, 'dalMese'], message: `Si sovrappone al periodo ${periodoLeggibile(t)}` });
-          }
-        }
-      }
-    }),
+    .superRefine((tariffe, ctx) => controllaPeriodiTariffe(tariffe, (t) => t.progettoId, ctx)),
 });
 
-/** Un giorno del mese, da lunedì a venerdì (come le colonne della griglia). */
-function controllaGiorno(mese: string, data: string, ctx: z.RefinementCtx, path: (string | number)[]) {
+/** Un giorno del mese, da lunedì a venerdì (come le colonne della griglia). Anche per la griglia del progetto. */
+export function controllaGiorno(mese: string, data: string, ctx: z.RefinementCtx, path: (string | number)[]) {
   if (!RE_DATA.test(data) || !isDataValida(data) || !data.startsWith(`${mese}-`)) {
     ctx.addIssue({ code: 'custom', path, message: `Giorno non valido: ${data}` });
   } else if (isFineSettimana(data)) {
@@ -606,7 +621,7 @@ function controllaGiorno(mese: string, data: string, ctx: z.RefinementCtx, path:
   }
 }
 
-const minutiGiorno = z.number({ error: 'Ore non valide' }).int('Ore non valide').min(0, 'Ore non valide').max(1440, 'Più di 24 ore in un giorno');
+export const minutiGiorno = z.number({ error: 'Ore non valide' }).int('Ore non valide').min(0, 'Ore non valide').max(1440, 'Più di 24 ore in un giorno');
 
 /**
  * Ore scritte nella griglia del timesheet di un mese gestito da Copilota (12/12/2026, rotta PUT
