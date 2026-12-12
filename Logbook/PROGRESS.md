@@ -1607,3 +1607,39 @@ convalida HR, giorni non convalidati elencati in Dashboard, prima solo su questo
   commit su `main` dal worktree, senza conflitti; tabelle nuove su Neon create da `prisma db push`
   durante la build di Vercel (scripts/prepara-db.ts).
 
+### Timesheet e pagamenti per dipendente, come il foglio Excel di HR (12/12/2026)
+
+Richiesta: «implementa per dipendente le informazioni basandoti sul foglio excel che ti sto passando.
+Deve essere interconnesso alle informazioni di ogni dipendente» (file «timesheet progetti, quadratura e
+pagamenti»: presenze da cartellino, ore per progetto con tariffa, quadratura presenze − progetti = 0,
+assenze, importi giorno per giorno col progressivo, sintesi, andamento dei 12 mesi, riepilogo per anno,
+archivi mesi e anni). Risposte: 1b (tariffa per progetto a periodi) più «devo inserire anche le schermate
+passate per costruire lo storico»; 2 (le presenze le scrive sempre HR); 3b (tipi di assenza di oggi); 4
+(sezione in più con l'esportazione, senza togliere niente).
+
+- **Database** (migrazione `20261212100000_timesheet`): `TariffaProgetto` (dipendente, progetto, dal/al
+  mese, centesimi all'ora), `PresenzaCartellino` (dipendente, giorno, minuti), `MeseStorico` (dipendente,
+  mese, righe in JSON, nota).
+- **Calcolo** `comune/timesheet.ts` (puro): `costruisciMese` (righe da ore e assenze di Copilota o dal
+  mese a mano; tariffa: riga, periodo del progetto, paga lorda del mese; quadratura, importi, progressivo;
+  colonne lun-ven più sabati/domeniche con dati), `costruisciAnno`, `costruisciAnni`, schemi zod di
+  tariffe, presenze e mese a mano, `minutiDaTestoOre` (8, 7,5, 7:30). Regola delle assenze condivisa con
+  gli estratti (`minutiAssenzaGiorno` in `comune/estratto-mese.ts`).
+- **Rotte** `/api/timesheet` (solo HR, `server/rotte/timesheet.ts`, dati da `server/servizi/timesheet.ts`):
+  GET del mese con anno, anni, tariffe e progetti; PUT presenze; PUT tariffe (sostituzione completa);
+  PUT/DELETE mese a mano (solo mesi passati o in corso, non dove Copilota ha già ore); GET excel. Mesi
+  chiusi bloccati per presenze e mese a mano. Voci nuove nel registro attività.
+- **Excel** `server/servizi/timesheet-excel.ts`: i sette fogli del file dell'utente, con le formule vive
+  (archivi riempiti da Copilota, colonna del mese e dell'anno collegate al timesheet).
+- **Interfaccia**: `src/componenti/TimesheetDipendente.tsx` in fondo alla scheda dipendente (sezione
+  «Timesheet e pagamenti»): mese, indicatori, griglia delle ore con presenze modificabili e incolla da
+  Excel, quadratura colorata, importi del giorno, peso dei progetti, andamento dell'anno, riepilogo per
+  anno; `src/componenti/TariffeProgetto.tsx` per le tariffe; mese a mano con righe di progetti di
+  Copilota o scritti a mano. `CampoMese` di `PagheDipendente.tsx` ora è esportato.
+- **Test**: `comune/__tests__/timesheet.test.ts` (rifà l'esempio del foglio: 64 h, quadratura 0,
+  2.705 € + 160 € = 2.865 €) e `server/__tests__/timesheet.test.ts` (10); suite completa 63 file, 417
+  test; typecheck e build. Excel ricalcolato con LibreOffice: 1.016 formule, 0 errori, 0 differenze con
+  i risultati di Copilota. Giro dal vivo (`scratchpad/prova_timesheet.mts`): presenze scritte e
+  incollate, Excel scaricato, marzo 2025 inserito a mano, telefono, 0 errori in console.
+- Guida: README (sezione «Timesheet e pagamenti»), foto 82-85; guida amministratori, «A fine mese»
+  punto 7. Solo su questo PC: online si porta su richiesta.
