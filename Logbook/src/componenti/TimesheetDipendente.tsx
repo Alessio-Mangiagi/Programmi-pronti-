@@ -34,6 +34,13 @@
  *   con un avviso; il server lo ricontrolla;
  * - festivi, sabati, domeniche e giorni fuori rapporto: celle bloccate (grigie), anche nel mese inserito a mano.
  *
+ * Dal 12/12/2026 sera, terza richiesta («nelle schermate rendi inseribili i dati anche in ferie e permessi»): nei mesi
+ * gestiti da Copilota anche la riga «Ferie e permessi» ha le celle da scrivere, in ogni giorno lavorativo del mese
+ * (anche futuro: le ferie si programmano). Ore da contratto del giorno = un giorno di ferie, meno = un permesso, vuota =
+ * niente; con «Salva le ore» diventano assenze approvate (server/servizi/timesheet-assenze.ts). Il massimo del giorno
+ * vale insieme ai progetti: scrivere ferie toglie posto ai progetti e viceversa. La malattia resta di sola lettura
+ * (vuole il certificato, si inserisce nella pagina Assenze).
+ *
  * Mesi passati senza ore in Copilota: «Inserisci questo mese a mano» trasforma la griglia in un modulo (risposta 1:
  * «devo inserire anche le schermate passate per costruire lo storico»). Nelle celle si scrive 8, 7,5 o 7:30, e si
  * può incollare una riga (o più righe di fila) copiata da Excel: i valori riempiono i giorni da quella cella in poi.
@@ -128,7 +135,8 @@ function classeQuadratura(minuti: number) {
 export function TimesheetDipendente({ dipendenteId }: { dipendenteId: number }) {
   const [mese, setMese] = useState<string | null>(null);
   const { dati, errore, caricamento, ricarica } = usaDati<RispostaTimesheet>(`/api/timesheet/${dipendenteId}${mese ? `?mese=${mese}` : ''}`);
-  // Ore dei progetti scritte e non salvate, per «<progettoId>.<data>» (12/12/2026 sera).
+  // Celle scritte e non salvate (12/12/2026 sera): ore dei progetti per «<progettoId>.<data>», ferie e permessi per
+  // «F.<data>».
   const [bozzaOre, setBozzaOre] = useState<Record<string, string>>({});
   const [bozzaStorico, setBozzaStorico] = useState<RigaBozza[] | null>(null);
   const [noteStorico, setNoteStorico] = useState('');
@@ -185,6 +193,17 @@ export function TimesheetDipendente({ dipendenteId }: { dipendenteId: number }) 
     const scritto = r.progettoId != null ? bozza[`${r.progettoId}.${d}`] : undefined;
     return scritto != null ? minutiCella(scritto) : (r.minuti[d] ?? 0);
   };
+  // Righe delle assenze del mese salvato: ferie e permessi si scrivono (celle «F.<data>»), la malattia no.
+  const rigaFerie = m.assenze.find((r) => r.voce === 'FERIE_PERMESSI');
+  const minutiMalattia = (d: string) => m.assenze.find((r) => r.voce === 'MALATTIA')?.minuti[d] ?? 0;
+  /** Minuti di ferie e permessi in un giorno: quelli scritti e non salvati, se ci sono, se no quelli approvati. */
+  const minutiFerie = (d: string, bozza = bozzaOre) => {
+    const scritto = bozza[`F.${d}`];
+    return scritto != null ? minutiCella(scritto) : (rigaFerie?.minuti[d] ?? 0);
+  };
+  /** Tutte le ore dei progetti di un giorno, scritte o salvate, tranne quelle del progetto `tranne`. */
+  const minutiProgettiGiorno = (d: string, bozza = bozzaOre, tranne?: number) =>
+    m.progetti.filter((r) => tranne == null || r.progettoId !== tranne).reduce((s, r) => s + minutiProgetto(r, d, bozza), 0);
   /**
    * Tariffa di una riga del mese a mano, come la sceglie il server (comune/timesheet.ts#tariffaRiga): quella scritta
    * sulla riga, poi il periodo del progetto nel mese, poi la paga oraria lorda del mese.
@@ -215,7 +234,8 @@ export function TimesheetDipendente({ dipendenteId }: { dipendenteId: number }) 
       ? chiudiMese(
           m,
           m.progetti.map((r) => (r.progettoId == null ? r : rigaConMinuti(r, Object.fromEntries([...new Set([...Object.keys(r.minuti), ...m.giorni.map((g) => g.data)])].map((d) => [d, minutiProgetto(r, d)]))))),
-          m.assenze,
+          // ferie e permessi scritti: la riga PRES del giorno scende e il pagamento delle assenze segue
+          m.assenze.map((r) => (r.voce === 'FERIE_PERMESSI' ? rigaConMinuti(r, Object.fromEntries([...new Set([...Object.keys(r.minuti), ...m.giorni.map((g) => g.data)])].map((d) => [d, minutiFerie(d)]))) : r)),
         )
       : m;
 
@@ -226,7 +246,7 @@ export function TimesheetDipendente({ dipendenteId }: { dipendenteId: number }) 
    * resta nessuna) e un avviso lo dice. Un testo che non è ancora un'ora («7:») passa com'è. Senza ore settimanali
    * nel contratto non c'è massimo. Il server ricontrolla al salvataggio.
    */
-  const conMassimo = (data: string, altri: number, testo: string, nome: string): string => {
+  const conMassimo = (data: string, altri: number, testo: string, nome: string, resto = 'altri progetti o assenze'): string => {
     if (m.minutiGiorno == null || !testo.trim()) return testo;
     let minuti: number;
     try {
@@ -238,29 +258,35 @@ export function TimesheetDipendente({ dipendenteId }: { dipendenteId: number }) 
     if (minuti <= resta) return testo;
     setMessaggio({
       tipo: 'attenzione',
-      testo: `${formattaData(data)}, ${nome}: al massimo ${formattaOre(resta)} ore. Le ore da contratto del giorno sono ${formattaOre(m.minutiGiorno)}${altri ? `, ${formattaOre(altri)} già su altri progetti o assenze` : ''}: ${resta ? `scritto ${formattaOre(resta)} al posto di ${formattaOre(minuti)}` : 'la cella resta vuota'}.`,
+      testo: `${formattaData(data)}, ${nome}: al massimo ${formattaOre(resta)} ore. Le ore da contratto del giorno sono ${formattaOre(m.minutiGiorno)}${altri ? `, ${formattaOre(altri)} già su ${resto}` : ''}: ${resta ? `scritto ${formattaOre(resta)} al posto di ${formattaOre(minuti)}` : 'la cella resta vuota'}.`,
     });
     return testoOre(resta);
   };
 
-  // ── Ore dei progetti scritte nella griglia (12/12/2026 sera) ──
+  // ── Ore dei progetti, ferie e permessi scritti nella griglia (12/12/2026 sera) ──
   const valoreOre = (r: RigaMese, d: string) => bozzaOre[`${r.progettoId}.${d}`] ?? testoOre(r.minuti[d]);
+  const valoreFerie = (d: string) => bozzaOre[`F.${d}`] ?? testoOre(rigaFerie?.minuti[d]);
   /**
-   * Salva le ore dei progetti cambiate (PUT /api/timesheet/:id/ore): il server le ricontrolla con il massimo del
-   * giorno e le regole del calendario e, se una cella non va, non salva nulla e dice quali celle segnare in rosso.
+   * Salva le celle cambiate (PUT /api/timesheet/:id/ore): ore dei progetti (`ore`, in calendario) e ferie e permessi
+   * (`assenze`, assenze approvate). Il server le ricontrolla con il massimo del giorno e le regole del calendario e
+   * delle assenze e, se una cella non va, non salva nulla e dice quali celle segnare in rosso.
    */
   const salvaOre = async () => {
     setMessaggio(null);
     const nuoviErrori: Record<string, string> = {};
     const celle: { progettoId: number; data: string; minuti: number }[] = [];
+    const assenze: { data: string; minuti: number }[] = [];
     for (const [chiave, testo] of Object.entries(bozzaOre)) {
       const [id, data] = chiave.split('.');
-      const r = m.progetti.find((x) => x.progettoId === Number(id));
+      const ferie = id === 'F';
+      const r = ferie ? rigaFerie : m.progetti.find((x) => x.progettoId === Number(id));
       try {
         const minuti = minutiDaTestoOre(testo) ?? 0;
-        if (minuti !== (r?.minuti[data] ?? 0)) celle.push({ progettoId: Number(id), data, minuti });
+        if (minuti === (r?.minuti[data] ?? 0)) continue;
+        if (ferie) assenze.push({ data, minuti });
+        else celle.push({ progettoId: Number(id), data, minuti });
       } catch (e) {
-        nuoviErrori[`P${id}.${data}`] = (e as Error).message;
+        nuoviErrori[ferie ? `F.${data}` : `P${id}.${data}`] = (e as Error).message;
       }
     }
     if (Object.keys(nuoviErrori).length) {
@@ -268,15 +294,19 @@ export function TimesheetDipendente({ dipendenteId }: { dipendenteId: number }) 
       setMessaggio({ tipo: 'errore', testo: Object.values(nuoviErrori)[0] });
       return;
     }
-    if (!celle.length) {
+    if (!celle.length && !assenze.length) {
       setBozzaOre({});
       return;
     }
     setErrori({});
     setInvio(true);
     try {
-      const esito = await api.put<{ celle: number; fasceNuove: number; fasceTolte: number }>(`/api/timesheet/${dipendenteId}/ore`, { mese: m.mese, ore: celle });
-      setMessaggio({ tipo: 'successo', testo: `Salvato: ${esito.celle} ${esito.celle === 1 ? 'cella' : 'celle'} di ore sui progetti, nel calendario dalle 08:00` });
+      const esito = await api.put<{ celle: number; assenze: number; fasceNuove: number; fasceTolte: number }>(`/api/timesheet/${dipendenteId}/ore`, { mese: m.mese, ore: celle, assenze });
+      const parti = [
+        ...(esito.celle ? [`${esito.celle} ${esito.celle === 1 ? 'cella' : 'celle'} di ore sui progetti (nel calendario dalle 08:00)`] : []),
+        ...(esito.assenze ? [`${esito.assenze} ${esito.assenze === 1 ? 'giorno' : 'giorni'} di ferie e permessi (assenze approvate, pagina Assenze)`] : []),
+      ];
+      setMessaggio({ tipo: 'successo', testo: parti.length ? `Salvato: ${parti.join(' e ')}` : 'Niente da cambiare: i valori sono quelli già salvati' });
       await ricarica();
     } catch (e) {
       if (e instanceof ErroreApi) {
@@ -376,10 +406,10 @@ export function TimesheetDipendente({ dipendenteId }: { dipendenteId: number }) 
   };
 
   // ── Incolla da Excel: valori separati da tabulazione (giorni) e da a capo (righe) ──
-  // Righe: quelle dei progetti scrivibili («P<id>») o quelle del mese a mano («S<chiave>»); la riga PRES non si
-  // scrive più (ore da contratto). Colonne: da lunedì a venerdì, come le righe copiate dal foglio.
+  // Righe: quelle dei progetti scrivibili («P<id>») e Ferie e permessi («F»), o quelle del mese a mano («S<chiave>»);
+  // la riga PRES non si scrive più (ore da contratto). Colonne: da lunedì a venerdì, come le righe copiate dal foglio.
   const righeProgetti = celleProgetti ? m.progetti.filter((r) => r.progettoId != null) : [];
-  const righeModificabili: string[] = [...righeProgetti.map((r) => `P${r.progettoId}`), ...(bozzaStorico ?? []).map((r) => `S${r.chiave}`)];
+  const righeModificabili: string[] = [...righeProgetti.map((r) => `P${r.progettoId}`), ...(celleProgetti ? ['F'] : []), ...(bozzaStorico ?? []).map((r) => `S${r.chiave}`)];
   const giorniModificabili = m.giorni.filter((g) => g.giornoSettimana !== 0 && g.giornoSettimana !== 6).map((g) => g.data);
   /**
    * Scrive una cella. Un giorno che non si scrive (festivo, sabato, domenica, fuori rapporto, futuro) resta com'è anche
@@ -387,13 +417,18 @@ export function TimesheetDipendente({ dipendenteId }: { dipendenteId: number }) 
    * più recenti: così vale anche per più righe incollate insieme sullo stesso giorno.
    */
   const scriviCella = (riga: string, data: string, testo: string) => {
-    if (riga.startsWith('P')) {
+    if (riga === 'F') {
+      // Ferie e permessi: ogni giorno lavorativo del mese, anche futuro (le ferie si programmano). Il resto del giorno
+      // sono le ore dei progetti (scritte o salvate) e la malattia approvata.
+      if (!giornoLavorativo(data)) return;
+      setBozzaOre((b) => ({ ...b, [`F.${data}`]: conMassimo(data, minutiProgettiGiorno(data, b) + minutiMalattia(data), testo, 'Ferie e permessi', 'progetti o malattia') }));
+    } else if (riga.startsWith('P')) {
       if (!giornoScrivibile(data)) return;
       const id = Number(riga.slice(1));
       const nome = m.progetti.find((r) => r.progettoId === id)?.codice ?? 'progetto';
       setBozzaOre((b) => {
-        // tutto il resto del giorno: gli altri progetti (scritti o del mese) e le assenze approvate
-        const altri = m.progetti.filter((r) => r.progettoId !== id).reduce((s, r) => s + minutiProgetto(r, data, b), 0) + (m.perGiorno[data]?.assenze ?? 0);
+        // tutto il resto del giorno: gli altri progetti, ferie e permessi (scritti o salvati) e la malattia
+        const altri = minutiProgettiGiorno(data, b, id) + minutiFerie(data, b) + minutiMalattia(data);
         return { ...b, [`${id}.${data}`]: conMassimo(data, altri, testo, nome) };
       });
     } else {
@@ -494,7 +529,7 @@ export function TimesheetDipendente({ dipendenteId }: { dipendenteId: number }) 
         {!modificabile
           ? 'Il mese è chiuso: per correggerlo va riaperto (Esporta → Estratti mensili).'
           : celleProgetti
-            ? 'Riga PRES: le ore giornaliere da contratto (ore settimanali ÷ 5) meno ferie, permessi e malattia, cioè il massimo da mettere sui progetti quel giorno. Le ore di ogni progetto si scrivono nella sua riga (8, 7,5 o 7:30; si può incollare una riga copiata da Excel): oltre il massimo non si va, sabati, domeniche e festivi sono bloccati. Mentre scrivi si aggiornano quadratura, importi e pagamento del mese; salvate, le ore entrano nel calendario del dipendente dalle 08:00, con le regole di Copilota. A mese in ordine la quadratura fa 0.'
+            ? 'Riga PRES: le ore giornaliere da contratto (ore settimanali ÷ 5) meno ferie, permessi e malattia, cioè il massimo da mettere sui progetti quel giorno. Le ore di ogni progetto si scrivono nella sua riga (8, 7,5 o 7:30; si può incollare una riga copiata da Excel): oltre il massimo non si va, sabati, domeniche e festivi sono bloccati. Nella riga Ferie e permessi: le ore da contratto del giorno = un giorno di ferie, meno = un permesso di quelle ore, vuota = niente (anche nei giorni futuri del mese). Mentre scrivi si aggiornano quadratura, importi e pagamento del mese; salvate, le ore entrano nel calendario del dipendente dalle 08:00, con le regole di Copilota, e ferie e permessi diventano assenze approvate (pagina Assenze). A mese in ordine la quadratura fa 0.'
             : bozzaStorico
               ? 'Scrivi le ore di progetti e assenze nei giorni lavorativi (sabati, domeniche e festivi sono bloccati): insieme non superano le ore giornaliere da contratto. Importi e pagamento del mese si aggiornano mentre scrivi.'
               : 'Riga PRES: le ore giornaliere da contratto meno ferie, permessi e malattia. Quadratura = PRES − ore sui progetti: a mese in ordine fa 0.'}
@@ -570,7 +605,14 @@ export function TimesheetDipendente({ dipendenteId }: { dipendenteId: number }) 
               ? bozzaStorico
                   .filter((r) => r.voce !== 'PROGETTO')
                   .map((r) => <RigaModulo key={r.chiave} r={r} viva={righeBozza?.find((x) => x.chiave === `S${r.chiave}`)} indice={bozzaStorico.indexOf(r)} m={m} progetti={dati.progetti} errori={errori} cella={cella} onCambia={cambiaRiga} />)
-              : mv.assenze.map((r) => <RigaLettura key={r.chiave} r={r} m={m} />)}
+              : mv.assenze.map((r) =>
+                  // Ferie e permessi scrivibili nei mesi gestiti da Copilota (12/12/2026 sera); la malattia no
+                  celleProgetti && r.voce === 'FERIE_PERMESSI' ? (
+                    <RigaLettura key={r.chiave} r={r} m={m} cellaScrivibile={(d) => (giornoLavorativo(d) ? cella('F', d, valoreFerie(d), 'Ferie e permessi', errori[`F.${d}`]) : null)} />
+                  ) : (
+                    <RigaLettura key={r.chiave} r={r} m={m} />
+                  ),
+                )}
             <RigaTotale codice="TOTALE" testo="Totale giornata (progetti + assenze)" m={m} valore={(d) => ore(mv.perGiorno[d]?.generale)} totale={ore(mv.totali.generale)} importo={euro(mv.totali.importoTotale)} />
           </tbody>
         </table>
@@ -738,7 +780,7 @@ function Voce({ codice, testo, forte = false }: { codice: string; testo: string;
 
 /**
  * Riga di un progetto o di un'assenza: ore per giorno, totale, importo; la tariffa dice da dove viene.
- * Di sola lettura, oppure (12/12/2026 sera, righe dei progetti nei mesi gestiti da Copilota) con le celle dei giorni
+ * Di sola lettura, oppure (12/12/2026 sera, righe dei progetti e «Ferie e permessi» nei mesi gestiti da Copilota) con le celle dei giorni
  * scrivibili: `cellaScrivibile` dà il campo di un giorno, o null se quel giorno non si scrive (futuro, o bloccato:
  * fine settimana, festivo, fuori rapporto, in grigio). `r` è la riga del mese dal vivo: totale e importo seguono le
  * ore scritte e non ancora salvate.
