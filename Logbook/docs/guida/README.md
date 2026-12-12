@@ -189,8 +189,9 @@ Da sapere:
 ### I miei progetti
 
 **I miei progetti** elenca i progetti a cui siete assegnati: sono quelli su cui HR registra le
-vostre ore. Aprendone uno si vedono codice, cliente, ore massime al giorno e descrizione.
-Avanzamento e documentazione del progetto li gestisce HR.
+vostre ore. Aprendone uno si vedono, in fondo alla pagina nel riquadro **Dati del progetto**,
+codice, nome, cliente, ore massime al giorno e descrizione. Avanzamento e documentazione del
+progetto li gestisce HR.
 
 ![Pagina del progetto per il dipendente](img/28-progetto-dipendente.png)
 
@@ -870,8 +871,11 @@ Dall'11/12/2026:
 
 - la **pagina del progetto** si apre con una fascia di indicatori: ore registrate (e quota del
   preventivo), manodopera lorda, costo totale con le note spese, dipendenti, avanzamento con il
-  tempo passato, giorni alla fine. I dati del progetto sono in sola lettura: **Modifica** apre il
-  modulo, **Salva modifiche** o **Annulla** lo richiudono.
+  tempo passato, giorni alla fine. Dal 12/12/2026 sera funziona come la scheda del dipendente: in
+  alto **Modifica dati** apre il modulo dei dati **da solo** (senza il resto della pagina), con anche
+  il **preventivo**; **Salva modifiche** o **Annulla** riportano alla pagina, e anche il tasto
+  Indietro del browser. Accanto c'è **Chiudi progetto**. I dati salvati sono un **riepilogo in
+  fondo alla pagina** (in testa resta la riga con cliente e date).
 
 ![Indicatori del progetto](img/69-indicatori-progetto.png)
 
@@ -882,14 +886,21 @@ Dall'11/12/2026:
   dipendente sul progetto giorno per giorno, da scrivere anche qui (vedi «Timesheet e costi del
   progetto»). Il pulsante **Timesheet** in alto ci porta.
 
-![Pagina del progetto per HR](img/26-progetto-hr.png)
+![Pagina del progetto per HR: in alto «Modifica dati» e «Chiudi progetto»](img/26-progetto-hr.png)
 
-**Dati del progetto**: codice (unico), nome, cliente, date, colore nel calendario e **ore massime al giorno**
-per dipendente (vuoto = nessun limite). Il limite compare nella tabella dei progetti, nel
+**Dati del progetto** (alla creazione e con **Modifica dati**): codice (unico), nome, cliente, date,
+colore nel calendario e **ore massime al giorno** per dipendente (vuoto = nessun limite), e il
+**preventivo**: euro lordi della manodopera (es. 12.500,00) e ore preventivate (es. 400 o 120,5);
+vuoti = non impostati. Il limite di ore compare nella tabella dei progetti, nel
 calendario (con un dipendente filtrato le caselle mostrano "ore/massimo", la legenda
 "max …/giorno") e nell'editor della giornata; oltre il limite le ore non si salvano, né da
-interfaccia né da import. **Chiudi progetto** lo toglie dai progetti selezionabili per
-nuove ore; quelle già registrate restano.
+interfaccia né da import. **Chiudi progetto** (in alto, chiede conferma) lo toglie dai progetti
+selezionabili per nuove ore; quelle già registrate restano. Per riaprirlo: **Modifica dati** e
+stato *Attivo*.
+
+![Modifica dati: il modulo da solo, con il preventivo](img/102-progetto-modifica-dati.png)
+
+![Riepilogo dei dati in fondo alla pagina del progetto](img/103-progetto-riepilogo.png)
 
 Il **colore nel calendario** si sceglie da un menu con i colori del marchio, ognuno col suo
 nome. **Automatico** lascia scegliere a Copilota (sempre lo stesso colore per quel
@@ -940,8 +951,9 @@ solo agli amministratori:
 
 - **costo lordo e netto** delle ore registrate sul progetto (ore di ogni dipendente per la sua
   paga oraria di quel mese, scritta nella scheda del dipendente);
-- **preventivo**: si scrivono qui gli euro lordi e le ore preventivate, poi **Salva preventivo**.
-  Due barre mostrano quanto è stato consumato: verdi fino all'80%, gialle fino al 100%, rosse
+- **preventivo**: euro lordi e ore preventivate si scrivono nei **dati del progetto** (alla creazione
+  o con **Modifica dati** in alto; fino al 12/12/2026 si scrivevano qui). Il riquadro li mostra e
+  due barre dicono quanto è stato consumato: verdi fino all'80%, gialle fino al 100%, rosse
   quando si sfora;
 - il dettaglio **per dipendente** e **per mese**.
 
