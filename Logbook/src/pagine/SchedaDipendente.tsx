@@ -28,6 +28,10 @@
  *
  * 30/11/2026: al posto del costo orario unico, la paga oraria per periodo (componenti/PagheDipendente.tsx,
  * regole in comune/paghe.ts), salvata insieme alla scheda.
+ *
+ * 12/12/2026: in fondo la sezione «Timesheet e pagamenti» (componenti/TimesheetDipendente.tsx), come il foglio
+ * Excel di HR: presenze da cartellino, ore per progetto con tariffa, quadratura, importi, andamento e storico.
+ * Si aggiunge al resto della scheda, che resta com'era.
  */
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
@@ -40,6 +44,7 @@ import { coloreProgetto } from '../colori';
 import { AttestatiDipendente, DocumentiDipendente } from '../componenti/DocumentiDipendente';
 import { nuovaRiga, PagheDipendente, type RigaPaga } from '../componenti/PagheDipendente';
 import { SceltaConRicerca } from '../componenti/SceltaConRicerca';
+import { TimesheetDipendente } from '../componenti/TimesheetDipendente';
 import { Avviso, Caricamento, Campo, classiInput, Etichetta, IntestazionePagina, Pulsante } from '../componenti/ui';
 import type { Dipendente, Progetto } from '../tipi';
 import { usaDati } from '../usaDati';
@@ -76,6 +81,7 @@ const SEZIONI = [
   ['progetti', 'Progetti'],
   ['attestati', 'Attestati'],
   ['documenti', 'Documenti'],
+  ['timesheet', 'Timesheet e pagamenti'],
 ] as const;
 
 /** Riquadro di una sezione con titolo; `id` serve ai collegamenti in cima e alla dashboard. */
@@ -396,6 +402,10 @@ export function SchedaDipendente() {
               <DocumentiDipendente dipendenteId={dipendente.id} />
             </Sezione>
           </div>
+          {/* 12/12/2026: timesheet e pagamenti come il foglio Excel di HR (TimesheetDipendente.tsx), a tutta larghezza. */}
+          <Sezione id="timesheet" titolo="Timesheet e pagamenti" classe="mt-4">
+            <TimesheetDipendente dipendenteId={dipendente.id} />
+          </Sezione>
         </>
       )}
     </>

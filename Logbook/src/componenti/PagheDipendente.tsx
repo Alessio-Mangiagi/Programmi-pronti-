@@ -17,8 +17,11 @@ const MESI = ['Gen', 'Feb', 'Mar', 'Apr', 'Mag', 'Giu', 'Lug', 'Ago', 'Set', 'Ot
 let prossimaChiave = 1;
 export const nuovaRiga = (dalMese = '', alMese = '', lordo = '', netto = ''): RigaPaga => ({ chiave: prossimaChiave++, dalMese, alMese, lordo, netto });
 
-/** Mese + anno → "AAAA-MM" (anche a metà, es. "-10": il controllo lo segnala come mese non valido). */
-function CampoMese({ valore, onChange, vuoto, errore, etichetta }: { valore: string; onChange: (v: string) => void; vuoto?: string; errore?: string; etichetta: string }) {
+/**
+ * Mese + anno → "AAAA-MM" (anche a metà, es. "-10": il controllo lo segnala come mese non valido). Usato anche
+ * dalle tariffe per progetto del timesheet (TariffeProgetto.tsx).
+ */
+export function CampoMese({ valore, onChange, vuoto, errore, etichetta }: { valore: string; onChange: (v: string) => void; vuoto?: string; errore?: string; etichetta: string }) {
   const [anno = '', mese = ''] = valore.split('-');
   const componi = (a: string, m: string) => onChange(a || m ? `${a}-${m}` : '');
   return (
