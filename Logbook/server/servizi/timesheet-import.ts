@@ -53,6 +53,7 @@ import { dataExcel, FORMATO_EURO, nuovoLibro } from './excel-formule';
 import { controllaMesiAperti, estremiMese } from './mesi-chiusi';
 import { caricaContestoOre, erroreTettoGiorno, erroriRegole, type ContestoOre } from './regole-ore';
 import { caricaDatiTimesheet, type DipendenteTimesheet } from './timesheet';
+import { pianoAssenzeGriglia, type CambioAssenza, type PianoAssenze } from './timesheet-assenze';
 import { F_TS, foglioTimesheet, lettera } from './timesheet-excel';
 import { inTransazione } from './transazioni';
 
@@ -499,6 +500,8 @@ export type PianoImport = {
   fasceNuove: { progettoId: number; data: string; oraInizio: string; oraFine: string }[];
   storico: { mese: string; righe: RigaStorico[] }[];
   tariffe: { progettoId: number; periodi: TariffaPeriodo[] }[];
+  /** Solo dalla griglia (12/12/2026 sera): ferie e permessi scritti nella riga ASS-01, come assenze approvate. */
+  assenze?: PianoAssenze;
 };
 
 type FasciaEsistente = { id: number; progettoId: number; data: string; oraInizio: string; oraFine: string };
@@ -950,8 +953,11 @@ export async function analizzaImportTimesheet(
   return { esito, piano };
 }
 
-/** Esito dell'analisi della griglia: cosa cambierebbe e gli errori, anche per cella (chiavi «PRES.data», «P<id>.data»). */
-export type EsitoOreGriglia = { modo: ModoMese; errori: string[]; erroriCelle: Record<string, string>; presenze: CambioPresenza[]; ore: CambioOre[] };
+/**
+ * Esito dell'analisi della griglia: cosa cambierebbe e gli errori, anche per cella (chiavi «P<id>.data» per i progetti,
+ * «F.data» per la riga Ferie e permessi).
+ */
+export type EsitoOreGriglia = { modo: ModoMese; errori: string[]; erroriCelle: Record<string, string>; presenze: CambioPresenza[]; ore: CambioOre[]; assenze: CambioAssenza[] };
 
 /**
  * Ore scritte da HR nella griglia della sezione Timesheet (richiesta del 12/12/2026: «le ore devo inserirle nei
@@ -964,6 +970,13 @@ export type EsitoOreGriglia = { modo: ModoMese; errori: string[]; erroriCelle: R
  *   aperto, tetto da contratto, massimo del progetto). 0 = si tolgono le sue ore.
  * Le ore così entrano nel calendario del dipendente e la quadratura PRES − progetti scende. Le presenze non si
  * scrivono più (12/12/2026 sera): `presenze` dell'esito resta vuoto, per la forma della risposta.
+ *
+ * Ferie e permessi (12/12/2026 sera, «rendi inseribili i dati anche in ferie e permessi»): le celle della riga ASS-01
+ * (`input.assenze`) diventano assenze approvate (servizi/timesheet-assenze.ts#pianoAssenzeGriglia). Si analizzano per
+ * prime: il mese e le regole delle ore si rifanno con le assenze «come saranno dopo», così nello stesso salvataggio si
+ * può togliere un giorno di ferie e scriverci ore, o mettere ferie dove si tolgono le ore. Un giorno in cui cambiano
+ * solo ferie e permessi non può andare oltre le ore da contratto con le ore dei progetti che ha già.
+ *
  * Non scrive nulla: il piano lo salva salvaImportTimesheet (origine INTERFACCIA). Rifiuta (errori di mese) un mese
  * futuro, chiuso, inserito a mano o di prima di Copilota: lì le ore dei progetti si scrivono nel mese a mano.
  * null se il dipendente non esiste.
@@ -973,27 +986,56 @@ export async function analizzaOreGriglia(prisma: PrismaClient, dipendenteId: num
   if (!caricati) return null;
   const { dipendente: dip, dati } = caricati;
   const { mese } = input;
-  const { c, meseChiuso, meseInizio } = await caricaContesto(prisma, dip, dati, [mese], oggi);
+  const { c: c0, meseChiuso, meseInizio } = await caricaContesto(prisma, dip, dati, [mese], oggi);
   const modo = modoMese(dati, mese, meseInizio);
   const out: MeseAnalizzato = { mese, foglio: 'griglia', modo, nuovoStorico: false, chiuso: meseChiuso.has(mese), presenze: [], ore: [], righe: [], errori: [], avvisi: [], erroriCelle: {} };
   const piano = pianoVuoto();
-  const fine = () => ({ esito: { modo, errori: out.errori, erroriCelle: out.erroriCelle, presenze: out.presenze, ore: out.ore }, piano });
+  let cambiAssenze: CambioAssenza[] = [];
+  const fine = () => ({ esito: { modo, errori: out.errori, erroriCelle: out.erroriCelle, presenze: out.presenze, ore: out.ore, assenze: cambiAssenze }, piano });
 
   // Errori del mese intero: niente analisi delle celle.
   if (mese > oggi.slice(0, 7)) out.errori.push(`${meseLeggibile(mese)} non è ancora cominciato`);
   else if (out.chiuso) out.errori.push(`${meseLeggibile(mese)} è chiuso (Esporta → Estratti mensili): per correggerlo va riaperto`);
-  else if (input.ore.length && modo !== 'calendario') {
+  else if ((input.ore.length || input.assenze.length) && modo !== 'calendario') {
     out.errori.push(
       dati.storico.has(mese)
-        ? `${meseLeggibile(mese)} è inserito a mano: le ore dei progetti si cambiano con «Modifica il mese a mano»`
+        ? `${meseLeggibile(mese)} è inserito a mano: le ore si cambiano con «Modifica il mese a mano»`
         : `${meseLeggibile(mese)} viene prima delle ore registrate in Copilota (da ${meseLeggibile(meseInizio)}): per lo storico usa «Inserisci questo mese a mano»`,
     );
   }
   if (out.errori.length) return fine();
 
+  // Ferie e permessi: piano delle assenze e assenze «dopo». Con un errore qui si risponde subito: le ore dei progetti
+  // andrebbero controllate con assenze che non si salveranno.
+  let datiDopo = dati;
+  let c = c0;
+  if (input.assenze.length) {
+    const { da, a } = estremiMese(mese);
+    const esistenti = await prisma.assenza.findMany({
+      where: { dipendenteId, stato: { not: 'RIFIUTATA' }, dataInizio: { lte: a }, dataFine: { gte: da } },
+      select: { id: true, tipo: true, stato: true, dataInizio: true, dataFine: true, minutiPermesso: true, fileId: true, noteDipendente: true, noteHr: true, decisoDaId: true, decisoIl: true },
+      orderBy: { dataInizio: 'asc' },
+    });
+    const esitoAssenze = pianoAssenzeGriglia({ celle: input.assenze, m: costruisciMese(dati, mese), esistenti, approvate: dati.assenze, festivita: dati.festivita });
+    cambiAssenze = esitoAssenze.cambi;
+    for (const e of esitoAssenze.errori) {
+      out.errori.push(`Ferie e permessi: ${e.messaggio}`);
+      out.erroriCelle[`F.${e.data}`] ??= e.messaggio;
+    }
+    if (out.errori.length) return fine();
+    if (esitoAssenze.cambi.length) {
+      piano.assenze = esitoAssenze.piano;
+      datiDopo = { ...dati, assenze: esitoAssenze.assenzeDopo };
+      // le regole delle ore (ferie e malattia: niente ore) con le assenze intere di dopo
+      const intere = esitoAssenze.assenzeDopo.filter((x) => x.tipo !== 'PERMESSO').map((x) => ({ ...x, dipendenteId }));
+      c = { ...c0, ctx: { ...c0.ctx, assenzePerDipendente: new Map(c0.ctx.assenzePerDipendente).set(dipendenteId, intere) } };
+    }
+  }
+
   // Le righe della griglia come se fossero lette da un foglio: una riga per progetto (la riga PRES non si scrive).
-  // Il massimo del giorno (progetti fino alla riga PRES) lo controlla analizzaCalendario, come per il file.
-  const m = costruisciMese(dati, mese);
+  // Il massimo del giorno (progetti fino alla riga PRES) lo controlla analizzaCalendario, come per il file, sul mese
+  // rifatto con le assenze di dopo.
+  const m = costruisciMese(datiDopo, mese);
   const riga = (codice: string, descrizione: string, minuti: Map<string, number>): RigaLetta => ({ riga: 0, codice: codice.toUpperCase(), codiceScritto: codice, descrizione, tariffaCent: undefined, minuti, colonne: new Map() });
   const perProgetto = new Map<number, Map<string, number>>();
   for (const o of input.ore) perProgetto.set(o.progettoId, (perProgetto.get(o.progettoId) ?? new Map<string, number>()).set(o.data, o.minuti));
@@ -1023,20 +1065,48 @@ export async function analizzaOreGriglia(prisma: PrismaClient, dipendenteId: num
     },
   };
   if (progetti.length) analizzaCalendario(c, fm, m, out, piano);
+
+  // Giorni in cui cambiano solo ferie e permessi: le ore dei progetti che hanno già devono stare nella riga PRES di
+  // dopo (ore da contratto meno le assenze). I giorni con anche ore dei progetti cambiate li ha visti analizzaCalendario.
+  const giorniProgetti = new Set(input.ore.map((o) => o.data));
+  for (const x of cambiAssenze) {
+    if (giorniProgetti.has(x.data) || x.dopo <= x.prima) continue; // togliere assenze lascia sempre posto
+    const suProgetti = (c.fasce.get(x.data) ?? []).reduce((s, f) => s + durataMinuti(f.oraInizio, f.oraFine), 0);
+    const posto = m.presenze[x.data] ?? 0;
+    if (suProgetti > posto && m.minutiGiorno != null) {
+      const malattia = m.assenze.find((r) => r.voce === 'MALATTIA')?.minuti[x.data] ?? 0;
+      const resta = Math.max(0, m.minutiGiorno - suProgetti - malattia);
+      const testo = `il ${formattaData(x.data)} ci sono già ${formattaOre(suProgetti)} ore sui progetti: ferie e permessi arrivano al massimo a ${formattaOre(resta)} (ore da contratto ${formattaOre(m.minutiGiorno)} meno le ore dei progetti). Togli prima le ore dai progetti`;
+      out.errori.push(`Ferie e permessi: ${testo}`);
+      out.erroriCelle[`F.${x.data}`] ??= testo;
+    }
+  }
   return fine();
 }
 
 /**
  * Scrive un piano senza errori in una transazione: presenze, fasce tolte e nuove, mesi inseriti a mano, tariffe
- * dei progetti del foglio. Prima ricontrolla i mesi chiusi. Le fasce nuove hanno origine IMPORT_EXCEL (import del
- * file, come l'import delle ore) o INTERFACCIA (scritte nella griglia del timesheet).
+ * dei progetti del foglio e (dalla griglia) ferie e permessi. Prima ricontrolla i mesi chiusi. Le fasce nuove hanno
+ * origine IMPORT_EXCEL (import del file, come l'import delle ore) o INTERFACCIA (scritte nella griglia del timesheet).
+ * Le assenze nuove sono APPROVATE da `decisoDaId` (l'utente HR che salva) adesso, salvo i pezzi di un periodo di ferie
+ * diviso, che tengono chi l'aveva deciso. `fileDaTogliere`: allegati delle assenze sparite, che chi chiama cancella
+ * dopo la transazione (archivio-file.ts#eliminaFile, come la rotta DELETE /api/assenze/:id).
  */
-export async function salvaImportTimesheet(prisma: PrismaClient, dipendenteId: number, piano: PianoImport, salvatoDa: string, origine: 'IMPORT_EXCEL' | 'INTERFACCIA' = 'IMPORT_EXCEL') {
+export async function salvaImportTimesheet(
+  prisma: PrismaClient,
+  dipendenteId: number,
+  piano: PianoImport,
+  salvatoDa: string,
+  origine: 'IMPORT_EXCEL' | 'INTERFACCIA' = 'IMPORT_EXCEL',
+  decisoDaId: number | null = null,
+) {
   const date = [
     ...piano.presenze.map((p) => p.data),
     ...piano.fasceNuove.map((f) => f.data),
     ...piano.fasceDaTogliere.map((f) => f.data),
     ...piano.storico.map((s) => `${s.mese}-01`),
+    // solo i giorni cambiati: un periodo di ferie diviso può cominciare in un mese chiuso, che però non cambia
+    ...(piano.assenze?.giorni ?? []),
   ];
   await controllaMesiAperti(prisma, date);
   await inTransazione(prisma, async (tx) => {
@@ -1065,6 +1135,31 @@ export async function salvaImportTimesheet(prisma: PrismaClient, dipendenteId: n
       await tx.tariffaProgetto.deleteMany({ where: { dipendenteId, progettoId: t.progettoId } });
       await tx.tariffaProgetto.createMany({ data: t.periodi.map((x) => ({ dipendenteId, progettoId: x.progettoId, dalMese: x.dalMese, alMese: x.alMese, tariffaCent: x.tariffaCent })) });
     }
+    // Ferie e permessi della griglia, dopo le ore: il giorno di ferie nuovo ha già perso le sue fasce.
+    const assenze = piano.assenze;
+    if (assenze) {
+      if (assenze.togli.length) await tx.assenza.deleteMany({ where: { dipendenteId, id: { in: assenze.togli.map((x) => x.id) } } });
+      for (const x of assenze.aggiorna) {
+        await tx.assenza.update({ where: { id: x.id }, data: { tipo: x.tipo, dataInizio: x.dataInizio, dataFine: x.dataFine, minutiPermesso: x.minutiPermesso } });
+      }
+      const adesso = new Date();
+      for (const x of assenze.nuove) {
+        await tx.assenza.create({
+          data: {
+            dipendenteId,
+            tipo: x.tipo,
+            dataInizio: x.dataInizio,
+            dataFine: x.dataFine,
+            minutiPermesso: x.minutiPermesso,
+            stato: 'APPROVATA',
+            noteDipendente: x.noteDipendente,
+            noteHr: x.noteHr,
+            decisoDaId: x.decisoDaId ?? decisoDaId,
+            decisoIl: x.decisoIl ?? adesso,
+          },
+        });
+      }
+    }
   });
   return {
     presenze: piano.presenze.length,
@@ -1072,5 +1167,6 @@ export async function salvaImportTimesheet(prisma: PrismaClient, dipendenteId: n
     fasceTolte: piano.fasceDaTogliere.length,
     mesiAMano: piano.storico.length,
     tariffe: piano.tariffe.length,
+    fileDaTogliere: (piano.assenze?.togli ?? []).flatMap((x) => (x.fileId ? [x.fileId] : [])),
   };
 }
