@@ -2,14 +2,17 @@
 /**
  * Scheda dipendente (solo HR), per creare (/dipendenti/nuovo) o modificare (/dipendenti/:id).
  *
- * Giorno 18 (24/11/2026): tutto sulla stessa pagina, senza schede ("tutte le aree devono
- * essere nella stessa pagina, senza cambiare sezione e perdere la visualizzazione dei dati
- * precedenti"). Le sezioni sono riquadri in flexbox che si affiancano quando c'è spazio:
- * 1. Anagrafica, Contratto e Costi: un solo modulo, salvato insieme;
- * 2. Account di accesso, Stato del rapporto, Progetti assegnati;
- * 3. Attestati e Documenti (componenti/DocumentiDipendente.tsx), con i moduli dentro la
- *    sezione e non in una finestra sopra la pagina.
- * Per un dipendente nuovo c'è solo il modulo: il resto compare dopo "Crea dipendente".
+ * Due viste, mai insieme (richiesta del 12/12/2026: «quando clicco su dipendente mi devi mostrare le parti
+ * implementate e in alto modifica anagrafica. non insieme»):
+ * - /dipendenti/:id → la SCHEDA: account e stato del rapporto, progetti, attestati, documenti, timesheet e
+ *   pagamenti, tutto nella stessa pagina (regola del Giorno 18, 24/11/2026: niente schede da cambiare). In alto
+ *   il pulsante «Modifica anagrafica»;
+ * - /dipendenti/:id?vista=anagrafica → solo il modulo Anagrafica, Contratto e Paga oraria (si salvano insieme).
+ *   «Salva modifiche» e «Annulla» riportano alla scheda. La vista sta nell'indirizzo, così il tasto Indietro
+ *   del browser e un link diretto funzionano.
+ * Per un dipendente nuovo (/dipendenti/nuovo) c'è solo il modulo: dopo "Crea dipendente" si apre la scheda.
+ * Le sezioni della scheda sono riquadri in flexbox che si affiancano quando c'è spazio; Attestati e Documenti
+ * (componenti/DocumentiDipendente.tsx) hanno i moduli dentro la sezione e non in una finestra sopra la pagina.
  * In cima, una riga di collegamenti porta alle sezioni (la pagina è lunga sul telefono);
  * `?scheda=attestati` (link dalla dashboard) scorre fino a quella sezione.
  *
@@ -34,7 +37,7 @@
  * Si aggiunge al resto della scheda, che resta com'era.
  */
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { DATA_MINIMA, formattaData, oggiIso } from '../../comune/date';
 import { centesimiDaEuro, euroDaCentesimi } from '../../comune/importi';
 import { normalizzaMatricola } from '../../comune/matricola';
@@ -74,9 +77,11 @@ const daDipendente = (d: Dipendente): Modulo => ({
 const righeDa = (d: Dipendente | null): RigaPaga[] =>
   (d?.paghe ?? []).map((p) => nuovaRiga(p.dalMese, p.alMese ?? '', euroDaCentesimi(p.lordoCent), euroDaCentesimi(p.nettoCent)));
 
-/** Sezioni della pagina: id dell'ancora ed etichetta del collegamento in cima. */
+/**
+ * Sezioni della scheda: id dell'ancora ed etichetta del collegamento in cima. L'anagrafica non c'è: ha la sua
+ * vista, aperta da «Modifica anagrafica».
+ */
 const SEZIONI = [
-  ['anagrafica', 'Anagrafica e contratto'],
   ['account', 'Account e stato'],
   ['progetti', 'Progetti'],
   ['attestati', 'Attestati'],
@@ -107,7 +112,10 @@ export function SchedaDipendente() {
   const [messaggio, setMessaggio] = useState<{ tipo: 'errore' | 'successo'; testo: string } | null>(null);
   const [caricamento, setCaricamento] = useState(!nuovo);
   const [invio, setInvio] = useState(false);
-  const [parametri] = useSearchParams();
+  const [parametri, setParametri] = useSearchParams();
+  const posizione = useLocation();
+  // Vista del modulo: sempre per un dipendente nuovo, altrimenti solo con ?vista=anagrafica.
+  const vistaAnagrafica = nuovo || parametri.get('vista') === 'anagrafica';
   // Tutti i dipendenti: servono solo a riconoscere gli omonimi mentre si scrive il nome.
   const { dati: tutti } = usaDati<Dipendente[]>('/api/dipendenti');
   // Elenco delle mansioni proposte (Giorno 26, risposta 4a); si ricarica dopo il salvataggio.
@@ -142,13 +150,51 @@ export function SchedaDipendente() {
       .finally(() => setCaricamento(false));
   }, [id, nuovo]);
 
-  // ?scheda=attestati (dalla dashboard): a pagina caricata scorre fino alla sezione.
+  // ?scheda=attestati (dalla dashboard): a pagina caricata scorre fino alla sezione (solo nella vista scheda).
   const sezioneDaLink = parametri.get('scheda');
   useEffect(() => {
-    if (!sezioneDaLink || caricamento || !dipendente) return;
+    if (!sezioneDaLink || caricamento || !dipendente || vistaAnagrafica) return;
     const t = setTimeout(() => document.getElementById(sezioneDaLink)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 300);
     return () => clearTimeout(t);
-  }, [sezioneDaLink, caricamento, dipendente]);
+  }, [sezioneDaLink, caricamento, dipendente, vistaAnagrafica]);
+
+  /**
+   * «Modifica anagrafica»: riparte dai dati salvati (modifiche lasciate a metà con il tasto Indietro non
+   * ricompaiono) e apre la vista del modulo. `daScheda` nello stato della cronologia dice a `tornaAllaScheda`
+   * che può fare un passo indietro invece di aggiungere una voce nuova.
+   */
+  const apriAnagrafica = () => {
+    if (!dipendente) return;
+    setModulo(daDipendente(dipendente));
+    setPaghe(righeDa(dipendente));
+    setErrori({});
+    setMessaggio(null);
+    setParametri({ vista: 'anagrafica' }, { state: { daScheda: true } });
+    window.scrollTo({ top: 0 });
+  };
+
+  /**
+   * Ritorno alla scheda dopo «Salva modifiche» o «Annulla». Se il modulo è stato aperto dalla scheda torna
+   * indietro nella cronologia (Indietro del browser non ripropone il modulo); se si è arrivati con un link
+   * diretto a ?vista=anagrafica sostituisce l'indirizzo. Il componente resta montato: il messaggio resta.
+   */
+  const tornaAllaScheda = () => {
+    if ((posizione.state as { daScheda?: boolean } | null)?.daScheda) naviga(-1);
+    else setParametri({}, { replace: true });
+    window.scrollTo({ top: 0 });
+  };
+
+  /** «Annulla» nel modulo: scarta le modifiche non salvate e torna alla scheda (o all'elenco, se è nuovo). */
+  const annulla = () => {
+    if (nuovo) return naviga('/dipendenti');
+    if (dipendente) {
+      setModulo(daDipendente(dipendente));
+      setPaghe(righeDa(dipendente));
+    }
+    setErrori({});
+    setMessaggio(null);
+    tornaAllaScheda();
+  };
 
   // Omonimi: altri dipendenti con lo stesso cognome e nome (senza badare a maiuscole e spazi).
   const omonimi = useMemo(() => {
@@ -205,7 +251,9 @@ export function SchedaDipendente() {
         setDipendente((d) => ({ ...aggiornato, utente: d?.utente }));
         setModulo(daDipendente(aggiornato));
         setPaghe(righeDa(aggiornato));
-        setMessaggio({ tipo: 'successo', testo: 'Scheda salvata' });
+        setMessaggio({ tipo: 'successo', testo: 'Anagrafica salvata' });
+        // Salvato: si torna alla scheda con le sezioni (il modulo non resta aperto sopra di loro).
+        tornaAllaScheda();
       }
       ricaricaMansioni();
     } catch (err) {
@@ -223,24 +271,55 @@ export function SchedaDipendente() {
 
   const titolo = nuovo ? 'Nuovo dipendente' : `${dipendente!.cognome} ${dipendente!.nome}`;
   const err = (chiave: string) => errori[chiave];
+  // Sottotitolo della scheda: i dati salvati che servono a riconoscere la persona e a leggere il timesheet
+  // (contratto e ore settimanali fanno le ore attese); per cambiarli c'è «Modifica anagrafica».
+  const riassunto = dipendente
+    ? [
+        `Matricola ${dipendente.matricola}`,
+        `CF ${dipendente.codiceFiscale}`,
+        dipendente.mansione,
+        `${ETICHETTE_CONTRATTO[dipendente.tipoContratto]}, ${String(dipendente.oreSettimanali).replace('.', ',')} h/sett.`,
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    : '';
 
   return (
     <>
       <IntestazionePagina
+        sopratitolo={vistaAnagrafica && !nuovo ? 'Modifica anagrafica' : undefined}
         titolo={titolo}
-        sottotitolo={nuovo ? 'Compila anagrafica e contratto e salva: poi potrai creare l\'account, assegnare i progetti e caricare attestati e documenti' : `Matricola ${dipendente!.matricola} · CF ${dipendente!.codiceFiscale}`}
+        sottotitolo={
+          nuovo
+            ? 'Compila anagrafica e contratto e salva: poi potrai creare l\'account, assegnare i progetti e caricare attestati e documenti'
+            : vistaAnagrafica
+              ? 'Anagrafica, contratto e paga oraria. «Salva modifiche» o «Annulla» riportano alla scheda.'
+              : riassunto
+        }
         azioni={
           <>
             {!nuovo && (dipendente!.stato === 'ATTIVO' ? <Etichetta colore="verde">Attivo</Etichetta> : <Etichetta colore="grigio">Cessato</Etichetta>)}
-            <Link to="/dipendenti" className="text-sm text-marchio hover:underline">
-              ← Torna all'elenco
-            </Link>
+            {/* Vista scheda: il pulsante in alto apre il modulo, che si vede da solo. */}
+            {!vistaAnagrafica && (
+              <Pulsante variante="primario" onClick={apriAnagrafica}>
+                Modifica anagrafica
+              </Pulsante>
+            )}
+            {vistaAnagrafica && !nuovo ? (
+              <button type="button" className="text-sm text-marchio hover:underline" onClick={annulla}>
+                ← Torna alla scheda
+              </button>
+            ) : (
+              <Link to="/dipendenti" className="text-sm text-marchio hover:underline">
+                ← Torna all'elenco
+              </Link>
+            )}
           </>
         }
       />
 
-      {/* Collegamenti alle sezioni: non sono schede, la pagina mostra sempre tutto. */}
-      {!nuovo && (
+      {/* Collegamenti alle sezioni della scheda: non sono schede, la vista mostra tutte le sezioni insieme. */}
+      {!vistaAnagrafica && (
         <nav aria-label="Sezioni della scheda" className="mb-3 flex flex-wrap gap-x-4 gap-y-1 text-sm">
           {SEZIONI.map(([ancora, etichetta]) => (
             <a key={ancora} href={`#${ancora}`} className="text-marchio hover:underline" onClick={(e) => {
@@ -255,10 +334,12 @@ export function SchedaDipendente() {
       {messaggio && <Avviso tipo={messaggio.tipo} className="mb-3">{messaggio.testo}</Avviso>}
 
       {/*
-        Anagrafica, Contratto e Costi sono lo stesso modulo (si salvano insieme). Dentro,
+        Vista «Modifica anagrafica» (o dipendente nuovo): solo questo modulo, senza le sezioni della scheda.
+        Anagrafica, Contratto e Paga oraria sono lo stesso modulo (si salvano insieme). Dentro,
         layout in flexbox: le sezioni partono da 24rem e si affiancano quando c'è spazio, i
         campi partono da 12rem e vanno a capo.
       */}
+      {vistaAnagrafica && (
       <form id="anagrafica" onSubmit={salva} className="scheda scroll-mt-20 p-3 sm:p-4" noValidate>
         <div className="flex flex-wrap gap-x-6 gap-y-5">
           <section className="min-w-0 flex-[1_1_24rem]">
@@ -364,22 +445,26 @@ export function SchedaDipendente() {
         {/* 04/12/2026: sul telefono il modulo è lungo circa 1.300 pixel; i pulsanti restano attaccati in fondo
             allo schermo finché il modulo è visibile, così si salva senza scorrere fino alla fine. */}
         <div className="mt-5 flex flex-wrap items-center justify-end gap-2 border-t border-gray-100 pt-3 max-sm:sticky max-sm:bottom-0 max-sm:z-10 max-sm:-mx-3 max-sm:-mb-3 max-sm:rounded-b-lg max-sm:bg-white/95 max-sm:px-3 max-sm:pb-3 max-sm:backdrop-blur">
-          <Pulsante onClick={() => naviga('/dipendenti')}>{nuovo ? 'Annulla' : 'Chiudi'}</Pulsante>
+          {/* Annulla: nuovo → elenco; esistente → scheda, senza salvare (vedi `annulla`). */}
+          <Pulsante onClick={annulla}>Annulla</Pulsante>
           <Pulsante type="submit" variante="primario" disabled={invio}>
             {invio ? 'Salvataggio…' : nuovo ? 'Crea dipendente' : 'Salva modifiche'}
           </Pulsante>
         </div>
       </form>
+      )}
 
       {nuovo && (
         <Avviso tipo="info" className="mt-4">
-          Dopo «Crea dipendente» compariranno qui sotto l'account di accesso, i progetti assegnati, gli attestati e i documenti.
+          Dopo «Crea dipendente» si apre la scheda, dove creare l'account di accesso, assegnare i progetti, caricare attestati e documenti e
+          tenere il timesheet.
         </Avviso>
       )}
 
-      {!nuovo && dipendente && (
+      {/* Vista scheda: le sezioni, senza il modulo dell'anagrafica (che si apre da «Modifica anagrafica»). */}
+      {!vistaAnagrafica && dipendente && (
         <>
-          <div id="account" className="mt-4 flex scroll-mt-20 flex-wrap items-start gap-4 [&>*]:min-w-0 [&>*]:flex-[1_1_22rem]">
+          <div id="account" className="flex scroll-mt-20 flex-wrap items-start gap-4 [&>*]:min-w-0 [&>*]:flex-[1_1_22rem]">
             <BloccoAccount dipendente={dipendente} onAggiornato={(utente) => setDipendente({ ...dipendente, utente })} />
             <BloccoStato
               dipendente={dipendente}
