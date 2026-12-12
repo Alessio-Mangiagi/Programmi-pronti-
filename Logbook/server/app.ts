@@ -200,7 +200,7 @@ export function creaApp(prisma: PrismaClient, opzioni: OpzioniApp = {}) {
   api.use('/assenze', rotteAssenze(prisma, cartellaDocumenti, avvisi));
   api.use('/festivita', rotteFestivita(prisma));
   api.use('/importa', rotteImporta(prisma, oggi));
-  api.use('/esporta', rotteEsporta(prisma));
+  api.use('/esporta', rotteEsporta(prisma, oggi));
   // 03/12/2026: riepiloghi personalizzabili (schermo, stampa, Excel da ricaricare).
   api.use('/riepiloghi', rotteRiepiloghi(prisma));
   // 11/12/2026: numeri dei grafici della Dashboard sugli ultimi 12 mesi (solo HR, sola lettura).

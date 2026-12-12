@@ -7,6 +7,8 @@
  * - POST /riepilogo    numeri del periodo da mostrare prima di scaricare (stessi totali)
  * - POST /calendario   report "calendario lavorato" (.xlsx)
  * - POST /progetti     report "ore per progetto" (.xlsx)
+ * - POST /stampa-riassuntiva/pdf|excel  stampa riassuntiva (12/12/2026): corpo { da, a, dipendenteIds, progettoIds },
+ *   mesi interi (al massimo 12), prima i progetti poi i dipendenti; vedi servizi/stampa-riassuntiva.ts
  */
 import { Router } from 'express';
 import type { PrismaClient } from '../../generated/prisma/client';
@@ -15,8 +17,12 @@ import { inviaExcel } from '../servizi/excel';
 import { caricaEstratti, creaExcelMeseCalendario, creaExcelMeseGiorni, nomeMese, schemaFiltriMese } from '../servizi/estratto-mese';
 import { caricaDatiReport, creaReportCalendario, creaReportProgetti, schemaFiltriReport } from '../servizi/report';
 import { creaCsvConsulente, creaExcelConsulente, inviaCsv } from '../servizi/report-consulente';
+import { caricaStampaRiassuntiva, schemaStampaRiassuntiva } from '../servizi/stampa-riassuntiva';
+import { creaExcelStampaRiassuntiva } from '../servizi/stampa-riassuntiva-excel';
+import { creaPdfStampaRiassuntiva } from '../servizi/stampa-riassuntiva-pdf';
 
-export function rotteEsporta(prisma: PrismaClient) {
+/** `oggi` (da app.ts) serve alla stampa riassuntiva: i giorni futuri non hanno ore e il «costo fino a oggi» si ferma lì. */
+export function rotteEsporta(prisma: PrismaClient, oggi: () => string) {
   const router = Router();
   router.use(richiediAdmin);
 
@@ -71,6 +77,26 @@ export function rotteEsporta(prisma: PrismaClient) {
     const filtri = schemaFiltriReport.parse(req.body);
     const libro = creaReportProgetti(await caricaDatiReport(prisma, filtri));
     await inviaExcel(res, libro, `Copilota - ore per progetto ${filtri.da} ${filtri.a}.xlsx`);
+  });
+
+  // --- Stampa riassuntiva (12/12/2026): tutto il periodo diviso per progetto e per dipendente, in un PDF o in un Excel ---
+
+  /** Nome del file: periodo in mesi (es. «2026-10 2026-12»), uguale per PDF ed Excel. */
+  const nomeStampa = (mesi: string[], est: string) => `Copilota - stampa riassuntiva ${mesi[0]}${mesi.length > 1 ? ` ${mesi[mesi.length - 1]}` : ''}.${est}`;
+
+  router.post('/stampa-riassuntiva/pdf', async (req, res) => {
+    const dati = await caricaStampaRiassuntiva(prisma, schemaStampaRiassuntiva.parse(req.body), oggi());
+    const pdf = await creaPdfStampaRiassuntiva(dati, req.utente!.username);
+    const nome = nomeStampa(dati.mesi, 'pdf');
+    // Stessa intestazione di inviaExcel: nome ASCII per i browser vecchi, filename* con gli accenti.
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${nome.replace(/[^\x20-\x7e]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(nome)}`);
+    res.send(Buffer.from(pdf));
+  });
+
+  router.post('/stampa-riassuntiva/excel', async (req, res) => {
+    const dati = await caricaStampaRiassuntiva(prisma, schemaStampaRiassuntiva.parse(req.body), oggi());
+    await inviaExcel(res, creaExcelStampaRiassuntiva(dati, req.utente!.username), nomeStampa(dati.mesi, 'xlsx'));
   });
 
   return router;
