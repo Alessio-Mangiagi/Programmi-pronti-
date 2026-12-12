@@ -670,8 +670,8 @@ righe sono i progetti **assegnati al dipendente nella sua scheda**, più quelli 
   motivo), come i giorni futuri e quelli fuori dal rapporto di lavoro.
 - **Salva le ore**: le ore entrano nel **calendario del dipendente** come se le avesse registrate HR:
   fasce dalle 08:00 (pausa 12–13 saltata), intorno alle ore degli altri progetti del giorno. Valgono
-  **le stesse regole del calendario** e dell'import: progetto assegnato e aperto, niente ferie o
-  malattia approvate, massimo del giorno, ore massime del progetto. Il server ricontrolla tutto.
+  **le stesse regole del calendario** e dell'import: progetto assegnato e aperto, niente ferie,
+  permessi o malattia approvate quel giorno, massimo del giorno, ore massime del progetto. Il server ricontrolla tutto.
 - Se una cella non va bene **non si salva nulla**: il messaggio dice quale cella e perché, e le celle
   sbagliate si colorano di rosso. **Annulla** torna ai valori salvati.
 
@@ -687,9 +687,15 @@ ferie si programmano).
 - **Le ore da contratto del giorno** (8 con 40 ore settimanali) = **un giorno di ferie**; **meno ore** =
   **un permesso** di quella durata (almeno 15 minuti); **0** o la cella svuotata = niente ferie né
   permessi quel giorno. Si può incollare una riga da Excel.
-- Il **massimo del giorno** vale insieme ai progetti: ferie e permessi tolgono posto ai progetti (la riga
-  PRES scende) e un giorno già pieno di ore sui progetti non ha posto per le ferie (la cella resta vuota
-  e l'avviso lo dice: prima si tolgono le ore dal progetto, anche nello stesso salvataggio).
+- **Un giorno è o lavorato o di ferie/permesso**, non tutte e due (dal 12/12/2026 sera): in un giorno
+  con ore sui progetti la cella delle ferie è **grigia tratteggiata** e non si scrive; in un giorno di
+  ferie o permesso lo sono le celle dei progetti (passando il mouse si legge il motivo). Incollando una
+  riga da Excel quei giorni restano com'erano e un avviso giallo lo dice. Per cambiare un giorno
+  lavorato in ferie si tolgono prima le ore, anche nello stesso salvataggio, e viceversa.
+- Un giorno che ha **già** tutte e due (per esempio un permesso approvato nella pagina Assenze in un
+  giorno con ore) ha le celle **in rosso**: si sistema togliendo le ore o il permesso.
+- Un permesso abbassa la riga PRES (ore da contratto meno il permesso); siccome quel giorno non prende
+  ore sui progetti, la sua quadratura resta aperta.
 - Pagamento delle assenze, indicatori e quadratura si aggiornano mentre si scrive.
 - **Salva le ore** salva insieme ore dei progetti e assenze. Ferie e permessi diventano **assenze
   approvate** della pagina Assenze (decise da chi salva, con la nota «Scritta da HR nella griglia del
@@ -698,7 +704,7 @@ ferie si programmano).
 - Non si scrivono: sabati, domeniche, festivi, giorni di **malattia**, giorni con una **richiesta in
   attesa** (va prima approvata o rifiutata nella pagina Assenze). La malattia resta di sola lettura.
 
-![Ferie e permessi scritti nella griglia: la riga PRES scende, i progetti si fermano al massimo](img/94-timesheet-ferie-permessi.png)
+![Un giorno è o lavorato o di ferie/permesso: grigie tratteggiate le celle che non si scrivono, in rosso il 4 che ha tutte e due](img/94-timesheet-ferie-permessi.png)
 
 Nei mesi inseriti a mano le ore dei progetti si cambiano con **Modifica il mese a mano**. Nei mesi di
 prima di Copilota si usa **Inserisci questo mese a mano**, che dal 12/12/2026 sera compare solo lì.
@@ -718,8 +724,9 @@ griglia diventa un modulo.
 - Si scrivono (o si incollano da Excel, anche più righe di fila) ore per progetto, ferie e permessi,
   malattia. La riga PRES la calcola Copilota (ore da contratto meno le assenze scritte); progetti e
   assenze del giorno insieme **non superano le ore giornaliere da contratto** (oltre, Copilota scrive
-  solo le ore che restano e lo dice) e **sabati, domeniche e festivi sono bloccati**. Pagamento e
-  indicatori si aggiornano mentre si scrive;
+  solo le ore che restano e lo dice) e **sabati, domeniche e festivi sono bloccati**. Un giorno ha **o
+  ore sui progetti o ferie e permessi**, non tutte e due, come nella griglia (celle in rosso se capita).
+  Pagamento e indicatori si aggiornano mentre si scrive;
 - **+ Aggiungi un progetto…**: un progetto di Copilota oppure **un progetto che non è in Copilota**
   (si scrivono codice e nome);
 - la **tariffa** sulla riga è facoltativa: vuota = tariffa del progetto in quel mese, o paga lorda;
@@ -747,7 +754,7 @@ riportarli in Copilota tutti insieme.
 
 ![Scarica maschera: da che mese a che mese](img/86-timesheet-maschera.png)
 
-![La maschera: in giallo le celle da compilare, in grigio i giorni bloccati (qui il festivo dell'8 e i giorni futuri)](img/93-maschera-celle.png)
+![La maschera: in giallo le celle da compilare (anche ferie e permessi), in grigio i giorni bloccati, in rosso i giorni con ore e ferie insieme (qui il 4, il 7 e il 10)](img/93-maschera-celle.png)
 
 1. **Scarica maschera**: si sceglie **dal mese** e **al mese** (al massimo 36 mesi, fino al mese in
    corso) e **Scarica la maschera**. Il file ha:
@@ -759,11 +766,13 @@ riportarli in Copilota tutti insieme.
        giorno) e non si importa;
      - **in giallo** le sole celle da compilare; **in grigio, bloccate**, sabati, domeniche,
        festivi, giorni fuori dal rapporto di lavoro, giorni futuri dei mesi di Copilota e quello che
-       in quel mese non si importa. Il foglio è **protetto senza password** (*Revisione → Rimuovi
-       protezione* se serve);
-     - una **convalida** di Excel ferma chi scrive in un giorno più ore di C6 sommando progetti e
-       assenze («Troppe ore nel giorno»). Incollando, Excel non la applica: all'import Copilota
-       ricontrolla comunque;
+       in quel mese non si importa. Nei mesi di Copilota anche la riga **ASS-01 ferie e permessi** è
+       gialla, pure nei giorni futuri del mese (le ferie si programmano); la malattia resta grigia. Il
+       foglio è **protetto senza password** (*Revisione → Rimuovi protezione* se serve);
+     - una **convalida** di Excel («Valore non accettato») ferma chi scrive in un giorno più ore di
+       C6 sommando progetti e assenze, oppure ore sui progetti e ferie/permessi nello stesso giorno.
+       Incollando, Excel non la applica: all'import Copilota ricontrolla comunque, e le celle di un
+       giorno con ore e ferie insieme diventano **rosse** anche incollate (formattazione condizionale);
    - **Tariffe**: i periodi di tariffa del dipendente, uno per riga (codice progetto, dal mese, al
      mese, €/h);
    - **Progetti**: i codici validi, con l'indicazione di quelli assegnati;
@@ -772,7 +781,7 @@ riportarli in Copilota tutti insieme.
    toglie.** Si importa solo quello che è scritto.
 3. **Importa da Excel** e si sceglie il file (la maschera, oppure l'Excel di *Scarica Excel*).
    Copilota mostra l'**anteprima** mese per mese, senza salvare nulla: ore dei progetti con le fasce
-   che creerà, righe dei mesi a mano, tariffe. Una riga PRES diversa da quella di Copilota dà solo un
+   che creerà, ferie e permessi che diventano assenze approvate, righe dei mesi a mano, tariffe. Una riga PRES diversa da quella di Copilota dà solo un
    avviso: le ore da contratto non si importano. **Conferma import** salva
    tutto insieme; con anche un solo errore non si salva nulla.
 
@@ -786,8 +795,11 @@ Come si importa ogni mese:
   sostituisce le fasce di quel progetto in quel giorno. Valgono **tutte le regole** del calendario:
   progetto assegnato e aperto, niente sabato, domenica, festivi, ferie o malattia, niente giorni
   futuri, ore massime del progetto, **massimo del giorno** (i progetti insieme non superano la riga
-  PRES: ore da contratto meno le assenze approvate). Ferie, permessi e malattia
-  vengono dalle richieste approvate e qui non si importano (avviso), la tariffa si cambia nel foglio
+  PRES: ore da contratto meno le assenze approvate). Dal 12/12/2026 sera la riga **ASS-01 ferie e
+  permessi** si importa come nella griglia (ore da contratto = ferie, meno = permesso, 0 = niente) e
+  diventa **assenze approvate**, con la nota «Scritta da HR con l'import Excel del timesheet». Un giorno
+  è **o lavorato o di ferie/permesso**: ore e ferie scritte nello stesso giorno sono un errore. La
+  malattia viene dalle richieste approvate e non si importa (avviso), la tariffa si cambia nel foglio
   *Tariffe*.
 - **Mesi di prima di Copilota**: diventano **inseriti a mano** (etichetta *Diventa «inserito a
   mano»*), come con *Inserisci questo mese a mano*; un mese già inserito a mano si corregge cella per
@@ -799,9 +811,14 @@ Come si importa ogni mese:
 - **Mesi chiusi**: non si toccano; l'anteprima dice quante differenze sono rimaste fuori.
 
 Gli errori indicano **foglio e cella** (es. *Foglio 2026-12, cella D8*), da correggere in Excel prima
-di scegliere di nuovo il file.
+di scegliere di nuovo il file. Sotto gli errori l'anteprima ridisegna il **foglio come è stato letto**,
+con le lettere delle colonne e i numeri di riga di Excel: **in rosso** le celle da correggere, **in
+giallo** quelle di un giorno che in Copilota ha già ore e ferie insieme (solo un avviso: l'import non
+le cambia e non si ferma). Passando il mouse su una cella si legge il motivo.
 
-![Anteprima con errori: non si salva nulla](img/88-timesheet-import-errori.png)
+![Anteprima con errori: il foglio con le celle da correggere in rosso; non si salva nulla](img/88-timesheet-import-errori.png)
+
+![Ferie e permessi dal file: diventano assenze approvate; in giallo un giorno già così in Copilota](img/99-timesheet-import-ferie.png)
 
 Conviene **scaricare una maschera nuova prima di ogni giro di modifiche**: un file vecchio riporta i
 valori di quando è stato scaricato e, reimportato, li rimetterebbe (l'anteprima mostra sempre prima
@@ -933,7 +950,9 @@ le stesse operazioni. Il pulsante **Timesheet** in alto ci porta.
   alle sue ore da contratto del giorno meno ferie, permessi, malattia e ore sugli altri progetti, e
   non oltre le **ore massime al giorno** del progetto: un valore oltre si ferma al massimo, con un
   avviso giallo. Festivi, sabati, domeniche, giorni futuri e giorni fuori dal rapporto o dal periodo
-  del progetto sono grigi (passando il mouse si legge il motivo). Mentre si scrive si aggiornano ore
+  del progetto sono grigi (passando il mouse si legge il motivo), come i giorni di **ferie o
+  permesso** del dipendente: un giorno è o lavorato o di ferie/permesso, e se ha già tutte e due la
+  cella è in rosso. Mentre si scrive si aggiornano ore
   del giorno, **costo del giorno**, progressivo e indicatori;
 - **Salva le ore** mette le ore nel calendario di ogni dipendente dalle 08:00, con le regole di
   Copilota (come la griglia del dipendente): se una cella non va **non si salva nulla** e le celle

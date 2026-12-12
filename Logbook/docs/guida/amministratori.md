@@ -255,12 +255,14 @@ Dal primo giorno del mese dopo:
    dei progetti scrivere (o incollare da Excel) le **ore su ogni progetto**, che insieme non superano la
    riga PRES (sabati, domeniche e festivi sono bloccati; il pagamento del mese si aggiorna mentre si
    scrive); nella riga **Ferie e permessi** le ore da contratto del giorno = ferie, meno = permesso.
+   Un giorno è **o lavorato o di ferie/permesso**, non tutte e due (le celle in rosso lo segnalano).
    **Salva le ore** (le ore vanno nel calendario dalle 08:00 con le regole di Copilota, ferie e permessi
    diventano assenze approvate), controllare che la **quadratura** sia 0,
    **Scarica Excel** per il foglio con quadratura e pagamenti. Le **tariffe per progetto** si scrivono
    una volta nella stessa sezione. Prima di chiudere il mese: un mese chiuso non si modifica.
    Per più mesi insieme (anche lo storico di prima di Copilota): **Scarica maschera**, compilarla in
-   Excel, **Importa da Excel**, controllare l'anteprima e **Conferma import**.
+   Excel (anche ferie e permessi), **Importa da Excel**, controllare l'anteprima (le celle da
+   correggere sono in rosso) e **Conferma import**.
 8. **Timesheet e costi del progetto** (dal 12/12/2026 sera), in fondo alla pagina di ogni progetto
    (pulsante **Timesheet** in alto): lo stesso timesheet letto per progetto, una riga per dipendente.
    Le ore si scrivono anche da qui, con lo stesso massimo del giorno e gli stessi giorni bloccati;
