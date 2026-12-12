@@ -480,16 +480,16 @@ async function analizzaAssenze(prisma: ClientDb, righe: RigaLetta[]): Promise<An
   const meseChiuso = new Set(chiusi.map((m) => m.mese));
   const perIdDip = new Map(dipendenti.map((d) => [d.id, d]));
   const trova = trovaDipendente(dipendenti);
-  type Letta = { r: RigaLetta; dipendenteId: number; tipo: 'FERIE' | 'PERMESSO' | 'MALATTIA'; dataInizio: string; dataFine: string; minutiPermesso: number | null; protocolloCertificato: string | null; noteHr: string | null; errori: string[] };
+  type Letta = { r: RigaLetta; dipendenteId: number; tipo: 'FERIE' | 'PERMESSO' | 'MALATTIA' | 'INFORTUNIO'; dataInizio: string; dataFine: string; minutiPermesso: number | null; protocolloCertificato: string | null; noteHr: string | null; errori: string[] };
   const lette: (Letta | { r: RigaLetta; errori: string[] })[] = [];
-  const tipi: Record<string, Letta['tipo']> = { ferie: 'FERIE', permesso: 'PERMESSO', malattia: 'MALATTIA' };
+  const tipi: Record<string, Letta['tipo']> = { ferie: 'FERIE', permesso: 'PERMESSO', malattia: 'MALATTIA', infortunio: 'INFORTUNIO' };
   for (const r of righe) {
     const errori: string[] = [];
     const d = r.v.matricola ? trova(r.v.matricola) : undefined;
     if (!r.v.matricola) errori.push('Matricola mancante');
     else if (!d) errori.push(`Dipendente inesistente: matricola "${r.v.matricola}"`);
     const tipo = tipi[confronta(r.v.tipo)];
-    if (!tipo) errori.push(r.v.tipo ? `Tipo "${r.v.tipo}" non riconosciuto (Ferie, Permesso, Malattia)` : 'Tipo mancante');
+    if (!tipo) errori.push(r.v.tipo ? `Tipo "${r.v.tipo}" non riconosciuto (Ferie, Permesso, Malattia, Infortunio)` : 'Tipo mancante');
     const dal = dataDaTesto(r.v.dataInizio);
     const al = dataDaTesto(r.v.dataFine);
     if (!r.v.dataInizio) errori.push('Data «Dal» mancante');
@@ -527,7 +527,7 @@ async function analizzaAssenze(prisma: ClientDb, righe: RigaLetta[]): Promise<An
     altre.push(...a);
     ore.push(...o);
   }
-  const intere = (t: string) => t === 'FERIE' || t === 'MALATTIA';
+  const intere = (t: string) => t === 'FERIE' || t === 'MALATTIA' || t === 'INFORTUNIO';
   const altrePer = perChiave(altre, (a) => a.dipendenteId);
   const orePer = perChiave(ore, (o) => o.dipendenteId);
   const createPer = new Map<number, Letta[]>();

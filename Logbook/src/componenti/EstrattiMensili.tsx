@@ -165,6 +165,7 @@ function MeseACalendario({ e, nomeMese, soloStampa }: { e: EstrattoDipendente; n
                 ['Giorni lavorativi', String(t.giorniLavorativi)],
                 ['Ferie (giorni)', String(t.giorniFerie)],
                 ['Malattia (giorni)', String(t.giorniMalattia)],
+                ['Infortunio (giorni)', String(t.giorniInfortunio)],
                 ['Permessi (ore)', formattaOre(t.minutiPermessi)],
                 ['Costo netto', formattaEuro(t.costoNettoCent)],
                 ['Costo lordo', formattaEuro(t.costoLordoCent)],
@@ -234,7 +235,7 @@ function GiorniECosti({ e, nomeMese, soloStampa }: { e: EstrattoDipendente; nome
               </td>
               <td className="px-2 py-1 text-right">{formattaOre(t.minutiLavorati)}</td>
               <td colSpan={4} className="px-2 py-1 text-xs font-normal text-gray-600">
-                Ferie {t.giorniFerie} gg · Malattia {t.giorniMalattia} gg · Permessi {formattaOre(t.minutiPermessi)} h · Ore attese {formattaOre(t.minutiAttesi)}
+                Ferie {t.giorniFerie} gg · Malattia {t.giorniMalattia} gg · Infortunio {t.giorniInfortunio} gg · Permessi {formattaOre(t.minutiPermessi)} h · Ore attese {formattaOre(t.minutiAttesi)}
               </td>
               <td className="px-2 py-1 text-right">{formattaOre(t.minutiRetribuiti)}</td>
               <td className="px-2 py-1 text-right">{formattaEuro(t.costoNettoCent)}</td>

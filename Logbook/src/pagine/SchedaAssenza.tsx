@@ -19,7 +19,7 @@
  */
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { ETICHETTE_ASSENZA, ETICHETTE_STATO_ASSENZA, schemaAssenza, TIPI_ASSENZA } from '../../comune/assenze';
+import { assenzaSanitaria, ETICHETTE_ASSENZA, ETICHETTE_STATO_ASSENZA, schemaAssenza, TIPI_ASSENZA } from '../../comune/assenze';
 import { DATA_MINIMA, formattaData, oggiIso } from '../../comune/date';
 import { ESTENSIONI_ALLEGATO_ASSENZA } from '../../comune/documenti';
 import { formattaOre } from '../../comune/orari';
@@ -96,7 +96,7 @@ export function SchedaAssenza() {
     <>
       <IntestazionePagina
         titolo={titolo}
-        sottotitolo={assenza ? periodoAssenza(assenza) : admin ? 'Registra un\'assenza per un dipendente, anche già approvata' : 'Richiedi ferie o un permesso, o comunica la malattia'}
+        sottotitolo={assenza ? periodoAssenza(assenza) : admin ? 'Registra un\'assenza per un dipendente, anche già approvata' : 'Richiedi ferie o un permesso, o comunica malattia o infortunio'}
         azioni={
           <>
             {assenza && <Etichetta colore={COLORE_STATO_ASSENZA[assenza.stato]}>{ETICHETTE_STATO_ASSENZA[assenza.stato]}</Etichetta>}
@@ -165,8 +165,9 @@ function ModuloAssenza({
     dataInizio: m.dataInizio,
     dataFine: m.tipo === 'PERMESSO' ? m.dataInizio : m.dataFine,
     minutiPermesso: m.tipo === 'PERMESSO' && m.ore ? Math.round(Number(m.ore.replace(',', '.')) * 60) : null,
-    noteDipendente: m.tipo === 'MALATTIA' ? null : m.noteDipendente,
-    protocolloCertificato: m.tipo === 'MALATTIA' ? m.protocolloCertificato : null,
+    // malattia e infortunio (dal 12/12/2026 sera): solo il protocollo, niente note (comune/assenze.ts#assenzaSanitaria)
+    noteDipendente: assenzaSanitaria(m.tipo) ? null : m.noteDipendente,
+    protocolloCertificato: assenzaSanitaria(m.tipo) ? m.protocolloCertificato : null,
     // Sempre presente: la modifica sostituisce l'assenza intera (senza file = file tolto).
     fileId: file?.id ?? null,
   });
@@ -287,8 +288,8 @@ function ModuloAssenza({
             </Campo>
           )}
         </div>
-        {m.tipo === 'MALATTIA' ? (
-          <Campo etichetta="Protocollo del certificato medico" errore={errori.protocolloCertificato} aiuto="Solo il numero di protocollo: non indicare diagnosi o informazioni sanitarie">
+        {assenzaSanitaria(m.tipo) ? (
+          <Campo etichetta={m.tipo === 'INFORTUNIO' ? 'Protocollo del certificato di infortunio' : 'Protocollo del certificato medico'} errore={errori.protocolloCertificato} aiuto="Solo il numero di protocollo: non indicare diagnosi o informazioni sanitarie">
             <input className={classiInput(errori.protocolloCertificato)} value={m.protocolloCertificato} onChange={(e) => imposta('protocolloCertificato', e.target.value)} />
           </Campo>
         ) : (
@@ -306,7 +307,7 @@ function ModuloAssenza({
           ) : (
             <span className="text-gray-500">Nessun allegato</span>
           )}
-          {m.tipo === 'MALATTIA' ? (
+          {assenzaSanitaria(m.tipo) ? (
             <span className="mt-1 block text-xs text-[#6b4a00]">Solo l'attestato per il datore di lavoro: non allegare referti o certificati con la diagnosi.</span>
           ) : (
             <span className="mt-1 block text-xs text-gray-500">Facoltativo, es. il giustificativo di un permesso.</span>

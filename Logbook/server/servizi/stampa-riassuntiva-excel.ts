@@ -183,7 +183,7 @@ function bloccoEstratto(f: ExcelJS.Worksheet, r0: number, x: DipendenteStampa, m
   if (!e) return r0 - 1;
   etichetta(f, `A${r0}`, `Estratto giorno per giorno – ${meseLeggibile(mese)}`);
   intestazione(f, r0 + 1, ['Data', 'Fasce orarie', 'Ore lavorate (h)', 'Ore retribuite (h)', 'Costo lordo (€)', 'Assenze e festività', 'Ore per progetto']);
-  const nomeAssenza = { FERIE: 'Ferie', PERMESSO: 'Permesso', MALATTIA: 'Malattia' } as const;
+  const nomeAssenza = { FERIE: 'Ferie', PERMESSO: 'Permesso', MALATTIA: 'Malattia', INFORTUNIO: 'Infortunio' } as const;
   let riga = r0 + 2;
   const prima = riga;
   for (const g of e.giorni) {

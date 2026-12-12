@@ -80,7 +80,8 @@ export type Registrazione = {
   progetto: { codice: string; nome: string; colore: string | null; maxMinutiGiorno: number | null };
 };
 
-export type TipoAssenza = 'FERIE' | 'PERMESSO' | 'MALATTIA';
+// INFORTUNIO: tipo a sé dal 12/12/2026 sera (prima stava dentro la malattia), come la malattia: giorni interi e protocollo.
+export type TipoAssenza = 'FERIE' | 'PERMESSO' | 'MALATTIA' | 'INFORTUNIO';
 export type StatoAssenza = 'RICHIESTA' | 'APPROVATA' | 'RIFIUTATA';
 
 export type Assenza = {

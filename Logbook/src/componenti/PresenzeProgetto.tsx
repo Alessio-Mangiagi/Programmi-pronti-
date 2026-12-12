@@ -18,7 +18,7 @@
  * - proposta da convalidare: bordo tratteggiato con le ore proposte (pallino ambra se ridotta);
  *   clic → finestra con le fasce (correggibili), "Convalida", "Scarta", "Apri nel calendario";
  * - proposta dei giorni futuri: ore in grigio chiaro, si convalida a giornata fatta;
- * - FE / MA: ferie e malattia approvate; ore in grigio: ore su altri progetti; "·" festivo.
+ * - FE / MA / IN: ferie, malattia e infortunio (dal 12/12/2026 sera) approvati; ore in grigio: ore su altri progetti; "·" festivo.
  * Sopra ogni colonna con proposte, il pulsante che convalida tutto quel giorno; in alto "Convalida
  * tutti" per il mese.
  *
@@ -38,7 +38,7 @@ import { SceltaConRicerca } from './SceltaConRicerca';
 import { Avviso, Caricamento, classiInput, Modale, Pulsante, StatoVuoto } from './ui';
 
 type OrarioGenerale = { id: number; dipendenteId: number; progettoId: number; fasce: FasciaOraria[]; minuti: number; dataInizio: string; note: string | null; salvatoDa: string };
-type GiornoPersona = { minutiProgetto: number; minutiAltri: number; fasce: FasciaOraria[]; assenza?: 'FERIE' | 'MALATTIA' | 'PERMESSO'; minutiPermesso?: number };
+type GiornoPersona = { minutiProgetto: number; minutiAltri: number; fasce: FasciaOraria[]; assenza?: 'FERIE' | 'MALATTIA' | 'INFORTUNIO' | 'PERMESSO'; minutiPermesso?: number };
 type PersonaGriglia = {
   dipendente: { id: number; nome: string; cognome: string; matricola: string; mansione: string | null; stato: string; dataAssunzione: string; dataCessazione: string | null; oreSettimanali: number };
   assegnato: boolean;
@@ -375,16 +375,24 @@ function Casella({ persona, data, festivo, proposta, onProposta }: { persona: Pe
       </button>
     );
   }
-  if (g?.assenza === 'FERIE' || g?.assenza === 'MALATTIA') {
+  if (g?.assenza === 'FERIE' || g?.assenza === 'MALATTIA' || g?.assenza === 'INFORTUNIO') {
+    const a = INTERE[g.assenza];
     return (
-      <span className={`${base} font-semibold ${g.assenza === 'FERIE' ? 'bg-[#dceaf7] text-[#0c4577]' : 'bg-[#f3e1f0] text-[#6d2a63]'}`} title={`${quando}: ${g.assenza === 'FERIE' ? 'ferie' : 'malattia'} approvata`}>
-        {g.assenza === 'FERIE' ? 'FE' : 'MA'}
+      <span className={`${base} font-semibold ${a.classi}`} title={`${quando}: ${a.nome} approvat${g.assenza === 'INFORTUNIO' ? 'o' : 'a'}`}>
+        {a.sigla}
       </span>
     );
   }
   if (g?.minutiAltri) return <span className={`${base} text-gray-400`} title={`${quando}: ${formattaOre(g.minutiAltri)} ore su altri progetti${permesso}`}>{oreCorte(g.minutiAltri)}</span>;
   return <span className={base} />;
 }
+
+/** Assenze di tutto il giorno: colori, sigla e nome nella casella (come la legenda). */
+const INTERE = {
+  FERIE: { classi: 'bg-[#dceaf7] text-[#0c4577]', sigla: 'FE', nome: 'ferie' },
+  MALATTIA: { classi: 'bg-[#f3e1f0] text-[#6d2a63]', sigla: 'MA', nome: 'malattia' },
+  INFORTUNIO: { classi: 'bg-[#e6e3f7] text-[#3b2d82]', sigla: 'IN', nome: 'infortunio' },
+} as const;
 
 /** Legenda dei colori delle caselle. */
 function Legenda() {
@@ -403,6 +411,7 @@ function Legenda() {
       {voce('text-gray-400', 'ore su altri progetti', '3')}
       {voce('bg-[#dceaf7] text-[#0c4577]', 'ferie', 'FE')}
       {voce('bg-[#f3e1f0] text-[#6d2a63]', 'malattia', 'MA')}
+      {voce(INTERE.INFORTUNIO.classi, 'infortunio', 'IN')}
       {voce('bg-gray-100 text-gray-400', 'festivo', '·')}
     </p>
   );

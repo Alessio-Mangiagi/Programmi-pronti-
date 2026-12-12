@@ -408,9 +408,10 @@ function paginaEstratto(imp: Impaginatore, x: DipendenteStampa, i: number) {
     ['Ferie', `${t.giorniFerie} gg`],
     ['Permessi', `${formattaOre(t.minutiPermessi)} h`],
     ['Malattia', `${t.giorniMalattia} gg`],
+    ['Infortunio', `${t.giorniInfortunio} gg`],
     ['Costo lordo', t.costoLordoCent != null ? formattaEuro(t.costoLordoCent) : '—', BLU],
   ]);
-  const nomeAssenza = { FERIE: 'Ferie', PERMESSO: 'Permesso', MALATTIA: 'Malattia' } as const;
+  const nomeAssenza = { FERIE: 'Ferie', PERMESSO: 'Permesso', MALATTIA: 'Malattia', INFORTUNIO: 'Infortunio' } as const;
   const colonne: ColonnaPdf[] = [
     { titolo: 'Giorno', larghezza: 72 },
     { titolo: 'Fasce orarie', larghezza: 270 },

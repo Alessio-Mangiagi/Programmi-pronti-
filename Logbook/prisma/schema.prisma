@@ -337,6 +337,8 @@ enum TipoAssenza {
   FERIE
   PERMESSO
   MALATTIA
+  /// 12/12/2026 sera (risposta 4b): l'infortunio è un tipo a sé, con la sua riga nel timesheet (ASS-03) e i suoi conti
+  INFORTUNIO
 }
 
 enum StatoAssenza {

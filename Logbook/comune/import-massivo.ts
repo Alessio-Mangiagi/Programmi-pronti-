@@ -75,11 +75,11 @@ export const COLONNE_MASSIVO: Record<TipoMassivo, ColonnaMassiva[]> = {
   ],
   assenze: [
     c('matricola', 'Matricola', ['matr'], 11, 'IND-0120', 'Dipendente già in Copilota', { obbligatoria: true, suggerimenti: 'matricole' }),
-    c('tipo', 'Tipo', ['tipo assenza'], 9, 'Ferie', 'Ferie, Permesso, Malattia', { obbligatoria: true, suggerimenti: 'tipiAssenza' }),
+    c('tipo', 'Tipo', ['tipo assenza'], 9, 'Ferie', 'Ferie, Permesso, Malattia, Infortunio', { obbligatoria: true, suggerimenti: 'tipiAssenza' }),
     c('dataInizio', 'Dal', ['data inizio', 'inizio'], 12, '22/12/2026', 'gg/mm/aaaa', { obbligatoria: true }),
     c('dataFine', 'Al', ['data fine', 'fine'], 12, '24/12/2026', 'gg/mm/aaaa (il permesso vale un giorno: uguale a «Dal»)', { obbligatoria: true }),
     c('orePermesso', 'Ore permesso', ['durata'], 8, '', 'Solo per i permessi: 2 oppure 2:30'),
-    c('protocollo', 'Protocollo', ['protocollo certificato'], 12, '', 'Solo per la malattia'),
+    c('protocollo', 'Protocollo', ['protocollo certificato'], 12, '', 'Solo per malattia e infortunio'),
     c('noteHr', 'Note HR', ['note'], 16, '', ''),
   ],
   ore: [
