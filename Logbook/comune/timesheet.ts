@@ -613,6 +613,9 @@ const minutiGiorno = z.number({ error: 'Ore non valide' }).int('Ore non valide')
  * /api/timesheet/:id/ore; richiesta «le ore devo inserirle nei progetti e si devono scalare dal computo totale»):
  * ore per progetto e giorno, i minuti che il progetto deve avere quel giorno (0 = togli le sue ore). Le presenze
  * non ci sono più (12/12/2026 sera): la riga PRES sono le ore da contratto e non si scrivono.
+ * `assenze` (12/12/2026 sera, «rendi inseribili i dati anche in ferie e permessi»): la riga «Ferie e permessi», minuti
+ * per giorno (ore da contratto = un giorno di ferie, meno = un permesso, 0 = niente), che il server trasforma in
+ * assenze approvate (servizi/timesheet-assenze.ts). La malattia non si scrive qui: vuole il certificato.
  * Le regole sul giorno (futuro, festivo, assenza, progetto assegnato e aperto, ore da contratto) le controlla il server.
  */
 export const schemaOreGriglia = z
@@ -621,6 +624,10 @@ export const schemaOreGriglia = z
     ore: z
       .array(z.object({ progettoId: z.number().int().positive('Progetto non valido'), data: z.string(), minuti: minutiGiorno }))
       .max(1500, 'Troppe celle in una volta')
+      .default([]),
+    assenze: z
+      .array(z.object({ data: z.string(), minuti: minutiGiorno }))
+      .max(31, 'Troppi giorni in una volta')
       .default([]),
   })
   .superRefine((p, ctx) => {
@@ -631,7 +638,12 @@ export const schemaOreGriglia = z
       if (viste.has(chiave)) ctx.addIssue({ code: 'custom', path: ['ore', i], message: 'La stessa cella è scritta due volte' });
       viste.add(chiave);
     });
-    if (!p.ore.length) ctx.addIssue({ code: 'custom', path: ['ore'], message: 'Nessuna ora da salvare' });
+    p.assenze.forEach((a, i) => {
+      controllaGiorno(p.mese, a.data, ctx, ['assenze', i, 'data']);
+      if (viste.has(`F.${a.data}`)) ctx.addIssue({ code: 'custom', path: ['assenze', i], message: 'La stessa cella è scritta due volte' });
+      viste.add(`F.${a.data}`);
+    });
+    if (!p.ore.length && !p.assenze.length) ctx.addIssue({ code: 'custom', path: ['ore'], message: 'Nessuna ora da salvare' });
   });
 export type OreGriglia = z.infer<typeof schemaOreGriglia>;
 

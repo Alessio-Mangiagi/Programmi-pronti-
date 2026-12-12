@@ -21,13 +21,20 @@ import type { ClientDb } from './transazioni';
 import { formattaData, isFineSettimana } from '../../comune/date';
 import { messaggioTettoGiorno, minutiMassimiGiorno, superamentoTettoGiorno } from '../../comune/registrazioni';
 
+/**
+ * Ferie o malattia approvata, con i soli campi che le regole leggono. Basta questo perché la griglia del timesheet
+ * (12/12/2026 sera, ferie e permessi scritti da HR) controlla le ore dei progetti con le assenze «come saranno dopo»
+ * il salvataggio, che non sono ancora nel database (servizi/timesheet-import.ts#analizzaOreGriglia).
+ */
+export type AssenzaIntera = Pick<Assenza, 'dipendenteId' | 'tipo' | 'dataInizio' | 'dataFine'>;
+
 export type ContestoOre = {
   dipendenti: Map<number, Dipendente>;
   progetti: Map<number, Progetto>;
   /** Ferie e malattie APPROVATE dei dipendenti nel periodo: giorni senza ore. */
-  assenzeIntere: Assenza[];
+  assenzeIntere: AssenzaIntera[];
   /** Le stesse per dipendente (04/12/2026, test di carico: 20.000 righe × 10.000 assenze era lento). */
-  assenzePerDipendente: Map<number, Assenza[]>;
+  assenzePerDipendente: Map<number, AssenzaIntera[]>;
   /** Festività del periodo (data → descrizione): giorni senza ore. */
   festivita: Map<string, string>;
   /** Assegnazioni dipendente-progetto, chiave `${dipendenteId}:${progettoId}` (Giorno 17). */
@@ -62,7 +69,7 @@ export async function caricaContestoOre(
     dipendenti: new Map(dipendenti.map((d) => [d.id, d])),
     progetti: new Map(progetti.map((p) => [p.id, p])),
     assenzeIntere,
-    assenzePerDipendente: assenzeIntere.reduce((m, a) => m.set(a.dipendenteId, [...(m.get(a.dipendenteId) ?? []), a]), new Map<number, Assenza[]>()),
+    assenzePerDipendente: assenzeIntere.reduce((m, a) => m.set(a.dipendenteId, [...(m.get(a.dipendenteId) ?? []), a]), new Map<number, AssenzaIntera[]>()),
     festivita: new Map(festivita.map((f) => [f.data, f.descrizione])),
     assegnazioni: new Set(assegnazioni.map((a) => `${a.dipendenteId}:${a.progettoId}`)),
     oggi: opzioni.oggi,

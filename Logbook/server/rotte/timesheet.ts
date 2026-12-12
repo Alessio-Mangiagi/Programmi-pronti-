@@ -10,7 +10,9 @@
  * - PUT    /:id/ore                  {mese, ore:[{progettoId,data,minuti}]} (12/12/2026 sera): ore dei progetti
  *                                    scritte nella griglia di un mese gestito da Copilota; diventano fasce in
  *                                    calendario dalle 08:00 con le regole (come l'import), progetti del giorno al
- *                                    massimo fino alla riga PRES (ore da contratto meno assenze)
+ *                                    massimo fino alla riga PRES (ore da contratto meno assenze); con `assenze`
+ *                                    [{data,minuti}] (12/12/2026 sera) la riga Ferie e permessi diventa assenze
+ *                                    approvate: ore da contratto = ferie, meno = permesso, 0 = niente
  *
  * La rotta PUT /:id/presenze (presenze da cartellino scritte da HR, risposta 2) non c'è più dal 12/12/2026 sera:
  * la riga PRES sono le ore giornaliere da contratto, calcolate (comune/timesheet.ts#chiudiMese). Le presenze già
@@ -40,6 +42,7 @@ import { costruisciAnni, costruisciAnno, costruisciMese, erroriGiorniMeseAMano, 
 import { nonTrovato, richiestaNonValida, ErroreHttp } from '../errori';
 import { idDaParametro, richiediAdmin } from '../middleware';
 import { inviaExcel } from '../servizi/excel';
+import { eliminaFile } from '../servizi/archivio-file';
 import { controllaMesiAperti, estremiMese } from '../servizi/mesi-chiusi';
 import { caricaDatiTimesheet } from '../servizi/timesheet';
 import { creaExcelTimesheet } from '../servizi/timesheet-excel';
@@ -52,7 +55,11 @@ function meseDa(valore: unknown, oggi: string): string {
   return valore;
 }
 
-export function rotteTimesheet(prisma: PrismaClient, oggi: () => string) {
+/**
+ * `cartella`: dove stanno i file caricati, per cancellare l'allegato di un'assenza che sparisce quando HR svuota il
+ * suo giorno nella riga Ferie e permessi (come la rotta DELETE /api/assenze/:id).
+ */
+export function rotteTimesheet(prisma: PrismaClient, oggi: () => string, cartella: string) {
   const router = Router();
 
   /** Dati del dipendente o 404. */
@@ -96,7 +103,9 @@ export function rotteTimesheet(prisma: PrismaClient, oggi: () => string) {
    * scalare dal computo totale»): ore per progetto e giorno di un mese gestito da Copilota, analizzate come
    * l'import (servizi/timesheet-import.ts#analizzaOreGriglia, con il massimo del giorno = riga PRES) e salvate in
    * una transazione, fasce con origine INTERFACCIA. Con anche un solo errore non si salva nulla: 400 col primo
-   * messaggio e `campi` = l'errore di ogni cella, con le chiavi delle celle dell'interfaccia («P<progettoId>.<data>»).
+   * messaggio e `campi` = l'errore di ogni cella, con le chiavi delle celle dell'interfaccia («P<progettoId>.<data>»,
+   * «F.<data>» per Ferie e permessi). Ferie e permessi diventano assenze approvate da chi salva
+   * (servizi/timesheet-assenze.ts); `assenze` nella risposta = giorni cambiati.
    */
   router.put('/:id/ore', richiediAdmin, async (req, res) => {
     const id = idDaParametro(req.params.id)!;
@@ -109,8 +118,9 @@ export function rotteTimesheet(prisma: PrismaClient, oggi: () => string) {
       const campi = Object.keys(esito.erroriCelle).length ? esito.erroriCelle : undefined;
       throw richiestaNonValida(altri ? `${esito.errori[0]} (e ${altri === 1 ? 'un altro errore' : `altri ${altri} errori`}: celle in rosso). Non è stato salvato nulla` : `${esito.errori[0]}. Non è stato salvato nulla`, campi);
     }
-    const salvati = await salvaImportTimesheet(prisma, id, piano, req.utente!.username, 'INTERFACCIA');
-    res.json({ celle: esito.ore.length, fasceNuove: salvati.fasceNuove, fasceTolte: salvati.fasceTolte });
+    const salvati = await salvaImportTimesheet(prisma, id, piano, req.utente!.username, 'INTERFACCIA', req.utente!.id);
+    for (const fileId of salvati.fileDaTogliere) await eliminaFile(prisma, cartella, fileId);
+    res.json({ celle: esito.ore.length, assenze: esito.assenze.length, fasceNuove: salvati.fasceNuove, fasceTolte: salvati.fasceTolte });
   });
 
   router.put('/:id/tariffe', richiediAdmin, async (req, res) => {

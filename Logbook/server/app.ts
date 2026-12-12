@@ -207,7 +207,7 @@ export function creaApp(prisma: PrismaClient, opzioni: OpzioniApp = {}) {
   // 11/12/2026: orario generale per dipendente e progetto, proposto ogni giorno e convalidato da HR.
   api.use('/orari-generali', rotteOrariGenerali(prisma, oggi));
   // 12/12/2026: timesheet e pagamenti per dipendente (tariffe per progetto, presenze, storico, Excel), solo HR.
-  api.use('/timesheet', rotteTimesheet(prisma, oggi));
+  api.use('/timesheet', rotteTimesheet(prisma, oggi, cartellaDocumenti));
   // 04/12/2026: import massivo (dipendenti, progetti, assegnazioni, assenze, ore), solo per gli autorizzati.
   api.use('/import-massivo', rotteImportMassivo(prisma, oggi, importMassivo));
   api.use('/dashboard', rotteDashboard(prisma, oggi));
