@@ -89,6 +89,13 @@ Clicca **Conferma e scarica Excel**. Il file si scarica con il nome del PDF (es.
 
 ![Convalidare l'estrazione](img/09-convalida-excel.png)
 
+**Tanti PDF nella stessa chat.** Se a Claude alleghi molti DDT insieme (per esempio i 19 DDT del mese dello
+stesso fornitore), il nome che Claude propone è l'elenco di tutti i PDF: sarebbe troppo lungo per Windows. Il
+Lettore DDT lo accorcia da solo: tiene l'inizio e chiude con un codice di otto caratteri, per esempio
+*2026.11.03_Vinci… + 2026.11.09_Vinci__d4f61b3d.xlsx*. Lo stesso gruppo di PDF dà sempre lo stesso nome (se lo
+riscarichi aggiorna il suo export in archivio), un gruppo diverso prende un codice diverso. Per avere un nome
+più comodo puoi chiedere a Claude di scriverne uno breve nel campo *fileName* (es. *2026.11 Vinci Aggregato*).
+
 Apri l'Excel scaricato e segui la *Checklist di convalida*: dati presenti in tutti i fogli, numeri giusti,
 niente di tagliato. Poi clicca **✓ Dati convalidati**: compare *Convalida registrata* e gli amministratori
 vedono quell'Excel come *✓ Convalidato*. Finché non lo clicchi, resta *✗ Da convalidare*.

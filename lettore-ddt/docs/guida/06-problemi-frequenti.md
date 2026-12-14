@@ -18,6 +18,8 @@
 | *"Lettore DDT non disponibile"* con *VAI AL MAGAZZINO* | Il tuo utente del Lettore DDT è disattivato | Chiedi a un amministratore di riattivarlo |
 | **Account disabilitato** | L'amministratore ha sospeso l'account | Chiedi di riattivarlo |
 | **Errore di connessione al server** | Il Lettore DDT non risponde | Ricarica la pagina; se persiste riaprilo dal Portale o avvisa l'amministratore |
+| **Errore: NetworkError when attempting to fetch resource** / **Failed to fetch** | Il browser non riesce a parlare con il Lettore DDT: il programma si è spento o si sta riavviando | Riapri il Lettore DDT dal Portale e ripeti l'operazione (se la pagina si è ricaricata, incolla di nuovo la risposta di Claude). Se succede sempre nello stesso punto avvisa l'amministratore: la causa è scritta in `error.log` |
+| L'Excel scaricato ha un nome che finisce con un codice (es. *…Vinci__d4f61b3d.xlsx*) | Hai convertito molti PDF insieme e il nome con tutti i PDF era troppo lungo per Windows | Normale: vedi il [capitolo 2](02-convertire-un-ddt.md), *Tanti PDF nella stessa chat* |
 | **Incolla prima la risposta di Claude** | Il riquadro è vuoto | Incolla la risposta di Claude |
 | **JSON non valido: …** / **Campo "sheets" mancante** | Hai incollato solo una parte della risposta, o del testo in più | In Claude usa il pulsante *Copia* del blocco e incolla di nuovo tutto |
 | **Copia il prompt manualmente** | Il browser non ha dato accesso agli appunti | Riprova il pulsante; se continua, consenti gli appunti al sito |
