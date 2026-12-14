@@ -45,6 +45,11 @@ export const FORMATO_ORE_CON_ZERO = '#,##0.00';
 /** Quadratura: lo zero si vede, perché vuol dire «giornata in ordine». */
 const FORMATO_QUADRATURA = '#,##0.00;-#,##0.00;0.00';
 export const FORMATO_PERCENTUALE = '0.0%';
+/**
+ * Percentuale con un decimale e lo zero nascosto (14/12/2026, colonna «% sul totale del mese» del Riepilogo Pagamento e
+ * del timesheet del progetto): una riga senza importo resta vuota, come a schermo.
+ */
+export const FORMATO_PERCENTUALE_SENZA_ZERO = '0.0%;-0.0%;""';
 const BLU = 'FF0C4577';
 export const SFONDO_TOTALE = 'FFE8EEF5';
 export const SFONDO_FESTIVO = 'FFFDE7D2';
@@ -68,7 +73,18 @@ export function lettera(n: number): string {
   return s;
 }
 export const cella = (col: number, riga: number) => `${lettera(col)}${riga}`;
+/** Cella con riferimento assoluto: (5, 12) → "$E$12" (resta fermo se la formula si copia altrove). */
+export const cellaFissa = (col: number, riga: number) => `$${lettera(col)}$${riga}`;
 export const rif = (foglio: string, col: number, riga: number) => `${foglioFormula(foglio)}!${cella(col, riga)}`;
+/**
+ * Formula e risultato della quota di una riga sul totale del mese (colonna «% sul totale del mese», 14/12/2026):
+ * importo della riga ÷ importo del mese, vuota se il mese non ha importi. `importoCent` e `totaleCent` danno il
+ * risultato già calcolato (stessa regola di comune/timesheet.ts#quotaDelMese, che a schermo mostra la percentuale).
+ */
+export function quotaFormula(cImporto: number, riga: number, rigaTotale: number, importoCent: number | null, totaleCent: number) {
+  const totale = cellaFissa(cImporto, rigaTotale);
+  return { formula: `IF(${totale}>0,${cella(cImporto, riga)}/${totale},"")`, risultato: totaleCent > 0 ? (importoCent ?? 0) / totaleCent : '' };
+}
 const ore = (minuti: number) => minuti / 60;
 const euro = (cent: number | null) => (cent == null ? null : cent / 100);
 
@@ -467,6 +483,16 @@ function foglioPagamento(libro: ExcelJS.Workbook, dip: DipendenteTimesheet, m: T
   for (let c = c0; c < cTot; c++) f.getColumn(c).width = 9;
   f.getColumn(cTot).width = 12;
   f.getColumn(cImp).width = 16;
+  // 14/12/2026 («dammi il tot in valore assoluto e %», risposte 1a 2a 3b): dopo il totale in € di ogni riga, la sua
+  // quota sul totale del mese, con la formula (importo della riga ÷ totale pagamento maturato).
+  const cPct = cImp + 1;
+  f.getColumn(cPct).width = 12;
+  // riga del «Totale pagamento maturato»: progetti, subtotale, assenze, poi il totale (vedi sotto)
+  const rTot = 6 + t.progetti.length + 1 + t.assenze.length;
+  const quota = (riga: number, importoCent: number | null) => {
+    const q = quotaFormula(cImp, riga, rTot, importoCent, m.totali.importoTotale);
+    conFormula(f.getCell(riga, cPct), q.formula, q.risultato, FORMATO_PERCENTUALE_SENZA_ZERO);
+  };
   titolo(f, 'RIEPILOGO PAGAMENTO MENSILE – MATRICE IMPORTI GIORNALIERI (€)');
   etichetta(f, 'A2', 'Collaboratore:');
   conFormula(f.getCell('B2'), rif(F_TS, 2, 2), nomeCollaboratore(dip));
@@ -474,7 +500,7 @@ function foglioPagamento(libro: ExcelJS.Workbook, dip: DipendenteTimesheet, m: T
   conFormula(f.getCell('D2'), rif(F_TS, 4, 2), dataExcel(`${m.mese}-01`), 'mmmm yyyy');
   f.mergeCells('D2:G2');
   f.getCell('D2').alignment = { horizontal: 'left' };
-  intestazione(f, 4, ['Codice', 'Progetto / Voce retribuita', 'Tariffa (€/h)', ...m.giorni.map(() => null), 'Totale ore (h)', 'Totale pagamento (€)']);
+  intestazione(f, 4, ['Codice', 'Progetto / Voce retribuita', 'Tariffa (€/h)', ...m.giorni.map(() => null), 'Totale ore (h)', 'Totale pagamento (€)', '% sul totale del mese']);
   m.giorni.forEach((g, i) => conFormula(f.getCell(4, c0 + i), rif(F_TS, c0 + i, 4), dataExcel(g.data), 'dd'));
   m.giorni.forEach((g, i) => conFormula(f.getCell(5, c0 + i), rif(F_TS, c0 + i, 5), etichettaGiorno(g)));
 
@@ -487,6 +513,7 @@ function foglioPagamento(libro: ExcelJS.Workbook, dip: DipendenteTimesheet, m: T
     m.giorni.forEach((g, i) => conFormula(f.getCell(riga, c0 + i), `${rif(F_TS, c0 + i, rTs)}*$C${riga}`, ore(r.minuti[g.data] ?? 0) * tariffa, FORMATO_EURO_SENZA_ZERO));
     conFormula(f.getCell(riga, cTot), rif(F_TS, cTot, rTs), ore(r.totaleMinuti), FORMATO_ORE_DEC);
     conFormula(f.getCell(riga, cImp), `SUM(${cella(c0, riga)}:${cella(cTot - 1, riga)})`, ore(r.totaleMinuti) * tariffa, FORMATO_EURO);
+    quota(riga, r.importoCent);
   };
   let riga = 6;
   const primaPrj = riga;
@@ -500,19 +527,22 @@ function foglioPagamento(libro: ExcelJS.Workbook, dip: DipendenteTimesheet, m: T
   m.giorni.forEach((g, i) => conFormula(f.getCell(rSub, c0 + i), somma(c0 + i), importoGiornoPrj(g.data), FORMATO_EURO_SENZA_ZERO));
   conFormula(f.getCell(rSub, cTot), rif(F_TS, cTot, t.rTotPrj), ore(m.totali.progetti), FORMATO_ORE_DEC);
   conFormula(f.getCell(rSub, cImp), `SUM(${cella(c0, rSub)}:${cella(cTot - 1, rSub)})`, euro(m.totali.importoProgetti), FORMATO_EURO);
-  stileTotale(f, rSub, cImp);
+  quota(rSub, m.totali.importoProgetti);
+  stileTotale(f, rSub, cPct);
 
   const primaAss = riga;
   for (const { riga: rTs, r } of t.assenze) voce(riga++, rTs, r);
   const ultimaAss = riga - 1;
-  const rTot = riga++;
+  if (riga !== rTot) throw new Error(`Riepilogo Pagamento: riga del totale ${riga} invece di ${rTot}`);
+  riga++;
   f.getCell(rTot, 1).value = 'TOTALE';
   f.getCell(rTot, 2).value = 'Totale pagamento maturato (€)';
   const totaleCol = (col: number) => `${cella(col, rSub)}+SUM(${cella(col, primaAss)}:${cella(col, ultimaAss)})`;
   m.giorni.forEach((g, i) => conFormula(f.getCell(rTot, c0 + i), totaleCol(c0 + i), m.perGiorno[g.data].importo / 100, FORMATO_EURO_SENZA_ZERO));
   conFormula(f.getCell(rTot, cTot), rif(F_TS, cTot, t.rTot), ore(m.totali.generale), FORMATO_ORE_DEC);
   conFormula(f.getCell(rTot, cImp), `SUM(${cella(c0, rTot)}:${cella(cTot - 1, rTot)})`, euro(m.totali.importoTotale), FORMATO_EURO);
-  stileTotale(f, rTot, cImp);
+  quota(rTot, m.totali.importoTotale);
+  stileTotale(f, rTot, cPct);
 
   const rProg = riga;
   f.getCell(rProg, 1).value = 'PROG.';
@@ -521,7 +551,7 @@ function foglioPagamento(libro: ExcelJS.Workbook, dip: DipendenteTimesheet, m: T
     conFormula(f.getCell(rProg, c0 + i), i === 0 ? cella(c0, rTot) : `${cella(c0 + i - 1, rProg)}+${cella(c0 + i, rTot)}`, m.perGiorno[g.data].progressivo / 100, FORMATO_EURO),
   );
   if (m.giorni.length) conFormula(f.getCell(rProg, cImp), cella(cTot - 1, rProg), euro(m.totali.importoTotale), FORMATO_EURO);
-  stileTotale(f, rProg, cImp);
+  stileTotale(f, rProg, cPct);
 }
 
 // ── 3. Riepilogo Sintetico ───────────────────────────────────────────────────────────────
