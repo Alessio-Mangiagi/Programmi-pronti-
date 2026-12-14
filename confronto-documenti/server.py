@@ -1104,6 +1104,18 @@ def build_report_xlsx(job: dict) -> bytes:
     from openpyxl import Workbook
     from openpyxl.styles import Alignment, Font, PatternFill
 
+    def riga(foglio, valori):
+        """Aggiunge una riga tenendo TESTO quello che è testo. Revisione di sicurezza del 14/12/2026: openpyxl
+        scrive come formula ogni stringa che comincia con "=", e qui le stringhe sono il testo dei documenti
+        confrontati (anche di terzi: un'offerta, un contratto ricevuto), i nomi dei file e le note. Una riga del
+        documento come =HYPERLINK("http://...";"clicca") o un comando DDE diventava una formula viva nell'Excel
+        scaricato. Le celle restano stringhe: in Excel si vede il testo com'è, col suo "=" davanti.
+        (Stessa correzione in confronto-documenti-web/server.py, la copia online.)"""
+        foglio.append(valori)
+        for cella in foglio[foglio.max_row]:
+            if cella.data_type == "f":
+                cella.data_type = "s"
+
     revisione = job.get("revisione") or {}
     wb = Workbook()
     ws = wb.active
@@ -1116,9 +1128,9 @@ def build_report_xlsx(job: dict) -> bytes:
         cell.fill = PatternFill("solid", fgColor="104070")
     for d in righe_differenze(job):
         rev = revisione.get(f'{d["risultato"]}:{d["op"]}', {}) if d["op"] is not None else {}
-        ws.append([d["pag_a"], d["pag_b"], d["tipo"], "sì" if d["numeri"] else "",
-                   d["a"], d["b"], d["parole_a"], d["parole_b"],
-                   _STATI_REVISIONE.get(rev.get("stato"), ""), rev.get("nota", "")])
+        riga(ws, [d["pag_a"], d["pag_b"], d["tipo"], "sì" if d["numeri"] else "",
+                  d["a"], d["b"], d["parole_a"], d["parole_b"],
+                  _STATI_REVISIONE.get(rev.get("stato"), ""), rev.get("nota", "")])
     for col, w in zip("ABCDEFGHIJ", (8, 8, 22, 12, 60, 60, 25, 25, 14, 40)):
         ws.column_dimensions[col].width = w
     for row in ws.iter_rows(min_row=2):
@@ -1141,7 +1153,7 @@ def build_report_xlsx(job: dict) -> bytes:
     for k, v in (("Documento A", job.get("name_a", "")), ("Documento B", job.get("name_b", "")),
                  ("Esito", job.get("message", "")), *firme,
                  ("Data", datetime.now().strftime("%d/%m/%Y %H:%M"))):
-        info.append([k, v])
+        riga(info, [k, v])
         info.cell(info.max_row, 1).font = Font(bold=True)
     info.column_dimensions["A"].width = 14
     info.column_dimensions["B"].width = 100
