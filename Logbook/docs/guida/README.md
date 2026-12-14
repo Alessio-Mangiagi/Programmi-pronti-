@@ -974,6 +974,16 @@ Dall'11/12/2026:
 
 ![Indicatori del progetto](img/69-indicatori-progetto.png)
 
+- dal 14/12/2026, subito sotto gli indicatori, **Totale per anno** (solo HR): una riga per ogni
+  dipendente con ore sul progetto e una colonna per anno, **sempre tutti in fila dal 2020 a oggi**
+  (gli anni senza ore segnano 0, nessun selettore). In ogni cella il **costo** sopra e le **ore**
+  sotto; in fondo il totale del progetto, il costo medio orario e i dipendenti con ore. Accanto, i
+  pulsanti **PDF metriche dei dipendenti** ed **Excel con formule** (vedi «Metriche dei dipendenti»);
+  il menu **Mese per mese del PDF** sceglie l'anno della pagina mese per mese. Dopo un **Salva le ore**
+  o un cambio di tariffe nel timesheet del progetto i numeri si aggiornano da soli;
+
+![Totale per anno in cima alla pagina del progetto](img/116-progetto-totale-per-anno.png)
+
 - in fondo alla pagina del progetto, a tutta larghezza, **Presenze del progetto**: la griglia delle
   persone assegnate con l'orario generale e i giorni da convalidare (vedi «Presenze partendo dal
   progetto»). Il pulsante **Presenze** in alto ci porta.
@@ -1088,10 +1098,11 @@ le stesse operazioni. Il pulsante **Timesheet** in alto ci porta.
   sbagliate diventano rosse. Un dipendente con il mese inserito a mano si corregge dal suo timesheet;
 - sotto: **costi del mese giorno per giorno** (dal 14/12/2026 con la colonna **% sul mese**: quanto
   pesa ogni dipendente sul costo del mese, il totale fa 100,0%; nell'Excel è la colonna **% sul costo
-  del mese**, con la formula), il **peso di ogni dipendente** sul costo del mese,
-  l'**andamento** dei 12 mesi (clic su un mese per aprirlo) e il **riepilogo per anno**, con gli anni
-  dal 2020 e lo stesso **selettore degli anni** del timesheet del dipendente (all'apertura gli anni con
-  ore sul progetto; il «Costo fino a oggi» in alto resta su tutti gli anni);
+  del mese**, con la formula), il **peso di ogni dipendente** sul costo del mese e
+  l'**andamento** dei 12 mesi (clic su un mese per aprirlo). Il **riepilogo per anno** del progetto dal
+  14/12/2026 è la sezione **Totale per anno** in cima alla pagina, con gli anni sempre tutti in fila
+  (qui sotto resta il collegamento «vai al totale per anno»); il selettore degli anni resta solo nel
+  timesheet del dipendente;
 - **Tariffe dei dipendenti su questo progetto**: una riga per periodo (dipendente, dal mese, al
   mese, €/ora). Sono le stesse tariffe della scheda del dipendente: cambiate qui si vedono lì, e
   viceversa. Senza tariffa vale il costo orario lordo del mese del dipendente (in corsivo);
@@ -1101,7 +1112,43 @@ le stesse operazioni. Il pulsante **Timesheet** in alto ci porta.
 
 ![Timesheet del progetto: ore dei dipendenti, costo del giorno e progressivo](img/95-timesheet-progetto.png)
 
-![Andamento del progetto, riepilogo per anno e tariffe dei dipendenti](img/96-timesheet-progetto-andamento.png)
+![Andamento del progetto e tariffe dei dipendenti](img/96-timesheet-progetto-andamento.png)
+
+#### Metriche dei dipendenti: PDF ed Excel (dal 14/12/2026, solo HR)
+
+Un PDF da stampare con le metriche di ogni dipendente, **una tabella per pagina**, e lo stesso in
+Excel con le formule. Si scarica da due posti:
+
+- dalla **pagina del progetto**, sezione **Totale per anno** in alto: i dipendenti con ore su quel
+  progetto, con le righe del progetto in evidenza (ore, costo, quota del costo del progetto). Prima dei
+  dipendenti c'è la pagina del totale per anno del progetto; la pagina mese per mese è dell'anno scelto
+  nel menu accanto ai pulsanti;
+- dalla pagina **Esporta**, riquadro **Metriche dei dipendenti**: gli stessi dipendenti della stampa
+  riassuntiva con gli stessi filtri (dipendenti scelti, chi ha lavorato sui progetti scelti, oppure
+  tutti quelli con ore o assenze nel periodo), con **tutti i loro progetti**; la pagina mese per mese
+  è del periodo scelto, al massimo 12 mesi.
+
+Nel PDF, dopo l'indice (ogni dipendente con ore, importo e pagina), **quattro pagine per dipendente**,
+ognuna con una sola tabella:
+
+1. **Totale per anno**, anni in fila dal 2020 (quelli senza dati a 0): compenso su progetti, assenze
+   retribuite, totale pagamento, progressivo, ore su progetti, costo medio orario;
+2. **Ore e costo per progetto, anno per anno**: per ogni progetto costo e ore di ogni anno (dalla pagina
+   del progetto, quel progetto è in grassetto);
+3. **Mese per mese**: costo per progetto, assenze, totale pagamento, progressivo, ore da contratto, ore
+   su progetti e quadratura (in rosso se negativa);
+4. **Presenze e assenze, anno per anno**: ore da contratto, ore su progetti, quadratura, **copertura del
+   contratto** (ore su progetti ÷ ore da contratto), ferie e permessi, malattia, infortunio.
+
+In testa a ogni pagina ci sono gli indicatori principali; in fondo «Pagina X di N».
+
+![Una pagina del PDF delle metriche: il totale per anno di un dipendente sul progetto](img/118-pdf-metriche-totale-per-anno.png)
+
+L'**Excel** ha l'indice con il collegamento a ogni foglio, dalla pagina del progetto il foglio
+**Totale per anno** e **un foglio per dipendente** con le quattro tabelle una sotto l'altra (in stampa
+una per pagina, A4 orizzontale). Le formule le tengono insieme: cambiando costo o ore di un progetto
+nella seconda tabella si rifanno il totale per anno, presenze e assenze, il foglio del progetto e
+l'indice.
 
 #### Stampa del progetto
 
@@ -1515,6 +1562,17 @@ l'indice legge i riepiloghi: cambiando un'ora o una tariffa in un mese si aggior
 del foglio e l'indice. Con molti dipendenti il PDF può arrivare a centinaia di pagine: oltre 600 Copilota
 chiede di scegliere meno mesi, progetti o dipendenti. Ogni stampa riassuntiva scaricata finisce nel
 registro attività.
+
+#### Metriche dei dipendenti in Esporta (dal 14/12/2026)
+
+Sotto la stampa riassuntiva, il riquadro **Metriche dei dipendenti** usa lo stesso periodo (al massimo
+12 mesi) e le stesse spunte di dipendenti e progetti, e scarica per ogni dipendente **quattro pagine con
+una tabella ciascuna** (totale per anno, ore e costo per progetto anno per anno, mese per mese del
+periodo, presenze e assenze): **Scarica PDF delle metriche** oppure **Scarica Excel con formule**.
+Cosa c'è in ogni pagina è spiegato in
+[Metriche dei dipendenti: PDF ed Excel](#metriche-dei-dipendenti-pdf-ed-excel-dal-14122026-solo-hr).
+
+![Metriche dei dipendenti in Esporta](img/117-esporta-metriche-dipendenti.png)
 
 #### Lavorare sugli Excel: le formule
 
