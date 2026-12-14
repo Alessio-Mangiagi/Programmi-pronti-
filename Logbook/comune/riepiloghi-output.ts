@@ -90,7 +90,10 @@ export type RigaDipendente = {
   malattiaGiorni: number;
   infortunioGiorni: number;
   permessiMinuti: number;
-  /** Ore contrattuali attese nel periodo (giorni lavorativi in forza × ore settimanali / 5). */
+  /**
+   * Ore contrattuali attese nel periodo: somma delle ore da contratto dei giorni lavorativi in forza (dal 14/12/2026
+   * quelle di ogni giorno della settimana nella ripartizione, comune/orario-contratto.ts; prima ore settimanali / 5).
+   */
   minutiAttesi: number;
   giorniLavorativi: number;
   oreSettimanali: number;

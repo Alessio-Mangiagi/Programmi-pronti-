@@ -34,6 +34,7 @@ import { schemaProtocollo } from './assenze';
 import { dataIso, formattaData, giorniNelMese, giornoSettimana, isDataValida, isFineSettimana } from './date';
 import { minutiAssenzaGiorno, RE_MESE } from './estratto-mese';
 import { formattaOre } from './orari';
+import { minutiContrattoGiorno, orarioSettimana } from './orario-contratto';
 import { meseLeggibile, pagaDelMese, periodoLeggibile, RE_MESE_PAGA, type PagaPeriodo } from './paghe';
 import { minutiMassimiGiorno } from './registrazioni';
 
@@ -87,7 +88,8 @@ export type AssenzaTimesheet = { tipo: 'FERIE' | 'PERMESSO' | 'MALATTIA' | 'INFO
 export type DatiTimesheet = {
   /** Oggi (AAAA-MM-GG): fino a che anno arriva il riepilogo e quale tariffa è «attuale». */
   oggi: string;
-  dipendente: { oreSettimanali: number; dataAssunzione: string; dataCessazione: string | null };
+  /** oreGiorni: ripartizione lunedì → venerdì della scheda (comune/orario-contratto.ts); assente o vuota = automatica. */
+  dipendente: { oreSettimanali: number; oreGiorni?: string | null; dataAssunzione: string; dataCessazione: string | null };
   paghe: PagaPeriodo[];
   tariffe: TariffaPeriodo[];
   progetti: Map<number, ProgettoTimesheet>;
@@ -162,10 +164,12 @@ export type TimesheetMese = {
   /** Riga PRES: ore da contratto del giorno meno le assenze (solo giorni lavorativi con ore > 0). */
   presenze: Record<string, number>;
   /**
-   * Ore giornaliere da contratto in minuti (ore settimanali ÷ 5, come il tetto di comune/registrazioni.ts), o null
-   * se il contratto non ha ore: il massimo di un giorno lavorativo per progetti + assenze insieme.
+   * Ore da contratto in minuti da lunedì a venerdì (14/12/2026, ripartizione della scheda, comune/orario-contratto.ts:
+   * 40 → 480 ogni giorno, 30 scritto 5+5+6+7+7 → 300, 300, 360, 420, 420), o null se il contratto non ha ore. Le
+   * ore di un giorno (minutiDelGiorno) sono il massimo di quel giorno lavorativo per progetti + assenze insieme.
+   * Prima era un numero solo (minutiGiorno, ore settimanali ÷ 5).
    */
-  minutiGiorno: number | null;
+  orario: number[] | null;
   /**
    * Costo orario lordo del mese in centesimi, o null: la tariffa di riserva delle righe senza tariffa propria. Serve
    * all'interfaccia per rifare dal vivo gli importi del mese inserito a mano (chiudiMese).
@@ -238,10 +242,12 @@ function righeCopilota(dati: DatiTimesheet, date: string[]): { progetti: Map<str
   }
 
   const assenze: Record<VoceAssenza, Record<string, number>> = { FERIE_PERMESSI: {}, MALATTIA: {}, INFORTUNIO: {} };
-  const minutiContratto = Math.round((dati.dipendente.oreSettimanali * 60) / 5);
+  // Ore da contratto del giorno dalla ripartizione lunedì → venerdì (14/12/2026): ferie e malattia valgono quelle.
+  const orario = orarioSettimana(dati.dipendente);
   for (const data of date) {
     const fuoriRapporto = data < dati.dipendente.dataAssunzione || (dati.dipendente.dataCessazione != null && data > dati.dipendente.dataCessazione);
     const lavorativo = !fuoriRapporto && !isFineSettimana(data) && !dati.festivita.has(data);
+    const minutiContratto = minutiContrattoGiorno(orario, data) ?? 0;
     for (const a of dati.assenze) {
       if (a.dataInizio > data || data > a.dataFine) continue;
       const minuti = minutiAssenzaGiorno(a.tipo, a.minutiPermesso, lavorativo, minutiContratto);
@@ -311,7 +317,7 @@ export function costruisciMese(dati: DatiTimesheet, mese: string): TimesheetMese
     mese,
     origine: storico ? 'storico' : 'copilota',
     giorni,
-    minutiGiorno: minutiMassimiGiorno(dati.dipendente.oreSettimanali),
+    orario: orarioSettimana(dati.dipendente),
     pagaCent: pagaDelMese(dati.paghe, mese)?.lordoCent ?? null,
     minutiCopilota,
   };
@@ -319,7 +325,15 @@ export function costruisciMese(dati: DatiTimesheet, mese: string): TimesheetMese
 }
 
 /** La parte del mese che non dipende dalle ore scritte: colonne dei giorni, ore da contratto, paga, ore di Copilota. */
-export type BaseMese = Pick<TimesheetMese, 'mese' | 'origine' | 'giorni' | 'minutiGiorno' | 'pagaCent' | 'minutiCopilota'>;
+export type BaseMese = Pick<TimesheetMese, 'mese' | 'origine' | 'giorni' | 'orario' | 'pagaCent' | 'minutiCopilota'>;
+
+/**
+ * Ore da contratto di un giorno del mese, in minuti (14/12/2026): quelle del suo giorno della settimana nella
+ * ripartizione (0 sabato e domenica), o null se il contratto non ha ore. Server, interfaccia ed Excel la usano al
+ * posto del vecchio numero unico `minutiGiorno`: è il massimo di progetti + assenze di quel giorno e il valore di
+ * un giorno di ferie o di malattia.
+ */
+export const minutiDelGiorno = (m: Pick<TimesheetMese, 'orario'>, data: string): number | null => minutiContrattoGiorno(m.orario, data);
 
 /**
  * Una riga con i minuti per giorno nuovi (gli zeri spariscono): totale e importo rifatti con la tariffa della riga.
@@ -338,8 +352,9 @@ export function rigaConMinuti<R extends Omit<RigaMese, 'minuti' | 'totaleMinuti'
  * cella scritta con le righe rifatte (rigaConMinuti), così importi e indicatori sono quelli che il server salverà.
  *
  * Riga PRES (12/12/2026 sera, «le ore nel riquadro Ore presenza (cartellino) sostituiscile con le ore giornaliere
- * da contratto»): non più il cartellino scritto da HR ma le ore del contratto del giorno (ore settimanali ÷ 5, lo
- * stesso numero del tetto giornaliero di comune/registrazioni.ts) nei giorni lavorativi, meno ferie, permessi e
+ * da contratto»): non più il cartellino scritto da HR ma le ore del contratto del giorno (dal 14/12/2026 quelle del
+ * suo giorno della settimana nella ripartizione, minutiDelGiorno, lo stesso numero del tetto giornaliero di
+ * comune/registrazioni.ts) nei giorni lavorativi, meno ferie, permessi e
  * malattia di quel giorno: le ore da mettere sui progetti, che sono anche il massimo che i progetti possono avere
  * quel giorno. Così la quadratura PRES − progetti a giornata in ordine fa 0 anche con un'assenza, e le formule
  * degli Excel (SUBTOT = PRES − TOT-PRJ) restano le stesse. Fine settimana, festivi e giorni fuori rapporto: niente.
@@ -348,8 +363,9 @@ export function chiudiMese(base: BaseMese, progetti: RigaMese[], assenze: RigaMe
   const minutiAssenze = (d: string) => assenze.reduce((s, r) => s + (r.minuti[d] ?? 0), 0);
   const presenze: Record<string, number> = {};
   for (const g of base.giorni) {
-    if (!base.minutiGiorno || !g.lavorativo) continue;
-    const daContratto = base.minutiGiorno - minutiAssenze(g.data);
+    const contratto = minutiDelGiorno(base, g.data);
+    if (!contratto || !g.lavorativo) continue;
+    const daContratto = contratto - minutiAssenze(g.data);
     if (daContratto > 0) presenze[g.data] = daContratto;
   }
 
@@ -802,12 +818,18 @@ export function incongruenzaOreFerie(ferie: number, ore: number, massimo: number
 /**
  * Giorni con un'incongruenza fra ore sui progetti e ferie/permessi (incongruenzaOreFerie), in ordine. `progetti`:
  * minuti per giorno di ogni riga di progetto; `ferie`: minuti per giorno della riga Ferie e permessi; `massimo`: ore da
- * contratto del giorno in minuti.
+ * contratto in minuti, un numero uguale per tutti i giorni o (dal 14/12/2026, ripartizione lunedì → venerdì) una
+ * funzione che le dà giorno per giorno.
  */
-export function giorniOreEFerie(progetti: readonly { minuti: Record<string, number> }[], ferie: Record<string, number> | undefined, massimo: number | null): string[] {
+export function giorniOreEFerie(
+  progetti: readonly { minuti: Record<string, number> }[],
+  ferie: Record<string, number> | undefined,
+  massimo: number | null | ((data: string) => number | null),
+): string[] {
   if (!ferie) return [];
+  const delGiorno = (d: string) => (typeof massimo === 'function' ? massimo(d) : massimo);
   return Object.keys(ferie)
-    .filter((d) => incongruenzaOreFerie(ferie[d] ?? 0, progetti.reduce((x, r) => x + (r.minuti[d] ?? 0), 0), massimo) != null)
+    .filter((d) => incongruenzaOreFerie(ferie[d] ?? 0, progetti.reduce((x, r) => x + (r.minuti[d] ?? 0), 0), delGiorno(d)) != null)
     .sort();
 }
 
@@ -832,9 +854,10 @@ export function erroriGiorniMeseAMano(dati: DatiTimesheet, righe: readonly RigaS
   for (const [k, minuti] of nuove) for (const [d, x] of Object.entries(minuti)) if ((vecchie.get(k)?.[d] ?? 0) !== x) cambiati.add(d);
   for (const [k, minuti] of vecchie) for (const [d, x] of Object.entries(minuti)) if ((nuove.get(k)?.[d] ?? 0) !== x) cambiati.add(d);
 
-  const massimo = minutiMassimiGiorno(dati.dipendente.oreSettimanali);
   const errori: { data: string; messaggio: string; righe: number[] }[] = [];
   for (const d of [...cambiati].sort()) {
+    // ore da contratto di quel giorno (ripartizione lunedì → venerdì, 14/12/2026)
+    const massimo = minutiMassimiGiorno(dati.dipendente, d);
     const conOre = righe.flatMap((r, i) => ((r.minuti[d] ?? 0) > 0 ? [i] : []));
     const totale = conOre.reduce((s, i) => s + righe[i].minuti[d], 0);
     if (!totale) continue;

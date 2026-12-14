@@ -33,6 +33,7 @@ import {
   ferieIntere,
   giorniDelMese,
   mesiAnno,
+  minutiDelGiorno,
   minutiGiorno,
   tariffaRiga,
   type DatiTimesheet,
@@ -242,6 +243,8 @@ export function costruisciMeseProgetto(d: DatiTimesheetProgetto, mese: string): 
     const ferie = m.assenze.find((r) => r.voce === 'FERIE_PERMESSI')?.minuti ?? {};
     for (const g of m.giorni) {
       const data = g.data;
+      // ore da contratto di questo giorno (ripartizione lunedì → venerdì, 14/12/2026); null = contratto senza ore
+      const contratto = minutiDelGiorno(m, data);
       let motivo: string | null = null;
       if (m.origine === 'storico') motivo = `Mese inserito a mano nel timesheet di ${nome}: si cambia da lì`;
       else if (g.fuoriRapporto) motivo = 'Fuori dal rapporto di lavoro';
@@ -249,9 +252,11 @@ export function costruisciMeseProgetto(d: DatiTimesheetProgetto, mese: string): 
       else if (isFineSettimana(data)) motivo = `${NOMI_GIORNO[g.giornoSettimana]}: non si scrivono ore`;
       else if (!aperto(data)) motivo = `Il progetto non è aperto il ${formattaData(data)}`;
       else if (data > d.oggi) motivo = 'Giorno futuro';
-      else if (m.minutiGiorno && !m.presenze[data] && !minuti[data]) motivo = malattia[data] ? 'Malattia di tutto il giorno' : infortunio[data] ? 'Infortunio di tutto il giorno' : 'Ferie di tutto il giorno';
+      // giorno a 0 ore nella ripartizione (es. 32 = 8+8+8+8+0): niente ore da contratto, niente ore sui progetti
+      else if (contratto === 0 && !minuti[data]) motivo = 'Giorno senza ore da contratto';
+      else if (contratto && !m.presenze[data] && !minuti[data]) motivo = malattia[data] ? 'Malattia di tutto il giorno' : infortunio[data] ? 'Infortunio di tutto il giorno' : 'Ferie di tutto il giorno';
       // senza ore da contratto ogni ferie vale un giorno intero (regola del 12/12/2026 sera, comune/timesheet.ts#ferieIntere)
-      else if (!m.minutiGiorno && ferieIntere(ferie[data] ?? 0, null) && !minuti[data]) motivo = 'Ferie di tutto il giorno';
+      else if (contratto == null && ferieIntere(ferie[data] ?? 0, null) && !minuti[data]) motivo = 'Ferie di tutto il giorno';
       else if (!dip.assegnato && !minuti[data]) motivo = `${nome} non è assegnato al progetto`;
       if (motivo) {
         bloccati[data] = motivo;
@@ -259,7 +264,7 @@ export function costruisciMeseProgetto(d: DatiTimesheetProgetto, mese: string): 
       }
       // Massimo sul progetto: riga PRES meno gli altri progetti del giorno, e non oltre le ore massime del progetto.
       const altri = m.progetti.filter((r) => r.progettoId !== p.id).reduce((s, r) => s + (r.minuti[data] ?? 0), 0);
-      let massimo: number | null = m.minutiGiorno ? Math.max(0, (m.presenze[data] ?? 0) - altri) : null;
+      let massimo: number | null = contratto != null ? Math.max(0, (m.presenze[data] ?? 0) - altri) : null;
       if (p.maxMinutiGiorno != null) massimo = massimo == null ? p.maxMinutiGiorno : Math.min(massimo, p.maxMinutiGiorno);
       if (massimo != null) massimi[data] = massimo;
     }

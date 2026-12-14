@@ -12,6 +12,7 @@ import { z } from 'zod';
 import { validaCodiceFiscale } from './codiceFiscale';
 import { DATA_MINIMA, isDataValida, MESSAGGIO_DATA_MINIMA } from './date';
 import { normalizzaMatricola } from './matricola';
+import { erroreRipartizione, leggiRipartizione, ORE_MASSIME_GIORNO, ORE_MASSIME_SETTIMANA, ripartizioneDaSalvare } from './orario-contratto';
 import { schemaPaghe } from './paghe';
 
 /** Testo facoltativo: spazi tolti, "" o assente → null. */
@@ -95,10 +96,17 @@ export const schemaDipendente = z
     dataAssunzione: dataAssunzioneValida('Data assunzione'),
     dataCessazione: dataFacoltativa('Data cessazione'),
     tipoContratto: z.enum(TIPI_CONTRATTO, { error: 'Scegli il tipo di contratto' }),
+    // 14/12/2026 (comune/orario-contratto.ts): ore intere, massimo 8 al giorno → 40 alla settimana. Prima
+    // 1-60 con le mezze ore; le schede vecchie fuori regola si correggono al primo salvataggio.
     oreSettimanali: z.coerce
       .number({ error: 'Ore settimanali: numero non valido' })
+      .int('Ore settimanali: scrivi un numero intero di ore')
       .min(1, 'Ore settimanali: almeno 1')
-      .max(60, 'Ore settimanali: massimo 60'),
+      .max(ORE_MASSIME_SETTIMANA, `Ore settimanali: massimo ${ORE_MASSIME_SETTIMANA} (${ORE_MASSIME_GIORNO} ore al giorno)`),
+    // Ripartizione lunedì → venerdì scritta da HR («5+5+6+7+7»), vuota = automatica. Assente = non toccare
+    // quella salvata. Controllata nel superRefine (somma = ore settimanali) e salvata vuota se coincide con
+    // quella automatica (transform sotto).
+    oreGiorni: z.preprocess((v) => (typeof v === 'string' ? v.trim() : v) || null, z.string().max(40).nullable()).optional(),
     // Paghe orarie per periodo (30/11/2026, comune/paghe.ts): sostituiscono il costo orario unico.
     // Assente = non toccare i periodi salvati (es. chi aggiorna solo l'anagrafica); [] = nessuna paga.
     // I campi costoOrario*Cent del database diventano la copia della paga in corso (li scrive il server).
@@ -114,11 +122,18 @@ export const schemaDipendente = z
     }
     const matricola = normalizzaMatricola(d.matricola, d.tipoContratto);
     if ('errore' in matricola) ctx.addIssue({ code: 'custom', path: ['matricola'], message: matricola.errore });
+    if (d.oreGiorni) {
+      const ore = leggiRipartizione(d.oreGiorni);
+      const errore = ore ? erroreRipartizione(d.oreSettimanali, ore) : 'Ripartizione: scrivi 5 numeri interi, da lunedì a venerdì (es. 5+5+6+7+7)';
+      if (errore) ctx.addIssue({ code: 'custom', path: ['oreGiorni'], message: errore });
+    }
   })
   // Matricola nella forma canonica del contratto: la sigla segue sempre il contratto (risposta 3a).
+  // Ripartizione nella forma «5+5+6+7+7», o null se è quella automatica (così segue le ore settimanali).
   .transform((d) => {
     const matricola = normalizzaMatricola(d.matricola, d.tipoContratto);
-    return 'matricola' in matricola ? { ...d, matricola: matricola.matricola } : d;
+    const oreGiorni = d.oreGiorni === undefined ? undefined : ripartizioneDaSalvare(d.oreSettimanali, leggiRipartizione(d.oreGiorni));
+    return { ...d, oreGiorni, ...('matricola' in matricola ? { matricola: matricola.matricola } : {}) };
   });
 
 export type DatiDipendente = z.output<typeof schemaDipendente>;

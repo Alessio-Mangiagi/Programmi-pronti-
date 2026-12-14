@@ -10,6 +10,7 @@
 import { z } from 'zod';
 import { isDataAmmessa, isDataValida, MESSAGGIO_DATA_MINIMA } from './date';
 import { durataMinuti, formattaOre, isOrarioValido, minutiDaOrario } from './orari';
+import { minutiTettoGiorno, orarioSettimana, type OrarioDipendente } from './orario-contratto';
 
 type Fascia = { id?: number; oraInizio: string; oraFine: string };
 
@@ -68,14 +69,16 @@ export function messaggioMassimo(codice: string, minuti: number, massimo: number
 
 /**
  * Tetto giornaliero del dipendente (11/12/2026, risposta 2b dell'utente: "il target orario non può
- * superare mai le ore massime anche se sono presenti in altri progetti"): ore settimanali da
- * contratto diviso 5 giorni, su TUTTI i progetti insieme. 40 → 8 ore, part-time 30 → 6 ore.
+ * superare mai le ore massime anche se sono presenti in altri progetti"), su TUTTI i progetti insieme.
+ * Dal 14/12/2026 (risposta 3a) sono le ore da contratto di QUEL giorno secondo la ripartizione della
+ * scheda (comune/orario-contratto.ts): 40 → 8 ore ogni giorno, 30 scritto 5+5+6+7+7 → mercoledì 6.
+ * Prima era ore settimanali ÷ 5 per tutti i giorni.
  * Vale per ogni ora che si scrive (calendario, inserimento a blocchi, caposquadra, timbratura
  * confermata, import Excel, convalida dell'orario generale), non per quelle già salvate prima.
  * Restituisce i minuti, o null se il contratto non ha ore settimanali (nessun tetto).
  */
-export function minutiMassimiGiorno(oreSettimanali: number | null | undefined): number | null {
-  return oreSettimanali && oreSettimanali > 0 ? Math.round((oreSettimanali * 60) / 5) : null;
+export function minutiMassimiGiorno(dip: OrarioDipendente | null | undefined, data: string): number | null {
+  return minutiTettoGiorno(orarioSettimana(dip), data);
 }
 
 /**
