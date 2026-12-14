@@ -63,7 +63,8 @@ function srcTag(p) {
 
 const BADGE = {
   equal: ['equal', () => 'identica'],
-  missing: ['missing', p => 'solo in ' + p.only_in],
+  // esc: only_in è il nome del file, scelto da chi carica (revisione di sicurezza del 14/12/2026)
+  missing: ['missing', p => 'solo in ' + esc(p.only_in || '')],
   uncertain: ['uncertain', () => 'solo differenze incerte'],
   visual: ['uncertain', () => 'testo uguale, grafica diversa'],
   diff: ['diff', () => 'differenze'],
