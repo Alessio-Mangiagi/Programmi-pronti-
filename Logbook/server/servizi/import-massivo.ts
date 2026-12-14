@@ -13,7 +13,8 @@
  *   cessati (risposta dell'utente: «permetti i cessati»), per caricare le ore del loro periodo di lavoro
  *   (quelle dopo la cessazione restano rifiutate dalle regole delle ore); la scheda del progetto no; già
  *   presenti = saltate;
- * - assenze: schemaAssenza, salvate come APPROVATE da chi importa; niente sovrapposizioni con altre
+ * - assenze: schemaAssenza, salvate come APPROVATE da chi importa (malattia e infortunio solo dopo la convalida
+ *   di HR con la password, dal 14/12/2026: il conteggio `sanitarie` dell'analisi serve alla rotta per chiederla); niente sovrapposizioni con altre
  *   assenze (ferie e malattia coprono il giorno intero), niente ore già registrate nei giorni di ferie e
  *   malattia, niente mesi chiusi; un'assenza identica già presente si salta;
  * - ore: le regole dell'import classico (servizi/import-ore.ts, `analizzaFoglio`), riusate così come sono.
@@ -21,7 +22,7 @@
  */
 import ExcelJS from 'exceljs';
 import type { PrismaClient, TipoContratto } from '../../generated/prisma/client';
-import { periodiSovrapposti, schemaAssenza } from '../../comune/assenze';
+import { assenzaSanitaria, periodiSovrapposti, schemaAssenza } from '../../comune/assenze';
 import { daDataItaliana, formattaData, isDataValida } from '../../comune/date';
 import {
   COLONNE_MASSIVO, ETICHETTE_MASSIVO, MAX_RIGHE_MASSIVO, normalizzaIntestazione, rigaVuota, TIPI_MASSIVO,
@@ -228,8 +229,12 @@ type RigaTesto = Record<string, string>;
 /** Riga letta: valori per chiave di colonna, numero di riga nella griglia (da 1). */
 type RigaLetta = { n: number; v: RigaTesto };
 
-/** Esito del controllo con ciò che serve per salvare (non esce verso l'interfaccia). */
-export type AnalisiMassiva = { esito: EsitoMassivo; salva: (db: ClientDb, utenteId: number) => Promise<{ salvate: number }> };
+/**
+ * Esito del controllo con ciò che serve per salvare (non esce verso l'interfaccia). `sanitarie`: quante righe di
+ * malattia o infortunio verrebbero salvate (solo per le assenze): se ce ne sono, la conferma chiede la password di HR
+ * (14/12/2026, rotte/import-massivo.ts). Lo stesso numero è nell'esito (`esito.sanitarie`) per l'interfaccia.
+ */
+export type AnalisiMassiva = { esito: EsitoMassivo; sanitarie?: number; salva: (db: ClientDb, utenteId: number) => Promise<{ salvate: number }> };
 
 /** Le righe della griglia come oggetti per chiave; quelle vuote si tolgono (contano nella numerazione). */
 function leggiGriglia(tipo: TipoMassivo, righe: string[][]): RigaLetta[] {
@@ -264,7 +269,15 @@ export async function analizzaMassivo(prisma: ClientDb, tipo: TipoMassivo, grigl
   const esempi: EsitoRigaMassiva[] = tutte.filter((r) => eEsempio(tipo, r)).map((r) => ({ riga: r.n, errori: [], azione: 'ignorata', nota: 'Riga d\'esempio del modello' }));
   const conEsempi = (a: AnalisiMassiva): AnalisiMassiva => {
     const tutteLeRighe = [...esempi, ...a.esito.righe].sort((x, y) => x.riga - y.riga);
-    return { ...a, esito: { ...chiudi(tipo, tutteLeRighe), ...(a.esito.erroreGenerale && !a.esito.righe.length ? { erroreGenerale: a.esito.erroreGenerale } : {}) } };
+    return {
+      ...a,
+      esito: {
+        ...chiudi(tipo, tutteLeRighe),
+        ...(a.esito.erroreGenerale && !a.esito.righe.length ? { erroreGenerale: a.esito.erroreGenerale } : {}),
+        // chiudi() ricostruisce l'esito: il conteggio di malattie e infortuni da salvare va riportato
+        ...(a.sanitarie ? { sanitarie: a.sanitarie } : {}),
+      },
+    };
   };
   switch (tipo) {
     case 'dipendenti': return conEsempi(await analizzaDipendenti(prisma, righe));
@@ -564,6 +577,8 @@ async function analizzaAssenze(prisma: ClientDb, righe: RigaLetta[]): Promise<An
   }
   return {
     esito: chiudi('assenze', esiti),
+    // malattie e infortuni che verrebbero salvati come approvati: la conferma li fa convalidare con la password di HR
+    sanitarie: daCreare.filter((l) => assenzaSanitaria(l.tipo)).length,
     salva: async (p, utenteId) => {
       const decisoIl = new Date();
       await inTransazione(p, (tx) =>
@@ -661,6 +676,10 @@ export type EsitoDocumento = {
   importabile: boolean;
   /** true se i dati sono stati salvati davvero. */
   salvato: boolean;
+  /** Malattie e infortuni che il documento salva (o salverebbe) come approvati: con più di 0 serve la password di HR. */
+  sanitarie: number;
+  /** true se il salvataggio si è fermato perché manca la convalida di HR (niente è stato scritto). */
+  serveConvalida?: boolean;
 };
 
 class FineControllo extends Error {}
@@ -672,6 +691,11 @@ class FineControllo extends Error {}
  * vedono (le ore trovano i dipendenti, i progetti e le assegnazioni del file, e le assenze appena lette).
  * Alla fine si annulla tutto se è solo un controllo o se anche una sola scheda ha errori; altrimenti si
  * conferma: il documento si salva tutto insieme o niente.
+ *
+ * `convalidato` (14/12/2026): false = chi salva non ha ancora dato la password di HR. Se il documento contiene
+ * malattie o infortuni da salvare ci si ferma prima di confermare (`serveConvalida`, niente scritto) e la rotta
+ * risponde 428. La password si controlla FUORI da qui, prima di aprire la transazione: dentro, una scrittura da
+ * un'altra connessione (registro attività, contatore dei tentativi) resterebbe in attesa della transazione stessa.
  */
 export async function documentoMassivo(
   prisma: PrismaClient,
@@ -679,6 +703,7 @@ export async function documentoMassivo(
   oggi: string,
   utenteId: number,
   salva: boolean,
+  convalidato = true,
 ): Promise<EsitoDocumento> {
   let risultato: EsitoDocumento | undefined;
   try {
@@ -688,6 +713,7 @@ export async function documentoMassivo(
         const salvate: EsitoDocumento['salvate'] = {};
         const avvisi: string[] = [];
         const conErrori: TipoMassivo[] = [];
+        let sanitarie = 0;
         for (const tipo of TIPI_MASSIVO) {
           const righe = fogli[tipo];
           if (!righe?.some((r) => !rigaVuota(r))) continue;
@@ -699,12 +725,18 @@ export async function documentoMassivo(
           }
           if (conErrori.length) avvisi.push(`${ETICHETTE_MASSIVO[tipo]}: controllata senza le righe di ${conErrori.map((t) => ETICHETTE_MASSIVO[t]).join(', ')}, che hanno errori: corretti quelli, ricontrolla`);
           if (analisi.esito.riepilogo.nuove) salvate[tipo] = (await analisi.salva(tx, utenteId)).salvate;
+          sanitarie += analisi.sanitarie ?? 0;
         }
         const daSalvare = Object.values(salvate).reduce((s, n) => s + (n ?? 0), 0);
         if (!Object.keys(esiti).length) avvisi.push('Il documento non ha righe');
         else if (!conErrori.length && !daSalvare) avvisi.push('Niente di nuovo da salvare: le righe sono già tutte in Copilota');
-        risultato = { esiti, salvate, avvisi, importabile: !conErrori.length && daSalvare > 0, salvato: false };
+        risultato = { esiti, salvate, avvisi, importabile: !conErrori.length && daSalvare > 0, salvato: false, sanitarie };
         if (!salva || !risultato.importabile) throw new FineControllo();
+        if (sanitarie > 0 && !convalidato) {
+          // malattie o infortuni senza la password di HR: si annulla tutto, la rotta chiede la convalida
+          risultato.serveConvalida = true;
+          throw new FineControllo();
+        }
         risultato.salvato = true;
       },
       { timeout: 300_000, maxWait: 20_000 },

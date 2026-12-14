@@ -22,6 +22,15 @@
  * Dal 12/12/2026 sera («blocca anche nella pagina Assenze», regola del timesheet con la risposta 2b,
  * comune/timesheet.ts#incongruenzaOreFerie) il controllo delle ore vale già alla richiesta per ferie e permessi: un
  * giorno di ferie non prende ore lavorate, un permesso con le ore del giorno non passa le ore da contratto.
+ *
+ * Dal 14/12/2026 (controllo di sicurezza, risposta 1b «password anche lì») malattia e infortunio APPROVATI passano
+ * dalla convalida di HR anche qui, come già dal timesheet e alla chiusura del mese (server/auth/convalida.ts): chi è
+ * collegato riscrive la SUA password nel campo `password` del corpo. Serve per registrarli già approvati (POST),
+ * approvarli o toglierne l'approvazione (POST /:id/decisione), modificarli (PUT) ed eliminarli (DELETE) quando sono
+ * approvati. Senza password 428 `{serveConvalida:true}`: l'interfaccia apre la finestra (src/componenti/PasswordHr.tsx)
+ * e rimanda la stessa richiesta. Le richieste in attesa e il rifiuto di una richiesta non la chiedono: non creano
+ * né cambiano un'assenza sanitaria approvata. La convalida è sempre l'ultimo controllo: gli altri errori (mese
+ * chiuso, sovrapposizioni, ore nel periodo) arrivano prima, senza far scrivere la password per niente.
  */
 import { Router, type Request } from 'express';
 import { z } from 'zod';
@@ -32,6 +41,7 @@ import { durataMinuti, formattaOre } from '../../comune/orari';
 import { minutiMassimiGiorno } from '../../comune/registrazioni';
 import { ESTENSIONI_ALLEGATO_ASSENZA } from '../../comune/documenti';
 import { contaGiorniLavorativi } from '../../comune/riepiloghi';
+import type { Convalidatore } from '../auth/convalida';
 import { ErroreHttp, nonTrovato, richiestaNonValida, vietato } from '../errori';
 import { dipendenteAmmesso, idDaParametro, isAdmin, richiediAdmin } from '../middleware';
 import { eliminaFile, fileCollegabile, vistaFile } from '../servizi/archivio-file';
@@ -46,12 +56,30 @@ const include = {
   file: true,
 } as const;
 
-/** `cartella`: dove stanno i file caricati (per cancellare l'allegato sostituito o dell'assenza eliminata). */
 /** Richieste di assenza in attesa che un dipendente può avere insieme. */
 export const MAX_RICHIESTE_IN_ATTESA = 30;
 
-export function rotteAssenze(prisma: PrismaClient, cartella: string, avvisi?: Avvisi) {
+/** Password di HR nel corpo delle richieste che toccano malattia o infortunio approvati (facoltativa: senza, 428). */
+const schemaPassword = z.object({ password: z.string().max(200).optional() });
+
+/**
+ * `cartella`: dove stanno i file caricati (per cancellare l'allegato sostituito o dell'assenza eliminata).
+ * `convalida`: controllo della password di chi è collegato per malattia e infortunio approvati (auth/convalida.ts).
+ */
+export function rotteAssenze(prisma: PrismaClient, cartella: string, convalida: Convalidatore, avvisi?: Avvisi) {
   const router = Router();
+
+  /**
+   * Convalida di HR per un'assenza sanitaria approvata: legge `password` dal corpo e scrive nel registro attività
+   * cosa si convalida («Assenze: malattia di Rossi Mario dal … al …: approvata»), mai la password.
+   * `azione`: registrata come approvata, approvata, rifiutata, modificata, eliminata.
+   */
+  async function convalidaSanitaria(req: Request, a: { dipendenteId: number; tipo: string; dataInizio: string; dataFine: string }, azione: string) {
+    const { password } = schemaPassword.parse({ password: typeof req.body?.password === 'string' ? req.body.password : undefined });
+    const d = await prisma.dipendente.findUnique({ where: { id: a.dipendenteId }, select: { cognome: true, nome: true } });
+    const periodo = a.dataInizio === a.dataFine ? `il ${formattaData(a.dataInizio)}` : `dal ${formattaData(a.dataInizio)} al ${formattaData(a.dataFine)}`;
+    await convalida(req, password, `Assenze: ${a.tipo === 'INFORTUNIO' ? 'infortunio' : 'malattia'} di ${d ? `${d.cognome} ${d.nome}` : `dipendente ${a.dipendenteId}`} ${periodo}: ${azione}`);
+  }
 
   /** Aggiunge a ogni assenza il numero di giorni lavorativi che copre (festivi e weekend esclusi). */
   async function conGiorni<T extends Assenza & { file?: Parameters<typeof vistaFile>[0] }>(assenze: T[]) {
@@ -194,6 +222,8 @@ export function rotteAssenze(prisma: PrismaClient, cartella: string, avvisi?: Av
     // ferie e permessi già alla richiesta (12/12/2026 sera), malattia e infortunio quando sono approvati
     if (stato === 'APPROVATA' || !assenzaSanitaria(completa.tipo)) await controllaOreNelPeriodo(completa);
     if (dati.fileId) await allegatoAmmesso(dati.fileId, req.utente!.id);
+    // 14/12/2026: malattia o infortunio registrati già approvati (es. comunicati per telefono) chiedono la password di HR
+    if (stato === 'APPROVATA' && assenzaSanitaria(completa.tipo)) await convalidaSanitaria(req, completa, 'registrata come approvata');
     const creata = await prisma.assenza.create({
       data: { ...completa, stato, ...(stato === 'APPROVATA' ? { decisoDaId: req.utente!.id, decisoIl: new Date() } : {}) },
       include,
@@ -218,6 +248,11 @@ export function rotteAssenze(prisma: PrismaClient, cartella: string, avvisi?: Av
     if (dati.fileId && dati.fileId !== vecchia.fileId) await allegatoAmmesso(dati.fileId, req.utente!.id);
     // Nota di HR facoltativa, stesso limite di 500 caratteri della decisione.
     const { noteHr } = z.object({ noteHr: z.string().trim().max(500, 'Nota di HR: massimo 500 caratteri').optional() }).parse({ noteHr: admin && typeof req.body?.noteHr === 'string' ? req.body.noteHr : undefined });
+    // 14/12/2026: un'assenza approvata che è, o diventa, malattia o infortunio si modifica solo con la password di HR
+    // (date, tipo, protocollo, allegato: tutto ciò che finisce nell'estratto per il consulente paghe).
+    if (vecchia.stato === 'APPROVATA' && (assenzaSanitaria(vecchia.tipo) || assenzaSanitaria(completa.tipo))) {
+      await convalidaSanitaria(req, assenzaSanitaria(completa.tipo) ? completa : vecchia, 'modificata');
+    }
     const aggiornata = await prisma.assenza.update({
       where: { id: vecchia.id },
       data: {
@@ -242,6 +277,11 @@ export function rotteAssenze(prisma: PrismaClient, cartella: string, avvisi?: Av
       await controllaSovrapposizioni({ ...vecchia, noteDipendente: null }, vecchia.id);
       await controllaOreNelPeriodo(vecchia);
     }
+    // 14/12/2026: approvare malattia o infortunio, o togliere l'approvazione già data, chiede la password di HR.
+    // Rifiutare una richiesta ancora in attesa no: non nasce nessuna assenza sanitaria.
+    if (assenzaSanitaria(vecchia.tipo) && (stato === 'APPROVATA' || vecchia.stato === 'APPROVATA')) {
+      await convalidaSanitaria(req, vecchia, stato === 'APPROVATA' ? 'approvata' : 'rifiutata dopo l\'approvazione');
+    }
     const decisa = await prisma.assenza.update({
       where: { id: vecchia.id },
       data: { stato, noteHr: noteHr ?? vecchia.noteHr, decisoDaId: req.utente!.id, decisoIl: new Date() },
@@ -259,6 +299,8 @@ export function rotteAssenze(prisma: PrismaClient, cartella: string, avvisi?: Av
     const vecchia = await caricaVisibile(req);
     if (!isAdmin(req) && vecchia.stato !== 'RICHIESTA') throw vietato('Si possono ritirare solo le richieste in attesa');
     await controllaPeriodoAperto(prisma, vecchia.dataInizio, vecchia.dataFine);
+    // 14/12/2026: malattia o infortunio approvati si eliminano solo con la password di HR (il corpo del DELETE la porta)
+    if (vecchia.stato === 'APPROVATA' && assenzaSanitaria(vecchia.tipo)) await convalidaSanitaria(req, vecchia, 'eliminata');
     await prisma.assenza.delete({ where: { id: vecchia.id } });
     await eliminaFile(prisma, cartella, vecchia.fileId);
     res.json({ ok: true });

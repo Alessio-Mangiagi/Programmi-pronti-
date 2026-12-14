@@ -201,7 +201,7 @@ export function creaApp(prisma: PrismaClient, opzioni: OpzioniApp = {}) {
   api.use('/progetti', rotteProgetti(prisma, avvisi));
   api.use('/registrazioni', rotteRegistrazioni(prisma, oggi));
   api.use('/calendario', rotteCalendario(prisma));
-  api.use('/assenze', rotteAssenze(prisma, cartellaDocumenti, avvisi));
+  api.use('/assenze', rotteAssenze(prisma, cartellaDocumenti, convalida, avvisi));
   api.use('/festivita', rotteFestivita(prisma));
   api.use('/importa', rotteImporta(prisma, oggi));
   api.use('/esporta', rotteEsporta(prisma, oggi));
@@ -216,7 +216,7 @@ export function creaApp(prisma: PrismaClient, opzioni: OpzioniApp = {}) {
   // 12/12/2026 sera: lo stesso timesheet letto per progetto (righe = dipendenti), con griglia, tariffe ed Excel.
   api.use('/timesheet-progetti', rotteTimesheetProgetti(prisma, oggi));
   // 04/12/2026: import massivo (dipendenti, progetti, assegnazioni, assenze, ore), solo per gli autorizzati.
-  api.use('/import-massivo', rotteImportMassivo(prisma, oggi, importMassivo));
+  api.use('/import-massivo', rotteImportMassivo(prisma, oggi, importMassivo, convalida));
   api.use('/dashboard', rotteDashboard(prisma, oggi));
   // Giorno 15 (24/11/2026): file, attestati, documenti del dipendente, impostazioni.
   api.use('/file', rotteFile(prisma, cartellaDocumenti));

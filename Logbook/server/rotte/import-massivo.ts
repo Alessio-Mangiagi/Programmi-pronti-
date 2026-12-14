@@ -13,11 +13,17 @@
  * - POST /documento/anteprima  corpo = { fogli: { dipendenti?, progetti?, assegnazioni?, assenze?, ore? } }:
  *                    controlla tutte le schede insieme, ognuna con i dati delle precedenti (04/12/2026)
  * - POST /documento/conferma   stesso corpo: salva tutto il documento insieme, o niente
+ *
+ * Dal 14/12/2026 (controllo di sicurezza, risposta 1b) le due conferme chiedono la convalida di HR quando salvano
+ * malattie o infortuni, che entrano già approvati: nel JSON va anche `password`, la password di chi è collegato
+ * (server/auth/convalida.ts). Senza, 428 con `serveConvalida` e `sanitarie` (quante sono) e niente salvato; le
+ * anteprime dicono già quante sono (`sanitarie`), così l'interfaccia apre subito la finestra della password.
  */
 import express, { Router, type NextFunction, type Request, type Response } from 'express';
 import { z } from 'zod';
 import type { PrismaClient } from '../../generated/prisma/client';
 import { COLONNE_MASSIVO, MAX_RIGHE_MASSIVO, TIPI_MASSIVO, type EsitoMassivo } from '../../comune/import-massivo';
+import type { Convalidatore } from '../auth/convalida';
 import { ErroreHttp, richiestaNonValida, vietato } from '../errori';
 import { richiediAdmin } from '../middleware';
 import { caricaLibro, inviaExcel } from '../servizi/excel';
@@ -26,9 +32,13 @@ import { analizzaMassivo, creaModelloMassivo, documentoMassivo, grigliaDaLibro, 
 /** Righe al massimo nella risposta dell'anteprima, oltre quelle con errori (limite di Vercel: 4,5 MB). */
 const MAX_RIGHE_RISPOSTA = 2000;
 
+/** Password di HR per le conferme con malattia o infortunio; le anteprime la ignorano. */
+const password = z.string().max(200).optional();
+
 const schemaRichiesta = z
   .object({
     tipo: z.enum(TIPI_MASSIVO),
+    password,
     righe: z.array(z.array(z.string().max(500, 'Cella troppo lunga (massimo 500 caratteri)')).max(20)).max(20000, 'Troppe righe (massimo 20.000)'),
   })
   .superRefine((r, ctx) => {
@@ -38,7 +48,7 @@ const schemaRichiesta = z
 
 const griglia = z.array(z.array(z.string().max(500, 'Cella troppo lunga (massimo 500 caratteri)')).max(20));
 const schemaDocumento = z
-  .object({ fogli: z.object(Object.fromEntries(TIPI_MASSIVO.map((t) => [t, griglia.optional()])) as Record<(typeof TIPI_MASSIVO)[number], z.ZodOptional<typeof griglia>>) })
+  .object({ password, fogli: z.object(Object.fromEntries(TIPI_MASSIVO.map((t) => [t, griglia.optional()])) as Record<(typeof TIPI_MASSIVO)[number], z.ZodOptional<typeof griglia>>) })
   .superRefine((d, ctx) => {
     for (const t of TIPI_MASSIVO) {
       const righe = d.fogli[t];
@@ -63,7 +73,10 @@ function perRisposta(esito: EsitoMassivo) {
   return { ...esito, righe, righeNonMostrate: esito.righe.length - righe.length };
 }
 
-export function rotteImportMassivo(prisma: PrismaClient, oggi: () => string, autorizzati: string[]) {
+/** Testo del registro attività per la convalida: «Import massivo: 3 assenze di malattia o infortunio». */
+const cosaConvalidi = (n?: number) => `Import massivo: ${n ? `${n} ${n === 1 ? 'assenza' : 'assenze'}` : 'assenze'} di malattia o infortunio`;
+
+export function rotteImportMassivo(prisma: PrismaClient, oggi: () => string, autorizzati: string[], convalida: Convalidatore) {
   const router = Router();
   router.use(richiediAdmin, (req: Request, _res: Response, next: NextFunction) => {
     if (!puoImportMassivo(req.utente, autorizzati)) return next(vietato("L'import massivo è riservato agli account autorizzati"));
@@ -110,15 +123,22 @@ export function rotteImportMassivo(prisma: PrismaClient, oggi: () => string, aut
     } catch {
       throw richiestaNonValida('Dati non leggibili');
     }
-    return schemaDocumento.parse(json).fogli;
+    return schemaDocumento.parse(json);
   };
 
   router.post('/documento/anteprima', corpo, async (req, res) => {
-    res.json(documentoPerRisposta(await documentoMassivo(prisma, documento(req.body), oggi(), req.utente!.id, false)));
+    res.json(documentoPerRisposta(await documentoMassivo(prisma, documento(req.body).fogli, oggi(), req.utente!.id, false)));
   });
 
   router.post('/documento/conferma', corpo, async (req, res) => {
-    const esito = await documentoMassivo(prisma, documento(req.body), oggi(), req.utente!.id, true);
+    const { fogli, password } = documento(req.body);
+    // Convalida di HR (14/12/2026). La password, se c'è, si controlla prima di aprire la transazione del documento
+    // (dentro non si può: vedi documentoMassivo). Senza password si prova a salvare: se il documento contiene
+    // malattie o infortuni la transazione si annulla e si risponde 428, così la finestra della password si apre
+    // solo dopo che tutti gli altri controlli sono passati.
+    if (password) await convalida(req, password, cosaConvalidi());
+    const esito = await documentoMassivo(prisma, fogli, oggi(), req.utente!.id, true, !!password);
+    if (esito.serveConvalida) await convalida(req, undefined, cosaConvalidi(esito.sanitarie), { sanitarie: esito.sanitarie });
     if (!esito.salvato) {
       res.status(400).json({ errore: esito.avvisi[0] ?? 'Ci sono errori nel documento: nessuna riga salvata', ...documentoPerRisposta(esito) });
       return;
@@ -127,12 +147,15 @@ export function rotteImportMassivo(prisma: PrismaClient, oggi: () => string, aut
   });
 
   router.post('/conferma', corpo, async (req, res) => {
-    const { tipo, righe } = richiesta(req.body);
+    const { tipo, righe, password } = richiesta(req.body);
     const analisi = await analizzaMassivo(prisma, tipo, righe, oggi());
     if (!analisi.esito.importabile) {
       res.status(400).json({ errore: analisi.esito.erroreGenerale ?? 'Ci sono errori: nessuna riga salvata', ...perRisposta(analisi.esito) });
       return;
     }
+    // Convalida di HR (14/12/2026): malattie e infortuni entrano già approvati, quindi chi salva riscrive la sua
+    // password. Ultimo controllo: con errori nelle righe non si arriva qui.
+    if (analisi.sanitarie) await convalida(req, password, cosaConvalidi(analisi.sanitarie), { sanitarie: analisi.sanitarie });
     try {
       const { salvate } = await analisi.salva(prisma, req.utente!.id);
       res.json({ tipo, salvate, saltate: analisi.esito.riepilogo.presenti });
