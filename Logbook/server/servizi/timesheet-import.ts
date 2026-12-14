@@ -47,6 +47,7 @@ import {
   giorniOreEFerie,
   incongruenzaOreFerie,
   minutiDaTestoOre,
+  minutiDelGiorno,
   RIGHE_ASSENZA,
   schemaMeseStorico,
   schemaTariffe,
@@ -235,7 +236,7 @@ function foglioIstruzioni(libro: ExcelJS.Workbook, dip: DipendenteTimesheet, mes
     ['Come si compila', 'sezione'],
     ['Un foglio per mese (nome AAAA-MM), con le righe del foglio «Timesheet Mensile»: PRES (ore giornaliere da contratto meno le assenze, calcolate: non si scrivono e non si importano), un progetto per riga (codice in colonna A), ASS-01 ferie e permessi, ASS-02 malattia, ASS-03 infortunio.', 'testo'],
     ['Nelle celle gialle dei giorni si scrivono le ore: 8, 7,5 oppure 7:30. Cella vuota = il dato in Copilota resta com\'è. 0 = toglie il dato. I fogli sono già compilati con i dati di oggi.', 'testo'],
-    ['Ore massime: in un giorno progetti e assenze insieme non vanno oltre le ore giornaliere da contratto (cella C6, ore settimanali ÷ 5). Excel rifiuta un valore che le supera; i valori incollati li ricontrolla Copilota all\'import.', 'testo'],
+    ['Ore massime: in un giorno progetti e assenze insieme non vanno oltre le ore giornaliere da contratto (cella C6; se i giorni hanno ore diverse, la ripartizione da lunedì a venerdì della scheda, la riga 3 sopra ogni giorno). Excel rifiuta un valore che le supera; i valori incollati li ricontrolla Copilota all\'import.', 'testo'],
     ['Un giorno di ferie (ore da contratto intere nella riga ASS-01) non prende ore sui progetti; un permesso sì, ma progetti e permesso insieme non oltre C6: Excel rifiuta il valore che passa il limite e colora di rosso le celle di un giorno fuori regola (per esempio dopo un incolla). All\'import Copilota mostra quelle celle in rosso e non salva un giorno cambiato così.', 'testo'],
     ['Sabati, domeniche, festivi, giorni fuori dal rapporto di lavoro e, nei mesi gestiti da Copilota, i giorni futuri sono in grigio e bloccati (il foglio è protetto senza password: le celle gialle sono le sole da scrivere).', 'testo'],
     ['Per aggiungere un progetto usa una delle righe vuote sotto i progetti: codice in colonna A (vedi il foglio «Progetti»), ore nei giorni.', 'testo'],
@@ -667,7 +668,7 @@ function analizzaCalendario(c: Contesto, fm: FoglioMese, m: TimesheetMese, out: 
     const scritti = delGiorno.filter((x) => x.fasce);
     if (scritti.length) {
       const finali = [...restano, ...nuove];
-      const tetto = erroreTettoGiorno(c.ctx, c.dip.id, finali);
+      const tetto = erroreTettoGiorno(c.ctx, c.dip.id, data, finali);
       if (tetto) {
         // Il tetto è della giornata: un messaggio solo; nella griglia si evidenziano tutte le celle scritte quel giorno.
         erroreCella(fm, out, scritti[0].r, data, tetto, fm.griglia ? undefined : `${cella(scritti[0])} (${formattaData(data)})`);
@@ -774,8 +775,10 @@ function analizzaMeseCalendario(c0: Contesto, fm: FoglioMese, out: MeseAnalizzat
   const incongruenti = new Set<string>();
   /** Celle di assenza con un errore, per voce e giorno («FERIE_PERMESSI.2026-12-03»). */
   const assenzeSbagliate = new Set<string>();
-  const massimo = m.minutiGiorno;
+  // ore da contratto di ogni giorno (ripartizione lunedì → venerdì della scheda, 14/12/2026)
+  const massimoDi = (d: string) => minutiDelGiorno(m, d);
   for (const data of [...toccati].sort()) {
+    const massimo = massimoDi(data);
     const fp = ferieDopo[data] ?? 0;
     const lavorate = oreDopo(data);
     const sanitaria = sanitariaDopo(data);
@@ -824,8 +827,8 @@ function analizzaMeseCalendario(c0: Contesto, fm: FoglioMese, out: MeseAnalizzat
   segnalaOreEFerie(
     fm,
     out,
-    m.giorni.map((g) => g.data).filter((d) => !incongruenti.has(d) && incongruenzaOreFerie(ferieDopo[d] ?? 0, oreDopo(d), massimo) != null),
-    (d) => incongruenzaOreFerie(ferieDopo[d] ?? 0, oreDopo(d), massimo)!,
+    m.giorni.map((g) => g.data).filter((d) => !incongruenti.has(d) && incongruenzaOreFerie(ferieDopo[d] ?? 0, oreDopo(d), massimoDi(d)) != null),
+    (d) => incongruenzaOreFerie(ferieDopo[d] ?? 0, oreDopo(d), massimoDi(d))!,
     (d) => [...fm.progetti.filter((r) => { const p = c.perCodice.get(r.codice); return p != null && oreProgetto(p.id, d) > 0; }), ...(rigaFerie ? [rigaFerie] : [])],
   );
 }
@@ -896,7 +899,8 @@ function analizzaStorico(c: Contesto, fm: FoglioMese, m: TimesheetMese, out: Mes
   let cambiato = false;
   /** Giorni fuori regola fra ore sui progetti e ferie/permessi che il foglio non cambia: avviso e celle segnalate. */
   const segnalaGiaCosi = () => {
-    const massimo = minutiMassimiGiorno(c.dati.dipendente.oreSettimanali);
+    // ore da contratto di ogni giorno (ripartizione lunedì → venerdì della scheda, 14/12/2026)
+    const massimo = (d: string) => minutiMassimiGiorno(c.dati.dipendente, d);
     const progetti = righe.filter((r) => r.voce === 'PROGETTO');
     const ferie = righe.find((r) => r.voce === 'FERIE_PERMESSI')?.minuti;
     const oreDi = (d: string) => progetti.reduce((x, r) => x + (r.minuti[d] ?? 0), 0);
@@ -904,7 +908,7 @@ function analizzaStorico(c: Contesto, fm: FoglioMese, m: TimesheetMese, out: Mes
       fm,
       out,
       giorniOreEFerie(progetti, ferie, massimo),
-      (d) => incongruenzaOreFerie(ferie?.[d] ?? 0, oreDi(d), massimo)!,
+      (d) => incongruenzaOreFerie(ferie?.[d] ?? 0, oreDi(d), massimo(d))!,
       (d) => righe.filter((r) => !voceSanitaria(r.voce) && (r.minuti[d] ?? 0) > 0).flatMap((r) => (daFoglio.has(r) ? [daFoglio.get(r)!] : [])),
     );
   };

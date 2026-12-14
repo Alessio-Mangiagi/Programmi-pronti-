@@ -86,7 +86,8 @@ export async function calcolaProposte(
       if (giornata.some((f) => f.progettoId === o.progettoId)) continue;
 
       const dip = ctx.dipendenti.get(o.dipendenteId)!;
-      const tetto = minutiMassimiGiorno(dip.oreSettimanali);
+      // ore da contratto di quel giorno (ripartizione lunedì → venerdì della scheda, 14/12/2026)
+      const tetto = minutiMassimiGiorno(dip, data);
       const giaFatte = giornata.reduce((s, f) => s + durataMinuti(f.oraInizio, f.oraFine), 0);
       const permesso = permessi.filter((p) => p.dipendenteId === o.dipendenteId && p.dataInizio <= data && data <= p.dataFine).reduce((s, p) => s + (p.minutiPermesso ?? 0), 0);
       const perTetto = tetto == null ? null : tetto - giaFatte - permesso;

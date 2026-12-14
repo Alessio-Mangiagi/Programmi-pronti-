@@ -439,7 +439,8 @@ export async function analizzaFoglio(prisma: ClientDb, foglio: ExcelJS.Worksheet
       // Tetto giornaliero da contratto (11/12/2026, risposta 2b): come sopra ma su TUTTI i progetti del
       // dipendente in quel giorno (ore che restano nel database + righe precedenti del file + questa riga).
       const persona = contesto.dipendenti.get(dip);
-      const massimoGiorno = minutiMassimiGiorno(persona?.oreSettimanali);
+      // ore da contratto di quel giorno (ripartizione lunedì → venerdì della scheda, 14/12/2026)
+      const massimoGiorno = minutiMassimiGiorno(persona, r.data);
       if (persona && massimoGiorno != null) {
         const totaleGiorno =
           restantiOggi.reduce((s, e) => s + durataMinuti(e.oraInizio, e.oraFine), 0) +

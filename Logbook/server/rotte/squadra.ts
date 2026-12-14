@@ -172,7 +172,7 @@ export function rotteSquadra(prisma: PrismaClient, oggi: () => string) {
     const oltre = superamentiMassimo([...altre, ...nuove], new Map([[progetto.id, progetto.maxMinutiGiorno]]));
     if (oltre.length) throw richiestaNonValida(messaggioMassimo(progetto.codice, oltre[0].minuti, oltre[0].massimo));
     // Tetto da contratto (11/12/2026): anche il caposquadra non fa superare le ore del giorno su tutti i progetti.
-    const tetto = erroreTettoGiorno(ctx, g.dipendenteId, [...altre, ...nuove]);
+    const tetto = erroreTettoGiorno(ctx, g.dipendenteId, g.data, [...altre, ...nuove]);
     if (tetto) throw richiestaNonValida(tetto);
 
     // Sostituzione atomica delle sole fasce del caposquadra. Quelle rimaste uguali (stesso

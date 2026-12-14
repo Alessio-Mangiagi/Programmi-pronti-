@@ -21,6 +21,7 @@ import { formattaData } from '../../comune/date';
 import { ETICHETTE_GIORNI } from '../../comune/estratto-mese';
 import { formattaEuro } from '../../comune/importi';
 import { formattaOre } from '../../comune/orari';
+import { descriviOrario } from '../../comune/orario-contratto';
 import { meseLeggibile } from '../../comune/paghe';
 import { costruisciAnniProgetto } from '../../comune/timesheet-progetto';
 import type { DatiStampa, DipendenteStampa, ProgettoStampa } from './stampa-riassuntiva';
@@ -354,7 +355,7 @@ const meseDaStampare = (x: DipendenteStampa, i: number) => {
 
 function paginaMeseDipendente(imp: Impaginatore, x: DipendenteStampa, i: number) {
   const m = x.mesi[i];
-  imp.nuova(`Dipendente ${nomeDipendente(x)}`, `${nomeDipendente(x)} (${x.dip.matricola})`, `Timesheet e pagamenti · ${meseLeggibile(m.mese)}${m.origine === 'storico' ? ' · mese inserito a mano' : ''}${m.minutiGiorno ? ` · ${formattaOre(m.minutiGiorno)} ore al giorno da contratto` : ''}`);
+  imp.nuova(`Dipendente ${nomeDipendente(x)}`, `${nomeDipendente(x)} (${x.dip.matricola})`, `Timesheet e pagamenti · ${meseLeggibile(m.mese)}${m.origine === 'storico' ? ' · mese inserito a mano' : ''}${m.orario ? ` · ${descriviOrario(m.orario)} da contratto` : ''}`);
   const t = m.totali;
   imp.indicatori([
     ['Ore da contratto', `${formattaOre(t.presenze)} h`],

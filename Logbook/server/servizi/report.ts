@@ -19,6 +19,7 @@ import type { Assenza, Dipendente, Festivita, PrismaClient, Progetto, Registrazi
 import { aDateUtc, formattaData, intervalloDate, isDataValida, isFineSettimana } from '../../comune/date';
 import { formattaEuro } from '../../comune/importi';
 import { durataMinuti, formattaOre } from '../../comune/orari';
+import { descriviOrario, minutiContrattoGiorni, orarioSettimana } from '../../comune/orario-contratto';
 import { calcolaTotali, giorniLavorativi, type Totali } from '../../comune/riepiloghi';
 import { ETICHETTE_CONTRATTO } from '../../comune/schemi';
 import { periodoLeggibile, type PagaPeriodo } from '../../comune/paghe';
@@ -128,7 +129,8 @@ function scriviAnagrafica(foglio: ExcelJS.Worksheet, d: Dipendente, filtri: Filt
     ['Codice fiscale', d.codiceFiscale],
     ['Mansione', d.mansione ?? ''],
     ['Reparto', d.reparto ?? ''],
-    ['Contratto', `${ETICHETTE_CONTRATTO[d.tipoContratto]}, ${d.oreSettimanali} ore settimanali`],
+    // con la ripartizione lunedì → venerdì (14/12/2026): «30 ore settimanali (5+5+6+7+7 ore (lun-ven))»
+    ['Contratto', `${ETICHETTE_CONTRATTO[d.tipoContratto]}, ${d.oreSettimanali} ore settimanali${orarioSettimana(d) ? ` (${descriviOrario(orarioSettimana(d))})` : ''}`],
     ['Assunzione', formattaData(d.dataAssunzione) + (d.dataCessazione ? ` — cessazione ${formattaData(d.dataCessazione)}` : '')],
     ['Periodo', `dal ${formattaData(filtri.da)} al ${formattaData(filtri.a)}`],
   ];
@@ -204,7 +206,11 @@ export function creaReportCalendario(dati: DatiReport): ExcelJS.Workbook {
     const minutiTotali = dati.totali.perDipendente[d.id] ?? 0;
     const inizioRapporto = d.dataAssunzione > filtri.da ? d.dataAssunzione : filtri.da;
     const fineRapporto = d.dataCessazione && d.dataCessazione < filtri.a ? d.dataCessazione : filtri.a;
-    const lavorativi = inizioRapporto <= fineRapporto ? giorniLavorativi(inizioRapporto, fineRapporto, festivi).length : 0;
+    const giorniRapporto = inizioRapporto <= fineRapporto ? giorniLavorativi(inizioRapporto, fineRapporto, festivi) : [];
+    const lavorativi = giorniRapporto.length;
+    // ore attese: ore da contratto di ogni giorno lavorativo (ripartizione lunedì → venerdì, 14/12/2026)
+    const orarioDip = orarioSettimana(d);
+    const minutiAttesi = minutiContrattoGiorni(orarioDip, giorniRapporto);
     const giorniAssenza = (tipo: string) =>
       assenze.filter((x) => x.tipo === tipo).reduce((s, x) => s + giorniLavorativi(x.dataInizio < filtri.da ? filtri.da : x.dataInizio, x.dataFine > filtri.a ? filtri.a : x.dataFine, festivi).length, 0);
     const minutiPermessi = assenze.filter((x) => x.tipo === 'PERMESSO').reduce((s, x) => s + (x.minutiPermesso ?? 0), 0);
@@ -224,7 +230,14 @@ export function creaReportCalendario(dati: DatiReport): ExcelJS.Workbook {
     }
     const rGiorni = foglio.addRow(['Giorni lavorativi nel periodo', '', '', '', '', '', lavorativi]).number;
     const attese = foglio.addRow(['Ore contrattuali attese']);
-    conFormula(attese.getCell(7), `G${rGiorni}*${d.oreSettimanali}/5/24`, durataExcel(Math.round((lavorativi * d.oreSettimanali * 60) / 5)), FORMATO_ORE);
+    // Giorni tutti uguali → formula giorni × ore del giorno, come prima; ripartizione con giorni diversi → il valore
+    // calcolato (la somma dipende da quali giorni della settimana cadono nel periodo).
+    // (giorni uguali → ogni giorno vale proprio ore settimanali / 5)
+    if (orarioDip && orarioDip.every((x) => x === orarioDip[0])) conFormula(attese.getCell(7), `G${rGiorni}*${d.oreSettimanali}/5/24`, durataExcel(minutiAttesi), FORMATO_ORE);
+    else {
+      attese.getCell(7).value = durataExcel(minutiAttesi);
+      attese.getCell(7).numFmt = FORMATO_ORE;
+    }
     foglio.addRow(['Ferie (giorni)', '', '', '', '', '', giorniAssenza('FERIE')]);
     foglio.addRow(['Malattia (giorni)', '', '', '', '', '', giorniAssenza('MALATTIA')]);
     foglio.addRow(['Infortunio (giorni)', '', '', '', '', '', giorniAssenza('INFORTUNIO')]);

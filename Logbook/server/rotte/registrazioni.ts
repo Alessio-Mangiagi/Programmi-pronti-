@@ -109,7 +109,7 @@ export function rotteRegistrazioni(prisma: PrismaClient, oggi: () => string) {
     const ctx = await controllaRegole(g.dipendenteId, g.data, g.fasce.map((f) => f.progettoId), new Set(esistenti.map((e) => e.progettoId)));
     await controllaMassimi(g.fasce);
     // Tetto da contratto: la giornata salvata sostituisce tutte le fasce del giorno, quindi conta solo `g.fasce`.
-    const tetto = erroreTettoGiorno(ctx, g.dipendenteId, g.fasce);
+    const tetto = erroreTettoGiorno(ctx, g.dipendenteId, g.data, g.fasce);
     if (tetto) throw richiestaNonValida(tetto);
     // Sostituzione atomica: o tutte le fasce nuove o nessuna modifica.
     await prisma.$transaction([
@@ -155,7 +155,7 @@ export function rotteRegistrazioni(prisma: PrismaClient, oggi: () => string) {
         }
         for (const o of superamentiMassimo([...delGiorno, ...nuove], massimi)) aggiungi(messaggioMassimo(codice.get(o.progettoId) ?? '?', o.minuti, o.massimo));
         // Tetto da contratto: ore già registrate su qualunque progetto più le nuove.
-        const tetto = erroreTettoGiorno(ctx, dipendenteId, [...delGiorno, ...nuove]);
+        const tetto = erroreTettoGiorno(ctx, dipendenteId, data, [...delGiorno, ...nuove]);
         if (tetto) aggiungi(tetto);
       }
     }

@@ -19,7 +19,7 @@ import { formattaData } from '../../comune/date';
 import { ETICHETTE_GIORNI } from '../../comune/estratto-mese';
 import { formattaOre } from '../../comune/orari';
 import { meseLeggibile } from '../../comune/paghe';
-import type { RigaMese, TimesheetMese } from '../../comune/timesheet';
+import { minutiDelGiorno, type RigaMese, type TimesheetMese } from '../../comune/timesheet';
 import { FORMATO_EURO, FORMATO_EURO_SENZA_ZERO, conFormula, dataExcel, foglioFormula, nuovoLibro } from './excel-formule';
 import type { DatiStampa, DipendenteStampa, ProgettoStampa } from './stampa-riassuntiva';
 import { FORMATO_ORE_DEC, GIORNI_BREVI, SFONDO_FESTIVO, cella, etichetta, intestazione, nota, stileTotale, titolo } from './timesheet-excel';
@@ -109,11 +109,21 @@ function bloccoMeseDipendente(f: ExcelJS.Worksheet, r0: number, m: TimesheetMese
 
   f.getCell(rPres, 1).value = 'PRES';
   f.getCell(rPres, 2).value = 'Ore giornaliere da contratto (meno assenze)';
-  if (m.minutiGiorno != null) {
-    f.getCell(rPres, 3).value = ore(m.minutiGiorno);
+  // Ore da contratto (14/12/2026, ripartizione lunedì → venerdì): tutti i giorni uguali → il numero in colonna C, a cui
+  // puntano le formule di PRES; giorni diversi (30 = 5+5+6+7+7) → in C la ripartizione a parole e in ogni formula di
+  // PRES il numero di quel giorno (i blocchi dei dipendenti sono uno sotto l'altro: niente riga in più).
+  const uniforme = m.orario == null || m.orario.every((x) => x === m.orario![0]);
+  if (m.orario != null && uniforme) {
+    f.getCell(rPres, 3).value = ore(m.orario[0]);
     f.getCell(rPres, 3).numFmt = FORMATO_ORE_DEC;
-    f.getCell(rPres, 3).note = 'Ore giornaliere da contratto: ore settimanali ÷ 5.';
+    f.getCell(rPres, 3).note = 'Ore giornaliere da contratto (le stesse da lunedì a venerdì).';
+  } else if (m.orario != null) {
+    f.getCell(rPres, 3).value = m.orario.map((x) => formattaOre(x).replace(/:00$/, '')).join('+');
+    f.getCell(rPres, 3).alignment = { horizontal: 'right' };
+    f.getCell(rPres, 3).note = 'Ore da contratto da lunedì a venerdì (ripartizione della scheda del dipendente).';
   }
+  /** Ore da contratto di un giorno nelle formule di PRES: la cella in colonna C, o il numero del giorno. */
+  const contratto = (data: string) => (uniforme ? `$C$${rPres}` : String(ore(minutiDelGiorno(m, data) ?? 0)));
   let riga = rPres + 1;
   const primaPrj = riga;
   for (const r of m.progetti) rigaOre(riga++, r);
@@ -145,7 +155,7 @@ function bloccoMeseDipendente(f: ExcelJS.Worksheet, r0: number, m: TimesheetMese
   // PRES dei giorni lavorativi: ore da contratto meno le assenze del giorno (formula sulle righe appena scritte).
   m.giorni.forEach((g, i) => {
     const c = f.getCell(rPres, c0 + i);
-    if (g.lavorativo && m.minutiGiorno != null) conFormula(c, `MAX(0,$C$${rPres}-${sommaAss(c0 + i)})`, ore(m.presenze[g.data] ?? 0), FORMATO_ORE_DEC);
+    if (g.lavorativo && m.orario != null) conFormula(c, `MAX(0,${contratto(g.data)}-${sommaAss(c0 + i)})`, ore(m.presenze[g.data] ?? 0), FORMATO_ORE_DEC);
     else {
       c.value = m.presenze[g.data] ? ore(m.presenze[g.data]) : null;
       c.numFmt = FORMATO_ORE_DEC;

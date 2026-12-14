@@ -32,6 +32,7 @@ import ExcelJS from 'exceljs';
 import type { Response } from 'express';
 import { formattaData, giornoSettimana, intervalloDate } from '../../comune/date';
 import { formattaOre } from '../../comune/orari';
+import { minutiContrattoGiorno, orarioSettimana } from '../../comune/orario-contratto';
 import { stileIntestazione } from './excel';
 import { conFormula, dataExcel, FORMATO_DATA, FORMATO_ORE, nuovoLibro, testoFormula } from './excel-formule';
 import type { caricaDatiReport } from './report';
@@ -90,7 +91,8 @@ export function righeConsulente(dati: DatiReport): RigaConsulente[] {
         infortunio: lavorativo && delGiorno.some((x) => x.tipo === 'INFORTUNIO') ? 1 : 0,
         minutiPermesso: delGiorno.filter((x) => x.tipo === 'PERMESSO').reduce((s, x) => s + (x.minutiPermesso ?? 0), 0),
         festivita: festa?.descrizione ?? '',
-        minutiContrattuali: lavorativo ? Math.round((d.oreSettimanali * 60) / 5) : 0,
+        // ore da contratto del giorno (ripartizione lunedì → venerdì della scheda, 14/12/2026)
+        minutiContrattuali: lavorativo ? (minutiContrattoGiorno(orarioSettimana(d), data) ?? 0) : 0,
         note,
       });
     }

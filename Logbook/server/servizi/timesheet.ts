@@ -85,7 +85,8 @@ export async function caricaDatiTimesheetMolti(
       },
       dati: {
         oggi,
-        dipendente: { oreSettimanali: dip.oreSettimanali, dataAssunzione: dip.dataAssunzione, dataCessazione: dip.dataCessazione },
+        // oreGiorni: ripartizione lunedì → venerdì delle ore da contratto (14/12/2026, comune/orario-contratto.ts)
+        dipendente: { oreSettimanali: dip.oreSettimanali, oreGiorni: dip.oreGiorni, dataAssunzione: dip.dataAssunzione, dataCessazione: dip.dataCessazione },
         paghe: dip.paghe,
         tariffe: dip.tariffeProgetto.map((t) => ({ progettoId: t.progettoId, dalMese: t.dalMese, alMese: t.alMese, tariffaCent: t.tariffaCent })),
         progetti: mappaProgetti,

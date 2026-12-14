@@ -10,6 +10,7 @@
  */
 import type { PrismaClient } from '../../generated/prisma/client';
 import { isFineSettimana, intervalloDate } from '../../comune/date';
+import { minutiContrattoGiorni, orarioSettimana } from '../../comune/orario-contratto';
 import { pagaDelGiorno } from '../../comune/paghe';
 import { giorniLavorativi } from '../../comune/riepiloghi';
 import {
@@ -38,7 +39,8 @@ export async function caricaRiepilogo(prisma: PrismaClient, filtri: FiltriReport
   for (const d of base.dipendenti) {
     const inizio = d.dataAssunzione > da ? d.dataAssunzione : da;
     const fine = d.dataCessazione && d.dataCessazione < a ? d.dataCessazione : a;
-    const lavorativi = inizio <= fine ? giorniLavorativi(inizio, fine, festivi).length : 0;
+    const giorniInForza = inizio <= fine ? giorniLavorativi(inizio, fine, festivi) : [];
+    const lavorativi = giorniInForza.length;
     const riga: RigaDipendente = {
       id: d.id,
       matricola: d.matricola,
@@ -56,7 +58,8 @@ export async function caricaRiepilogo(prisma: PrismaClient, filtri: FiltriReport
       malattiaGiorni: 0,
       infortunioGiorni: 0,
       permessiMinuti: 0,
-      minutiAttesi: Math.round((lavorativi * d.oreSettimanali * 60) / 5),
+      // ore da contratto di ogni giorno lavorativo (ripartizione lunedì → venerdì della scheda, 14/12/2026)
+      minutiAttesi: minutiContrattoGiorni(orarioSettimana(d), giorniInForza),
       giorniLavorativi: lavorativi,
       oreSettimanali: d.oreSettimanali,
       costoLordo: 0,
