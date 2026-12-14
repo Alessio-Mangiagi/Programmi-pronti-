@@ -232,5 +232,21 @@ describe('Excel', () => {
     // Archivio mesi: la colonna di novembre è collegata al Timesheet.
     const arc = libro.getWorksheet('Archivio Mesi')!;
     expect(formula(arc.getCell(6, 3 + 10))).toBe(`'Timesheet Mensile'!${ts.getColumn(cTot).letter}6`);
+
+    // 14/12/2026 («sui mesi che non abbiamo a sistema nel riepilogo annuale deve segnare 0»): nell'Andamento mensile
+    // un mese senza dati vale 0 con un formato che lo scrive (FORMATO_EURO), non la cella vuota.
+    const anno = (await admin.chiama('GET', `/api/timesheet/${idMario}?mese=2026-11`)).corpo.anno;
+    const meseVuoto = anno.periodi.findIndex((p: { importoTotale: number }) => p.importoTotale === 0);
+    expect(meseVuoto).toBeGreaterThanOrEqual(0);
+    const and = libro.getWorksheet('Andamento Mensile')!;
+    let rTotAnd = 0;
+    and.eachRow((x, n) => {
+      if (!rTotAnd && x.getCell(1).value === 'TOTALE') rTotAnd = n;
+    });
+    const zero = and.getCell(rTotAnd, 3 + meseVuoto);
+    // ExcelJS non salva un risultato 0 in cache (resta solo la formula): lo ricalcola Excel all'apertura
+    // (calcProperties.fullCalcOnLoad in excel-formule.ts#nuovoLibro).
+    expect((zero.value as ExcelJS.CellFormulaValue).result ?? 0).toBe(0);
+    expect(zero.numFmt).toBe('#,##0.00 "€"');
   });
 });

@@ -1230,7 +1230,9 @@ function TabellaPeriodi({
       {tariffaAttuale && <td className="px-2 text-right text-gray-600">{opzioni.tariffa != null ? euroDaCentesimi(opzioni.tariffa) : ''}</td>}
       {valori.map((v, i) => (
         <td key={r.periodi[i].periodo} className={`px-2 py-1 text-right ${colonnaAttiva(r.periodi[i].periodo)}`}>
-          {v ? formato(v) : ''}
+          {/* 14/12/2026, richiesta «sui mesi che non abbiamo a sistema nel riepilogo annuale deve segnare 0»: un periodo
+              senza dati (o un costo medio senza ore) mostra 0, non la cella vuota. */}
+          {formato(v ?? 0)}
         </td>
       ))}
       <td className="whitespace-nowrap px-2 text-right font-medium">{fine[0]}</td>
@@ -1283,7 +1285,7 @@ function TabellaPeriodi({
           {riga('TOT-PRJ', 'TOT-PRJ', 'Ore su progetti', r.periodi.map((p) => p.progetti), finaliOre(r.totale.progetti, r.media.progetti), formattaOre)}
           {riga('QUAD', 'SUBTOT', 'Quadratura (PRES − progetti)', r.periodi.map((p) => p.quadratura), finaliOre(r.totale.quadratura, r.media.quadratura), formattaOre)}
           {riga('ASS', 'ASS', 'Ore assenze', r.periodi.map((p) => p.assenze), finaliOre(r.totale.assenze, r.media.assenze), formattaOre)}
-          {riga('MEDIO', '€/h', 'Costo medio orario progetti', r.periodi.map((p) => p.costoMedioOrarioCent), [r.totale.costoMedioOrarioCent != null ? e(r.totale.costoMedioOrarioCent) : '', ''], e)}
+          {riga('MEDIO', '€/h', 'Costo medio orario progetti', r.periodi.map((p) => p.costoMedioOrarioCent), [e(r.totale.costoMedioOrarioCent ?? 0), ''], e)}
         </tbody>
       </table>
     </div>

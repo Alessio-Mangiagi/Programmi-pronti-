@@ -29,6 +29,7 @@ import {
 } from '../../comune/timesheet-progetto';
 import { FORMATO_EURO, FORMATO_EURO_SENZA_ZERO, conFormula, dataExcel, nuovoLibro } from './excel-formule';
 import {
+  FORMATO_ORE_CON_ZERO,
   FORMATO_ORE_DEC,
   FORMATO_PERCENTUALE,
   GIORNI_BREVI,
@@ -272,7 +273,9 @@ function foglioPeriodi(
   const posizioni = { importi: new Map<number, number>(), ore: new Map<number, number>(), cTot, rTotImporti: 0, rTotOre: 0 };
 
   const sezione = (r0: number, tipo: 'importi' | 'ore') => {
-    const formato = tipo === 'importi' ? FORMATO_EURO_SENZA_ZERO : FORMATO_ORE_DEC;
+    // 14/12/2026 («sui mesi che non abbiamo a sistema nel riepilogo annuale deve segnare 0»): formati con lo zero
+    // scritto e valore 0 al posto della cella vuota nei periodi senza dati.
+    const formato = tipo === 'importi' ? FORMATO_EURO : FORMATO_ORE_CON_ZERO;
     etichetta(f, `A${r0}`, tipo === 'importi' ? 'COSTO (€)' : 'ORE (h)');
     const r = intestazione(f, r0 + 1, ['Matricola', 'Dipendente', tipo === 'importi' ? 'Tariffa attuale (€/h)' : '', ...intestazioni, tipo === 'importi' ? 'Totale (€)' : 'Totale (h)', 'Media per periodo']);
     if (formatoIntestazione) intestazioni.forEach((_, i) => (r.getCell(cP + i).numFmt = formatoIntestazione));
@@ -291,7 +294,7 @@ function foglioPeriodi(
         const formula = collega && collega.indice === i ? collega.formula(v.dipendenteId, tipo) : null;
         if (formula) conFormula(c, formula, valore, formato);
         else {
-          c.value = valore || null;
+          c.value = valore;
           c.numFmt = formato;
         }
       });
@@ -325,8 +328,8 @@ function foglioPeriodi(
     const rMedio = rTot + 1;
     f.getCell(rMedio, 1).value = '€/h';
     f.getCell(rMedio, 2).value = 'Costo medio orario (€/h)';
-    rp.periodi.forEach((p, i) => conFormula(f.getCell(rMedio, cP + i), `IFERROR(${cella(cP + i, posizioni.rTotImporti)}/${cella(cP + i, rTot)},0)`, euro(p.costoMedioOrarioCent) ?? 0, FORMATO_EURO_SENZA_ZERO));
-    conFormula(f.getCell(rMedio, cTot), `IFERROR(${cella(cTot, posizioni.rTotImporti)}/${cella(cTot, rTot)},0)`, euro(rp.totale.costoMedioOrarioCent) ?? 0, FORMATO_EURO_SENZA_ZERO);
+    rp.periodi.forEach((p, i) => conFormula(f.getCell(rMedio, cP + i), `IFERROR(${cella(cP + i, posizioni.rTotImporti)}/${cella(cP + i, rTot)},0)`, euro(p.costoMedioOrarioCent) ?? 0, FORMATO_EURO));
+    conFormula(f.getCell(rMedio, cTot), `IFERROR(${cella(cTot, posizioni.rTotImporti)}/${cella(cTot, rTot)},0)`, euro(rp.totale.costoMedioOrarioCent) ?? 0, FORMATO_EURO);
     stileTotale(f, rMedio, cMed);
     return rMedio;
   };

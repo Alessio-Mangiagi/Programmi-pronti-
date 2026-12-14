@@ -37,6 +37,11 @@ const F_ARC_A = 'Archivio Anni';
 
 /** Ore decimali con lo zero nascosto, come le celle vuote del foglio dell'utente. */
 export const FORMATO_ORE_DEC = '#,##0.00;-#,##0.00;""';
+/**
+ * Ore decimali con lo zero scritto (14/12/2026, «sui mesi che non abbiamo a sistema nel riepilogo annuale deve
+ * segnare 0»): nei fogli matrice (Andamento mensile, Riepilogo annuale) un periodo senza dati mostra 0,00.
+ */
+export const FORMATO_ORE_CON_ZERO = '#,##0.00';
 /** Quadratura: lo zero si vede, perché vuol dire «giornata in ordine». */
 const FORMATO_QUADRATURA = '#,##0.00;-#,##0.00;0.00';
 export const FORMATO_PERCENTUALE = '0.0%';
@@ -656,7 +661,8 @@ function matricePeriodi(
       f.getCell(riga, 3).numFmt = FORMATO_EURO;
     }
     const rArc = archivio.mappa.importi.get(v.chiave)!;
-    v.importi.forEach((x, i) => conFormula(f.getCell(riga, cP + i), rif(archivio.nome, archivio.mappa.c0 + i, rArc), x / 100, FORMATO_EURO_SENZA_ZERO));
+    // 14/12/2026: FORMATO_EURO (zero scritto), così un periodo senza dati segna 0,00 € e non resta vuoto.
+    v.importi.forEach((x, i) => conFormula(f.getCell(riga, cP + i), rif(archivio.nome, archivio.mappa.c0 + i, rArc), x / 100, FORMATO_EURO));
     finali(riga, v.totaleImporto, v.totaleMinuti, archivio.mappa.ore.get(v.chiave) ?? null);
   };
   let riga = rInizio + 1;
@@ -666,7 +672,7 @@ function matricePeriodi(
   const rSub = riga++;
   f.getCell(rSub, 1).value = 'SUBTOT';
   f.getCell(rSub, 2).value = testi.sub;
-  riepilogo.periodi.forEach((p, i) => conFormula(f.getCell(rSub, cP + i), progetti.length ? `SUM(${cella(cP + i, primaPrj)}:${cella(cP + i, ultimaPrj)})` : '0', p.importoProgetti / 100, FORMATO_EURO_SENZA_ZERO));
+  riepilogo.periodi.forEach((p, i) => conFormula(f.getCell(rSub, cP + i), progetti.length ? `SUM(${cella(cP + i, primaPrj)}:${cella(cP + i, ultimaPrj)})` : '0', p.importoProgetti / 100, FORMATO_EURO));
   const minutiPrj = riepilogo.totale.progetti;
   if (colonne.finali === 'media') finali(rSub, riepilogo.totale.importoProgetti, minutiPrj, null);
   else {
@@ -681,7 +687,7 @@ function matricePeriodi(
   f.getCell(riga, 1).value = 'TOTALE';
   f.getCell(riga, 2).value = testi.tot;
   const tot = (col: number) => `${cella(col, rSub)}+SUM(${cella(col, primaAss)}:${cella(col, ultimaAss)})`;
-  riepilogo.periodi.forEach((p, i) => conFormula(f.getCell(riga, cP + i), tot(cP + i), p.importoTotale / 100, FORMATO_EURO_SENZA_ZERO));
+  riepilogo.periodi.forEach((p, i) => conFormula(f.getCell(riga, cP + i), tot(cP + i), p.importoTotale / 100, FORMATO_EURO));
   if (colonne.finali === 'media') finali(riga, riepilogo.totale.importoTotale, riepilogo.totale.progetti + riepilogo.totale.assenze, null);
   else {
     conFormula(f.getCell(riga, cFin1), tot(cFin1), ore(riepilogo.totale.progetti + riepilogo.totale.assenze), FORMATO_ORE_DEC);
@@ -740,15 +746,15 @@ function foglioAndamento(libro: ExcelJS.Workbook, dip: DipendenteTimesheet, anno
     const riga = r0 + 1 + k;
     f.getCell(riga, 1).value = codice;
     f.getCell(riga, 2).value = testo;
-    ra.periodi.forEach((p, i) => conFormula(f.getCell(riga, 3 + i), formula(i), ore(valore(p)), FORMATO_ORE_DEC));
+    ra.periodi.forEach((p, i) => conFormula(f.getCell(riga, 3 + i), formula(i), ore(valore(p)), FORMATO_ORE_CON_ZERO));
     conFormula(f.getCell(riga, 15), `SUM(${cella(3, riga)}:${cella(14, riga)})`, ore(totale), FORMATO_ORE_DEC);
     conFormula(f.getCell(riga, 16), `IFERROR(${cella(15, riga)}/${contaSe},0)`, conImporto ? ore(totale) / conImporto : 0, FORMATO_ORE_DEC);
   });
   const rMedio = r0 + 5;
   f.getCell(rMedio, 1).value = '€/h';
   f.getCell(rMedio, 2).value = 'Costo medio orario progetti (€/h)';
-  ra.periodi.forEach((p, i) => conFormula(f.getCell(rMedio, 3 + i), `IFERROR(${cella(3 + i, rSubCosti)}/${cella(3 + i, r0 + 2)},0)`, euro(p.costoMedioOrarioCent) ?? 0, FORMATO_EURO_SENZA_ZERO));
-  conFormula(f.getCell(rMedio, 15), `IFERROR(${cella(15, rSubCosti)}/${cella(15, r0 + 2)},0)`, euro(ra.totale.costoMedioOrarioCent) ?? 0, FORMATO_EURO_SENZA_ZERO);
+  ra.periodi.forEach((p, i) => conFormula(f.getCell(rMedio, 3 + i), `IFERROR(${cella(3 + i, rSubCosti)}/${cella(3 + i, r0 + 2)},0)`, euro(p.costoMedioOrarioCent) ?? 0, FORMATO_EURO));
+  conFormula(f.getCell(rMedio, 15), `IFERROR(${cella(15, rSubCosti)}/${cella(15, r0 + 2)},0)`, euro(ra.totale.costoMedioOrarioCent) ?? 0, FORMATO_EURO);
   stileTotale(f, rMedio, 16);
 }
 
