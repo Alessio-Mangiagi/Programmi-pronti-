@@ -27,7 +27,7 @@ Vercel mette dei limiti che il programma in rete aziendale non ha. Ecco come li 
 | Il disco della funzione è temporaneo e ogni istanza ha il suo | Lo Storico (`storico.py`) e le anteprime stanno nello store, in `storico/<id>/`: `job.json`, `riassunto.json` e `anteprime-<n>.zip` (uno zip per giro). I file caricati stanno in `caricati/<32 hex>/` e si cancellano a fine confronto. |
 | Non c'è Tesseract installato | Si usa `tesserocr`: la sua wheel contiene già Tesseract 5.5. I modelli `ita`, `eng` e `osd` sono in `tessdata/`. Con gli stessi parametri dell'originale (`--oem 1 --psm 3`) la lettura è uguale o leggermente migliore (Tesseract 5.5 invece di 5.4). |
 | Un solo cron al giorno | `/api/pulizia` gira alle 03:15 UTC e chiede l'header `Authorization: Bearer CRON_SECRET`. Cancella i confronti più vecchi di 30 giorni, quelli rimasti a metà da più di 24 ore e i caricamenti rimasti nello store da più di 24 ore. |
-| Nessun Portale né SSO | L'accesso è con utente e password del browser (HTTP Basic). Vale la password del Portale, controllata con la sua impronta (`CONFRONTO_PASSWORD_SCRYPT`); in alternativa vale `CONFRONTO_PASSWORD`. Online, senza nessuna delle due il programma risponde 503: non resta mai aperto a tutti. |
+| Nessun Portale né SSO | Si entra dalla pagina `/accesso` (`ui/accesso/`), copia della pagina di accesso del Portale, che dà un cookie di sessione di 8 ore (vedi «Accesso» più sotto). Vale la password del Portale, controllata con la sua impronta (`CONFRONTO_PASSWORD_SCRYPT`); in alternativa vale `CONFRONTO_PASSWORD`. Online, senza nessuna delle due il programma risponde 503: non resta mai aperto a tutti. |
 
 Lo Storico che compare nella lista è quello del browser: i riassunti stanno nel `localStorage` per 30 giorni. Il
 server non tiene un elenco per utente, perché l'utente è uno solo.
@@ -40,7 +40,7 @@ Questi file sono stati scritti apposta per la versione online, oppure cambiati r
 |---|---|
 | `ambiente.py` | Prepara le variabili prima di tutto il resto: niente SSO, dati in `/tmp`, motore della firma in `firma/`, `ONLINE` quando c'è `VERCEL`. |
 | `blob_store.py` | Accesso allo store Vercel Blob (lettura, scrittura, elenco, cancellazione) e generazione del token per il caricamento dal browser. |
-| `server.py` | Il server dell'originale con in più il login, il confronto a giri in NDJSON (`/api/compare`), `/api/blob/token`, `/api/blob/elimina` e `/api/pulizia`. |
+| `server.py` | Il server dell'originale con in più il login (`/accesso`, `/api/accesso`, `/api/esci`, `/api/sessione`), il confronto a giri in NDJSON (`/api/compare`), `/api/blob/token`, `/api/blob/elimina` e `/api/pulizia`. |
 | `storico.py` | Lo Storico sullo store quando è configurato, sul disco quando non lo è (prove in locale). |
 | `confronta_pdf.py` | Il motore dell'originale con in più `tesserocr` e le funzioni per riprendere il lavoro tra un giro e l'altro (`letture_in_cache`, `semina_cache`). |
 | `ui/js/carica.js` | Caricamento nello store e ciclo dei giri, usato sia dal confronto singolo sia dai lotti. |
@@ -82,8 +82,25 @@ nel nome utente non contano.
 
 Il controllo funziona così. Su Vercel c'è soltanto l'impronta scrypt della password, presa da `utenti.json` del
 Portale (variabile `CONFRONTO_PASSWORD_SCRYPT`, `salt:hash`). `server.py` (`_password_giusta`) la confronta con
-quello che si scrive nel browser, con lo stesso calcolo di `hashPw` in `portale/server.js`. La password in chiaro
-non sta da nessuna parte.
+quello che si scrive nella pagina di accesso, con lo stesso calcolo di `hashPw` in `portale/server.js`. La password
+in chiaro non sta da nessuna parte.
+
+### Accesso
+
+Dal 14/12/2026 il browser non mostra più la sua finestra di HTTP Basic: chi non è entrato va su `/accesso`, una
+copia della pagina di accesso del Portale (stessi colori, marchio, caratteri e testi; file in `ui/accesso/`, CSS
+preso da `portale/assets/css/login.css`). Se la pagina del Portale cambia, va riportata qui a mano.
+
+- `POST /api/accesso` controlla utente e password e mette il cookie `confronto_sessione` (HttpOnly, SameSite=Lax,
+  Secure online). Il cookie vale `<scadenza>.<HMAC>`: si controlla su qualunque istanza di Vercel senza sessioni
+  salvate. Dura 8 ore come nel Portale e si rinnova da solo quando ne resta meno della metà.
+- La chiave dell'HMAC si ricava dalle password configurate, quindi non c'è una variabile in più. Quando cambia la
+  password, tutte le sessioni aperte decadono. Con `CONFRONTO_SESSIONE_CHIAVE` si può dare una chiave a parte.
+- Dopo 15 errori dallo stesso IP l'accesso si blocca per 15 minuti (429), come nel Portale. Il contatore sta
+  nella RAM dell'istanza: è un freno, non un muro.
+- Senza sessione le pagine rimandano a `/accesso?torna=...`, e `torna` accetta solo percorsi di questo sito. Le
+  API rispondono 401 in JSON. `ui/js/sessione.js` porta la pagina all'accesso e mostra **Esci** (`POST /api/esci`).
+- HTTP Basic vale ancora per gli script (`curl -u utente:password`), con lo stesso blocco dei tentativi.
 
 Se la password cambia nel Portale, lancia
 `.venv\Scripts\python.exe strumenti\sincronizza_password.py`. Lo script copia la nuova impronta e ripubblica;
@@ -112,7 +129,7 @@ I test di `tests/test_online.py` coprono:
 - i giri, con un confronto spezzato a forza confrontato con quello fatto in un giro solo;
 - l'OCR a giri;
 - report, revisione e Storico;
-- errori, password, cron, pulizia, CSP.
+- errori, password, pagina di accesso, sessione, blocco dei tentativi, cron, pulizia, CSP.
 
 Non usano lo store: senza `BLOB_READ_WRITE_TOKEN` tutto finisce su disco.
 
