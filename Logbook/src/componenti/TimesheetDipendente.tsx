@@ -13,7 +13,8 @@
  *    assenze (fino al 12/12/2026 sera era il cartellino scritto da HR), ore per progetto con la tariffa, totale
  *    progetti, quadratura PRES − progetti, assenze, totale della giornata;
  * 4. griglia degli importi del giorno col progressivo (foglio «Riepilogo pagamento») e, dal 14/12/2026, la riga
- *    «% sul totale del mese» (quota di ogni giorno sul pagamento del mese, solo a schermo);
+ *    «% sul totale del mese» (quota di ogni giorno sul pagamento del mese, solo a schermo) e la colonna «% sul mese»
+ *    (quota di ogni riga, anche nell'Excel: risposte 1a 2a 3b del 14/12/2026);
  * 5. peso di ogni progetto sul pagamento;
  * 6. andamento dei 12 mesi dell'anno (foglio «Andamento mensile») e riepilogo per anno («Riepilogo annuale»): dal
  *    14/12/2026 anni dal 2020 (a 0 quelli senza dati), quali vedere si sceglie coi pulsanti di SceltaAnni.tsx;
@@ -910,12 +911,22 @@ export function TimesheetDipendente({ dipendenteId }: { dipendenteId: number }) 
       {inModifica && <p className="mb-2 text-xs text-gray-500">Con le ore scritte e non ancora salvate.</p>}
       <div className="scheda overflow-x-auto">
         <table className="cifre w-full border-collapse text-[0.74rem]">
-          <IntestazioneGiorni m={m} ultime={['Ore', 'Pagamento']} />
+          {/* 14/12/2026 («dammi il tot in valore assoluto e %», risposte 1a 2a): accanto al pagamento della riga in €,
+              la sua % sul totale del mese, con un decimale (quotaDelMese, come la riga % dei giorni). */}
+          <IntestazioneGiorni m={m} ultime={['Ore', 'Pagamento', '% sul mese']} />
           <tbody>
             {[...mv.progetti, ...mv.assenze].map((r, i) => (
               <Fragment key={r.chiave}>
                 {i === mv.progetti.length && (
-                  <RigaTotale codice="SUBTOT" testo="Subtotale compensi su progetti" m={m} valore={(d) => euroBreve(mv.progetti.reduce((s, x) => s + ((x.minuti[d] ?? 0) * (x.tariffaCent ?? 0)) / 60, 0))} totale={ore(mv.totali.progetti)} importo={euro(mv.totali.importoProgetti)} />
+                  <RigaTotale
+                    codice="SUBTOT"
+                    testo="Subtotale compensi su progetti"
+                    m={m}
+                    valore={(d) => euroBreve(mv.progetti.reduce((s, x) => s + ((x.minuti[d] ?? 0) * (x.tariffaCent ?? 0)) / 60, 0))}
+                    totale={ore(mv.totali.progetti)}
+                    importo={euro(mv.totali.importoProgetti)}
+                    quota={percentoBreve(quotaDelMese(mv.totali.importoProgetti, mv.totali.importoTotale))}
+                  />
                 )}
                 <tr className="border-b border-gray-100">
                   <Voce codice={r.codice} testo={r.descrizione} />
@@ -927,14 +938,31 @@ export function TimesheetDipendente({ dipendenteId }: { dipendenteId: number }) 
                   ))}
                   <td className="px-2 text-right">{ore(r.totaleMinuti)}</td>
                   <td className="whitespace-nowrap px-2 text-right">{euro(r.importoCent)}</td>
+                  <td className="whitespace-nowrap px-2 text-right">{percentoBreve(quotaDelMese(r.importoCent ?? 0, mv.totali.importoTotale))}</td>
                 </tr>
               </Fragment>
             ))}
-            <RigaTotale codice="TOTALE" testo="Totale pagamento maturato" m={m} valore={(d) => euroBreve(mv.perGiorno[d]?.importo ?? 0)} totale={ore(mv.totali.generale)} importo={euro(mv.totali.importoTotale)} />
+            <RigaTotale
+              codice="TOTALE"
+              testo="Totale pagamento maturato"
+              m={m}
+              valore={(d) => euroBreve(mv.perGiorno[d]?.importo ?? 0)}
+              totale={ore(mv.totali.generale)}
+              importo={euro(mv.totali.importoTotale)}
+              quota={percentoBreve(quotaDelMese(mv.totali.importoTotale, mv.totali.importoTotale))}
+            />
             {/* 14/12/2026: quota di ogni giorno sul totale del mese (comune/timesheet.ts#quotaDelMese). Usa `mv`, quindi
-                si aggiorna anche mentre si scrivono le ore; in fondo 100% se il mese ha importi. */}
-            <RigaTotale codice="%" testo="% sul totale del mese" m={m} valore={(d) => percentoBreve(quotaDelMese(mv.perGiorno[d]?.importo ?? 0, mv.totali.importoTotale))} totale="" importo={mv.totali.importoTotale > 0 ? '100%' : ''} />
-            <RigaTotale codice="PROG." testo="Progressivo cumulato" m={m} valore={(d) => euroBreve(mv.perGiorno[d]?.progressivo ?? 0)} totale="" importo={euro(mv.totali.importoTotale)} />
+                si aggiorna anche mentre si scrivono le ore; in fondo 100% nella colonna «% sul mese» se il mese ha importi. */}
+            <RigaTotale
+              codice="%"
+              testo="% sul totale del mese"
+              m={m}
+              valore={(d) => percentoBreve(quotaDelMese(mv.perGiorno[d]?.importo ?? 0, mv.totali.importoTotale))}
+              totale=""
+              importo=""
+              quota={percentoBreve(quotaDelMese(mv.totali.importoTotale, mv.totali.importoTotale))}
+            />
+            <RigaTotale codice="PROG." testo="Progressivo cumulato" m={m} valore={(d) => euroBreve(mv.perGiorno[d]?.progressivo ?? 0)} totale="" importo={euro(mv.totali.importoTotale)} quota="" />
           </tbody>
         </table>
       </div>
@@ -964,8 +992,11 @@ export function TimesheetDipendente({ dipendenteId }: { dipendenteId: number }) 
 
 // ── Pezzi della griglia ─────────────────────────────────────────────────────────────────
 
-/** Intestazione con codice, voce, tariffa, un giorno per colonna (festivi in arancio) e due colonne finali. */
-function IntestazioneGiorni({ m, ultime }: { m: TimesheetMese; ultime: [string, string] }) {
+/**
+ * Intestazione con codice, voce, tariffa, un giorno per colonna (festivi in arancio) e le colonne finali: due (ore e
+ * importo), o tre nel pagamento del mese (14/12/2026, «% sul mese» di ogni riga).
+ */
+function IntestazioneGiorni({ m, ultime }: { m: TimesheetMese; ultime: [string, string] | [string, string, string] }) {
   return (
     <thead className="intestazione-tabella">
       <tr>
@@ -992,6 +1023,11 @@ function IntestazioneGiorni({ m, ultime }: { m: TimesheetMese; ultime: [string, 
         <th scope="col" className="border-b border-gray-200 px-2 py-1.5 text-right font-semibold">
           {ultime[1]}
         </th>
+        {ultime[2] != null && (
+          <th scope="col" className="whitespace-nowrap border-b border-gray-200 px-2 py-1.5 text-right font-semibold" title="Quanto pesa la riga sul totale pagamento del mese">
+            {ultime[2]}
+          </th>
+        )}
       </tr>
     </thead>
   );
@@ -1040,8 +1076,8 @@ function RigaLettura({ r, m, cellaScrivibile }: { r: RigaMese; m: TimesheetMese;
   );
 }
 
-/** Riga di totale (grassetto, sfondo chiaro). */
-function RigaTotale({ codice, testo, m, valore, totale, importo }: { codice: string; testo: string; m: TimesheetMese; valore: (d: string) => string; totale: string; importo: string }) {
+/** Riga di totale (grassetto, sfondo chiaro); `quota` = cella della colonna «% sul mese», solo dove la tabella ce l'ha. */
+function RigaTotale({ codice, testo, m, valore, totale, importo, quota }: { codice: string; testo: string; m: TimesheetMese; valore: (d: string) => string; totale: string; importo: string; quota?: string }) {
   return (
     <tr className="border-b border-gray-200 bg-ghiaccio/60 font-semibold">
       <Voce codice={codice} testo={testo} forte />
@@ -1053,6 +1089,7 @@ function RigaTotale({ codice, testo, m, valore, totale, importo }: { codice: str
       ))}
       <td className="px-2 text-right">{totale}</td>
       <td className="whitespace-nowrap px-2 text-right">{importo}</td>
+      {quota != null && <td className="whitespace-nowrap px-2 text-right">{quota}</td>}
     </tr>
   );
 }
