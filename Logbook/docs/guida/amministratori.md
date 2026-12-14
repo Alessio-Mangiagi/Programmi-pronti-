@@ -282,11 +282,14 @@ Dal primo giorno del mese dopo:
    Excel (anche ferie e permessi, malattia e infortunio), **Importa da Excel**, controllare
    l'anteprima (le celle da correggere sono in rosso) e **Conferma import** (con malattia o infortunio
    chiede la tua password).
+   In fondo, il **riepilogo per anno** ha gli anni dal 2020 (a 0 quelli senza dati): con i pulsanti
+   degli anni sopra la tabella si sceglie quali vedere (dal 14/12/2026; **Tutti**, **Solo anni con
+   dati**; la scelta resta su quel computer, l'Excel li ha sempre tutti).
 8. **Timesheet e costi del progetto** (dal 12/12/2026 sera), in fondo alla pagina di ogni progetto
    (pulsante **Timesheet** in alto): lo stesso timesheet letto per progetto, una riga per dipendente.
    Le ore si scrivono anche da qui, con lo stesso massimo del giorno e gli stessi giorni bloccati;
    **Salva le ore** le mette nel calendario di ogni dipendente (tutte o nessuna). Sotto: costi giorno
-   per giorno, andamento, riepilogo per anno, **tariffe dei dipendenti** sul progetto (le stesse della
+   per giorno, andamento, riepilogo per anno (con lo stesso selettore degli anni), **tariffe dei dipendenti** sul progetto (le stesse della
    scheda del dipendente) e **Scarica Excel** con le formule.
 9. **Stampa riassuntiva** (dal 12/12/2026 sera), nella pagina **Esporta**: scegliere il periodo (mesi
    interi, al massimo 12) ed eventualmente dipendenti o progetti, poi **Scarica PDF da stampare** (indice,
