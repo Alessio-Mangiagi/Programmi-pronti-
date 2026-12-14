@@ -85,6 +85,10 @@ body {
 }
 .nav-cta:hover { background: var(--navy-d); }
 @media (max-width: 768px) { .nav-cta, .brand-sub { display: none; } }
+/* ONLINE: «Esci» (js/sessione.js), in fondo a destra come nel Portale. Sul telefono resta solo l'icona. */
+.nav-esci { padding: .55rem .9rem; }
+.nav-esci[hidden] { display: none; }
+@media (max-width: 768px) { .nav-esci { padding: .5rem .6rem; } .nav-esci-testo { display: none; } }
 
 /* ---------- cassetto cartella (folder.js) ----------
    Pannello a sinistra sotto la nav con i file di una cartella. Da 900px in

@@ -1,0 +1,98 @@
+/* "><(((º> sabusabu <º)))><" */
+/* accesso.css — aspetto della pagina di accesso (ui/accesso/index.html).
+   Copia dei token Cosedil (portale/assets/css/tokens.css) e della pagina di login del Portale
+   (portale/assets/css/login.css): stessi colori, sfondo, scheda, caratteri e pulsante, perché chi entra da qui
+   veda lo stesso accesso della suite. Se cambia la pagina del Portale, riportare qui la modifica.
+   In più rispetto al Portale: pulsante mostra/nascondi password e avviso del blocco maiuscole. */
+
+:root {
+  --cosedil-blue: #0c4577;
+  --cosedil-blue-hover: #1477b8;
+  --cosedil-blue-light: #198fd9;
+  --cosedil-green: #65bc7b;
+  --cosedil-surface: #ffffff;
+  --cosedil-text: #333333;
+  --cosedil-text-strong: #212326;
+  --cosedil-gray: #434549;
+  --font-display: 'Ubuntu', Arial, Helvetica, sans-serif;
+  --font-ui: 'Inter', Arial, Helvetica, sans-serif;
+  --font-body: 'Open Sans', Arial, Helvetica, sans-serif;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --radius: 8px;
+  --radius-btn: 4px;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0; min-height: 100dvh; font-family: var(--font-body); color: var(--cosedil-text);
+  display: grid; place-items: center; padding: 1.5rem;
+  /* Sfondo del Portale, senza immagini esterne: trama diagonale + bagliore verde e azzurro sul blu Cosedil. */
+  background-color: var(--cosedil-blue);
+  background-image:
+    radial-gradient(1200px 600px at 15% -10%, rgba(101,188,123,0.28), transparent 60%),
+    radial-gradient(900px 500px at 110% 120%, rgba(25,143,217,0.35), transparent 55%),
+    repeating-linear-gradient(135deg, rgba(255,255,255,0.045) 0 2px, transparent 2px 22px),
+    linear-gradient(160deg, #0c4577 0%, #08355d 100%);
+}
+
+.card {
+  width: 100%; max-width: 400px; background: var(--cosedil-surface);
+  border-radius: var(--radius); box-shadow: 0 20px 60px rgba(12,69,119,0.35);
+  padding: 2.25rem 2rem; animation: rise 0.5s var(--ease-out) both;
+}
+@keyframes rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+/* Chi ha chiesto meno animazioni nel sistema operativo vede la scheda subito ferma. */
+@media (prefers-reduced-motion: reduce) { .card { animation: none; } }
+
+/* Marchio della suite (casa + airone) e nome del programma, come nel Portale. */
+.brand { display: flex; align-items: center; gap: 0.7rem; margin-bottom: 1.75rem; }
+.brand-mark { width: 48px; height: 48px; flex-shrink: 0; }
+.brand-mark .marchio { width: 100%; height: 100%; display: block; }
+.brand-name { font-family: var(--font-display); font-weight: 700; font-size: 1.15rem; color: var(--cosedil-text-strong); line-height: 1.1; }
+.brand-sub { font-family: var(--font-ui); font-weight: 600; font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--cosedil-blue); }
+
+h1 { font-family: var(--font-display); font-weight: 400; font-size: 1.5rem; color: var(--cosedil-text-strong); margin: 0 0 0.25rem; }
+.sub { color: var(--cosedil-gray); font-size: 0.9rem; margin: 0 0 1.5rem; }
+label { display: block; font-family: var(--font-ui); font-weight: 600; font-size: 0.8rem; color: var(--cosedil-gray); margin-bottom: 0.35rem; }
+.field { margin-bottom: 1.1rem; }
+input {
+  width: 100%; font-family: var(--font-body); font-size: 0.95rem; color: var(--cosedil-text-strong);
+  border: 1px solid #d2d2d2; border-radius: var(--radius-btn); padding: 0.7rem 0.85rem; outline: none;
+  transition: border-color 0.2s var(--ease-out), box-shadow 0.2s var(--ease-out);
+}
+input:focus { border-color: var(--cosedil-blue-light); box-shadow: 0 0 0 2px rgba(25,143,217,0.35); }
+/* Campo segnato dopo un errore del server: bordo rosso finché non si riscrive. */
+input[aria-invalid="true"] { border-color: #c0392b; }
+
+/* Password con l'occhio dentro il campo, a destra: il padding lascia posto al pulsante. */
+.pw { position: relative; }
+.pw input { padding-right: 2.75rem; }
+.pw-occhio {
+  position: absolute; top: 50%; right: 0.35rem; transform: translateY(-50%);
+  width: 2.1rem; height: 2.1rem; display: grid; place-items: center;
+  background: none; border: 0; border-radius: var(--radius-btn); color: #6b7078; cursor: pointer;
+}
+.pw-occhio:hover { color: var(--cosedil-blue); }
+.pw-occhio:focus-visible { outline: 2px solid var(--cosedil-blue-light); outline-offset: 1px; }
+.pw-occhio .ico-nascondi { display: none; }
+.pw-occhio[aria-pressed="true"] .ico-mostra { display: none; }
+.pw-occhio[aria-pressed="true"] .ico-nascondi { display: block; }
+.caps { margin: 0.4rem 0 0; font-family: var(--font-ui); font-weight: 600; font-size: 0.75rem; color: #a35a00; }
+.caps[hidden] { display: none; }
+
+.btn {
+  width: 100%; font-family: var(--font-display); font-weight: 500; font-size: 0.9rem; text-transform: uppercase;
+  letter-spacing: 0.05em; background: var(--cosedil-blue); color: #fff; border: none; border-radius: var(--radius-btn);
+  padding: 0.8rem; cursor: pointer; transition: background 0.2s var(--ease-out), transform 0.15s var(--ease-out); margin-top: 0.25rem;
+}
+.btn:hover { background: var(--cosedil-blue-hover); transform: translateY(-1px); }
+.btn:active { transform: scale(0.99); }
+.btn:disabled { opacity: 0.6; cursor: default; transform: none; }
+.btn:focus-visible { outline: 2px solid var(--cosedil-blue-light); outline-offset: 2px; }
+
+.error { color: #c0392b; font-size: 0.85rem; margin: 0 0 1rem; min-height: 1.1em; }
+/* Avviso neutro (es. «sessione scaduta»): non è un errore di chi scrive, quindi blu e non rosso. */
+.error.info { color: var(--cosedil-blue); }
+.hint { margin-top: 1.25rem; margin-bottom: 0; font-size: 0.78rem; color: var(--cosedil-gray); text-align: center; }
+.hint.piede { margin-top: 0.6rem; color: #6b7078; }

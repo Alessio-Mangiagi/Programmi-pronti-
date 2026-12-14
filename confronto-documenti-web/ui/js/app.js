@@ -16,6 +16,7 @@
 //   storico.js   confronti fatti, riapribili (anche via ?job=<id>)
 //   lotti.js     più confronti in un colpo (versioni / due cartelle)
 //   profili.js   impostazioni salvate con un nome
+//   sessione.js  ONLINE: «Esci» e ritorno alla pagina di accesso quando la sessione scade
 //
 // Flusso: scelta file → "Avvia confronto" → carica.js manda i file allo store e il
 //   job al server → lo streaming aggiorna la barra (a giri se il documento è lungo)
@@ -24,6 +25,8 @@
 //   (storico) e si riaprono dallo Storico o da ?job=<id>; le PREFERENZE UI qui
 //   sotto e l'elenco dei propri confronti stanno in localStorage.
 // =============================================================================
+// sessione.js per primo: avvolge fetch prima che gli altri moduli la usino (vedi il suo commento in testa).
+import { initSessione } from './sessione.js';
 import { loadModels } from './models.js';
 import { wireDrop } from './dropzones.js';
 import { initFolder } from './folder.js';
@@ -42,6 +45,7 @@ const io = new IntersectionObserver(es => es.forEach(e => {
 document.querySelectorAll('.reveal').forEach(el => io.observe(el));
 
 // Collega i moduli agli elementi del DOM (l'HTML è già presente in index.html).
+initSessione();
 loadModels();
 wireDrop('#dropA', 'a');   // 'a' / 'b' = chiave nello state e lato server (pdf1/pdf2)
 wireDrop('#dropB', 'b');

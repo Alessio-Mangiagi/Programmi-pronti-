@@ -11,7 +11,8 @@
   Il markup è statico: i moduli JS lo popolano/mostrano agganciandosi agli id.
   ONLINE (copia confronto-documenti-web, su Vercel): stessa pagina dell'originale; cambiano solo i testi
   che dicevano "elaborazione locale" (qui i documenti vanno su un server UE e si cancellano a fine
-  confronto) e il motore OCR senza "LOCALE".
+  confronto), il motore OCR senza "LOCALE" e il pulsante «Esci» nella barra (l'accesso è la pagina
+  accesso/index.html).
 -->
 <html lang="it">
 <head>
@@ -41,6 +42,12 @@
     </button>
   </nav>
   <a href="#carica" class="nav-cta">Avvia confronto</a>
+  <!-- ONLINE: «Esci» toglie la sessione dell'accesso (js/sessione.js → POST /api/esci). Nascosto finché
+       /api/sessione non conferma che il login è attivo: in locale col login spento non c'è da dove uscire. -->
+  <button type="button" class="ghost-btn nav-esci" id="esciBtn" hidden>
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg>
+    <span class="nav-esci-testo">Esci</span>
+  </button>
 </header>
 
 <!-- ============ CASSETTO CARTELLA (folder.js) ============ -->

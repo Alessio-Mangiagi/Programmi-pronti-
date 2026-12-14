@@ -51,7 +51,8 @@ finire su un'istanza diversa dalla precedente (niente thread che lavorano
     già fatte); il browser rilancia con quello stato e il giro dopo riparte
     da lì (ui/js/carica.js);
   - storico e anteprime stanno nel Blob (storico.py), il login è utente e
-    password (CONFRONTO_PASSWORD, obbligatoria online).
+    password (CONFRONTO_PASSWORD, obbligatoria online) nella pagina /accesso,
+    con lo stesso aspetto dell'accesso del Portale, e un cookie di sessione.
 Niente portale, niente token di suite, niente avvisi: le parti relative sono
 tolte. Le modifiche rispetto all'originale sono marcate "ONLINE".
 ==========================================================================
@@ -73,9 +74,10 @@ import uuid
 from collections import deque
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import quote, urlsplit
 
 import numpy as np
-from flask import Flask, Response, jsonify, request, send_from_directory
+from flask import Flask, Response, g, jsonify, redirect, request, send_from_directory
 from PIL import Image
 
 import blob_store
@@ -168,11 +170,13 @@ def _controlla_esposizione(host: str, sso_spento: bool, password: bool) -> None:
 
 
 # Password semplice per l'uso fuori dall'ufficio (Docker / cloud, sempre dietro
-# HTTPS): con CONFRONTO_PASSWORD impostata ogni richiesta chiede utente e
-# password (HTTP Basic). Utente: CONFRONTO_UTENTE, default "cosedil".
-# ONLINE: la password sta solo nelle variabili del progetto Vercel (sensitive) e, per chi amministra, nel .env.local
-# di questa cartella; mai in git. Senza password online NON si serve niente (_password_gate risponde 503): su
-# internet l'app aperta sarebbe di chiunque.
+# HTTPS): con CONFRONTO_PASSWORD impostata serve utente e password per entrare.
+# Utente: CONFRONTO_UTENTE, default "cosedil".
+# ONLINE: si entra dalla pagina /accesso (ui/accesso/, stesso aspetto dell'accesso del Portale) che dà un cookie di
+# sessione; HTTP Basic resta valido per gli script, ma il browser non mostra più la sua finestra (vedi
+# _password_gate). La password sta solo nelle variabili del progetto Vercel (sensitive) e, per chi amministra, nel
+# .env.local di questa cartella; mai in git. Senza password online NON si serve niente (_password_gate risponde
+# 503): su internet l'app aperta sarebbe di chiunque.
 _PASSWORD = os.environ.get("CONFRONTO_PASSWORD", "")
 _UTENTE = os.environ.get("CONFRONTO_UTENTE", "cosedil")
 # ONLINE, password del Portale: CONFRONTO_PASSWORD_SCRYPT = "<salt>:<hash>" copiati da utenti.json del Portale
@@ -182,7 +186,7 @@ _UTENTE = os.environ.get("CONFRONTO_UTENTE", "cosedil")
 # Vale insieme a CONFRONTO_PASSWORD: basta che una delle due corrisponda.
 _PASSWORD_SCRYPT = os.environ.get("CONFRONTO_PASSWORD_SCRYPT", "")
 # Password già verificate da questa istanza (HMAC con chiave casuale del processo, mai il testo): HTTP Basic
-# rimanda la password a OGNI richiesta e lo scrypt costa ~50 ms, troppo per ogni file della pagina.
+# rimanda la password a OGNI richiesta e lo scrypt costa ~50 ms, troppo per uno script che fa molte chiamate.
 _CHIAVE_VERIFICATE = os.urandom(32)
 _VERIFICATE: set[str] = set()
 
@@ -218,6 +222,170 @@ def _e_il_cron() -> bool:
         request.headers.get("Authorization", ""), attesa)
 
 
+def _utente_giusto(utente: str) -> bool:
+    """L'utente si confronta senza maiuscole/minuscole e senza spazi ai lati, come nel Portale si scrive a mano
+    (Alessio_Mangiagi = alessio_mangiagi); la password invece deve essere identica."""
+    return hmac.compare_digest(utente.strip().casefold().encode("utf-8"),
+                               _UTENTE.strip().casefold().encode("utf-8"))
+
+
+def _credenziali_giuste(utente: str, password: str) -> bool:
+    """Utente e password giusti. La password si controlla anche con l'utente sbagliato: così la risposta ha lo
+    stesso tempo nei due casi e dal cronometro non si capisce se l'utente esiste (come nel Portale)."""
+    password_ok = _password_giusta(password)
+    return _utente_giusto(utente) and password_ok
+
+
+# ---------------------------------------------------------------------------
+# Sessione dopo l'accesso dalla pagina /accesso (ui/accesso/).
+# Il cookie confronto_sessione vale "<scadenza>.<firma>": scadenza in secondi epoch, firma = HMAC-SHA256 di
+# "<utente>|<scadenza>" con _chiave_sessione(). Niente sessioni salvate sul server: su Vercel ogni richiesta può
+# finire su un'istanza diversa, quindi il cookie deve potersi controllare da solo su qualunque istanza.
+SESSIONE_COOKIE = "confronto_sessione"
+# 8 ore come il Portale (portale/server.js SESSION_MS). Si rinnova da sola quando ne resta meno della metà
+# (_rinnova_sessione), così chi lavora non viene buttato fuori a metà di un confronto lungo.
+SESSIONE_S = 8 * 3600
+
+
+def _chiave_sessione() -> bytes:
+    """Chiave HMAC dei cookie di sessione, uguale su tutte le istanze di Vercel.
+
+    CONFRONTO_SESSIONE_CHIAVE se impostata; altrimenti si ricava dalle password configurate (CONFRONTO_PASSWORD e
+    l'impronta CONFRONTO_PASSWORD_SCRYPT), che sono già segrete e uguali ovunque: niente variabile in più da
+    gestire. Effetto voluto: quando la password cambia (strumenti/sincronizza_password.py) tutte le sessioni aperte
+    decadono e si rientra con quella nuova."""
+    materiale = os.environ.get("CONFRONTO_SESSIONE_CHIAVE") or f"{_PASSWORD}\0{_PASSWORD_SCRYPT}"
+    return hashlib.sha256(("confronto-documenti/sessione/v1\0" + materiale).encode("utf-8")).digest()
+
+
+def _firma_sessione(scadenza: int) -> str:
+    testo = f"{_UTENTE.strip().casefold()}|{scadenza}"
+    return hmac.new(_chiave_sessione(), testo.encode("utf-8"), "sha256").hexdigest()
+
+
+def _nuova_sessione(ora: float | None = None) -> str:
+    scadenza = int(ora if ora is not None else time.time()) + SESSIONE_S
+    return f"{scadenza}.{_firma_sessione(scadenza)}"
+
+
+def _scadenza_sessione(valore: str | None, ora: float | None = None) -> int | None:
+    """Scadenza (secondi epoch) del cookie se è firmato da noi e non ancora scaduto, altrimenti None.
+    Un cookie con la scadenza allungata a mano non passa: la scadenza è dentro la firma."""
+    if not valore or "." not in valore or len(valore) > 200:
+        return None
+    testo_scadenza, firma = valore.split(".", 1)
+    if not testo_scadenza.isdigit():
+        return None
+    scadenza = int(testo_scadenza)
+    adesso = ora if ora is not None else time.time()
+    # Scaduto, oppure con una scadenza oltre la durata massima (non l'abbiamo emesso noi così).
+    if scadenza <= adesso or scadenza > adesso + SESSIONE_S + 60:
+        return None
+    if not hmac.compare_digest(firma, _firma_sessione(scadenza)):
+        return None
+    return scadenza
+
+
+def _cookie_sicuro() -> bool:
+    """Secure sul cookie quando la pagina arriva in HTTPS: sempre online (Vercel serve solo HTTPS, e davanti c'è il
+    suo proxy, quindi request.is_secure da solo non basta); in locale su http://127.0.0.1 no, o il browser lo
+    scarterebbe e le prove non entrerebbero mai."""
+    return ambiente.ONLINE or request.is_secure
+
+
+def _metti_sessione(resp: Response) -> Response:
+    # HttpOnly: gli script della pagina non lo leggono (un XSS non ruba la sessione). SameSite=Lax: un altro sito
+    # non può fare richieste POST a nome di chi è entrato (CSRF), ma un link da un'email apre lo Storico.
+    resp.set_cookie(SESSIONE_COOKIE, _nuova_sessione(), max_age=SESSIONE_S, path="/", httponly=True,
+                    samesite="Lax", secure=_cookie_sicuro())
+    return resp
+
+
+@app.after_request
+def _rinnova_sessione(resp):
+    """Sessione valida ma con meno di metà della durata davanti (lo segna _password_gate in g): nuovo cookie da
+    8 ore sulla risposta, così chi sta lavorando non viene interrotto. Non tocca le risposte che il cookie lo
+    mettono o lo tolgono da sé (accesso, esci)."""
+    if g.get("rinnova_sessione") and SESSIONE_COOKIE not in "".join(resp.headers.getlist("Set-Cookie")):
+        _metti_sessione(resp)
+    return resp
+
+
+# ---------------------------------------------------------------------------
+# Freno ai tentativi sbagliati, come nel Portale (LOGIN_MAX_FAIL 15, LOGIN_LOCK_MS 15 minuti): senza, da internet
+# si potrebbero provare password a raffica. Conta per indirizzo IP, perché online l'utente è uno solo. I contatori
+# stanno nella RAM dell'istanza: su Vercel ogni istanza ha i suoi, quindi è un freno e non un muro; il muro lo fanno
+# la password del Portale e lo scrypt (~50 ms a tentativo).
+TENTATIVI_MAX = 15
+BLOCCO_S = 15 * 60
+_TENTATIVI: dict[str, dict] = {}            # ip -> {"n": falliti, "fino": blocco fino a (epoch), "ts": ultimo}
+_TENTATIVI_LOCK = threading.Lock()
+
+
+def _ip_chiamante() -> str:
+    """IP di chi chiama. Online lo dice Vercel in X-Forwarded-For (Vercel lo riscrive: chi chiama non può
+    falsarlo); in locale si usa l'indirizzo della connessione, perché lì l'intestazione la scrive chiunque."""
+    if ambiente.ONLINE:
+        inoltrato = request.headers.get("X-Forwarded-For", "").split(",")[0].strip()
+        if inoltrato:
+            return inoltrato[:64]
+    return (request.remote_addr or "?")[:64]
+
+
+def _blocco_restante(ip: str, ora: float | None = None) -> int:
+    """Secondi di blocco che restano per questo IP (0 = può provare)."""
+    adesso = ora if ora is not None else time.time()
+    with _TENTATIVI_LOCK:
+        voce = _TENTATIVI.get(ip)
+        return max(0, int(voce["fino"] - adesso)) if voce else 0
+
+
+def _nota_fallimento(ip: str, ora: float | None = None) -> None:
+    """Un tentativo sbagliato in più; al quindicesimo scatta il blocco e il contatore riparte da zero."""
+    adesso = ora if ora is not None else time.time()
+    with _TENTATIVI_LOCK:
+        # Pulizia delle voci vecchie: la RAM non cresce con gli IP che hanno sbagliato una volta e basta.
+        for vecchio in [k for k, v in _TENTATIVI.items() if adesso - v["ts"] > BLOCCO_S and v["fino"] <= adesso]:
+            del _TENTATIVI[vecchio]
+        voce = _TENTATIVI.setdefault(ip, {"n": 0, "fino": 0.0, "ts": adesso})
+        voce["n"] += 1
+        voce["ts"] = adesso
+        if voce["n"] >= TENTATIVI_MAX:
+            voce["fino"] = adesso + BLOCCO_S
+            voce["n"] = 0
+
+
+def _azzera_tentativi(ip: str) -> None:
+    with _TENTATIVI_LOCK:
+        _TENTATIVI.pop(ip, None)
+
+
+def _risposta_bloccato(secondi: int):
+    minuti = max(1, -(-secondi // 60))       # arrotondato per eccesso, come nel Portale
+    return jsonify({"ok": False, "error": f"Troppi tentativi falliti. Riprova tra {minuti} "
+                                          f"{'minuto' if minuti == 1 else 'minuti'}."}), 429
+
+
+def _torna_sicuro(torna) -> str:
+    """Dove mandare chi è appena entrato: solo un percorso di questo sito ("/", "/?job=..."). Un indirizzo di un
+    altro sito ("https://...", "//altro.it", "/\\altro.it") diventa "/": altrimenti un link preparato ad arte
+    potrebbe usare la nostra pagina di accesso per mandare la persona su un sito falso (open redirect)."""
+    torna = str(torna or "/")
+    if not torna.startswith("/") or torna.startswith("//") or "\\" in torna or len(torna) > 2000:
+        return "/"
+    if any(ord(c) < 32 for c in torna):
+        return "/"
+    parti = urlsplit(torna)
+    if parti.scheme or parti.netloc or parti.path.startswith("/accesso") or parti.path.startswith("/api/"):
+        return "/"
+    return torna
+
+
+# Percorsi che si aprono senza essere entrati: la pagina di accesso con i suoi file, l'icona e le rotte per
+# entrare e uscire. Tutto il resto passa da _password_gate.
+_PERCORSI_PUBBLICI = {"/accesso", "/api/accesso", "/api/esci", "/favicon.ico"}
+
+
 @app.before_request
 def _password_gate():
     if request.path == "/healthz":          # controllo di salute: niente dati
@@ -229,14 +397,32 @@ def _password_gate():
             return Response("Confronto Documenti online: manca CONFRONTO_PASSWORD nelle variabili del progetto.",
                             503)
         return None                          # prove in locale (127.0.0.1): come l'originale con il login spento
-    auth = request.authorization
-    # L'utente si confronta senza maiuscole/minuscole e senza spazi ai lati, come nel Portale si scrive a mano
-    # (Alessio_Mangiagi = alessio_mangiagi); la password invece deve essere identica.
-    if (auth and hmac.compare_digest((auth.username or "").strip().casefold(), _UTENTE.strip().casefold())
-            and _password_giusta(auth.password or "")):
+    if request.path in _PERCORSI_PUBBLICI or request.path.startswith("/accesso/"):
         return None
-    return Response("Accesso riservato.", 401,
-                    {"WWW-Authenticate": 'Basic realm="Confronto Documenti", charset="UTF-8"'})
+    scadenza = _scadenza_sessione(request.cookies.get(SESSIONE_COOKIE))
+    if scadenza is not None:
+        if scadenza - time.time() < SESSIONE_S / 2:
+            g.rinnova_sessione = True        # _rinnova_sessione mette il cookie nuovo sulla risposta
+        return None
+    # HTTP Basic resta per gli script (curl, test, la pulizia a mano) con le stesse credenziali e lo stesso freno
+    # ai tentativi. Il browser non la propone più: la risposta 401 non ha WWW-Authenticate.
+    auth = request.authorization
+    if auth and auth.type == "basic":
+        ip = _ip_chiamante()
+        restante = _blocco_restante(ip)
+        if restante:
+            return _risposta_bloccato(restante)
+        if _credenziali_giuste(auth.username or "", auth.password or ""):
+            return None
+        _nota_fallimento(ip)
+    # Non entrato. Chi apre una pagina va all'accesso e, una volta dentro, torna dov'era (es. /?job=<id> dallo
+    # Storico); le chiamate dei programmi ricevono 401 in JSON, e ui/js/sessione.js porta la pagina all'accesso.
+    if request.method == "GET" and not request.path.startswith("/api/"):
+        destinazione = "/accesso"
+        if request.path == "/" and request.query_string:
+            destinazione += "?torna=" + quote(request.full_path, safe="")
+        return redirect(destinazione, 302)
+    return jsonify({"ok": False, "error": "Accesso scaduto o mancante: entra di nuovo.", "accesso": "/accesso"}), 401
 
 
 # Content Security Policy: l'app è interamente self-hosted (font, css, js locali),
@@ -1449,6 +1635,67 @@ def build_report_pdf(job: dict) -> bytes:
 @app.get("/")
 def index():
     return send_from_directory(UI_DIR, "index.html")
+
+
+@app.get("/accesso")
+def pagina_accesso():
+    """ONLINE: pagina di accesso (ui/accesso/index.html), con l'aspetto di quella del Portale. Chi è già entrato,
+    o in locale con il login spento, va direttamente al programma (o a ?torna=, se è un percorso di questo sito)."""
+    if not _login_configurato() or _scadenza_sessione(request.cookies.get(SESSIONE_COOKIE)) is not None:
+        return redirect(_torna_sicuro(request.args.get("torna")), 302)
+    resp = send_from_directory(UI_DIR / "accesso", "index.html")
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@app.post("/api/accesso")
+def accesso():
+    """ONLINE: entra con username e password (ui/accesso/accesso.js).
+    Corpo JSON {username, password, torna}. Risposte: 200 {ok, vai} con il cookie di sessione; 401 credenziali
+    non valide (stesso messaggio del Portale, senza dire quale delle due); 429 dopo TENTATIVI_MAX errori dallo
+    stesso IP; 503 online senza password configurata."""
+    if not _login_configurato():
+        if ambiente.ONLINE:
+            return jsonify({"ok": False, "error": "Accesso non configurato: avvisa chi gestisce i programmi."}), 503
+        return jsonify({"ok": True, "vai": "/"})          # in locale col login spento si entra e basta
+    ip = _ip_chiamante()
+    restante = _blocco_restante(ip)
+    if restante:
+        return _risposta_bloccato(restante)
+    dati = request.get_json(silent=True) or {}
+    # Lunghezze tagliate: lo scrypt di una "password" da megabyte sarebbe un modo facile di tenere occupato il server.
+    utente = str(dati.get("username") or "")[:200]
+    password = str(dati.get("password") or "")[:500]
+    if not _credenziali_giuste(utente, password):
+        _nota_fallimento(ip)
+        restante = _blocco_restante(ip)
+        if restante:                                       # questo era il quindicesimo errore
+            return _risposta_bloccato(restante)
+        return jsonify({"ok": False, "error": "Credenziali non valide"}), 401
+    _azzera_tentativi(ip)
+    resp = jsonify({"ok": True, "vai": _torna_sicuro(dati.get("torna"))})
+    resp.headers["Cache-Control"] = "no-store"
+    return _metti_sessione(resp)
+
+
+@app.post("/api/esci")
+def esci():
+    """ONLINE: pulsante «Esci» della barra in alto (ui/js/sessione.js). Toglie il cookie di sessione; la pagina
+    va poi su /accesso?motivo=uscito. POST e non GET: un link o un'immagine di un altro sito non fanno uscire."""
+    resp = jsonify({"ok": True, "vai": "/accesso?motivo=uscito"})
+    resp.delete_cookie(SESSIONE_COOKIE, path="/", httponly=True, samesite="Lax", secure=_cookie_sicuro())
+    return resp
+
+
+@app.get("/api/sessione")
+def sessione():
+    """ONLINE: chi è entrato, per la barra in alto (ui/js/sessione.js): {login: false} in locale col login spento
+    (niente pulsante «Esci»), altrimenti {login: true, utente, scade} con la scadenza in secondi epoch (null se
+    si è entrati con HTTP Basic, che non scade)."""
+    if not _login_configurato():
+        return jsonify({"login": False})
+    return jsonify({"login": True, "utente": _UTENTE,
+                    "scade": _scadenza_sessione(request.cookies.get(SESSIONE_COOKIE))})
 
 
 @app.get("/<path:filename>")

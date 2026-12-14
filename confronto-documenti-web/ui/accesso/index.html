@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<!-- "><(((º> sabusabu <º)))><" -->
+<!--
+  accesso/index.html — pagina di accesso di Confronto Documenti online (GET /accesso, server.py pagina_accesso).
+  Prende il posto della finestra HTTP Basic del browser, che non si poteva né guardare né spiegare: stessa scheda,
+  stesso sfondo, stesso marchio e stessi caratteri della pagina di accesso del Portale della suite
+  (portale/pages/login.html + assets/css/login.css), così chi usa la suite riconosce subito dove si trova.
+  È pubblica: tutto quello che usa sta in ui/accesso/ (server.py _password_gate lascia passare /accesso/*).
+  La logica è in accesso.js: POST /api/accesso con username e password, il server mette il cookie di sessione
+  e risponde con la pagina dove tornare.
+-->
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0c4577" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>Accedi — Confronto Documenti — Cosedil</title>
+  <link rel="icon" type="image/x-icon" href="/favicon.ico" />
+  <link rel="stylesheet" href="/accesso/fonts.css" />
+  <link rel="stylesheet" href="/accesso/accesso.css" />
+</head>
+<body>
+  <form class="card" id="form" autocomplete="on" novalidate>
+    <div class="brand">
+      <div class="brand-mark">
+        <img class="marchio" src="/accesso/marchio-96.png" alt="" width="48" height="48" />
+      </div>
+      <div>
+        <div class="brand-name">Cosedil</div>
+        <div class="brand-sub">Confronto Documenti</div>
+      </div>
+    </div>
+    <h1>Accedi</h1>
+    <p class="sub">Entra con le tue credenziali aziendali.</p>
+    <!-- Messaggi del server (credenziali errate, troppi tentativi, sessione scaduta): role=alert li fa leggere
+         subito anche agli screen reader. -->
+    <p class="error" id="err" role="alert"></p>
+    <div class="field">
+      <label for="username">Username</label>
+      <input id="username" name="username" type="text" autocomplete="username" autocapitalize="none"
+             spellcheck="false" maxlength="200" required autofocus />
+    </div>
+    <div class="field">
+      <label for="password">Password</label>
+      <div class="pw">
+        <input id="password" name="password" type="password" autocomplete="current-password" maxlength="500"
+               required />
+        <!-- Mostra / nasconde la password: utile sul telefono, dove gli errori di battitura non si vedono. -->
+        <button type="button" class="pw-occhio" id="occhio" aria-label="Mostra la password" aria-pressed="false">
+          <svg class="ico-mostra" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+               stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>
+          </svg>
+          <svg class="ico-nascondi" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+               stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M17.9 17.9A10.4 10.4 0 0 1 12 19c-6.5 0-10-7-10-7a18.5 18.5 0 0 1 5.1-5.9"/>
+            <path d="M9.9 5.2A9.6 9.6 0 0 1 12 5c6.5 0 10 7 10 7a18.6 18.6 0 0 1-2.2 3.2"/>
+            <path d="M14.1 14.1a3 3 0 1 1-4.2-4.2"/><path d="M2 2l20 20"/>
+          </svg>
+        </button>
+      </div>
+      <!-- Il Portale blocca dopo 15 tentativi proprio per chi ha il blocco maiuscole inserito: qui lo si dice
+           prima di sbagliare. -->
+      <p class="caps" id="caps" hidden>Blocco maiuscole attivo</p>
+    </div>
+    <button class="btn" id="btn" type="submit">Entra</button>
+    <p class="hint">Stesse credenziali del Portale Suite.</p>
+    <p class="hint piede">Cosedil S.p.A. — Costruiamo il tuo domani</p>
+  </form>
+
+  <script src="/accesso/accesso.js"></script>
+</body>
+</html>
