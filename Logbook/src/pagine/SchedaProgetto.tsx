@@ -45,6 +45,11 @@
  * - «Chiudi progetto» è in alto accanto a «Modifica dati»;
  * - i dati salvati sono un riepilogo in sola lettura in fondo alla pagina, per HR e per i dipendenti; in testa resta
  *   la riga breve con cliente e date.
+ *
+ * 14/12/2026 (risposte 1a 2b 3a 4c: «da inserire nei progetti e non nella scheda dipendente il totale per anno con gli
+ * anni in sequenza e dopo gli export con le metriche dei dipendenti»): sotto gli indicatori, solo HR, la sezione
+ * «Totale per anno» (componenti/TotalePerAnnoProgetto.tsx): una riga per dipendente, una colonna per anno dal 2020,
+ * con il PDF e l'Excel delle metriche dei dipendenti sul progetto.
  */
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
@@ -61,6 +66,7 @@ import { Icona } from '../componenti/icone';
 import { IndicatoriProgetto } from '../componenti/IndicatoriProgetto';
 import { PresenzeProgetto } from '../componenti/PresenzeProgetto';
 import { TimesheetProgetto } from '../componenti/TimesheetProgetto';
+import { TotalePerAnnoProgetto } from '../componenti/TotalePerAnnoProgetto';
 import { SceltaColore } from '../componenti/SceltaColore';
 import { corrisponde, SceltaConRicerca } from '../componenti/SceltaConRicerca';
 import { Avviso, Caricamento, Campo, classiInput, Etichetta, IntestazionePagina, Pulsante } from '../componenti/ui';
@@ -131,6 +137,8 @@ export function SchedaProgetto() {
   // quando la griglia ne aggiunge uno ("Aggiungi una persona").
   const [mesePresenze, setMesePresenze] = useState(() => oggi.slice(0, 7));
   const [assegnazioni, setAssegnazioni] = useState(0);
+  // 14/12/2026: ore o tariffe salvate nel timesheet del progetto → il totale per anno in cima si rilegge.
+  const [oreSalvate, setOreSalvate] = useState(0);
   const [errore, setErrore] = useState<string | null>(null);
   const [caricamento, setCaricamento] = useState(!nuovo);
   // Esito dell'ultimo salvataggio dei dati o di «Chiudi progetto», in cima alla pagina.
@@ -291,6 +299,10 @@ export function SchedaProgetto() {
           {/* 11/12/2026: indicatori del progetto in una fascia sola, solo HR (ci sono i costi). */}
           {admin && <IndicatoriProgetto progettoId={progetto.id} aggiorna={versione} />}
 
+          {/* 14/12/2026 (risposte 1a 3a 4c): totale per anno del progetto in cima, anni in fila dal 2020, con il PDF e
+              l'Excel delle metriche dei dipendenti. Si rimonta quando il timesheet qui sotto salva ore o tariffe. */}
+          {admin && <TotalePerAnnoProgetto key={`anni-${versione ?? 0}-${oreSalvate}`} progettoId={progetto.id} />}
+
           {admin ? (
             /* Due colonne flex: a sinistra dipendenti e note; a destra avanzamento, documentazione e (dal
                04/12/2026, per equilibrare le colonne) il costo della manodopera. I dati sono in fondo. */
@@ -329,7 +341,7 @@ export function SchedaProgetto() {
               <h2 id="titolo-timesheet-progetto" className="mb-3 text-sm font-semibold uppercase text-gray-500">
                 Timesheet e costi del progetto
               </h2>
-              <TimesheetProgetto key={`ts-${versione ?? 0}-${assegnazioni}`} progettoId={progetto.id} />
+              <TimesheetProgetto key={`ts-${versione ?? 0}-${assegnazioni}`} progettoId={progetto.id} onCambio={() => setOreSalvate((n) => n + 1)} />
             </section>
           )}
 
