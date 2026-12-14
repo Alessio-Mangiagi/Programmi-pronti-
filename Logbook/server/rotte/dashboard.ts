@@ -24,6 +24,7 @@ import { Router } from 'express';
 import type { PrismaClient } from '../../generated/prisma/client';
 import { aggiungiGiorni, dataIso, giorniNelMese } from '../../comune/date';
 import { GIORNI_PREAVVISO_ATTESTATI, statoAttestato } from '../../comune/documenti';
+import { minutiContrattoGiorni, orarioSettimana } from '../../comune/orario-contratto';
 import { calcolaTotali, giorniLavorativi } from '../../comune/riepiloghi';
 import { nomiSenzaOmonimie } from '../../comune/omonimi';
 import { dipendenteAmmesso, isAdmin } from '../middleware';
@@ -120,7 +121,8 @@ export function rotteDashboard(prisma: PrismaClient, oggi: () => string) {
         nome: nome(d.id, d),
         oreSettimanali: d.oreSettimanali,
         minutiLavorati: totali.perDipendente[d.id] ?? 0,
-        minutiAttesi: Math.max(0, Math.round((giorniAttesi.length * d.oreSettimanali * 60) / 5) - permessi),
+        // ore da contratto di ogni giorno atteso (ripartizione lunedì → venerdì della scheda, 14/12/2026)
+        minutiAttesi: Math.max(0, minutiContrattoGiorni(orarioSettimana(d), giorniAttesi) - permessi),
         giorniSenzaOre: lavorativiAOggi.filter((g) => g <= ieri && !giorniConOre.has(g)),
       };
     });

@@ -103,10 +103,10 @@ describe('tariffe per progetto', () => {
 });
 
 describe('riga PRES: ore giornaliere da contratto', () => {
-  it('ore settimanali ÷ 5 nei giorni lavorativi, meno le assenze; la rotta del cartellino non c\'è più', async () => {
+  it('ore da contratto del giorno nei giorni lavorativi, meno le assenze; la rotta del cartellino non c\'è più', async () => {
     const m = (await admin.chiama('GET', `/api/timesheet/${idMario}?mese=2026-11`)).corpo.mese;
-    // Mario: 40 ore settimanali → 8 al giorno
-    expect(m.minutiGiorno).toBe(480);
+    // Mario: 40 ore settimanali → 8 ogni giorno da lunedì a venerdì (ripartizione del 14/12/2026)
+    expect(m.orario).toEqual([480, 480, 480, 480, 480]);
     type Giorno = { data: string; lavorativo: boolean };
     const senzaAssenze = m.giorni.filter((g: Giorno) => g.lavorativo && !m.perGiorno[g.data].assenze);
     expect(senzaAssenze.length).toBeGreaterThan(0);
@@ -248,5 +248,36 @@ describe('Excel', () => {
     // (calcProperties.fullCalcOnLoad in excel-formule.ts#nuovoLibro).
     expect((zero.value as ExcelJS.CellFormulaValue).result ?? 0).toBe(0);
     expect(zero.numFmt).toBe('#,##0.00 "€"');
+  });
+
+  it('ripartizione con giorni diversi (14/12/2026): riga 3 con le ore di ogni giorno, formule e convalida puntano lì', async () => {
+    // Mario per questa prova: 30 ore scritte 5+5+6+7+7 (scritte nel database, la scheda la controlla anagrafiche.test)
+    await db.prisma.dipendente.update({ where: { id: idMario }, data: { oreSettimanali: 30, oreGiorni: '5+5+6+7+7' } });
+    try {
+      const m = (await admin.chiama('GET', `/api/timesheet/${idMario}?mese=2026-11`)).corpo.mese;
+      expect(m.orario).toEqual([300, 300, 360, 420, 420]);
+      const valore = (c: ExcelJS.Cell) => (typeof c.value === 'object' && c.value && 'result' in c.value ? Number(c.value.result) : Number(c.value));
+      const formula = (c: ExcelJS.Cell) => (c.value as ExcelJS.CellFormulaValue).formula;
+      const leggi = async (url: string, foglio: string) => {
+        const libro = new ExcelJS.Workbook();
+        await libro.xlsx.load((await admin.chiama('GET', url)).corpo);
+        return libro.getWorksheet(foglio)!;
+      };
+      const ts = await leggi(`/api/timesheet/${idMario}/excel?mese=2026-11`, 'Timesheet Mensile');
+      expect(ts.getCell('C6').value).toBe('5+5+6+7+7');
+      // mercoledì 04/11/2026: 6 ore nella riga 3, e PRES del giorno = D$3 − assenze, non più $C$6
+      const i = m.giorni.findIndex((g: { data: string }) => g.data === '2026-11-04');
+      const col = ts.getColumn(4 + i).letter;
+      expect(valore(ts.getCell(3, 4 + i))).toBe(6);
+      expect(formula(ts.getCell(6, 4 + i))).toMatch(new RegExp(`^MAX\\(0,${col}\\$3-SUM\\(`));
+      expect(valore(ts.getCell(6, 4 + i))).toBeCloseTo((m.presenze['2026-11-04'] ?? 0) / 60, 5);
+      // maschera di import: la convalida del giorno confronta con la riga 3 della sua colonna
+      // (nella maschera il foglio del mese si chiama «AAAA-MM»)
+      const maschera = await leggi(`/api/timesheet/${idMario}/maschera?da=2026-11&a=2026-11`, '2026-11');
+      const conConvalida = [7, 8, 9, 10, 11, 12].map((r) => maschera.getCell(r, 4 + i).dataValidation).find((v) => v?.formulae?.length);
+      expect(conConvalida?.formulae?.[0]).toMatch(new RegExp(`<=${col}\\$3$`));
+    } finally {
+      await db.prisma.dipendente.update({ where: { id: idMario }, data: { oreSettimanali: 40, oreGiorni: null } });
+    }
   });
 });

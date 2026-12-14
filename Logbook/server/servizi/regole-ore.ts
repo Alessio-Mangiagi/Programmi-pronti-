@@ -139,13 +139,15 @@ export function erroriRegole(
 
 /**
  * Tetto giornaliero da contratto (11/12/2026, risposta 2b): `fasceDelGiorno` sono TUTTE le fasce che
- * il dipendente avrebbe quel giorno dopo il salvataggio, su qualunque progetto. Restituisce il
- * messaggio d'errore, o null se si sta sotto il tetto (o se il contratto non ha ore settimanali).
+ * il dipendente avrebbe quel giorno dopo il salvataggio, su qualunque progetto; `data` il giorno
+ * ("AAAA-MM-GG"): dal 14/12/2026 il tetto sono le ore da contratto di quel giorno della settimana
+ * (ripartizione della scheda, comune/orario-contratto.ts). Restituisce il messaggio d'errore, o null
+ * se si sta sotto il tetto (o se il contratto non ha ore settimanali).
  */
-export function erroreTettoGiorno(ctx: ContestoOre, dipendenteId: number, fasceDelGiorno: { oraInizio: string; oraFine: string }[]): string | null {
+export function erroreTettoGiorno(ctx: ContestoOre, dipendenteId: number, data: string, fasceDelGiorno: { oraInizio: string; oraFine: string }[]): string | null {
   const dip = ctx.dipendenti.get(dipendenteId);
   if (!dip) return null;
-  const massimo = minutiMassimiGiorno(dip.oreSettimanali);
+  const massimo = minutiMassimiGiorno(dip, data);
   const minuti = superamentoTettoGiorno(fasceDelGiorno, massimo);
   return minuti != null && massimo != null ? messaggioTettoGiorno(`${dip.nome} ${dip.cognome}`, minuti, massimo) : null;
 }

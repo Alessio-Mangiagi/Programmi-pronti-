@@ -57,7 +57,7 @@ export async function caricaEstratti(prisma: PrismaClient, filtri: FiltriMese): 
       dipendente: {
         id: d.id, matricola: d.matricola, nome: d.nome, cognome: d.cognome, codiceFiscale: d.codiceFiscale, email: d.email,
         telefono: d.telefono, mansione: d.mansione, reparto: d.reparto, tipoContratto: ETICHETTE_CONTRATTO[d.tipoContratto],
-        oreSettimanali: d.oreSettimanali, dataAssunzione: d.dataAssunzione, dataCessazione: d.dataCessazione,
+        oreSettimanali: d.oreSettimanali, oreGiorni: d.oreGiorni, dataAssunzione: d.dataAssunzione, dataCessazione: d.dataCessazione,
         // paga del mese dell'estratto (periodi da mese a mese: vale per tutto il mese)
         costoOrarioNettoCent: pagaDelMese(d.paghe, filtri.mese)?.nettoCent ?? null,
         costoOrarioLordoCent: pagaDelMese(d.paghe, filtri.mese)?.lordoCent ?? null,

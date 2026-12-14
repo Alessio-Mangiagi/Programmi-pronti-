@@ -35,7 +35,7 @@ import type { Assenza } from '../../generated/prisma/client';
 import { ETICHETTE_ASSENZA } from '../../comune/assenze';
 import { aggiungiGiorni, formattaData, intervalloDate, isFineSettimana } from '../../comune/date';
 import { formattaOre } from '../../comune/orari';
-import { chiavePeriodoSanitario, VOCI_ASSENZA, voceSanitaria, type AssenzaTimesheet, type ConfermaSanitarie, type TimesheetMese, type VoceAssenza, type VoceSanitaria } from '../../comune/timesheet';
+import { chiavePeriodoSanitario, minutiDelGiorno, VOCI_ASSENZA, voceSanitaria, type AssenzaTimesheet, type ConfermaSanitarie, type TimesheetMese, type VoceAssenza, type VoceSanitaria } from '../../comune/timesheet';
 
 /** Nota di HR delle assenze nate da una cella della griglia (si legge nella pagina Assenze). */
 export const NOTA_TIMESHEET = 'Scritta da HR nella griglia del timesheet';
@@ -146,7 +146,8 @@ export function pianoAssenzeGriglia(opz: {
       return altra ? `risulta in ${NOME_VOCE[altra]} approvata` : null;
     });
   const giorni = new Map(m.giorni.map((g) => [g.data, g]));
-  const massimo = m.minutiGiorno;
+  // ore da contratto di ogni giorno (ripartizione lunedì → venerdì della scheda, 14/12/2026); null = contratto senza ore
+  const massimoDi = (d: string) => minutiDelGiorno(m, d);
   const cambi = opz.celle.filter((c) => c.minuti !== (correnti[c.data] ?? 0)).map((c) => ({ voce, data: c.data, prima: correnti[c.data] ?? 0, dopo: c.minuti }));
   const vuoto: PianoAssenze = { giorni: [], togli: [], aggiorna: [], nuove: [] };
   const nome = NOME_VOCE[voce];
@@ -159,6 +160,7 @@ export function pianoAssenzeGriglia(opz: {
     const g = giorni.get(c.data);
     const errore = (messaggio: string) => errori.push({ voce, data: c.data, messaggio });
     const conflitto = c.dopo > 0 ? occupato(c.data) : null;
+    const massimo = massimoDi(c.data);
     if (!g || !g.lavorativo) {
       const perche = g?.festivita ? `è festivo (${g.festivita})` : g?.fuoriRapporto ? 'è fuori dal rapporto di lavoro' : 'non è un giorno lavorativo';
       errore(`${il} ${perche}: ${niente}`);
@@ -178,13 +180,14 @@ export function pianoAssenzeGriglia(opz: {
       if (inAttesa) errore(`${il} c'è una richiesta di ${ETICHETTE_ASSENZA[inAttesa.tipo].toLowerCase()} in attesa: decidila prima nella pagina Assenze`);
     }
   }
-  if (errori.length || !cambi.length || massimo == null) return { errori, cambi, piano: vuoto, assenzeDopo: opz.approvate };
+  if (errori.length || !cambi.length || m.orario == null) return { errori, cambi, piano: vuoto, assenzeDopo: opz.approvate };
 
   // 2. Le assenze approvate della voce che toccano i giorni cambiati: si accorciano, si dividono, cambiano sul posto o
   //    spariscono. `daFare` sono i giorni con un valore > 0 ancora senza assenza.
   const cambiati = new Set(cambi.map((c) => c.data));
   const daFare = new Map(cambi.filter((c) => c.dopo > 0).map((c) => [c.data, c.dopo]));
-  const tipoDi = (minuti: number): NuovaAssenza['tipo'] => (sanitaria ? voce : minuti === massimo ? 'FERIE' : 'PERMESSO');
+  // le ore da contratto intere di quel giorno = un giorno di ferie, meno = un permesso
+  const tipoDi = (minuti: number, data: string): NuovaAssenza['tipo'] => (sanitaria ? voce : minuti === massimoDi(data) ? 'FERIE' : 'PERMESSO');
   const lavorativo = (d: string) => !isFineSettimana(d) && !opz.festivita.has(d);
   const piano: PianoAssenze = { giorni: [...cambiati].sort(), togli: [], aggiorna: [], nuove: [] };
   for (const a of opz.esistenti) {
@@ -196,7 +199,7 @@ export function pianoAssenzeGriglia(opz: {
       // valore e nessun'altra assenza l'ha già preso.
       const minuti = daFare.get(a.dataInizio);
       if (minuti) {
-        piano.aggiorna.push({ id: a.id, tipo: tipoDi(minuti), dataInizio: a.dataInizio, dataFine: a.dataFine, minutiPermesso: tipoDi(minuti) === 'PERMESSO' ? minuti : null });
+        piano.aggiorna.push({ id: a.id, tipo: tipoDi(minuti, a.dataInizio), dataInizio: a.dataInizio, dataFine: a.dataFine, minutiPermesso: tipoDi(minuti, a.dataInizio) === 'PERMESSO' ? minuti : null });
         daFare.delete(a.dataInizio);
       } else {
         piano.togli.push({ id: a.id, fileId: a.fileId });
@@ -233,7 +236,7 @@ export function pianoAssenzeGriglia(opz: {
   });
   const interi: string[] = [];
   for (const [data, minuti] of [...daFare].sort(([x], [y]) => x.localeCompare(y))) {
-    if (tipoDi(minuti) === 'PERMESSO') piano.nuove.push(nuova('PERMESSO', data, data, minuti));
+    if (tipoDi(minuti, data) === 'PERMESSO') piano.nuove.push(nuova('PERMESSO', data, data, minuti));
     else interi.push(data);
   }
   const tipoIntero = sanitaria ? voce : 'FERIE';

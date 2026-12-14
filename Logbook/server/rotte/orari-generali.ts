@@ -27,7 +27,8 @@ import type { PrismaClient } from '../../generated/prisma/client';
 import { aggiungiGiorni, dataIso, giorniNelMese, intervalloDate, isFineSettimana } from '../../comune/date';
 import { durataMinuti, formattaOre } from '../../comune/orari';
 import { fasceDaTesto, fasceInTesto, minutiFasce, schemaConvalida, schemaOrarioGenerale, schemaScarto, type FasciaOraria, type PropostaOrario } from '../../comune/orario-generale';
-import { messaggioMassimo, minutiMassimiGiorno, siSovrappongono, type ProblemaBlocco } from '../../comune/registrazioni';
+import { orarioSettimana } from '../../comune/orario-contratto';
+import { messaggioMassimo, siSovrappongono, type ProblemaBlocco } from '../../comune/registrazioni';
 import { ErroreHttp, nonTrovato, richiestaNonValida } from '../errori';
 import { idDaParametro, richiediAdmin } from '../middleware';
 import { calcolaProposte, giorniFraDate, GIORNI_MASSIMI_PROPOSTE } from '../servizi/orari-generali';
@@ -80,7 +81,10 @@ export function rotteOrariGenerali(prisma: PrismaClient, oggi: () => string) {
 
     const minuti = minutiFasce(dati.fasce);
     if (prog.maxMinutiGiorno != null && minuti > prog.maxMinutiGiorno) throw richiestaNonValida(messaggioMassimo(prog.codice, minuti, prog.maxMinutiGiorno), { fasce: 'Oltre le ore massime del progetto' });
-    const tetto = minutiMassimiGiorno(dip.oreSettimanali);
+    // L'orario generale vale per tutti i giorni lavorativi: qui il giorno più lungo della ripartizione lunedì → venerdì
+    // (14/12/2026); ogni giorno, alla convalida, ha poi il suo massimo (servizi/orari-generali.ts, erroreTettoGiorno).
+    const orarioContratto = orarioSettimana(dip);
+    const tetto = orarioContratto ? Math.max(...orarioContratto) : null;
     const altriMinuti = altri.reduce((s, o) => s + minutiFasce(fasceDaTesto(o.fasce)), 0);
     if (tetto != null && minuti + altriMinuti > tetto) {
       const sugliAltri = altri.length ? ` (già ${formattaOre(altriMinuti)} ore di orario generale su ${altri.map((o) => o.progetto.codice).join(', ')})` : '';
@@ -130,7 +134,7 @@ export function rotteOrariGenerali(prisma: PrismaClient, oggi: () => string) {
     const dipendenti = (
       await prisma.dipendente.findMany({
         where: { id: { in: candidati } },
-        select: { id: true, nome: true, cognome: true, matricola: true, mansione: true, stato: true, dataAssunzione: true, dataCessazione: true, oreSettimanali: true },
+        select: { id: true, nome: true, cognome: true, matricola: true, mansione: true, stato: true, dataAssunzione: true, dataCessazione: true, oreSettimanali: true, oreGiorni: true },
       })
     )
       .filter((d) => (d.stato === 'ATTIVO' && assegnati.has(d.id)) || conOre.some((x) => x.dipendenteId === d.id))
@@ -167,10 +171,14 @@ export function rotteOrariGenerali(prisma: PrismaClient, oggi: () => string) {
       }
       for (const g of Object.values(giorni)) g.fasce.sort((p, q) => p.oraInizio.localeCompare(q.oraInizio));
       const orario = orari.find((o) => o.dipendenteId === d.id);
+      const orarioContratto = orarioSettimana(d);
       return {
         dipendente: d,
         assegnato: assegnati.has(d.id),
-        tettoMinuti: minutiMassimiGiorno(d.oreSettimanali),
+        // ore da contratto lunedì → venerdì (14/12/2026): le caselle e le convalide usano quelle del loro giorno,
+        // l'orario generale (che vale per tutti i giorni) il giorno più lungo
+        orarioMinuti: orarioContratto,
+        tettoMinuti: orarioContratto ? Math.max(...orarioContratto) : null,
         orario: orario ? formatta(orario) : null,
         giorni,
         minutiMese: Object.values(giorni).reduce((s, g) => s + g.minutiProgetto, 0),
@@ -261,7 +269,7 @@ export function rotteOrariGenerali(prisma: PrismaClient, oggi: () => string) {
         problema(messaggioMassimo(o.progetto.codice, minuti, o.progetto.maxMinutiGiorno));
         continue;
       }
-      const tetto = erroreTettoGiorno(ctx, o.dipendenteId, [...giornata, ...fasce]);
+      const tetto = erroreTettoGiorno(ctx, o.dipendenteId, v.data, [...giornata, ...fasce]);
       if (tetto) {
         problema(tetto);
         continue;

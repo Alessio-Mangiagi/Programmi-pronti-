@@ -407,7 +407,17 @@ function foglioPerDipendente(
       },
       ...(config.colonne.assenze
         ? [
-            { titolo: 'Ore attese', larghezza: 10, formato: FORMATO_ORE, scrivi: (c: ExcelJS.Cell) => (p ? undefined : conFormula(c, `${d!.giorniLavorativi}*${d!.oreSettimanali}/5/24`, durataExcel(d!.minutiAttesi))) },
+            // Ore attese: formula giorni × ore settimanali / 5 quando dà lo stesso numero di Copilota; con la ripartizione
+            // lunedì → venerdì (14/12/2026, es. 5+5+6+7+7) la somma dipende dai giorni della settimana del periodo e
+            // la formula non torna: allora il valore calcolato.
+            {
+              titolo: 'Ore attese', larghezza: 10, formato: FORMATO_ORE,
+              scrivi: (c: ExcelJS.Cell) => {
+                if (p) return undefined;
+                if (Math.round((d!.giorniLavorativi * d!.oreSettimanali * 60) / 5) === d!.minutiAttesi) return conFormula(c, `${d!.giorniLavorativi}*${d!.oreSettimanali}/5/24`, durataExcel(d!.minutiAttesi));
+                c.value = durataExcel(d!.minutiAttesi);
+              },
+            },
             { titolo: 'Ferie (gg)', larghezza: 9, scrivi: (c: ExcelJS.Cell) => (c.value = p ? null : d!.ferieGiorni || null) },
             { titolo: 'Malattia (gg)', larghezza: 11, scrivi: (c: ExcelJS.Cell) => (c.value = p ? null : d!.malattiaGiorni || null) },
             { titolo: 'Infortunio (gg)', larghezza: 12, scrivi: (c: ExcelJS.Cell) => (c.value = p ? null : d!.infortunioGiorni || null) },

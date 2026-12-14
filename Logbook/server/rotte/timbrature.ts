@@ -155,7 +155,7 @@ export function rotteTimbrature(prisma: PrismaClient, oggi: () => string, adesso
     const oltre = superamentiMassimo([...delGiorno, nuova], new Map(progetti.map((p) => [p.id, p.maxMinutiGiorno])));
     if (oltre.length) throw richiestaNonValida(messaggioMassimo(progetti.find((p) => p.id === oltre[0].progettoId)?.codice ?? '?', oltre[0].minuti, oltre[0].massimo));
     // Tetto da contratto (11/12/2026): una timbratura lunga va corretta da HR prima di confermarla.
-    const tetto = erroreTettoGiorno(ctx, t.dipendenteId, [...delGiorno, nuova]);
+    const tetto = erroreTettoGiorno(ctx, t.dipendenteId, t.data, [...delGiorno, nuova]);
     if (tetto) throw richiestaNonValida(tetto);
 
     const corretta = oraInizio !== t.oraInizio || oraFine !== t.oraFine;

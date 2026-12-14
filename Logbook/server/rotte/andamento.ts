@@ -5,9 +5,11 @@
  *
  * - GET /mesi   per ognuno degli ultimi 12 mesi (il corrente fino a oggi):
  *               minutiLavorati  ore registrate da tutti i dipendenti;
- *               minutiAttesi    ore contrattuali: giorni lavorativi (lun-ven non festivi) in forza
- *                               × ore settimanali / 5, meno ferie, malattia e permessi approvati;
- *               minutiAssenze   ferie e malattia (a ore settimanali / 5 al giorno) più i permessi.
+ *               minutiAttesi    ore contrattuali: ore da contratto dei giorni lavorativi (lun-ven non
+ *                               festivi) in forza, meno ferie, malattia e permessi approvati;
+ *               minutiAssenze   ferie e malattia (alle ore da contratto del giorno) più i permessi.
+ *               Ore da contratto del giorno: dal 14/12/2026 la ripartizione lunedì → venerdì della
+ *               scheda (comune/orario-contratto.ts), prima ore settimanali / 5.
  *               In più `progetti`: ore e costo lordo di ogni progetto nei 12 mesi, dal più lavorato.
  *
  * I numeri vengono da caricaRiepilogo (servizi/riepiloghi.ts), la stessa base dei Riepiloghi e
@@ -18,6 +20,7 @@
 import { Router } from 'express';
 import type { PrismaClient } from '../../generated/prisma/client';
 import { dataIso, giorniNelMese } from '../../comune/date';
+import { minutiContrattoGiorni, minutiContrattoGiorno, orarioSettimana } from '../../comune/orario-contratto';
 import { giorniLavorativi } from '../../comune/riepiloghi';
 import { CONFIG_PREDEFINITA } from '../../comune/riepiloghi-output';
 import { richiediAdmin } from '../middleware';
@@ -59,7 +62,9 @@ export function rotteAndamento(prisma: PrismaClient, oggi: () => string) {
       }
       const d = anagrafica.get(riga.id);
       if (!d) continue;
-      const alGiorno = (riga.oreSettimanali * 60) / 5;
+      // ore da contratto di ogni giorno: ripartizione lunedì → venerdì della scheda (14/12/2026)
+      const orario = orarioSettimana(d);
+      const alGiorno = (g: string) => minutiContrattoGiorno(orario, g) ?? 0;
       for (const x of mesi) {
         const inizio = d.dataAssunzione > x.da ? d.dataAssunzione : x.da;
         const fine = d.dataCessazione && d.dataCessazione < x.a ? d.dataCessazione : x.a;
@@ -69,10 +74,10 @@ export function rotteAndamento(prisma: PrismaClient, oggi: () => string) {
         for (const g of lavorativi) {
           const assenza = riga.assenzePerGiorno[g];
           if (!assenza) continue;
-          // Ferie e malattia tolgono la giornata intera, il permesso le sue ore.
-          assenze += assenza.tipo === 'PERMESSO' ? (assenza.minuti ?? 0) : alGiorno;
+          // Ferie e malattia tolgono la giornata intera (le ore di quel giorno), il permesso le sue ore.
+          assenze += assenza.tipo === 'PERMESSO' ? (assenza.minuti ?? 0) : alGiorno(g);
         }
-        x.minutiAttesi += Math.max(0, Math.round(lavorativi.length * alGiorno - assenze));
+        x.minutiAttesi += Math.max(0, Math.round(minutiContrattoGiorni(orario, lavorativi) - assenze));
         x.minutiAssenze += Math.round(assenze);
       }
     }

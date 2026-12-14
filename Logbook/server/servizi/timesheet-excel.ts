@@ -22,7 +22,7 @@
 import type ExcelJS from 'exceljs';
 import { FORMATO_EURO, FORMATO_EURO_SENZA_ZERO, conFormula, dataExcel, foglioFormula, nuovoLibro } from './excel-formule';
 import { stileIntestazione } from './excel';
-import { costruisciAnni, costruisciAnno, costruisciMese, voceSanitaria, type DatiTimesheet, type RiepilogoPeriodi, type RigaMese, type TimesheetMese } from '../../comune/timesheet';
+import { costruisciAnni, costruisciAnno, costruisciMese, minutiDelGiorno, voceSanitaria, type DatiTimesheet, type RiepilogoPeriodi, type RigaMese, type TimesheetMese } from '../../comune/timesheet';
 import { formattaOre } from '../../comune/orari';
 import type { DipendenteTimesheet } from './timesheet';
 
@@ -110,6 +110,13 @@ type MappaTimesheet = {
   cTot: number;
   cImp: number;
   rPres: number;
+  /**
+   * Riferimento alle ore da contratto del giorno della colonna `col`, per le formule (PRES, convalida, celle rosse):
+   * «$C$6» se tutti i giorni hanno le stesse ore (40 → 8), altrimenti la cella della riga 3 di quella colonna («F$3»,
+   * ripartizione lunedì → venerdì del 14/12/2026). La riga è fissa e la colonna relativa: vale anche nelle
+   * formattazioni condizionali scritte per tutta la riga.
+   */
+  contratto: (col: number) => string;
   /** Riga di ogni voce (progetti e assenze) per chiave. */
   righe: Map<string, number>;
   progetti: { riga: number; r: RigaMese }[];
@@ -118,6 +125,9 @@ type MappaTimesheet = {
   rQuad: number;
   rTot: number;
 };
+
+/** Riga del «Timesheet Mensile» con le ore da contratto di ogni giorno, quando i giorni non hanno tutti le stesse ore. */
+const R_CONTRATTO = 3;
 
 /**
  * Opzioni del foglio per la maschera di import (12/12/2026, servizi/timesheet-import.ts): stesso schema del
@@ -162,8 +172,8 @@ export function foglioTimesheet(libro: ExcelJS.Workbook, dip: DipendenteTimeshee
     maschera
       ? maschera.nota
       : m.origine === 'storico'
-      ? 'Mese inserito a mano in Copilota (storico). PRES = ore giornaliere da contratto (C6) meno le assenze. Quadratura = PRES − ore progetti: a mese in ordine fa 0.'
-      : 'Ore su progetti e assenze da Copilota. PRES = ore giornaliere da contratto (C6) meno le assenze. Quadratura = PRES − ore progetti: a mese in ordine fa 0.',
+      ? 'Mese inserito a mano in Copilota (storico). PRES = ore giornaliere da contratto (C6, o riga 3) meno le assenze. Quadratura = PRES − ore progetti: a mese in ordine fa 0.'
+      : 'Ore su progetti e assenze da Copilota. PRES = ore giornaliere da contratto (C6, o riga 3) meno le assenze. Quadratura = PRES − ore progetti: a mese in ordine fa 0.',
   );
 
   intestazione(f, 4, ['Codice', 'Progetto / Voce', 'Tariffa oraria (€)', ...m.giorni.map((g) => dataExcel(g.data)), 'Totale ore (h)', 'Importo mese (€)']);
@@ -202,15 +212,36 @@ export function foglioTimesheet(libro: ExcelJS.Workbook, dip: DipendenteTimeshee
     if (conImporto) conFormula(r.getCell(cImp), `${cella(cTot, riga)}*C${riga}`, ore(totale) * ((tariffaCent ?? 0) / 100), FORMATO_EURO);
   };
 
-  const mappa: MappaTimesheet = { c0, cTot, cImp, rPres: 6, righe: new Map(), progetti: [], assenze: [], rTotPrj: 0, rQuad: 0, rTot: 0 };
-  // Riga PRES (12/12/2026 sera, «sostituiscile con le ore giornaliere da contratto»): in C6 le ore del giorno da
-  // contratto (ore settimanali ÷ 5); i giorni lavorativi diventano una formula più sotto, quando le righe delle
-  // assenze hanno il loro posto (PRES = C6 − assenze del giorno).
+  // Ore da contratto (14/12/2026, ripartizione lunedì → venerdì della scheda, comune/orario-contratto.ts): tutti i
+  // giorni uguali (40 → 8) → in C6 come prima; giorni diversi (30 = 5+5+6+7+7) → la riga 3 ha le ore di ogni colonna e
+  // le formule puntano lì (mappa.contratto). L'import legge solo le righe sotto «Codice» (riga 4): la riga 3 non conta.
+  const uniforme = m.orario == null || m.orario.every((x) => x === m.orario![0]);
+  const mappa: MappaTimesheet = {
+    c0, cTot, cImp, rPres: 6, righe: new Map(), progetti: [], assenze: [], rTotPrj: 0, rQuad: 0, rTot: 0,
+    contratto: (col) => (uniforme ? '$C$6' : `${lettera(col)}$${R_CONTRATTO}`),
+  };
+  // Riga PRES (12/12/2026 sera, «sostituiscile con le ore giornaliere da contratto»): in C6 (o nella riga 3) le ore del
+  // giorno da contratto; i giorni lavorativi diventano una formula più sotto, quando le righe delle assenze hanno il
+  // loro posto (PRES = ore da contratto del giorno − assenze del giorno).
   rigaOre(6, 'PRES', 'Ore giornaliere da contratto (meno assenze)', null, (d) => m.presenze[d] ?? 0, false);
-  if (m.minutiGiorno != null) {
-    f.getCell('C6').value = ore(m.minutiGiorno);
+  if (m.orario != null && uniforme) {
+    f.getCell('C6').value = ore(m.orario[0]);
     f.getCell('C6').numFmt = FORMATO_ORE_DEC;
-    f.getCell('C6').note = 'Ore giornaliere da contratto: ore settimanali della scheda ÷ 5. È il massimo di progetti + assenze in un giorno.';
+    f.getCell('C6').note = 'Ore giornaliere da contratto (le stesse da lunedì a venerdì). È il massimo di progetti + assenze in un giorno.';
+  } else if (m.orario != null) {
+    // C6 dice la ripartizione a parole; il numero di ogni giorno è nella riga 3, sopra la sua colonna
+    f.getCell('C6').value = m.orario.map((x) => formattaOre(x).replace(/:00$/, '')).join('+');
+    f.getCell('C6').alignment = { horizontal: 'right' };
+    f.getCell('C6').note = 'Ore da contratto da lunedì a venerdì (ripartizione della scheda del dipendente): il numero di ogni giorno è nella riga 3. È il massimo di progetti + assenze in quel giorno.';
+    f.getCell(R_CONTRATTO, 2).value = 'Ore da contratto del giorno (ripartizione lun-ven)';
+    f.getCell(R_CONTRATTO, 2).font = { italic: true, size: 9 };
+    m.giorni.forEach((g, i) => {
+      const c = f.getCell(R_CONTRATTO, c0 + i);
+      c.value = ore(minutiDelGiorno(m, g.data) ?? 0);
+      c.numFmt = FORMATO_ORE_DEC;
+      c.font = { italic: true, size: 9 };
+      c.alignment = { horizontal: 'center' };
+    });
   }
   let riga = 7;
   for (const r of m.progetti) {
@@ -253,13 +284,14 @@ export function foglioTimesheet(libro: ExcelJS.Workbook, dip: DipendenteTimeshee
   const primaAss = mappa.assenze[0].riga;
   const ultimaAss = mappa.assenze[mappa.assenze.length - 1].riga;
 
-  // PRES dei giorni lavorativi: ore da contratto (C6) meno le assenze del giorno, mai sotto zero. Nel file una
-  // correzione delle assenze (mese a mano) sposta subito PRES e quadratura; il risultato è quello di Copilota.
-  if (m.minutiGiorno != null) {
+  // PRES dei giorni lavorativi: ore da contratto del giorno (C6, o la riga 3) meno le assenze del giorno, mai sotto
+  // zero. Nel file una correzione delle assenze (mese a mano) sposta subito PRES e quadratura; il risultato è quello di
+  // Copilota.
+  if (m.orario != null) {
     m.giorni.forEach((g, i) => {
       if (!g.lavorativo) return;
       const col = c0 + i;
-      conFormula(f.getCell(6, col), `MAX(0,$C$6-SUM(${cella(col, primaAss)}:${cella(col, ultimaAss)}))`, ore(m.presenze[g.data] ?? 0), FORMATO_ORE_DEC);
+      conFormula(f.getCell(6, col), `MAX(0,${mappa.contratto(col)}-SUM(${cella(col, primaAss)}:${cella(col, ultimaAss)}))`, ore(m.presenze[g.data] ?? 0), FORMATO_ORE_DEC);
     });
   }
 
@@ -275,7 +307,7 @@ export function foglioTimesheet(libro: ExcelJS.Workbook, dip: DipendenteTimeshee
 
   if (maschera) {
     coloraMaschera(f, mappa, m, maschera);
-    nota(f, `A${riga + 2}`, 'Celle in giallo: da compilare (8, 7,5 o 7:30), progetti + assenze del giorno fino alle ore da contratto (C6). Un giorno di ferie, malattia o infortunio non prende ore lavorate; un permesso sì, ma insieme non oltre C6: in rosso se succede. Malattia (ASS-02) e infortunio (ASS-03) solo a giornata intera (C6 o 0), salvati con la password di HR all\'import. Cella vuota = il dato in Copilota resta com\'è; 0 = lo toglie. In grigio: bloccate. Istruzioni complete nel foglio «Istruzioni».');
+    nota(f, `A${riga + 2}`, 'Celle in giallo: da compilare (8, 7,5 o 7:30), progetti + assenze del giorno fino alle ore da contratto (C6, o la riga 3 se i giorni hanno ore diverse). Un giorno di ferie, malattia o infortunio non prende ore lavorate; un permesso sì, ma insieme non oltre C6: in rosso se succede. Malattia (ASS-02) e infortunio (ASS-03) solo a giornata intera (C6 o 0), salvati con la password di HR all\'import. Cella vuota = il dato in Copilota resta com\'è; 0 = lo toglie. In grigio: bloccate. Istruzioni complete nel foglio «Istruzioni».');
     nota(f, `A${riga + 3}`, 'Non cambiare il nome del foglio, la colonna A (codici), la riga 4 (date) e la cella B2 (collaboratore): servono a Copilota per leggere il file.');
     return mappa;
   }
@@ -334,7 +366,7 @@ function coloraMaschera(f: ExcelJS.Worksheet, t: MappaTimesheet, m: TimesheetMes
   /** Righe di malattia e infortunio (ASS-02, ASS-03). */
   const rSanitarie = t.assenze.filter((x) => voceSanitaria(x.r.voce)).map((x) => x.riga);
   /** Malattia e infortunio si scrivono a giornata intera: solo nei mesi di Copilota e con le ore da contratto (C6). */
-  const sanitarieScrivibili = calendario && m.minutiGiorno != null;
+  const sanitarieScrivibili = calendario && m.orario != null;
   const primaPrj = t.rPres + 1;
   const ultimaPrj = t.rTotPrj - 1;
   /**
@@ -345,11 +377,15 @@ function coloraMaschera(f: ExcelJS.Worksheet, t: MappaTimesheet, m: TimesheetMes
    */
   const convalida = (riga: number, col: number): ExcelJS.DataValidation | null => {
     const l = lettera(col);
+    // ore da contratto di questo giorno (14/12/2026: C6, o la riga 3 se i giorni non hanno tutti le stesse ore)
+    const ctr = t.contratto(col);
+    const minutiCtr = minutiDelGiorno(m, m.giorni[col - t.c0]?.data ?? '') ?? 0;
+    const dove = ctr === `$${t.rPres}` ? `cella C${t.rPres}` : `riga ${R_CONTRATTO}`;
     let formula: string | null = null;
-    if (m.minutiGiorno != null) {
-      formula = `SUM(${l}$${primaPrj}:${l}$${ultimaPrj})+SUM(${l}$${primaAss}:${l}$${ultimaAss})<=$C$${t.rPres}`;
-      // malattia e infortunio: in più la giornata intera, 0 o C6
-      if (sanitarieScrivibili && rSanitarie.includes(riga)) formula = `AND(${formula},OR(N(${l}${riga})=0,N(${l}${riga})=$C$${t.rPres}))`;
+    if (m.orario != null) {
+      formula = `SUM(${l}$${primaPrj}:${l}$${ultimaPrj})+SUM(${l}$${primaAss}:${l}$${ultimaAss})<=${ctr}`;
+      // malattia e infortunio: in più la giornata intera, 0 o le ore da contratto del giorno
+      if (sanitarieScrivibili && rSanitarie.includes(riga)) formula = `AND(${formula},OR(N(${l}${riga})=0,N(${l}${riga})=${ctr}))`;
     } else if (rFerie != null && riga === rFerie) formula = `OR(N(${l}${riga})=0,SUM(${l}$${primaPrj}:${l}$${ultimaPrj})=0)`;
     else if (rFerie != null && riga >= primaPrj && riga <= ultimaPrj) formula = `OR(N(${l}${riga})=0,N(${l}$${rFerie})=0)`;
     if (!formula) return null;
@@ -362,9 +398,9 @@ function coloraMaschera(f: ExcelJS.Worksheet, t: MappaTimesheet, m: TimesheetMes
       errorTitle: 'Valore non accettato',
       error:
         sanitarieScrivibili && rSanitarie.includes(riga)
-          ? `Malattia e infortunio valgono la giornata intera: scrivi ${formattaOre(m.minutiGiorno!)} (cella C${t.rPres}) o 0, e solo in un giorno senza ore sui progetti né altre assenze.`
-          : m.minutiGiorno != null
-          ? `Progetti e assenze del giorno insieme arrivano al massimo alle ore giornaliere da contratto (cella C${t.rPres}: ${formattaOre(m.minutiGiorno)}): un giorno di ferie non prende ore lavorate, un permesso sì ma insieme non oltre C${t.rPres}.`
+          ? `Malattia e infortunio valgono la giornata intera: scrivi ${formattaOre(minutiCtr)} (${dove}) o 0, e solo in un giorno senza ore sui progetti né altre assenze.`
+          : m.orario != null
+          ? `Progetti e assenze del giorno insieme arrivano al massimo alle ore da contratto del giorno (${dove}: ${formattaOre(minutiCtr)}): un giorno di ferie non prende ore lavorate, un permesso sì ma insieme non oltre.`
           : 'Un giorno di ferie non prende ore lavorate: o ore sui progetti o ferie e permessi (riga ASS-01).',
     };
   };
@@ -400,7 +436,9 @@ function coloraMaschera(f: ExcelJS.Worksheet, t: MappaTimesheet, m: TimesheetMes
   if (rFerie != null && m.giorni.length && ultimaPrj >= primaPrj) {
     const da = lettera(t.c0);
     const a = lettera(t.c0 + m.giorni.length - 1);
-    const oltre = `SUM(${da}$${primaPrj}:${da}$${ultimaPrj})+SUM(${da}$${primaAss}:${da}$${ultimaAss})>$C$${t.rPres}`;
+    // ore da contratto della colonna: $C$6, o ${da}$3 (colonna relativa) con la ripartizione del 14/12/2026
+    const ctr = t.contratto(t.c0);
+    const oltre = `SUM(${da}$${primaPrj}:${da}$${ultimaPrj})+SUM(${da}$${primaAss}:${da}$${ultimaAss})>${ctr}`;
     const rosso = { fill: { type: 'pattern' as const, pattern: 'solid' as const, bgColor: { argb: SFONDO_INCONGRUENZA } }, font: { color: { argb: 'FF8E2A1F' }, bold: true } };
     f.addConditionalFormatting({ ref: `${da}${primaPrj}:${a}${ultimaPrj}`, rules: [{ type: 'expression', priority: 1, formulae: [`AND(N(${da}${primaPrj})>0,N(${da}$${rFerie})>0,${oltre})`], style: rosso }] });
     f.addConditionalFormatting({ ref: `${da}${rFerie}:${a}${rFerie}`, rules: [{ type: 'expression', priority: 2, formulae: [`AND(N(${da}${rFerie})>0,SUM(${da}$${primaPrj}:${da}$${ultimaPrj})>0,${oltre})`], style: rosso }] });
@@ -408,7 +446,7 @@ function coloraMaschera(f: ExcelJS.Worksheet, t: MappaTimesheet, m: TimesheetMes
       // malattia o infortunio non a giornata intera, o con ore e altre assenze nello stesso giorno (somma oltre C6)
       const sanitarie = rSanitarie.map((r) => `N(${da}$${r})`).join('+');
       for (const r of rSanitarie) {
-        f.addConditionalFormatting({ ref: `${da}${r}:${a}${r}`, rules: [{ type: 'expression', priority: 3, formulae: [`AND(N(${da}${r})>0,OR(N(${da}${r})<>$C$${t.rPres},${oltre}))`], style: rosso }] });
+        f.addConditionalFormatting({ ref: `${da}${r}:${a}${r}`, rules: [{ type: 'expression', priority: 3, formulae: [`AND(N(${da}${r})>0,OR(N(${da}${r})<>${ctr},${oltre}))`], style: rosso }] });
       }
       // ore dei progetti in un giorno di malattia o infortunio
       f.addConditionalFormatting({ ref: `${da}${primaPrj}:${a}${ultimaPrj}`, rules: [{ type: 'expression', priority: 4, formulae: [`AND(N(${da}${primaPrj})>0,${sanitarie}>0)`], style: rosso }] });

@@ -127,7 +127,8 @@ export function rotteAssenze(prisma: PrismaClient, cartella: string, convalida: 
   /**
    * Ore lavorate e assenza (regola del 12/12/2026 sera, risposta 2b):
    * - ferie e malattia: nessuna ora registrata nei giorni coperti (prima vanno tolte o spostate);
-   * - permesso: ore registrate nel giorno + permesso non oltre le ore da contratto (ore settimanali ÷ 5); senza ore
+   * - permesso: ore registrate nel giorno + permesso non oltre le ore da contratto di quel giorno (ripartizione
+   *   lunedì → venerdì della scheda, comune/orario-contratto.ts); senza ore
    *   settimanali in anagrafica il permesso conta come un giorno intero, quindi niente ore.
    * Le rotte lo chiamano per ferie e permessi anche alle richieste, per la malattia solo all'approvazione (può
    * arrivare dopo, col certificato).
@@ -137,8 +138,9 @@ export function rotteAssenze(prisma: PrismaClient, cartella: string, convalida: 
       const fasce = await prisma.registrazioneOraria.findMany({ where: { dipendenteId: a.dipendenteId, data: a.dataInizio }, select: { oraInizio: true, oraFine: true } });
       const ore = fasce.reduce((s, f) => s + durataMinuti(f.oraInizio, f.oraFine), 0);
       if (!ore) return;
-      const dip = await prisma.dipendente.findUnique({ where: { id: a.dipendenteId }, select: { oreSettimanali: true } });
-      const massimo = minutiMassimiGiorno(dip?.oreSettimanali);
+      const dip = await prisma.dipendente.findUnique({ where: { id: a.dipendenteId }, select: { oreSettimanali: true, oreGiorni: true } });
+      // ore da contratto del giorno del permesso (ripartizione lunedì → venerdì, 14/12/2026)
+      const massimo = minutiMassimiGiorno(dip, a.dataInizio);
       const permesso = a.minutiPermesso ?? 0;
       if (massimo == null || ore + permesso > massimo) {
         const resta = massimo == null ? 0 : Math.max(0, massimo - ore);
