@@ -12,6 +12,11 @@
  * Dal 04/12/2026 anche «Controlla tutto il documento» e «Salva tutto il documento»: tutte le schede
  * insieme, ognuna controllata con i dati delle precedenti anche se non ancora salvati; si salva tutto o niente.
  *
+ * Dal 14/12/2026 malattie e infortuni, che entrano già approvati, chiedono la convalida di HR: se il controllo ne
+ * trova (`sanitarie` dell'esito) «Salva» e «Salva tutto il documento» aprono la finestra della password
+ * (PasswordHr.tsx) e la mandano nel JSON (`password`); se il server la chiede comunque (428) la finestra si apre lo
+ * stesso.
+ *
  * API: /api/import-massivo/modello, /leggi, /anteprima, /conferma, /documento/anteprima, /documento/conferma
  * (server/rotte/import-massivo.ts).
  */
@@ -25,10 +30,11 @@ import { api, ErroreApi, scaricaFile } from '../api';
 import type { Dipendente, Progetto } from '../tipi';
 import { usaDati } from '../usaDati';
 import { Icona } from './icone';
+import { PasswordHr } from './PasswordHr';
 import { Avviso, Etichetta, Pulsante } from './ui';
 
 type Esito = EsitoMassivo & { righeNonMostrate?: number };
-type EsitoDocumento = { esiti: Partial<Record<TipoMassivo, Esito>>; salvate: Partial<Record<TipoMassivo, number>>; avvisi: string[]; importabile: boolean; salvato: boolean };
+type EsitoDocumento = { esiti: Partial<Record<TipoMassivo, Esito>>; salvate: Partial<Record<TipoMassivo, number>>; avvisi: string[]; importabile: boolean; salvato: boolean; sanitarie?: number };
 type Griglie = Record<TipoMassivo, string[][]>;
 
 const ALTEZZA_RIGA = 30;
@@ -52,6 +58,8 @@ export function ImportMassivo() {
   const [messaggio, setMessaggio] = useState<{ tipo: 'errore' | 'successo' | 'info'; testo: string } | null>(null);
   const [soloErrori, setSoloErrori] = useState(false);
   const [scorrimento, setScorrimento] = useState(0);
+  // Convalida di HR aperta: per la scheda Assenze o per tutto il documento, con quante malattie e infortuni
+  const [convalida, setConvalida] = useState<{ cosa: 'scheda' | 'documento'; quante: number } | null>(null);
   const inputFile = useRef<HTMLInputElement>(null);
   const contenitore = useRef<HTMLDivElement>(null);
   const { dati: dipendenti, ricarica: ricaricaDipendenti } = usaDati<Dipendente[]>('/api/dipendenti');
@@ -136,9 +144,12 @@ export function ImportMassivo() {
     while (fine > 0 && righe[fine - 1].every((c) => !c.trim())) fine--;
     return righe.slice(0, fine);
   };
-  const corpo = () => comeBlob({ tipo, righe: senzaVuoteInFondo(griglia) });
-  const corpoDocumento = () =>
-    comeBlob({ fogli: Object.fromEntries(TIPI_MASSIVO.map((t) => [t, senzaVuoteInFondo(griglie[t])]).filter(([, r]) => r.length)) });
+  // `password`: solo alle conferme con malattia o infortunio (convalida di HR); i controlli non la mandano mai
+  const corpo = (password?: string) => comeBlob({ tipo, righe: senzaVuoteInFondo(griglia), ...(password ? { password } : {}) });
+  const corpoDocumento = (password?: string) =>
+    comeBlob({ fogli: Object.fromEntries(TIPI_MASSIVO.map((t) => [t, senzaVuoteInFondo(griglie[t])]).filter(([, r]) => r.length)), ...(password ? { password } : {}) });
+  /** Il server chiede la convalida di HR (428): quante malattie e infortuni sta per salvare. */
+  const serveConvalida = (e: unknown) => (e instanceof ErroreApi && e.stato === 428 ? Number((e.dati as { sanitarie?: number } | null)?.sanitarie) || 1 : 0);
 
   const usaEsitoDocumento = (d: EsitoDocumento) => {
     setDocumento(d);
@@ -162,11 +173,20 @@ export function ImportMassivo() {
     }
   };
 
-  const salvaDocumento = async () => {
+  /**
+   * «Salva tutto il documento». Con malattie o infortuni nel documento prima si chiede la password di HR: la
+   * finestra richiama questa funzione con `password`, e in quel caso gli errori tornano alla finestra (throw).
+   */
+  const salvaDocumento = async (password?: string) => {
+    if (!password && documento?.sanitarie) {
+      setConvalida({ cosa: 'documento', quante: documento.sanitarie });
+      return;
+    }
     setLavoro('salvaDocumento');
     setMessaggio(null);
     try {
-      const d = await api.file<EsitoDocumento>('/api/import-massivo/documento/conferma', corpoDocumento());
+      const d = await api.file<EsitoDocumento>('/api/import-massivo/documento/conferma', corpoDocumento(password));
+      setConvalida(null);
       const parti = TIPI_MASSIVO.filter((t) => d.salvate[t]).map((t) => `${ETICHETTE_MASSIVO[t].toLowerCase()} ${d.salvate[t]!.toLocaleString('it-IT')}`);
       setMessaggio({ tipo: 'successo', testo: `Documento salvato: ${parti.join(', ')}.` });
       setGriglie(iniziali());
@@ -175,6 +195,13 @@ export function ImportMassivo() {
       ricaricaDipendenti();
       ricaricaProgetti();
     } catch (e) {
+      if (!password && serveConvalida(e)) {
+        setConvalida({ cosa: 'documento', quante: serveConvalida(e) });
+        return;
+      }
+      // password sbagliata o troppi tentativi: l'errore resta nella finestra della password
+      if (password && e instanceof ErroreApi && (e.campi.passwordHr || e.stato === 429)) throw e;
+      setConvalida(null);
       if (e instanceof ErroreApi && e.dati && typeof e.dati === 'object' && 'esiti' in e.dati) usaEsitoDocumento(e.dati as EsitoDocumento);
       setMessaggio({ tipo: 'errore', testo: e instanceof Error ? e.message : String(e) });
     } finally {
@@ -198,11 +225,17 @@ export function ImportMassivo() {
     }
   };
 
-  const salva = async () => {
+  /** «Salva» della scheda aperta: per le assenze con malattia o infortunio vale quanto detto per salvaDocumento. */
+  const salva = async (password?: string) => {
+    if (!password && esito?.sanitarie) {
+      setConvalida({ cosa: 'scheda', quante: esito.sanitarie });
+      return;
+    }
     setLavoro('salvataggio');
     setMessaggio(null);
     try {
-      const r = await api.file<{ salvate: number; saltate: number }>('/api/import-massivo/conferma', corpo());
+      const r = await api.file<{ salvate: number; saltate: number }>('/api/import-massivo/conferma', corpo(password));
+      setConvalida(null);
       setMessaggio({ tipo: 'successo', testo: `${ETICHETTE_MASSIVO[tipo]}: salvate ${r.salvate.toLocaleString('it-IT')} righe${r.saltate ? `, saltate ${r.saltate} già presenti` : ''}.` });
       cambia(tipo, vuote(tipo, 10));
       if (tipo === 'dipendenti') ricaricaDipendenti();
@@ -210,6 +243,12 @@ export function ImportMassivo() {
       const prossimo = TIPI_MASSIVO[TIPI_MASSIVO.indexOf(tipo) + 1];
       if (prossimo && griglie[prossimo].some((r) => r.some((c) => c.trim()))) setTipo(prossimo);
     } catch (e) {
+      if (!password && serveConvalida(e)) {
+        setConvalida({ cosa: 'scheda', quante: serveConvalida(e) });
+        return;
+      }
+      if (password && e instanceof ErroreApi && (e.campi.passwordHr || e.stato === 429)) throw e;
+      setConvalida(null);
       if (e instanceof ErroreApi && e.dati && typeof e.dati === 'object' && 'righe' in e.dati) setEsiti((x) => ({ ...x, [tipo]: e.dati as Esito }));
       setMessaggio({ tipo: 'errore', testo: e instanceof Error ? e.message : String(e) });
     } finally {
@@ -236,6 +275,15 @@ export function ImportMassivo() {
 
   return (
     <div>
+      <PasswordHr
+        aperta={convalida !== null}
+        onAnnulla={() => setConvalida(null)}
+        onConferma={(password) => (convalida?.cosa === 'documento' ? salvaDocumento(password) : salva(password))}
+      >
+        <b>
+          Import massivo: {convalida?.quante === 1 ? 'una assenza' : `${convalida?.quante.toLocaleString('it-IT')} assenze`} di malattia o infortunio, che {convalida?.quante === 1 ? 'entra già approvata' : 'entrano già approvate'}.
+        </b>
+      </PasswordHr>
       <Avviso tipo="info" className="mb-3">
         Carica nell'ordine: <b>Dipendenti → Progetti → Assegnazioni → Assenze → Ore</b>. Ogni scheda usa le matricole e i codici delle precedenti, già salvati.
         Incolla le righe copiate da Excel in una cella (riempie da lì in giù), scrivile a mano o carica il modello. Dipendenti, progetti e assegnazioni già presenti si saltano, non si modificano.
@@ -254,7 +302,7 @@ export function ImportMassivo() {
           <Pulsante onClick={controllaDocumento} disabled={lavoro !== null || righeNelDocumento === 0} title="Controlla tutte le schede insieme, ognuna con i dati delle precedenti">
             {lavoro === 'documento' ? 'Controllo del documento…' : 'Controlla tutto il documento'}
           </Pulsante>
-          <Pulsante variante="primario" onClick={salvaDocumento} disabled={lavoro !== null || !documento?.importabile} title="Salva tutte le schede insieme: tutto o niente">
+          <Pulsante variante="primario" onClick={() => void salvaDocumento()} disabled={lavoro !== null || !documento?.importabile} title="Salva tutte le schede insieme: tutto o niente">
             {lavoro === 'salvaDocumento' ? 'Salvataggio…' : 'Salva tutto il documento'}
           </Pulsante>
         </div>
@@ -320,7 +368,7 @@ export function ImportMassivo() {
         )}
         <div className="ml-auto flex gap-2">
           <Pulsante onClick={controlla} disabled={lavoro !== null || piene === 0}>{lavoro === 'controllo' ? 'Controllo…' : 'Controlla'}</Pulsante>
-          <Pulsante variante="primario" onClick={salva} disabled={lavoro !== null || !esito?.importabile}>
+          <Pulsante variante="primario" onClick={() => void salva()} disabled={lavoro !== null || !esito?.importabile}>
             {lavoro === 'salvataggio' ? 'Salvataggio…' : esito?.importabile ? `Salva ${esito.riepilogo.nuove.toLocaleString('it-IT')} righe` : 'Salva'}
           </Pulsante>
         </div>

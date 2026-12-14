@@ -12,9 +12,13 @@
  * come nella pagina dell'assenza (il dipendente lo legge). Se il server rifiuta, il messaggio
  * compare sotto i pulsanti. I clic non arrivano alla riga che li contiene (stopPropagation):
  * altrimenti la tabella aprirebbe anche la pagina dell'assenza.
+ *
+ * Dal 14/12/2026 approvare una malattia o un infortunio chiede la convalida di HR: il server risponde 428 e qui si
+ * apre la finestra della password (PasswordHr.tsx), che rimanda l'approvazione con `password` nel corpo.
  */
 import { useState, type MouseEvent } from 'react';
 import { api, ErroreApi } from '../api';
+import { PasswordHr } from './PasswordHr';
 import { Campo, classiInput, Modale, Pulsante } from './ui';
 
 export function DecisioneRapida({ id, descrizione, onFatto }: { id: number; descrizione: string; onFatto: (esito: 'APPROVATA' | 'RIFIUTATA') => void }) {
@@ -23,6 +27,8 @@ export function DecisioneRapida({ id, descrizione, onFatto }: { id: number; desc
   const [rifiuto, setRifiuto] = useState(false);
   const [motivo, setMotivo] = useState('');
   const [erroreMotivo, setErroreMotivo] = useState<string | undefined>();
+  // true = il server ha chiesto la password di HR per approvare (malattia o infortunio)
+  const [convalida, setConvalida] = useState(false);
 
   const decidi = async (stato: 'APPROVATA' | 'RIFIUTATA', noteHr?: string) => {
     setInvio(true);
@@ -32,6 +38,11 @@ export function DecisioneRapida({ id, descrizione, onFatto }: { id: number; desc
       setRifiuto(false);
       onFatto(stato);
     } catch (e) {
+      // malattia o infortunio: serve la password di chi approva (finestra PasswordHr)
+      if (e instanceof ErroreApi && e.stato === 428) {
+        setConvalida(true);
+        return;
+      }
       const testo = e instanceof ErroreApi || e instanceof Error ? e.message : String(e);
       // Nella finestra del rifiuto l'errore resta lì dentro; altrimenti sotto i pulsanti.
       if (stato === 'RIFIUTATA') setErroreMotivo(testo);
@@ -88,6 +99,19 @@ export function DecisioneRapida({ id, descrizione, onFatto }: { id: number; desc
           </div>
         </form>
       </Modale>
+      <PasswordHr
+        aperta={convalida}
+        testoConferma="Convalida e approva"
+        onAnnulla={() => setConvalida(false)}
+        onConferma={async (password) => {
+          // gli errori (password sbagliata, mese chiuso…) restano nella finestra: li mostra PasswordHr
+          await api.post(`/api/assenze/${id}/decisione`, { stato: 'APPROVATA', password });
+          setConvalida(false);
+          onFatto('APPROVATA');
+        }}
+      >
+        <b>{descrizione}: approvazione.</b>
+      </PasswordHr>
     </div>
   );
 }
