@@ -16,6 +16,11 @@
  *
  * Dopo la creazione si resta sulla pagina dell'assenza appena creata; dopo l'eliminazione
  * si torna all'elenco.
+ *
+ * Dal 14/12/2026 (controllo di sicurezza, risposta 1b) malattia e infortunio approvati chiedono la convalida di HR
+ * anche qui: quando HR li registra già approvati, li approva, li modifica, ne toglie l'approvazione o li elimina, il
+ * server risponde 428 e si apre la finestra della password (componenti/PasswordHr.tsx); la stessa richiesta riparte
+ * con `password` nel corpo (server/rotte/assenze.ts).
  */
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
@@ -28,6 +33,7 @@ import { api, ErroreApi } from '../api';
 import { useAuth } from '../auth';
 import { COLORI_ASSENZA } from '../colori';
 import { CaricaFile, LinkFile } from '../componenti/File';
+import { PasswordHr } from '../componenti/PasswordHr';
 import { SceltaConRicerca } from '../componenti/SceltaConRicerca';
 import { Avviso, Caricamento, Campo, classiInput, Etichetta, IntestazionePagina, Pulsante } from '../componenti/ui';
 import { dettaglioDipendente, nomiSenzaOmonimie } from '../../comune/omonimi';
@@ -152,6 +158,8 @@ function ModuloAssenza({
   const [errori, setErrori] = useState<Record<string, string>>({});
   const [messaggio, setMessaggio] = useState<string | null>(null);
   const [invio, setInvio] = useState(false);
+  // Convalida di HR in attesa della password: cosa si convalida (testo della finestra) e la richiesta da rimandare.
+  const [daConvalidare, setDaConvalidare] = useState<{ testo: string; azione: (password?: string) => Promise<void> } | null>(null);
   // Allegato: si carica subito (POST /api/file) e qui si tiene solo per collegarlo al salvataggio.
   const [file, setFile] = useState<VistaFile | null>(assenza?.file ?? null);
   const nomi = useMemo(() => nomiSenzaOmonimie(dipendenti), [dipendenti]);
@@ -188,6 +196,28 @@ function ModuloAssenza({
     }
   };
 
+  /**
+   * Come `esegui`, per le azioni che possono toccare malattia o infortunio approvati: la prima volta partono senza
+   * password; se il server chiede la convalida (428) si apre la finestra, che rimanda `azione` con la password.
+   * Gli altri errori del primo invio (mese chiuso, sovrapposizioni…) restano nel modulo, come prima.
+   */
+  const conConvalida = (testo: string, azione: (password?: string) => Promise<void>) =>
+    esegui(async () => {
+      try {
+        await azione();
+      } catch (err) {
+        if (!(err instanceof ErroreApi) || err.stato !== 428) throw err;
+        setDaConvalidare({ testo, azione });
+      }
+    });
+
+  /** «Malattia di Rossi Mario, 03/12/2026 → 05/12/2026»: il soggetto della finestra della password. */
+  const descrizione = () => {
+    const d = assenza?.dipendente ?? dipendenti.find((x) => String(x.id) === dipendenteScelto);
+    const fine = m.tipo === 'PERMESSO' ? m.dataInizio : m.dataFine;
+    return `${ETICHETTE_ASSENZA[m.tipo]}${d ? ` di ${d.cognome} ${d.nome}` : ''}, ${formattaData(m.dataInizio)}${fine !== m.dataInizio ? ` → ${formattaData(fine)}` : ''}`;
+  };
+
   const salva = (e: FormEvent) => {
     e.preventDefault();
     const c = corpo();
@@ -201,12 +231,12 @@ function ModuloAssenza({
       return;
     }
     setErrori({});
-    esegui(async () => {
+    conConvalida(`${descrizione()}: ${assenza ? 'modifica di un\'assenza approvata' : 'registrazione già approvata'}.`, async (password) => {
       if (assenza) {
-        const a = await api.put<AssenzaConGiorni>(`/api/assenze/${assenza.id}`, { ...c, ...(admin ? { noteHr: m.noteHr } : {}) });
+        const a = await api.put<AssenzaConGiorni>(`/api/assenze/${assenza.id}`, { ...c, ...(admin ? { noteHr: m.noteHr } : {}), ...(password ? { password } : {}) });
         onFatto(a, 'Modifiche salvate');
       } else {
-        const a = await api.post<AssenzaConGiorni>('/api/assenze', { ...c, ...(m.giaApprovata ? { stato: 'APPROVATA' } : {}) });
+        const a = await api.post<AssenzaConGiorni>('/api/assenze', { ...c, ...(m.giaApprovata ? { stato: 'APPROVATA' } : {}), ...(password ? { password } : {}) });
         naviga(`/assenze/${a.id}`, { replace: true, state: { esito: admin ? 'Assenza registrata' : 'Richiesta inviata: HR la vedrà nella dashboard' } });
       }
     });
@@ -217,16 +247,18 @@ function ModuloAssenza({
       setErrori({ noteHr: 'Indica il motivo del rifiuto' });
       return;
     }
-    esegui(async () => {
-      await api.post(`/api/assenze/${assenza!.id}/decisione`, { stato, noteHr: m.noteHr });
+    // la decisione vale per l'assenza com'è salvata, non per le modifiche non ancora salvate nel modulo
+    const soggetto = `${ETICHETTE_ASSENZA[assenza!.tipo]} di ${assenza!.dipendente.cognome} ${assenza!.dipendente.nome}, ${periodoAssenza(assenza!)}`;
+    conConvalida(`${soggetto}: ${stato === 'APPROVATA' ? 'approvazione' : 'rifiuto di un\'assenza già approvata'}.`, async (password) => {
+      await api.post(`/api/assenze/${assenza!.id}/decisione`, { stato, noteHr: m.noteHr, ...(password ? { password } : {}) });
       onFatto(await api.get<AssenzaConGiorni>(`/api/assenze/${assenza!.id}`), stato === 'APPROVATA' ? 'Assenza approvata' : 'Richiesta rifiutata');
     });
   };
 
   const elimina = () => {
     if (!window.confirm(admin ? 'Eliminare definitivamente questa assenza?' : 'Ritirare la richiesta?')) return;
-    esegui(async () => {
-      await api.delete(`/api/assenze/${assenza!.id}`);
+    conConvalida(`${ETICHETTE_ASSENZA[assenza!.tipo]} di ${assenza!.dipendente.cognome} ${assenza!.dipendente.nome}, ${periodoAssenza(assenza!)}: eliminazione.`, async (password) => {
+      await api.delete(`/api/assenze/${assenza!.id}`, password ? { password } : undefined);
       naviga('/assenze', { replace: true });
     });
   };
@@ -237,6 +269,7 @@ function ModuloAssenza({
     .sort((a, b) => a.etichetta.localeCompare(b.etichetta, 'it'));
 
   return (
+    <>
     <form onSubmit={salva} className="scheda space-y-3 p-3 sm:p-4" noValidate>
       <h2 className="text-sm font-semibold uppercase text-gray-500">{assenza ? 'Dati dell\'assenza' : admin ? 'Nuova assenza' : 'Nuova richiesta'}</h2>
       {messaggio && <Avviso tipo="errore">{messaggio}</Avviso>}
@@ -355,6 +388,18 @@ function ModuloAssenza({
         </div>
       </div>
     </form>
+    {/* Fuori dal modulo: la finestra ha il suo, e l'invio della password non deve salvare di nuovo l'assenza. */}
+    <PasswordHr
+      aperta={daConvalidare !== null}
+      onAnnulla={() => setDaConvalidare(null)}
+      onConferma={async (password) => {
+        await daConvalidare!.azione(password);
+        setDaConvalidare(null);
+      }}
+    >
+      <b>{daConvalidare?.testo}</b>
+    </PasswordHr>
+    </>
   );
 }
 
