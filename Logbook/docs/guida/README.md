@@ -689,6 +689,14 @@ oraria per periodo, progetti assegnati, festività. Non toglie niente al resto d
   decimale; vuota nei giorni senza importo, 100% in fondo) e il **progressivo cumulato**. Mentre si
   scrivono le ore **si aggiorna da solo**, percentuali comprese, insieme agli indicatori, prima ancora
   di salvare. Le percentuali sono arrotondate: la loro somma può fare 99,9% o 100,1%.
+  In fondo a destra, dopo **Ore** e **Pagamento** (il totale del mese della riga in euro), dal 14/12/2026
+  c'è la colonna **% sul mese**: quanto pesa ogni progetto, ogni assenza e il subtotale dei progetti sul
+  totale pagamento del mese, con un decimale (es. PRG-001 1.640,20 € = 90,1%). Il totale fa 100,0%, e
+  il 100,0% della riga % dei giorni sta in questa colonna; una riga senza importo resta vuota. La
+  tabella scorre in orizzontale: le ultime colonne si vedono scorrendo verso destra.
+
+![Pagamento del mese scorso fino in fondo: Ore, Pagamento in euro e % sul mese di ogni riga](img/115-pagamento-percentuale-righe.png)
+
 - **Progetti del mese**: tariffa, ore, importo e **% sul pagamento** (assenze comprese, come nel
   foglio).
 - **Andamento dell'anno, mese per mese**: importi per voce, totale, progressivo, ore (ore da contratto,
@@ -836,7 +844,9 @@ non si inserisce a mano (il timesheet le prende da lì), un mese chiuso non si m
 ![Mese passato inserito a mano](img/83-timesheet-mese-a-mano.png)
 
 **Scarica Excel**: un file con i **sette fogli** del foglio originale, con le formule vive:
-- *Timesheet Mensile* e *Riepilogo Pagamento*: la griglia delle ore e quella degli importi;
+- *Timesheet Mensile* e *Riepilogo Pagamento*: la griglia delle ore e quella degli importi; nel
+  *Riepilogo Pagamento* l'ultima colonna (dal 14/12/2026) è **% sul totale del mese**, una formula:
+  importo della riga ÷ totale pagamento maturato;
 - *Riepilogo Sintetico*: gli indicatori del mese;
 - *Andamento Mensile* e *Riepilogo Annuale*;
 - *Archivio Mesi* e *Archivio Anni*: li riempie Copilota, non si compilano più a mano.
@@ -1076,7 +1086,9 @@ le stesse operazioni. Il pulsante **Timesheet** in alto ci porta.
 - **Salva le ore** mette le ore nel calendario di ogni dipendente dalle 08:00, con le regole di
   Copilota (come la griglia del dipendente): se una cella non va **non si salva nulla** e le celle
   sbagliate diventano rosse. Un dipendente con il mese inserito a mano si corregge dal suo timesheet;
-- sotto: **costi del mese giorno per giorno**, il **peso di ogni dipendente** sul costo del mese,
+- sotto: **costi del mese giorno per giorno** (dal 14/12/2026 con la colonna **% sul mese**: quanto
+  pesa ogni dipendente sul costo del mese, il totale fa 100,0%; nell'Excel è la colonna **% sul costo
+  del mese**, con la formula), il **peso di ogni dipendente** sul costo del mese,
   l'**andamento** dei 12 mesi (clic su un mese per aprirlo) e il **riepilogo per anno**, con gli anni
   dal 2020 e lo stesso **selettore degli anni** del timesheet del dipendente (all'apertura gli anni con
   ore sul progetto; il «Costo fino a oggi» in alto resta su tutti gli anni);

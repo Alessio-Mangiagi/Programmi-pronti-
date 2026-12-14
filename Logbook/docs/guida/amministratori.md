@@ -267,7 +267,7 @@ Dal primo giorno del mese dopo:
    **PRES** sono le **ore giornaliere da contratto meno le assenze** (la calcola Copilota); nelle righe
    dei progetti scrivere (o incollare da Excel) le **ore su ogni progetto**, che insieme non superano la
    riga PRES (sabati, domeniche e festivi sono bloccati; il pagamento del mese si aggiorna mentre si
-   scrive); nella riga **Ferie e permessi** le ore da contratto del giorno = ferie, meno = permesso.
+   scrive, e in fondo a destra dice per ogni riga il totale in euro e la **% sul mese**); nella riga **Ferie e permessi** le ore da contratto del giorno = ferie, meno = permesso.
    Un giorno di **ferie** non prende ore lavorate; un **permesso** sì, ma ore e permesso insieme non
    passano le ore da contratto (le celle in rosso segnalano i giorni fuori regola; la pagina Assenze
    ferma già la richiesta). Nelle righe **Malattia** e **Infortunio** si scrive la giornata intera (ore da
