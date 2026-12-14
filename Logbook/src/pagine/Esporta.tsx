@@ -11,6 +11,11 @@
  * dipendente, in PDF (pronto da stampare) o in Excel con le formule: POST /api/esporta/stampa-riassuntiva/pdf|excel,
  * stessi filtri di questa pagina, mesi interi, al massimo 12 (server/servizi/stampa-riassuntiva.ts).
  *
+ * Metriche dei dipendenti (14/12/2026, risposta 4c): sotto la stampa riassuntiva, PDF ed Excel con, per ogni
+ * dipendente, una tabella per pagina (totale per anno dal 2020, progetti anno per anno, mese per mese del periodo,
+ * presenze e assenze): POST /api/esporta/metriche/pdf|excel, stessi filtri e stessi dipendenti della stampa
+ * riassuntiva, al massimo 12 mesi (server/servizi/metriche-dipendenti.ts).
+ *
  * Layout in flexbox (24/11/2026): le caselle di dipendenti e progetti e i due report
  * partono da 20rem e si affiancano quando c'è spazio, uno sotto l'altro sul telefono.
  */
@@ -27,7 +32,7 @@ import { periodiRapidi, Selezione } from '../componenti/Selezione';
 import { nomiSenzaOmonimie } from '../../comune/omonimi';
 
 type Riepilogo = { dipendenti: number; fasce: number; minuti: number; perDipendente: { id: number; nome: string; minuti: number }[] };
-type Scaricamento = 'calendario' | 'progetti' | 'consulente' | 'consulente-csv' | 'stampa-riassuntiva/pdf' | 'stampa-riassuntiva/excel';
+type Scaricamento = 'calendario' | 'progetti' | 'consulente' | 'consulente-csv' | 'stampa-riassuntiva/pdf' | 'stampa-riassuntiva/excel' | 'metriche/pdf' | 'metriche/excel';
 
 /** Mesi interi toccati dal periodo (la stampa riassuntiva lavora a mesi, come i timesheet): 0 se le date mancano. */
 function mesiToccati(da: string, a: string) {
@@ -165,6 +170,32 @@ export function Esporta() {
           </Pulsante>
           <Pulsante disabled={!!scaricamento || !stampaPossibile} onClick={() => scarica('stampa-riassuntiva/excel')}>
             {scaricamento === 'stampa-riassuntiva/excel' ? 'Preparazione dell’Excel…' : <><Icona nome="scarica" dimensione={16} /> Scarica Excel con formule</>}
+          </Pulsante>
+        </div>
+      </div>
+
+      {/* 14/12/2026 (risposta 4c): metriche dei dipendenti, una tabella per pagina, gli stessi dipendenti della stampa
+          riassuntiva con gli stessi filtri (POST /api/esporta/metriche/pdf|excel, server/servizi/metriche-dipendenti.ts).
+          Dalla pagina di un progetto lo stesso PDF ha le metriche sul solo progetto. */}
+      <div className="mb-3 scheda border-l-4 border-l-marchio p-4" id="metriche-dipendenti">
+        <h2 className="flex items-center gap-2 font-semibold text-marchio"><Icona nome="dipendenti" dimensione={18} /> Metriche dei dipendenti</h2>
+        <p className="mb-1 text-sm text-gray-600">
+          Un PDF da stampare con, per ogni dipendente, una tabella per pagina: <b>totale per anno</b> (anni in fila dal 2020, quelli senza dati a 0), <b>ore e costo per progetto</b> anno per anno,
+          {' '}<b>mese per mese</b> del periodo scelto qui sopra, <b>presenze e assenze</b> (ore da contratto, quadratura, ferie, malattia, infortunio). Tutti i progetti di ognuno.
+        </p>
+        <p className="mb-3 text-xs text-gray-500">
+          {dipendenteIds.length ? `${dipendenteIds.length} ${dipendenteIds.length === 1 ? 'dipendente scelto' : 'dipendenti scelti'}` : progettoIds.length ? 'Chi ha lavorato sui progetti scelti' : 'Tutti i dipendenti con ore o assenze'} nel periodo
+          {mesiStampa > 0 ? ` (${mesiStampa} ${mesiStampa === 1 ? 'mese' : 'mesi'}, al massimo ${MAX_MESI_STAMPA})` : ''}. L&apos;Excel ha un foglio per dipendente con le quattro tabelle e le formule.
+        </p>
+        {!stampaPossibile && mesiStampa > MAX_MESI_STAMPA && (
+          <Avviso tipo="attenzione" className="mb-3">Il periodo tocca {mesiStampa} mesi: per le metriche accorcialo a {MAX_MESI_STAMPA} mesi al massimo.</Avviso>
+        )}
+        <div className="flex flex-wrap gap-2">
+          <Pulsante variante="primario" disabled={!!scaricamento || !stampaPossibile} onClick={() => scarica('metriche/pdf')}>
+            {scaricamento === 'metriche/pdf' ? 'Preparazione del PDF…' : <><Icona nome="stampa" dimensione={16} /> Scarica PDF delle metriche</>}
+          </Pulsante>
+          <Pulsante disabled={!!scaricamento || !stampaPossibile} onClick={() => scarica('metriche/excel')}>
+            {scaricamento === 'metriche/excel' ? 'Preparazione dell’Excel…' : <><Icona nome="scarica" dimensione={16} /> Scarica Excel con formule</>}
           </Pulsante>
         </div>
       </div>
