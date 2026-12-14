@@ -81,7 +81,8 @@ def _carica(nome: str, dati: bytes) -> dict:
 def _giri(client, a: dict, b: dict, opzioni: dict | None = None, auth=None):
     """Fa il confronto come ui/js/carica.js: /api/compare, righe in streaming, "continua" → giro dopo con lo
     stato ricevuto. Ritorna (ultima riga, numero di giri, righe viste: avanzamento e "continua")."""
-    stato, job_id, giri, viste = None, None, 0, []
+    # l'id lo sceglie la pagina fin dal primo giro (carica.js nuovoId): 12 esadecimali
+    stato, job_id, giri, viste = None, os.urandom(6).hex(), 0, []
     while True:
         giri += 1
         corpo = {"a": a, "b": b, "opzioni": opzioni or {}, "job_id": job_id, "stato": stato}
@@ -90,7 +91,7 @@ def _giri(client, a: dict, b: dict, opzioni: dict | None = None, auth=None):
         assert r.mimetype == "application/x-ndjson"
         righe = [json.loads(x) for x in r.get_data(as_text=True).splitlines() if x.strip()]
         assert righe[0]["status"] == "queued"
-        job_id = righe[0]["id"]
+        assert righe[0]["id"] == job_id
         viste += righe[1:]
         fine = righe[-1]
         if fine["status"] != "continua":
@@ -629,3 +630,200 @@ def test_zip_anteprime_non_compresso():
     with zipfile.ZipFile(io.BytesIO(dati)) as z:
         assert z.namelist() == ["1a.jpg"]
         assert z.getinfo("1a.jpg").compress_type == zipfile.ZIP_STORED
+
+
+# --------------------------------------------------------------------------- revisione di sicurezza del 14/12/2026
+# Un test per ogni falla chiusa: ognuno fallisce sul codice di prima (vedi docs/sicurezza-2026-12-14.md).
+
+def _entra_mario(c):
+    """Mario (utente normale, senza storico) dentro e con la password già cambiata."""
+    assert _entra(c, "mario.rossi", PW_NUOVO).status_code == 200
+    assert c.post("/api/password", json={"attuale": PW_NUOVO, "nuova": "Nuova-12345"}).status_code == 200
+
+
+def _ultima(risposta) -> dict:
+    return json.loads(risposta.get_data(as_text=True).splitlines()[-1])
+
+
+def _segnalini() -> list:
+    return [f for f in storico.CARTELLA_EFFIMERI.rglob("*") if f.is_file()] if storico.CARTELLA_EFFIMERI.is_dir() else []
+
+
+def test_senza_storico_anche_con_l_id_scelto_dalla_pagina(con_utente):
+    """La pagina vera manda l'id del confronto fin dal primo giro. Prima ogni richiesta con un id era presa per una
+    continuazione e il segnalino non veniva scritto: il confronto restava nello storico dopo «Esci»."""
+    c = con_utente
+    _entra_mario(c)
+    jid = os.urandom(6).hex()
+    a, b = _carica("a.pdf", _pdf(RIGHE_A[:1])), _carica("b.pdf", _pdf(RIGHE_B[:1]))
+    fine = _ultima(c.post("/api/compare", json={"a": a, "b": b, "opzioni": {}, "job_id": jid, "stato": None}))
+    assert fine["status"] == "done" and fine["id"] == jid
+    assert [f.name for f in _segnalini()] == [jid]
+    assert c.post("/api/esci").get_json()["storico_cancellato"] is True
+    assert storico.carica(jid) is None and not _segnalini()
+
+
+def test_stato_dei_giri_con_il_sigillo(con_utente, monkeypatch):
+    """Lo stato che torna dal browser vale solo col sigillo del server: non ritoccato, dello stesso confronto,
+    della stessa persona e (per chi è senza storico) della stessa sessione."""
+    monkeypatch.setattr(server, "BUDGET_S", 0.0)
+    monkeypatch.setattr(server, "RISERVA_FINE_S", 0.0)
+    c = con_utente
+    _entra_mario(c)
+    jid = os.urandom(6).hex()
+    corpo = {"a": _carica("a.pdf", _pdf(RIGHE_A[:2])), "b": _carica("b.pdf", _pdf(RIGHE_B[:2])), "opzioni": {},
+             "job_id": jid, "stato": None}
+    primo = _ultima(c.post("/api/compare", json=corpo))
+    assert primo["status"] == "continua" and len(primo["stato"]["sigillo"]) == 64
+    buono = primo["stato"]
+
+    def giro(client, stato, job_id=jid):
+        return client.post("/api/compare", json={**corpo, "job_id": job_id, "stato": stato})
+
+    # ritoccato (una lettura OCR in più, un contatore cambiato), senza sigillo, per un altro confronto
+    assert giro(c, {**buono, "ocr": {"f" * 64: "TESTO FALSO"}}).status_code == 400
+    assert giro(c, {**buono, "fatte": 0}).status_code == 400
+    assert giro(c, {k: v for k, v in buono.items() if k != "sigillo"}).status_code == 400
+    assert giro(c, buono, job_id=os.urandom(6).hex()).status_code == 400
+    assert not (server.CACHE_DIR / ("f" * 64 + ".txt")).is_file()
+    # di un'altra persona: l'amministratore non può usare lo stato di Mario, né Mario quello di un altro
+    admin = server.app.test_client()
+    _entra(admin)
+    assert giro(admin, buono).status_code == 400
+    # quello giusto continua, e arriva in fondo
+    secondo = _ultima(giro(c, buono))
+    assert secondo["status"] == "done", secondo
+    # dopo «Esci» e un nuovo accesso la sessione è un'altra: lo stato di prima non vale più
+    c.post("/api/esci")
+    assert _entra(c, "mario.rossi", "Nuova-12345").status_code == 200
+    assert giro(c, buono).status_code == 400
+
+
+def test_primo_giro_non_semina_la_cache_ocr(con_password):
+    """Uno stato mandato senza essere una continuazione firmata si ignora: niente letture OCR inventate nella cache
+    comune a tutti gli utenti (chi poi confronta lo stesso documento leggerebbe quel testo)."""
+    c = con_password
+    _entra(c)
+    nome = "e" * 64
+    a, b = _carica("a.pdf", _pdf(RIGHE_A[:1])), _carica("b.pdf", _pdf(RIGHE_B[:1]))
+    fine = _ultima(c.post("/api/compare", json={"a": a, "b": b, "opzioni": {},
+                                                "stato": {"ocr": {nome: "TESTO FALSO"}}}))
+    assert fine["status"] == "done"
+    assert not (server.CACHE_DIR / f"{nome}.txt").is_file()
+
+
+def test_id_di_un_confronto_altrui_al_primo_giro(con_utente):
+    """Un utente normale non può avviare un confronto con l'id di uno dell'amministratore (lo riscriverebbe)."""
+    admin = server.app.test_client()
+    _entra(admin)
+    dell_admin = _confronto_finito(admin)
+    mario = server.app.test_client()
+    _entra_mario(mario)
+    a, b = _carica("a.pdf", _pdf(RIGHE_A[:1])), _carica("b.pdf", _pdf(RIGHE_B[:1]))
+    r = mario.post("/api/compare", json={"a": a, "b": b, "opzioni": {}, "job_id": dell_admin["id"]})
+    assert r.status_code == 404
+    assert storico.carica(dell_admin["id"])["proprietario"] == "cosedil"
+
+
+def test_confronto_salvato_dopo_esci_non_resta(con_utente, monkeypatch):
+    """Se l'utente senza storico esce mentre il giro lavora, il salvataggio che arriva dopo non resta nello storico:
+    il segnalino non c'è più e _lavora cancella il confronto appena salvato."""
+    c = con_utente
+    _entra_mario(c)
+    vero = storico.salva
+
+    def salva_dopo_l_uscita(job_id, job, *args, **kw):
+        # l'uscita arriva un attimo prima del salvataggio: toglie il segnalino (e il confronto, che ancora non c'è)
+        chi = server._chi_dalla_sessione(c.get_cookie(server.SESSIONE_COOKIE).value)
+        storico.togli_effimeri(chi["username"], chi["sessione"])
+        return vero(job_id, job, *args, **kw)
+
+    monkeypatch.setattr(storico, "salva", salva_dopo_l_uscita)
+    jid = os.urandom(6).hex()
+    a, b = _carica("a.pdf", _pdf(RIGHE_A[:1])), _carica("b.pdf", _pdf(RIGHE_B[:1]))
+    c.post("/api/compare", json={"a": a, "b": b, "opzioni": {}, "job_id": jid}).get_data()
+    for _ in range(50):                       # la cancellazione la fa il thread del giro, dopo l'ultima riga
+        if storico.carica(jid) is None and jid not in server.JOBS:
+            break
+        time.sleep(0.1)
+    assert storico.carica(jid) is None and jid not in server.JOBS
+
+
+def test_excel_senza_formule_dal_testo_dei_documenti():
+    """Una riga del documento che comincia con "=" resta testo nell'Excel scaricato, non diventa una formula."""
+    import openpyxl
+    cattiva = '=HYPERLINK("http://esempio.invalid";"clicca")'
+    job = {"name_a": "=1+1.pdf", "name_b": "b.pdf", "message": "=2+2", "revisione": {"0:0": {"stato": "ok",
+                                                                                          "nota": "=3+3"}},
+           "results": [{"page_a": 1, "page_b": 1, "status": "diff", "ops": [{"type": "add", "text": cattiva}]}]}
+    libro = openpyxl.load_workbook(io.BytesIO(server.build_report_xlsx(job)))
+    formule = [c.coordinate for foglio in libro for riga in foglio.iter_rows() for c in riga if c.data_type == "f"]
+    assert formule == []
+    assert libro["Differenze"]["F2"].value == cattiva and libro["Differenze"]["J2"].value == "=3+3"
+    assert libro["Confronto"]["B1"].value == "=1+1.pdf"
+
+
+@pytest.mark.parametrize("percorso", ["/accesso/../js/app.js", "/accesso/../index.html", "/accesso/..%2Fjs/app.js",
+                                      "/accesso/./../styles.css", "/accesso//../js/app.js"])
+def test_percorsi_con_due_punti_non_saltano_il_login(con_password, percorso):
+    """/accesso/<file> è pubblico, ma /accesso/../<file> è un file del programma: senza login non si apre."""
+    r = con_password.get(percorso)
+    assert r.status_code != 200, percorso
+    # i file veri della pagina di accesso si aprono ancora
+    assert con_password.get("/accesso/accesso.js").status_code == 200
+
+
+def test_richieste_da_un_altro_sito_rifiutate(con_password):
+    """Un POST che parte dalla pagina di un altro sito non arriva nemmeno al controllo della password: non può far
+    scattare il blocco dei tentativi a chi sta navigando, né agire a nome di chi è entrato."""
+    c = con_password
+    for _ in range(server.TENTATIVI_MAX + 2):
+        r = c.post("/api/accesso", json={"username": "cosedil", "password": "sbagliata"},
+                   headers={"Sec-Fetch-Site": "cross-site", "Origin": "https://altro.example"})
+        assert r.status_code == 403
+    assert server._TENTATIVI == {}                                     # nessun tentativo contato
+    r = c.post("/api/accesso", json={"username": "cosedil", "password": "sbagliata"},
+               headers={"Origin": "https://altro.example"})            # browser vecchio: solo Origin
+    assert r.status_code == 403
+    # dalla pagina stessa (stesso sito) e dagli script (nessuna intestazione) si entra come prima
+    stesso = {"Sec-Fetch-Site": "same-origin", "Origin": "http://localhost"}
+    assert c.post("/api/accesso", json={"username": "cosedil", "password": "parola-di-prova"},
+                  headers=stesso).status_code == 200
+    assert c.post("/api/esci", headers={"Origin": "http://localhost"}).status_code == 200
+    assert _entra(c).status_code == 200
+    # le letture (GET) non c'entrano: un link da un'email apre ancora lo Storico
+    assert c.get("/api/sessione", headers={"Sec-Fetch-Site": "cross-site"}).status_code == 200
+
+
+def test_risposte_con_i_dati_senza_copia(con_password):
+    c = con_password
+    _entra(c)
+    fatto = _confronto_finito(c)
+    for url in ("/api/sessione", f"/api/jobs/{fatto['id']}", f"/api/jobs/{fatto['id']}/page/1/a",
+                f"/api/jobs/{fatto['id']}/report.xlsx", f"/api/storico?ids={fatto['id']}"):
+        assert c.get(url).headers.get("Cache-Control") == "no-store", url
+
+
+def test_chiave_di_sessione_lenta_da_indovinare(con_password, monkeypatch):
+    """La chiave dei cookie non è più un solo SHA-256 delle password (provabile a miliardi al secondo da chi ha un
+    cookie valido): è derivata con scrypt, una volta per istanza."""
+    chiave = server._chiave_sessione()
+    materiale = f"{server._PASSWORD}\0{server._PASSWORD_SCRYPT}"
+    assert chiave != hashlib.sha256(("confronto-documenti/sessione/v2\0" + materiale).encode()).digest()
+    assert chiave == server._chiave_sessione() and len(chiave) == 32
+    monkeypatch.setattr(server, "_PASSWORD", "un'altra")
+    assert server._chiave_sessione() != chiave
+    monkeypatch.setenv("CONFRONTO_SESSIONE_CHIAVE", "chiave-dedicata")
+    dedicata = server._chiave_sessione()
+    monkeypatch.setattr(server, "_PASSWORD", "parola-di-prova")
+    assert server._chiave_sessione() == dedicata                       # con la chiave dedicata le password non contano
+
+
+def test_utente_con_il_nome_del_principale_non_vale(con_utente):
+    """Un utente di utenti.py con lo stesso username dell'amministratore non entra nemmeno con la sua email:
+    sarebbe un utente normale che vede i confronti dell'amministratore."""
+    utenti.crea("cosedil", "Finto", "finto@cosedilspa.com", "Password-finta-1", cambio_obbligatorio=False)
+    c = server.app.test_client()
+    assert _entra(c, "finto@cosedilspa.com", "Password-finta-1").status_code == 401
+    assert _entra(c).status_code == 200                                # il principale entra come sempre
+    assert c.get("/api/sessione").get_json()["admin"] is True
