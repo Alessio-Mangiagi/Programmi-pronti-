@@ -2099,3 +2099,25 @@ paghe, di diventare amministratore. Corretti i punti medi e bassi confermati:
   visibili al dipendente in «Approvata da …» (voluto).
 - **Verifica**: `server/__tests__/sicurezza-1212.test.ts` nuovo (8 test, uno per correzione); typecheck ok; 69 file,
   488 test.
+
+### Convalida di HR con la password anche dalla pagina Assenze e dall'import massivo (14/12/2026)
+
+Richiesta: «1b e pubblica», cioè il punto rimasto aperto dal controllo di sicurezza: malattia e infortunio
+approvati si salvavano senza password dalla pagina Assenze e dall'import massivo (da un PC lasciato aperto
+bastava un clic). Ora passano dalla stessa convalida del timesheet e della chiusura del mese
+(`server/auth/convalida.ts`: 428 senza password, 400 `campi.passwordHr` se sbagliata, blocco dei tentativi,
+registro «Convalida HR con password» OK/NEGATO).
+- **Assenze** (`server/rotte/assenze.ts`, `convalidaSanitaria`): `password` nel corpo per POST già approvata,
+  `POST /:id/decisione` (approvare, o rifiutare un'assenza già approvata), PUT e DELETE di una malattia o un
+  infortunio approvati (anche quando un'assenza approvata lo diventa o smette di esserlo). Niente password per
+  ferie, permessi, richieste in attesa e rifiuto di una richiesta in attesa. La convalida è l'ultimo controllo.
+- **Import massivo** (`server/rotte/import-massivo.ts`, `server/servizi/import-massivo.ts`): `password` nel JSON
+  di `/conferma` e `/documento/conferma`; le anteprime e gli esiti dicono quante malattie e infortuni si
+  salverebbero (`sanitarie`). Nel documento intero la password si controlla prima della transazione; senza
+  password la transazione si annulla e la risposta è 428 (`serveConvalida`), niente salvato.
+- **Interfaccia**: finestra nuova `src/componenti/PasswordHr.tsx`, usata da `SchedaAssenza.tsx` (registra,
+  salva, approva, rifiuta, elimina), `DecisioneRapida.tsx` («Approva» in «Da approvare» e Dashboard) e
+  `ImportMassivo.tsx` («Salva» e «Salva tutto il documento»).
+- **Guida**: testo e foto 109, 110, 111; voce nuova nell'Aiuto dell'import massivo.
+- **Verifica**: `server/__tests__/convalida-assenze.test.ts` nuovo (10 test); typecheck ok; 70 file, 498 test;
+  prova dal vivo nel browser 25/25 (`prova_convalida_assenze.mts`), nessun errore in console.

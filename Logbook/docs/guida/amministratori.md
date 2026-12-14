@@ -137,7 +137,8 @@ Menu **Importa** → scheda **Import massivo** (la vedono i proprietari e gli ac
 2. Ordine obbligato: **Dipendenti → Progetti → Assegnazioni → Assenze → Ore**.
 3. **Controlla tutto il documento**: il riquadro dice, scheda per scheda, quante righe vanno bene e
    dove sono gli errori.
-4. **Salva tutto il documento**: con anche un solo errore non si salva nulla.
+4. **Salva tutto il documento**: con anche un solo errore non si salva nulla. Se nel foglio Assenze ci
+   sono malattie o infortuni, prima di salvare Copilota chiede **la tua password** (convalida di HR).
 
 Gli account dei dipendenti non nascono con l'import: si creano dalla scheda di ciascuno (punto 6
 del passo 5). Dettagli: [Import massivo](README.md#import-massivo-solo-account-autorizzati).
@@ -241,7 +242,8 @@ Dal primo giorno del mese dopo:
 
 1. **Dashboard → Giorni senza ore**: sistemare i giorni lavorativi rimasti vuoti (ore o assenza).
 2. **Assenze → Da approvare**: decidere tutte le richieste del mese. Quelle in attesa **bloccano la
-   chiusura**.
+   chiusura**. Per approvare una **malattia** o un **infortunio** Copilota chiede **la tua password**
+   (dal 14/12/2026; ferie e permessi si approvano con un clic).
 3. **Esporta → Estratti mensili** → scegliere il mese → **Chiudi mese**: la finestra elenca malattie e
    infortuni del mese e chiede **la tua password** (convalida di HR, resta nel registro attività). Da
    quel momento ore, assenze e festività del mese non si modificano più.
