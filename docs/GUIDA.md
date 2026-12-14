@@ -33,6 +33,14 @@ scarica l'Excel come sempre. Se il PDF è troppo grande o la lettura non riesce,
 Se lo stesso DDT è già stato salvato, il programma lo segnala. Risalvare lo stesso export sostituisce
 i carichi, non li raddoppia.
 
+**Il nome dell'Excel.** Non supera mai i 10 caratteri (più `.xlsx`). Un nome corto resta com'è
+(`DDT 001.pdf` → `DDT 001.xlsx`). Uno più lungo diventa **sigla + codice**: le prime 4 lettere della
+prima parola del nome, di solito il fornitore, e 6 caratteri che lo rendono unico. Per esempio
+`2026.11.03_Vinci_F_T_Aggregato__CS_03.13.pdf` → `VINCkdjoed.xlsx`. Vale anche se a Claude alleghi molti
+PDF insieme: l'Excel è uno solo, con un nome di 10 caratteri. Lo stesso documento prende sempre lo stesso
+nome (è così che il programma lo riconosce quando lo risalvi), e il nome intero dei PDF resta scritto
+nell'export: l'amministratore lo vede nella scheda **Archivio**.
+
 Il **paniere** raccoglie più estrazioni e le unisce in un solo Excel.
 
 ## Magazzino
