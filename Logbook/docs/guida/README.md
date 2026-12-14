@@ -695,13 +695,26 @@ oraria per periodo, progetti assegnati, festività. Non toglie niente al resto d
   progetti, quadratura, assenze) e **costo medio orario** dei progetti, con il totale dell'anno e la
   **media** sui mesi con un importo. Le ore da contratto contano solo nei mesi con dati. Clic su un
   mese per aprirlo.
-- **Riepilogo per anno**: le stesse voci, un anno per colonna, dal primo anno con dati a oggi, con la
-  tariffa di oggi accanto.
+- **Riepilogo per anno**: le stesse voci, un anno per colonna, con la tariffa di oggi accanto. Dal
+  14/12/2026 ci sono **tutti gli anni dal 2020** (la prima data che si può inserire in Copilota) a
+  oggi, e quelli senza dati segnano 0. Sopra la tabella c'è il **selettore degli anni**:
+  - **un pulsante per anno**: blu = anno visibile, bianco = nascosto; un clic lo mostra o lo nasconde.
+    Gli anni **senza dati** hanno il numero in corsivo;
+  - all'apertura si vedono **gli anni con dati**; **Tutti** mostra tutti gli anni dal 2020, **Solo
+    anni con dati** torna alla vista di partenza;
+  - **Totale** e **Progressivo cumulato** si calcolano sugli anni visibili (l'ultimo progressivo è
+    uguale al totale); un progetto senza ore negli anni visibili non compare;
+  - la scelta **resta su quel computer**, per ogni dipendente: riaprendo la scheda si ritrova. Un anno
+    che riceve dati dopo (per esempio l'anno nuovo) compare da solo;
+  - il selettore vale **solo a schermo**: il foglio **Riepilogo Annuale** dell'Excel ha sempre tutti gli
+    anni dal 2020.
 - Dal 14/12/2026 i **mesi (e gli anni) senza dati in Copilota segnano 0** (0,00 € e 0:00) invece di
   restare vuoti, in queste due tabelle, nelle stesse tabelle del timesheet del progetto e nei fogli
   **Andamento Mensile** e **Riepilogo Annuale** dell'Excel.
 
 ![Andamento dell'anno mese per mese](img/84-timesheet-andamento.png)
+
+![Riepilogo per anno con il selettore: 2021 e 2022 nascosti, il 2020 senza dati (in corsivo) segna 0, totale e progressivo sugli anni visibili](img/114-riepilogo-anni-selettore.png)
 
 **Ore sui progetti dalla griglia** (dal 12/12/2026 sera). Nei mesi gestiti da Copilota (con l'etichetta
 **Dati di Copilota**, aperti e già cominciati) le righe dei progetti hanno le celle da scrivere. Le
@@ -1064,7 +1077,9 @@ le stesse operazioni. Il pulsante **Timesheet** in alto ci porta.
   Copilota (come la griglia del dipendente): se una cella non va **non si salva nulla** e le celle
   sbagliate diventano rosse. Un dipendente con il mese inserito a mano si corregge dal suo timesheet;
 - sotto: **costi del mese giorno per giorno**, il **peso di ogni dipendente** sul costo del mese,
-  l'**andamento** dei 12 mesi (clic su un mese per aprirlo) e il **riepilogo per anno**;
+  l'**andamento** dei 12 mesi (clic su un mese per aprirlo) e il **riepilogo per anno**, con gli anni
+  dal 2020 e lo stesso **selettore degli anni** del timesheet del dipendente (all'apertura gli anni con
+  ore sul progetto; il «Costo fino a oggi» in alto resta su tutti gli anni);
 - **Tariffe dei dipendenti su questo progetto**: una riga per periodo (dipendente, dal mese, al
   mese, €/ora). Sono le stesse tariffe della scheda del dipendente: cambiate qui si vedono lì, e
   viceversa. Senza tariffa vale il costo orario lordo del mese del dipendente (in corsivo);
