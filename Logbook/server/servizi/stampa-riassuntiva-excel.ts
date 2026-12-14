@@ -33,8 +33,8 @@ const FORMATO_IMPORTO = '#,##0.00;-#,##0.00;""';
 const FORMATO_QUADRATURA = '#,##0.00;-#,##0.00;0.00';
 const SFONDO_GRIGIO = 'FFF3F4F6';
 
-/** Nome di foglio valido e unico (al massimo 31 caratteri, niente []:*?/\). */
-function nomeFoglio(libro: ExcelJS.Workbook, desiderato: string): string {
+/** Nome di foglio valido e unico (al massimo 31 caratteri, niente []:*?/\). Lo usa anche l'Excel delle metriche dei dipendenti. */
+export function nomeFoglio(libro: ExcelJS.Workbook, desiderato: string): string {
   // Excel (e ExcelJS, che solleva un errore) non accetta un nome che comincia o finisce con l'apostrofo («Nicolo'»)
   // né due fogli uguali a parte le maiuscole: senza queste due regole un solo nome fermava l'export di tutti.
   const base = desiderato.replace(/[[\]:*?/\\]/g, ' ').slice(0, 31).replace(/^[\s']+|[\s']+$/g, '') || 'Foglio';

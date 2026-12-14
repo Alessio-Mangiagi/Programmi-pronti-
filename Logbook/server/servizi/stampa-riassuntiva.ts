@@ -32,21 +32,28 @@ export const MAX_MESI_STAMPA = 12;
 /** Oltre queste pagine si chiede di restringere i filtri (tempo di creazione e dimensione del file). */
 export const MAX_PAGINE_STAMPA = 600;
 
-/** Filtri di Esporta: periodo in giorni e scelte facoltative (vuoto = tutti quelli con dati). */
-export const schemaStampaRiassuntiva = z
-  .object({
-    da: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Data iniziale non valida'),
-    a: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Data finale non valida'),
-    dipendenteIds: z.array(z.coerce.number().int().positive()).default([]),
-    progettoIds: z.array(z.coerce.number().int().positive()).default([]),
-  })
-  .superRefine((f, ctx) => {
-    if (f.a < f.da) ctx.addIssue({ code: 'custom', path: ['a'], message: 'La data finale precede quella iniziale' });
-    else if (!RE_MESE.test(f.da.slice(0, 7))) ctx.addIssue({ code: 'custom', path: ['da'], message: 'Periodo dal 2020 in poi' });
-    else if (mesiDelPeriodo(f.da, f.a).length > MAX_MESI_STAMPA) {
-      ctx.addIssue({ code: 'custom', path: ['a'], message: `La stampa riassuntiva arriva al massimo a ${MAX_MESI_STAMPA} mesi: accorcia il periodo` });
-    }
-  });
+/**
+ * Filtri di Esporta: periodo in giorni e scelte facoltative (vuoto = tutti quelli con dati). `nome` va nel messaggio
+ * dei mesi di troppo: lo stesso schema serve alla stampa riassuntiva e, dal 14/12/2026, alle metriche dei dipendenti
+ * (servizi/metriche-dipendenti.ts).
+ */
+export function schemaFiltriPeriodo(nome: string) {
+  return z
+    .object({
+      da: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Data iniziale non valida'),
+      a: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Data finale non valida'),
+      dipendenteIds: z.array(z.coerce.number().int().positive()).default([]),
+      progettoIds: z.array(z.coerce.number().int().positive()).default([]),
+    })
+    .superRefine((f, ctx) => {
+      if (f.a < f.da) ctx.addIssue({ code: 'custom', path: ['a'], message: 'La data finale precede quella iniziale' });
+      else if (!RE_MESE.test(f.da.slice(0, 7))) ctx.addIssue({ code: 'custom', path: ['da'], message: 'Periodo dal 2020 in poi' });
+      else if (mesiDelPeriodo(f.da, f.a).length > MAX_MESI_STAMPA) {
+        ctx.addIssue({ code: 'custom', path: ['a'], message: `${nome} arriva al massimo a ${MAX_MESI_STAMPA} mesi: accorcia il periodo` });
+      }
+    });
+}
+export const schemaStampaRiassuntiva = schemaFiltriPeriodo('La stampa riassuntiva');
 export type FiltriStampa = z.output<typeof schemaStampaRiassuntiva>;
 
 /** Mesi "AAAA-MM" interi toccati dal periodo da → a. */
@@ -75,28 +82,7 @@ export type DatiStampa = {
  */
 export async function caricaStampaRiassuntiva(prisma: PrismaClient, filtri: FiltriStampa, oggi: string): Promise<DatiStampa> {
   const mesi = mesiDelPeriodo(filtri.da, filtri.a);
-  const da = limitiMese(mesi[0]).da;
-  const a = limitiMese(mesi[mesi.length - 1]).a;
-  const sceltiP = new Set(filtri.progettoIds);
-  const sceltiD = new Set(filtri.dipendenteIds);
-
-  // Chi ha lavorato su cosa nel periodo: ore di Copilota e righe dei mesi inseriti a mano.
-  const [ore, storici, assenze] = await Promise.all([
-    prisma.registrazioneOraria.groupBy({ by: ['dipendenteId', 'progettoId'], where: { data: { gte: da, lte: a } } }),
-    prisma.meseStorico.findMany({ where: { mese: { in: mesi } }, select: { dipendenteId: true, righe: true } }),
-    prisma.assenza.findMany({ where: { stato: 'APPROVATA', dataInizio: { lte: a }, dataFine: { gte: da } }, select: { dipendenteId: true } }),
-  ]);
-  const coppie = [
-    ...ore.map((x) => ({ dipendenteId: x.dipendenteId, progettoId: x.progettoId })),
-    ...storici.flatMap((s) => righeStoricoDaTesto(s.righe).flatMap((r) => (r.progettoId != null && Object.values(r.minuti).some((x) => x > 0) ? [{ dipendenteId: s.dipendenteId, progettoId: r.progettoId }] : []))),
-  ];
-
-  const idProgetti = sceltiP.size ? [...sceltiP] : [...new Set(coppie.filter((c) => !sceltiD.size || sceltiD.has(c.dipendenteId)).map((c) => c.progettoId))];
-  const idDipendenti = sceltiD.size
-    ? [...sceltiD]
-    : sceltiP.size
-      ? [...new Set(coppie.filter((c) => sceltiP.has(c.progettoId)).map((c) => c.dipendenteId))]
-      : [...new Set([...coppie.map((c) => c.dipendenteId), ...assenze.map((x) => x.dipendenteId), ...storici.map((s) => s.dipendenteId)])];
+  const { idProgetti, idDipendenti } = await coinvoltiNelPeriodo(prisma, mesi, filtri);
   if (!idProgetti.length && !idDipendenti.length) {
     throw richiestaNonValida(`Nel periodo (${periodoLeggibileMesi(mesi)}) non ci sono ore né assenze da stampare con questi filtri`);
   }
@@ -127,6 +113,37 @@ export async function caricaStampaRiassuntiva(prisma: PrismaClient, filtri: Filt
       periodo: costruisciMesi(dati, mesi),
     }));
   return { oggi, mesi, periodo: periodoLeggibileMesi(mesi), progetti, dipendenti, pagineStimate };
+}
+
+/**
+ * Progetti e dipendenti che entrano in una stampa del periodo (mesi interi "AAAA-MM"), con le regole dei filtri di
+ * Esporta scritte in testa al file. La usano la stampa riassuntiva e, dal 14/12/2026, le metriche dei dipendenti
+ * (servizi/metriche-dipendenti.ts), così le due stampe scelgono sempre le stesse persone con gli stessi filtri.
+ */
+export async function coinvoltiNelPeriodo(prisma: PrismaClient, mesi: string[], filtri: Pick<FiltriStampa, 'dipendenteIds' | 'progettoIds'>): Promise<{ idProgetti: number[]; idDipendenti: number[] }> {
+  const da = limitiMese(mesi[0]).da;
+  const a = limitiMese(mesi[mesi.length - 1]).a;
+  const sceltiP = new Set(filtri.progettoIds);
+  const sceltiD = new Set(filtri.dipendenteIds);
+
+  // Chi ha lavorato su cosa nel periodo: ore di Copilota e righe dei mesi inseriti a mano.
+  const [ore, storici, assenze] = await Promise.all([
+    prisma.registrazioneOraria.groupBy({ by: ['dipendenteId', 'progettoId'], where: { data: { gte: da, lte: a } } }),
+    prisma.meseStorico.findMany({ where: { mese: { in: mesi } }, select: { dipendenteId: true, righe: true } }),
+    prisma.assenza.findMany({ where: { stato: 'APPROVATA', dataInizio: { lte: a }, dataFine: { gte: da } }, select: { dipendenteId: true } }),
+  ]);
+  const coppie = [
+    ...ore.map((x) => ({ dipendenteId: x.dipendenteId, progettoId: x.progettoId })),
+    ...storici.flatMap((s) => righeStoricoDaTesto(s.righe).flatMap((r) => (r.progettoId != null && Object.values(r.minuti).some((x) => x > 0) ? [{ dipendenteId: s.dipendenteId, progettoId: r.progettoId }] : []))),
+  ];
+
+  const idProgetti = sceltiP.size ? [...sceltiP] : [...new Set(coppie.filter((c) => !sceltiD.size || sceltiD.has(c.dipendenteId)).map((c) => c.progettoId))];
+  const idDipendenti = sceltiD.size
+    ? [...sceltiD]
+    : sceltiP.size
+      ? [...new Set(coppie.filter((c) => sceltiP.has(c.progettoId)).map((c) => c.dipendenteId))]
+      : [...new Set([...coppie.map((c) => c.dipendenteId), ...assenze.map((x) => x.dipendenteId), ...storici.map((s) => s.dipendenteId)])];
+  return { idProgetti, idDipendenti };
 }
 
 /** «dicembre 2026» per un mese, «da gennaio 2026 a dicembre 2026» per più mesi. */
