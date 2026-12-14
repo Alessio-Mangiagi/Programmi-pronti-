@@ -674,6 +674,9 @@ oraria per periodo, progetti assegnati, festività. Non toglie niente al resto d
   mese per aprirlo.
 - **Riepilogo per anno**: le stesse voci, un anno per colonna, dal primo anno con dati a oggi, con la
   tariffa di oggi accanto.
+- Dal 14/12/2026 i **mesi (e gli anni) senza dati in Copilota segnano 0** (0,00 € e 0:00) invece di
+  restare vuoti, in queste due tabelle, nelle stesse tabelle del timesheet del progetto e nei fogli
+  **Andamento Mensile** e **Riepilogo Annuale** dell'Excel.
 
 ![Andamento dell'anno mese per mese](img/84-timesheet-andamento.png)
 
