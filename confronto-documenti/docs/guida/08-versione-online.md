@@ -23,10 +23,15 @@ browser. Il programma è lo stesso descritto negli altri capitoli:
 ## Entrare
 
 Apri l'indirizzo qui sopra. Compare la pagina **Accedi**, uguale a quella del
-Portale: scrivi **username e password del Portale** e premi **Entra**. Le
-maiuscole nello username non contano, nella password sì. Il pulsante con
-l'occhio, nel campo della password, mostra quello che hai scritto. Se il blocco
-maiuscole è inserito, sotto il campo compare un avviso.
+Portale. Scrivi **username (o email) e password** e premi **Entra**:
+
+- chi gestisce i programmi entra con username e password del Portale;
+- chi ha ricevuto un account solo per la versione online entra con l'email e la
+  password che gli sono state date.
+
+Le maiuscole nello username e nell'email non contano, nella password sì. Il
+pulsante con l'occhio, nel campo della password, mostra quello che hai scritto.
+Se il blocco maiuscole è inserito, sotto il campo compare un avviso.
 
 ![La pagina di accesso](img/19-online-accesso.png)
 
@@ -41,6 +46,31 @@ non è tuo.
 Dopo 15 password sbagliate di fila l'accesso si blocca per 15 minuti, come nel
 Portale. Se hai cambiato la password nel Portale e la nuova qui non funziona,
 avvisa chi gestisce i programmi: la deve copiare anche nella versione online.
+
+## Primo accesso con un account della versione online
+
+Se il tuo account è solo per la versione online, al primo accesso compare
+**Cambia password**: scrivi la password che ti è stata data, poi una password
+tua (almeno 8 caratteri, diversa da quella di prima) e ripetila. Finché non lo
+fai, il programma non si apre. Da quel momento entri con la password nuova.
+
+![Il cambio password al primo accesso](img/20-online-cambio-password.png)
+
+Con questo account:
+
+- vedi **solo i tuoi confronti**: quelli degli altri non compaiono e non si
+  aprono neanche con il link;
+- **non resta storico**: i confronti si cancellano quando premi **Esci**, con i
+  loro report e le anteprime. Se chiudi il browser senza uscire, si cancellano
+  lo stesso alla fine della sessione, 8 ore dopo l'accesso. La sessione non si
+  allunga mentre lavori. **Scarica i report che ti servono prima di uscire.**
+
+In cima alla pagina un riquadro azzurro te lo ricorda.
+
+![L'avviso per chi non ha lo storico](img/21-online-senza-storico.png)
+
+Hai dimenticato la password? Chiedi a chi gestisce i programmi: te ne dà una
+nuova, da cambiare al primo accesso.
 
 ## Fare un confronto
 
@@ -87,7 +117,7 @@ l'elenco.
 | | Nella suite | Versione online |
 |---|---|---|
 | Dove si usa | in ufficio, nella rete aziendale | ovunque, da internet |
-| Accesso | dal Portale, con il tuo utente | pagina Accedi, con username e password del Portale |
+| Accesso | dal Portale, con il tuo utente | pagina Accedi, con le credenziali del Portale o con un account solo online |
 | Dove stanno i documenti | sui server dell'azienda | caricati sul server di Francoforte, cancellati a fine confronto |
 | Storico | per utente, da qualunque PC | per browser |
 | Confronto da SkyTower | sì | no |
@@ -100,7 +130,9 @@ l'elenco.
 |---|---|
 | «Credenziali non valide» | Username o password sbagliati. Controlla il blocco maiuscole. Se hai appena cambiato la password nel Portale, prova quella di prima e avvisa chi gestisce i programmi. |
 | «Troppi tentativi falliti. Riprova tra … minuti» | Dopo 15 errori l'accesso resta bloccato per 15 minuti. Aspetta e riprova con calma. |
-| «La sessione è scaduta: accedi di nuovo per continuare» | Sono passate 8 ore senza usare il programma, oppure è cambiata la password. Rientra: torni dov'eri. |
+| «La sessione è scaduta: accedi di nuovo per continuare» | Sono passate 8 ore senza usare il programma, oppure è cambiata la password. Rientra: torni dov'eri. Con un account senza storico i confronti di prima non ci sono più. |
+| «Password attuale errata» nel cambio password | Scrivi la password che ti è stata data (o quella che usi adesso), non quella nuova. |
+| Un confronto di oggi non c'è più | Con un account senza storico i confronti si cancellano all'uscita o dopo 8 ore. Rifallo. |
 | Compare «manca CONFRONTO_PASSWORD nelle variabili del progetto» | Il programma online non ha la password impostata e resta chiuso apposta. Avvisa chi gestisce i programmi. |
 | Il caricamento resta fermo | La connessione è lenta o è caduta. Annulla e riprova; con file di decine di MB serve una connessione buona. |
 | «Connessione interrotta durante il confronto» | Il programma riprova da solo due volte. Se compare lo stesso, riavvia il confronto: le pagine già lette nella prova di prima, se è passato poco tempo, vengono rilette più in fretta. |
