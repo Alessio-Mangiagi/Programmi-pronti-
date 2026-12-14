@@ -990,10 +990,7 @@ def test_tetto_ai_caricamenti_dell_utente_normale(con_utente, monkeypatch):
     monkeypatch.setenv("BLOB_READ_WRITE_TOKEN", "vercel_blob_rw_STORE_segreto")
     monkeypatch.setattr(server, "CARICAMENTI_MAX_ORA", 3)
     # con il token dello store impostato utenti.py leggerebbe l'elenco dallo store vero: qui resta sul file del test
-    monkeypatch.setattr(utenti, "_leggi_grezzo", lambda fresco=False: (
-        json.loads(utenti.FILE_LOCALE.read_text(encoding="utf-8"))["utenti"], 0))
-    monkeypatch.setattr(utenti, "salva", lambda lista, principale_sv=None: utenti.FILE_LOCALE.write_text(
-        json.dumps({"utenti": lista}), encoding="utf-8") and utenti.svuota_cache())
+    monkeypatch.setattr(utenti, "_sullo_store", lambda: False)
 
     def chiedi(c):
         return c.post("/api/blob/token", json={"type": "blob.generate-client-token",
@@ -1035,47 +1032,136 @@ def test_password_comuni_o_col_proprio_nome_rifiutate(con_utente, monkeypatch, c
 
 
 class _StoreFinto:
-    """Quel che serve dell'SDK di Vercel Blob a blob_store.leggi_fresco: head_blob dice l'impronta di adesso,
-    get_blob risponde con le letture preparate, nell'ordine."""
+    """Uno store che si comporta come quello vero misurato il 14/12/2026 (blob_store, «leggere il contenuto di
+    ADESSO»): head_blob dice sempre l'impronta di adesso (l'MD5 del contenuto); la lettura di un indirizzo già
+    letto continua a dare la copia di prima; un nome mai letto è di adesso; un parametro in più nell'indirizzo
+    non cambia niente, l'indirizzo di scarico (?download=1) è una copia a parte."""
 
     class BlobNotFoundError(Exception):
         pass
 
-    def __init__(self, impronta: str | None, letture: list):
+    def __init__(self):
         from types import SimpleNamespace
-        self._ns, self.impronta, self.letture, self.chieste = SimpleNamespace, impronta, list(letture), []
+        self._ns = SimpleNamespace
+        self.veri: dict[str, bytes] = {}          # quello che c'è davvero nello store
+        self.copie: dict[str, bytes] = {}         # quello che la rete delle copie ha già servito
+        self.scritti: list[str] = []
+        self.quando: dict[str, float] = {}
+
+    @staticmethod
+    def _md5(dati: bytes) -> str:
+        return hashlib.md5(dati).hexdigest()
+
+    def put_blob(self, pathname, dati, **_):
+        self.veri[pathname] = bytes(dati)
+        self.scritti.append(pathname)
+        self.quando[pathname] = time.time()
+        return self._ns(etag=f'"{self._md5(dati)}"')
 
     def head_blob(self, pathname):
-        if self.impronta is None:
+        if pathname not in self.veri:
             raise self.BlobNotFoundError(pathname)
-        return self._ns(etag=self.impronta, url="https://store.finto/" + pathname)
+        return self._ns(etag=f'"{self._md5(self.veri[pathname])}"', url="https://store.finto/" + pathname,
+                        download_url=f"https://store.finto/{pathname}?download=1")
 
     def get_blob(self, cosa, access):
-        self.chieste.append(cosa)
-        impronta, corpo = self.letture.pop(0)
-        return self._ns(body=corpo, metadata=self._ns(etag=impronta))
+        pathname = cosa.removeprefix("https://store.finto/").split("?")[0]
+        chiave = pathname + ("?download=1" if "download=1" in cosa else "")
+        if chiave not in self.copie:
+            if pathname not in self.veri:
+                raise self.BlobNotFoundError(pathname)
+            self.copie[chiave] = self.veri[pathname]
+        corpo = self.copie[chiave]
+        return self._ns(body=corpo, metadata=self._ns(etag=f'"{self._md5(corpo)}"'))
+
+    def delete_blob(self, pathnames):
+        for pathname in pathnames:
+            self.veri.pop(pathname, None)
+            self.copie.pop(pathname, None)
+
+    def query_blobs(self, prefix, page_size):
+        from datetime import datetime, timezone
+        return [self._ns(pathname=p, uploaded_at=datetime.fromtimestamp(self.quando.get(p, 0), timezone.utc))
+                for p in sorted(self.veri) if p.startswith(prefix)]
 
 
-def test_lettura_fresca_riconosce_la_copia_vecchia(monkeypatch):
-    """G. Prima di riscrivere un file intero lo si legge nella versione di adesso: impronta del contenuto uguale a
-    quella che dice lo store; se arriva la copia di prima si riprova per un'altra via e, se non basta, ci si ferma."""
+@pytest.fixture()
+def store_finto(monkeypatch):
+    finto = _StoreFinto()
     monkeypatch.setenv("BLOB_READ_WRITE_TOKEN", "vercel_blob_rw_STORE_segreto")
-    casi = [
-        (_StoreFinto("v2", [("v2", b"nuovo")]), b"nuovo", 1),
-        (_StoreFinto("v2", [("v1", b"vecchio"), ("v2", b"nuovo")]), b"nuovo", 2),
-        (_StoreFinto(None, []), None, 0),
-    ]
-    for finto, atteso, letture in casi:
-        monkeypatch.setattr(blob_store, "_sdk", lambda finto=finto: finto)
-        assert blob_store.leggi_fresco("utenti/utenti.json") == atteso
-        assert len(finto.chieste) == letture
-    # la seconda via è l'indirizzo del blob con un parametro casuale, ogni volta diverso
-    assert casi[1][0].chieste[0] == "utenti/utenti.json"
-    assert casi[1][0].chieste[1].startswith("https://store.finto/utenti/utenti.json?nc=")
-    ostinato = _StoreFinto("v2", [("v1", b"vecchio"), ("v1", b"vecchio")])
-    monkeypatch.setattr(blob_store, "_sdk", lambda: ostinato)
+    monkeypatch.setattr(blob_store, "_sdk", lambda: finto)
+    utenti.svuota_cache()
+    return finto
+
+
+def test_contenuto_di_adesso_anche_se_lo_store_da_la_copia_vecchia(store_finto):
+    """G. Dopo una riscrittura la lettura normale dà ancora la copia di prima (misurato: oltre due minuti e mezzo).
+    leggi_di_adesso no: chiede l'impronta di adesso e scarica la copia che ha quell'impronta nel nome."""
+    P = "utenti/utenti.json"
+    assert blob_store.leggi_di_adesso(P) is None                             # non c'è ancora
+    uno = blob_store.metti_con_copia(P, b"versione 1", "application/json")
+    assert uno == hashlib.md5(b"versione 1").hexdigest()
+    assert store_finto.scritti == [f"utenti/versioni/{uno}.json", P]         # prima la copia, poi il file
+    assert blob_store.leggi(P) == b"versione 1"
+    assert blob_store.leggi_di_adesso(P) == (b"versione 1", uno)
+    due = blob_store.metti_con_copia(P, b"versione 2", "application/json", precedente=uno)
+    assert blob_store.leggi(P) == b"versione 1"                              # la lettura normale: copia di prima
+    assert blob_store.leggi_di_adesso(P) == (b"versione 2", due)             # quella di adesso
+    assert blob_store.leggi_di_adesso(P, nota=due) is blob_store.INVARIATO   # già nota: niente da scaricare
+    assert blob_store.leggi_di_adesso(P, nota=uno) == (b"versione 2", due)
+    assert f"utenti/versioni/{uno}.json" not in store_finto.veri             # la copia di prima è stata tolta
+    # una copia che non corrisponde alla sua impronta non vale (si passa alle altre vie, e qui sono vecchie)
+    store_finto.veri[f"utenti/versioni/{due}.json"] = store_finto.copie[f"utenti/versioni/{due}.json"] = b"manomessa"
+    store_finto.copie[P + "?download=1"] = b"versione 1"
     with pytest.raises(blob_store.CopiaVecchia):
-        blob_store.leggi_fresco("utenti/utenti.json")
+        blob_store.leggi_di_adesso(P)
+
+
+def test_file_scritto_senza_copia_e_pulizia_delle_copie(store_finto):
+    """G. Un file scritto dal programma di prima non ha la copia con l'impronta nel nome: vale la lettura normale o
+    l'indirizzo di scarico solo se hanno l'impronta di adesso, altrimenti ci si ferma. La pulizia giornaliera
+    toglie le copie rimaste (dentro ci sono le impronte delle password di prima)."""
+    P = "utenti/utenti.json"
+    store_finto.put_blob(P, b"vecchio programma 1")
+    assert blob_store.leggi_di_adesso(P)[0] == b"vecchio programma 1"        # lettura normale, impronta giusta
+    store_finto.put_blob(P, b"vecchio programma 2")
+    assert blob_store.leggi(P) == b"vecchio programma 1"
+    assert blob_store.leggi_di_adesso(P)[0] == b"vecchio programma 2"        # dall'indirizzo di scarico
+    store_finto.put_blob(P, b"vecchio programma 3")
+    with pytest.raises(blob_store.CopiaVecchia):                             # tutte e due le vie sono vecchie
+        blob_store.leggi_di_adesso(P)
+    adesso = blob_store.metti_con_copia(P, b"programma nuovo", "application/json")
+    assert blob_store.leggi_di_adesso(P) == (b"programma nuovo", adesso)
+    for nome, eta in (("a" * 32, 7200), ("b" * 32, 60)):                     # due copie rimaste: una vecchia, una fresca
+        store_finto.put_blob(f"utenti/versioni/{nome}.json", b"rimasta")
+        store_finto.quando[f"utenti/versioni/{nome}.json"] = time.time() - eta
+    store_finto.quando[f"utenti/versioni/{adesso}.json"] = time.time() - 7200
+    assert blob_store.pulisci_copie(P) == 1
+    rimaste = sorted(p for p in store_finto.veri if p.startswith("utenti/versioni/"))
+    assert rimaste == sorted([f"utenti/versioni/{adesso}.json", f"utenti/versioni/{'b' * 32}.json"])
+
+
+def test_elenco_utenti_di_adesso_su_ogni_istanza(store_finto):
+    """G. Con lo store che serve la copia vecchia: un utente tolto non rientra dalla finestra e una modifica non
+    annulla quella di prima. «Un'altra istanza» è un secondo elenco in memoria che rilegge lo store."""
+    utenti.crea("mario.rossi", "Mario Rossi", "", PW_NUOVO)
+    utenti.crea("anna.bianchi", "Anna Bianchi", "", "Altra-pass-1")
+    blob_store.leggi(utenti.PERCORSO_BLOB)                  # la rete delle copie ora ha l'elenco con tutti e due
+    assert utenti.elimina("anna.bianchi") is True
+    assert b"anna.bianchi" in blob_store.leggi(utenti.PERCORSO_BLOB)          # la lettura normale la vede ancora
+    utenti.svuota_cache()                                   # un'altra istanza, appena partita
+    assert [u["username"] for u in utenti.elenco()] == ["mario.rossi"]
+    utenti.cambia_password("mario.rossi", "Nuova-12345")    # prima: riscriveva dalla copia vecchia, e Anna tornava
+    utenti.svuota_cache()
+    assert [u["username"] for u in utenti.elenco(fresco=True)] == ["mario.rossi"]
+    assert utenti.password_giusta(utenti.trova("mario.rossi"), "Nuova-12345")
+    # una rilettura periodica con l'impronta invariata non riscarica niente
+    letture = len(store_finto.copie)
+    utenti._cache["quando"] = 0
+    utenti.elenco()
+    assert len(store_finto.copie) == letture
+    # nello store restano il file e UNA copia, quella di adesso
+    assert len([p for p in store_finto.veri if p.startswith("utenti/versioni/")]) == 1
 
 
 def test_con_la_copia_vecchia_non_si_scrive(con_utente, monkeypatch, capsys):
@@ -1085,12 +1171,12 @@ def test_con_la_copia_vecchia_non_si_scrive(con_utente, monkeypatch, capsys):
     scritture = []
     contenuto = utenti.FILE_LOCALE.read_bytes()
 
-    def vecchia(pathname):
+    def vecchia(pathname, nota=None):
         raise blob_store.CopiaVecchia("lo store sta ancora servendo la copia di prima")
     monkeypatch.setattr(blob_store, "attivo", lambda: True)
     monkeypatch.setattr(blob_store, "leggi", lambda pathname: contenuto)
-    monkeypatch.setattr(blob_store, "leggi_fresco", vecchia)
-    monkeypatch.setattr(blob_store, "metti", lambda *a, **k: scritture.append(a[0]))
+    monkeypatch.setattr(blob_store, "leggi_di_adesso", vecchia)
+    monkeypatch.setattr(blob_store, "metti_con_copia", lambda *a, **k: scritture.append(a[0]))
     utenti.svuota_cache()
     assert _entra(c, "mario.rossi", PW_NUOVO).status_code == 200
     r = c.post("/api/password", json={"attuale": PW_NUOVO, "nuova": "Nuova-12345"})
