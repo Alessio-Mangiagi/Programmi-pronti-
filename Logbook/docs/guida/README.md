@@ -1080,8 +1080,25 @@ vedendo il resto dell'anno. La ricerca dell'elenco trova anche matricola e codic
   permessi; malattia e infortunio, che non si scelgono, solo all'approvazione), come nella griglia del timesheet.
 - **+ Nuova assenza** registra un'assenza per un dipendente, anche già approvata (es.
   malattia o infortunio comunicati per telefono). Il dipendente si sceglie scrivendo nome, matricola o
-  codice fiscale. Qui la password non si chiede: malattia e infortunio del mese si convalidano con la
-  password alla **chiusura del mese** (e subito, se si scrivono nella griglia del timesheet o con l'import).
+  codice fiscale.
+- **Malattia e infortunio chiedono la tua password** (dal 14/12/2026, come già nella griglia del
+  timesheet e alla chiusura del mese). Si apre la finestra **Convalida di HR** quando:
+  - registri una malattia o un infortunio con **Registra come già approvata**;
+  - **approvi** la richiesta di un dipendente, dalla sua pagina o con **Approva** nell'elenco
+    «Da approvare» e nella Dashboard;
+  - **modifichi**, **rifiuti** o **elimini** una malattia o un infortunio già approvati.
+
+  Scrivi la password con cui sei entrato in Copilota e premi **Convalida e salva**: nel **Registro
+  attività** resta chi ha convalidato e cosa (la password non viene mai scritta). Con la password
+  sbagliata non si salva niente e la finestra resta aperta; **Annulla** lascia tutto com'era. Gli altri
+  controlli (mese chiuso, sovrapposizioni, ore nel periodo) arrivano prima della finestra. **Non** chiedono
+  la password: ferie e permessi, le richieste ancora in attesa (anche se le corregge HR) e il rifiuto di
+  una richiesta in attesa.
+
+![Malattia registrata già approvata: Copilota chiede la password di chi la registra](img/109-assenze-convalida-password.png)
+
+![Approva un infortunio dall'elenco «Da approvare»: serve la password di chi approva](img/110-approva-infortunio-password.png)
+
 - Gli **allegati** si vedono con la graffetta nell'elenco e si aprono dalla pagina
   dell'assenza. HR può allegarne o sostituirne uno anche a una richiesta già decisa; il
   dipendente lo apre dalla sua richiesta.
@@ -1344,6 +1361,11 @@ assegnazioni, assenze e ore.
    modificano: per cambiarli c'è la loro scheda). Qui si possono assegnare ai progetti anche i dipendenti
    **cessati**, per caricare le ore del loro periodo di lavoro: le ore dopo la cessazione restano rifiutate.
 4. **Salva**: con anche un solo errore non si salva nulla. Le assenze entrano già approvate.
+   Se tra le righe ci sono **malattie o infortuni** (dal 14/12/2026) «Salva» e «Salva tutto il documento»
+   aprono la finestra **Convalida di HR**: dice quante sono e chiede **la tua password**. Senza la
+   password giusta non si salva nessuna riga, nemmeno le altre; ferie e permessi da soli non la chiedono.
+
+   ![Import massivo con malattia e infortunio: la password di chi salva](img/111-import-massivo-password.png)
 
 **Un file con tutto dentro: «Controlla tutto il documento».** Se il file contiene dipendenti e progetti
 nuovi e anche le loro ore, usa i due pulsanti in alto a destra. **Controlla tutto il documento** controlla
