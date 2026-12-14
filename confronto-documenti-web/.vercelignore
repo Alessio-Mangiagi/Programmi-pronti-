@@ -9,3 +9,6 @@ __pycache__
 .pytest_cache
 .env
 .env.*
+
+# Il resoconto della revisione di sicurezza resta nel repo, non va sul server.
+docs

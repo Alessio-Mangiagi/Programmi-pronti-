@@ -97,8 +97,9 @@ preso da `portale/assets/css/login.css`). Se la pagina del Portale cambia, va ri
 - `POST /api/accesso` controlla utente e password e mette il cookie `confronto_sessione` (HttpOnly, SameSite=Lax,
   Secure online). Il cookie vale `<scadenza>.<HMAC>`: si controlla su qualunque istanza di Vercel senza sessioni
   salvate. Dura 8 ore come nel Portale e si rinnova da solo quando ne resta meno della metà.
-- La chiave dell'HMAC si ricava dalle password configurate, quindi non c'è una variabile in più. Quando cambia la
-  password, tutte le sessioni aperte decadono. Con `CONFRONTO_SESSIONE_CHIAVE` si può dare una chiave a parte.
+- La chiave dell'HMAC si ricava dalle password configurate (con scrypt, una volta per istanza), quindi non c'è
+  una variabile in più. Quando cambia la password, tutte le sessioni aperte decadono. Con
+  `CONFRONTO_SESSIONE_CHIAVE` si può dare una chiave a parte.
 - Dopo 15 errori dallo stesso IP l'accesso si blocca per 15 minuti (429), come nel Portale. Il contatore sta
   nella RAM dell'istanza: è un freno, non un muro.
 - Senza sessione le pagine rimandano a `/accesso?torna=...`, e `torna` accetta solo percorsi di questo sito. Le
@@ -136,6 +137,32 @@ set NUOVA_PASSWORD=...          (oppure la chiede a schermo)
   Chi chiude il browser senza Esci lascia i confronti nello store fino al primo di questi eventi, al massimo
   circa un giorno dopo la scadenza.
 
+### Revisione di sicurezza del 14/12/2026
+
+Il resoconto completo (cosa è stato controllato, le falle chiuse, i rischi che restano) è in
+[docs/sicurezza-2026-12-14.md](docs/sicurezza-2026-12-14.md). Le regole che ne escono, da non rompere:
+
+- **Stato dei giri sigillato.** Lo stato che un giro di `/api/compare` manda al browser porta un `sigillo`
+  (`_sigillo_stato`: HMAC su id del confronto, utente, sessione per chi è senza storico, contatori e impronta
+  delle letture OCR). Il giro dopo lo accetta solo così (400 altrimenti). Un primo giro non ha stato: quello
+  che arriva senza sigillo si ignora, e niente dal browser finisce nella cache OCR comune.
+- **Primo giro o continuazione lo dice lo stato, non l'id.** La pagina manda l'id fin dal primo giro; il
+  segnalino dei confronti senza storico si scrive a ogni primo giro. Un utente normale non può usare l'id di un
+  confronto altrui.
+- **Confronto salvato dopo «Esci».** A fine confronto `_lavora` controlla che il segnalino ci sia ancora
+  (`storico.effimero_segnato`); se la sessione è già stata chiusa, cancella quello che ha appena salvato.
+- **Excel.** `build_report_xlsx` scrive come testo anche le stringhe che cominciano con `=` (niente formule dal
+  contenuto dei documenti). Stessa regola nella versione da PC.
+- **Percorsi pubblici.** Senza login si aprono solo `/accesso`, i file di `/accesso/` con un percorso già pulito
+  (`_percorso_pubblico`: niente `..`), le rotte per entrare e uscire, `/healthz`.
+- **Richieste da altri siti.** POST, PUT e DELETE con `Sec-Fetch-Site` diverso da `same-origin` (o con `Origin`
+  di un altro sito) ricevono 403 prima di ogni altro controllo (`_da_un_altro_sito`). Gli script, che non
+  mandano quelle intestazioni, passano.
+- **Nomi dei documenti nella pagina.** Ogni testo che viene da chi carica passa da `esc()` prima di finire in
+  `innerHTML` (anche il nome del file: `render.js`, `BADGE.missing`). La CSP ha `form-action 'self'`.
+- **Niente copie.** Tutte le risposte di `/api/` hanno `Cache-Control: no-store`. Dei confronti senza storico
+  nei log va solo lo stato, non i messaggi con i nomi dei documenti.
+
 Se la password cambia nel Portale, lancia
 `.venv\Scripts\python.exe strumenti\sincronizza_password.py`. Lo script copia la nuova impronta e ripubblica;
 finché non lo lanci, online resta valida quella vecchia. Vale anche la password di `CONFRONTO_PASSWORD`, se c'è:
@@ -164,7 +191,8 @@ I test di `tests/test_online.py` coprono:
 - l'OCR a giri;
 - report, revisione e Storico;
 - errori, password, pagina di accesso, sessione, blocco dei tentativi, utenti in più (cambio password, solo i
-  propri confronti, cancellazione a fine sessione), cron, pulizia, CSP.
+  propri confronti, cancellazione a fine sessione), cron, pulizia, CSP;
+- la revisione di sicurezza del 14/12/2026: un test per ogni falla chiusa (in fondo al file).
 
 Non usano lo store: senza `BLOB_READ_WRITE_TOKEN` tutto finisce su disco.
 
