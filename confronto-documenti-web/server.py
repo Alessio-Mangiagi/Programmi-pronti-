@@ -430,9 +430,9 @@ def _leggi_sessione(valore: str | None, ora: float | None = None) -> dict | None
 def _chi_dalla_sessione(valore: str | None, ora: float | None = None) -> dict | None:
     """g.chi dal cookie di sessione, None se il cookie non vale (o l'utente non c'è più).
     Versione sv: un cookie con sv più vecchia di quella dell'utente è di prima di un cambio password o di un
-    «Esci» (utenti.chiudi_sessioni) e non vale. Uno con sv più NUOVA vuol dire che l'elenco degli utenti letto da
-    questa istanza è la copia di prima (lo store può servirla ancora per un minuto, utenti.CACHE_BLOB_S): vale, e
-    la password è già cambiata. Il principale si riconosce dal nome (nessun utente di utenti.py può averlo, vedi
+    «Esci» (utenti.chiudi_sessioni) e non vale. Uno con sv più NUOVA vuol dire che l'elenco degli utenti che
+    questa istanza ha in memoria è quello di prima (lo rilegge ogni utenti.CACHE_S secondi): vale, e la password è
+    già cambiata. Il principale si riconosce dal nome (nessun utente di utenti.py può averlo, vedi
     _utente_in_piu) e la sua versione è utenti.sv_principale."""
     s = _leggi_sessione(valore, ora)
     if s is None:
@@ -2115,8 +2115,9 @@ def esci():
     Revisione di sicurezza del 14/12/2026: l'uscita vale anche sul server. La versione di sessione dell'account
     sale (utenti.chiudi_sessioni), quindi una copia del cookie rimasta altrove non vale più (prima valeva fino a
     8 ore, e per chi ha lo storico si rinnovava a ogni uso). Vale per tutte le sessioni di quell'account; le altre
-    istanze se ne accorgono entro un minuto (5 per l'utente principale: utenti.CACHE_PRINCIPALE_S). Se lo store
-    non risponde si esce lo stesso da questo browser e il cookie di prima scade da solo.
+    istanze se ne accorgono alla prossima rilettura dell'elenco: entro mezzo minuto (utenti.CACHE_S), 5 minuti
+    per l'utente principale (utenti.CACHE_PRINCIPALE_S). Se lo store non risponde si esce lo stesso da questo
+    browser e il cookie di prima scade da solo.
     Per un utente senza_storico qui finisce la sessione: si cancellano subito i confronti fatti in questa sessione
     (storico.togli_effimeri; quelli in corso su questa istanza si fermano), e la risposta dice alla pagina di
     svuotare anche l'elenco Storico del browser (storico_cancellato)."""
@@ -2540,6 +2541,11 @@ def pulizia():
     esito = storico.pulisci()
     # confronti degli utenti senza storico usciti senza «Esci»: la loro sessione è scaduta
     esito["effimeri"] = len(storico.togli_effimeri())
+    # copie vecchie dell'elenco degli utenti (blob_store.metti_con_copia), rimaste da una scrittura interrotta
+    try:
+        esito["copie_utenti"] = utenti.pulisci_copie()
+    except Exception as exc:  # noqa: BLE001 - riprova domani; il resto della pulizia è fatto
+        print(f"pulizia delle copie dell'elenco utenti non riuscita: {exc}", flush=True)
     print(f"pulizia dello store: {esito}", flush=True)
     return jsonify({"ok": True, **esito})
 

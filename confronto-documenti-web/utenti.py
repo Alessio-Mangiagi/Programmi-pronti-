@@ -9,6 +9,9 @@ strumenti/utenti_online.py; il server le legge per l'accesso e le riscrive solo 
 Dove stanno: un file JSON nello store Vercel Blob privato (PERCORSO_BLOB), lo stesso dello storico, perché le
 variabili del progetto il programma non le può scrivere e il cambio password al primo accesso deve restare. Senza
 store (prove in locale, tests/) il file sta in <DATI>/utenti.json.
+Lo store, dopo una riscrittura, serve per qualche minuto la copia di prima: per questo il file si scrive con
+blob_store.metti_con_copia e si legge con blob_store.leggi_di_adesso (lì è spiegato come), e l'elenco è quello
+di adesso a ogni rilettura, su ogni istanza.
 
 Formato: {"utenti": [ {utente}, ... ], "principale_sv": N}. principale_sv è la versione della sessione dell'utente
 principale (vedi chiudi_sessioni: sale quando preme «Esci», e i suoi cookie di prima smettono di valere); manca
@@ -45,8 +48,8 @@ MIN_PW_LEN = 8                                        # come portale/server.js M
 # Quanto un'istanza riusa l'elenco già letto prima di rileggerlo dallo store: l'elenco serve a ogni richiesta (il
 # cookie si controlla contro la versione "sv" dell'utente), leggerlo ogni volta rallenterebbe tutto.
 CACHE_S = 30
-# Durata in cache del blob nella rete di Vercel (minimo consentito 60 s): dopo un cambio password le altre istanze
-# vedono il file nuovo entro un minuto. Nel frattempo vale la regola di server._utente_della_sessione sull'sv.
+# Durata in cache del blob nella rete di Vercel (minimo consentito 60 s; in pratica di più, vedi blob_store.metti).
+# Conta solo per chi legge il file senza leggi_di_adesso (un'istanza appena partita mentre lo store è in ritardo).
 CACHE_BLOB_S = 60
 
 # Per l'utente principale la copia in memoria può essere più vecchia: a lui l'elenco serve solo per sapere se ha
@@ -56,21 +59,21 @@ CACHE_BLOB_S = 60
 CACHE_PRINCIPALE_S = 300
 
 _LOCK = threading.Lock()
-_cache: dict = {"quando": 0.0, "utenti": None, "principale_sv": 0}
+# "impronta" = quella del contenuto letto dallo store (None in locale): se lo store dichiara ancora quella, non c'è
+# niente da riscaricare.
+_cache: dict = {"quando": 0.0, "utenti": None, "principale_sv": 0, "impronta": None}
 # Salt fisso per lo scrypt "a vuoto" quando l'utente non esiste: stessa durata di una password sbagliata, così dal
 # cronometro non si capisce quali utenti esistono (come SALT_FINTO del Portale).
 _SALT_FINTO = "0" * 32
 
 
-def _leggi_grezzo(fresco: bool = False) -> tuple[list[dict], int]:
-    """(utenti, principale_sv) dal file. fresco=True, con lo store: la copia deve essere quella di adesso
-    (blob_store.leggi_fresco), altrimenti blob_store.CopiaVecchia. Serve prima di ogni scrittura: l'elenco si
-    riscrive tutto intero, e partire da una copia vecchia annullerebbe la modifica fatta un attimo prima da
-    un'altra istanza (un cambio password, un utente tolto)."""
-    if blob_store.attivo():
-        dati = blob_store.leggi_fresco(PERCORSO_BLOB) if fresco else blob_store.leggi(PERCORSO_BLOB)
-    else:
-        dati = FILE_LOCALE.read_bytes() if FILE_LOCALE.is_file() else None
+def _sullo_store() -> bool:
+    """True se l'elenco sta nello store Vercel Blob, False se sta nel file locale (prove in locale, tests/)."""
+    return blob_store.attivo()
+
+
+def _interpreta(dati: bytes | None) -> tuple[list[dict], int]:
+    """(utenti, principale_sv) dal contenuto del file; un file che manca o non si legge vale come vuoto."""
     if not dati:
         return [], 0
     try:
@@ -89,16 +92,43 @@ def _leggi_grezzo(fresco: bool = False) -> tuple[list[dict], int]:
 
 
 def _aggiorna_cache(fresco: bool, eta_max: float) -> None:
-    """Rilegge il file se serve (chiamare con _LOCK preso)."""
-    if fresco or _cache["utenti"] is None or time.time() - _cache["quando"] > eta_max:
-        _cache["utenti"], _cache["principale_sv"] = _leggi_grezzo(fresco)
-        _cache["quando"] = time.time()
+    """Rilegge il file se serve (chiamare con _LOCK preso).
+    Con lo store si chiede sempre il contenuto di adesso (blob_store.leggi_di_adesso): se l'impronta è quella che
+    si ha già non si scarica niente. Quando lo store non riesce a darlo (CopiaVecchia):
+      - fresco=True (prima di una scrittura, a ogni accesso riuscito): l'errore passa a chi chiama, che rinuncia.
+        L'elenco si riscrive tutto intero, e partire dalla copia vecchia annullerebbe la modifica fatta un attimo
+        prima da un'altra istanza (un cambio password, un utente tolto);
+      - rilettura periodica: si tiene quello che si ha e si riprova al prossimo giro; un'istanza che non ha
+        ancora niente prende la lettura normale, anche se può essere la copia di prima."""
+    if not (fresco or _cache["utenti"] is None or time.time() - _cache["quando"] > eta_max):
+        return
+    if not _sullo_store():
+        dati = FILE_LOCALE.read_bytes() if FILE_LOCALE.is_file() else None
+        _cache["utenti"], _cache["principale_sv"] = _interpreta(dati)
+        _cache["impronta"] = None
+    else:
+        nota = _cache["impronta"] if _cache["utenti"] is not None else None
+        try:
+            esito = blob_store.leggi_di_adesso(PERCORSO_BLOB, nota)
+        except blob_store.CopiaVecchia:
+            if fresco:
+                raise
+            esito = blob_store.INVARIATO
+            if _cache["utenti"] is None:
+                _cache["utenti"], _cache["principale_sv"] = _interpreta(blob_store.leggi(PERCORSO_BLOB))
+                _cache["impronta"] = None
+        if esito is None:
+            _cache["utenti"], _cache["principale_sv"], _cache["impronta"] = [], 0, None
+        elif esito is not blob_store.INVARIATO:
+            _cache["utenti"], _cache["principale_sv"] = _interpreta(esito[0])
+            _cache["impronta"] = esito[1]
+    _cache["quando"] = time.time()
 
 
 def elenco(fresco: bool = False) -> list[dict]:
     """Gli utenti in più (copie: modificarle non cambia niente finché non si chiama salva). fresco=True rilegge
-    dallo store anche se la copia in memoria è recente, e pretende la copia di adesso (prima di una scrittura e a
-    ogni accesso riuscito): solleva blob_store.CopiaVecchia se lo store non la dà."""
+    dallo store anche se la copia in memoria è recente, e pretende il contenuto di adesso (prima di una scrittura
+    e a ogni accesso riuscito): solleva blob_store.CopiaVecchia se lo store non lo dà."""
     with _LOCK:
         _aggiorna_cache(fresco, CACHE_S)
         return [dict(u) for u in _cache["utenti"]]
@@ -117,15 +147,20 @@ def salva(lista: list[dict], principale_sv: int | None = None) -> None:
     quella letta per ultima: chi scrive rilegge sempre prima con elenco(fresco=True)."""
     with _LOCK:
         sv = int(_cache["principale_sv"] or 0) if principale_sv is None else int(principale_sv)
+        precedente = _cache["impronta"]
     dati = json.dumps({"utenti": lista, "principale_sv": sv}, ensure_ascii=False, indent=1).encode("utf-8")
-    if blob_store.attivo():
-        blob_store.metti(PERCORSO_BLOB, dati, "application/json", cache_secondi=CACHE_BLOB_S)
+    impronta = None
+    if _sullo_store():
+        # con la copia che ha l'impronta nel nome: è quella che leggono le altre istanze (blob_store.leggi_di_adesso)
+        impronta = blob_store.metti_con_copia(PERCORSO_BLOB, dati, "application/json",
+                                              cache_secondi=CACHE_BLOB_S, precedente=precedente)
     else:
         FILE_LOCALE.parent.mkdir(parents=True, exist_ok=True)
         FILE_LOCALE.write_bytes(dati)
     with _LOCK:
         _cache["utenti"] = [dict(u) for u in lista]
         _cache["principale_sv"] = sv
+        _cache["impronta"] = impronta
         _cache["quando"] = time.time()
 
 
@@ -133,6 +168,13 @@ def svuota_cache() -> None:
     """Per i test e per strumenti/utenti_online.py: la prossima lettura va allo store."""
     with _LOCK:
         _cache["utenti"] = None
+        _cache["impronta"] = None
+
+
+def pulisci_copie() -> int:
+    """Per la pulizia giornaliera (server.pulizia): toglie dallo store le copie dell'elenco con l'impronta nel
+    nome che non sono quella di adesso (dentro ci sono le impronte delle password di prima). 0 senza store."""
+    return blob_store.pulisci_copie(PERCORSO_BLOB) if _sullo_store() else 0
 
 
 def trova(accesso: str, lista: list[dict] | None = None) -> dict | None:
