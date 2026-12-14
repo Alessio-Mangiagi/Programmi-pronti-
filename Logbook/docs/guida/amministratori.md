@@ -114,7 +114,12 @@ Menu **Dipendenti** → **+ Nuovo dipendente**.
    «password dimenticata», per gli avvisi e, per gli amministratori, per il codice di accesso).
 2. **Matricola**: Copilota propone il prossimo numero libero; la sigla dipende dal contratto
    (IND, DET, APP, SOM, COL, TIR). **Mansione** dall'elenco.
-3. **Contratto**: tipo, data di assunzione, **ore settimanali** (servono per le ore attese e i saldi).
+3. **Contratto**: tipo, data di assunzione, **ore settimanali** (servono per le ore attese e i saldi):
+   ore intere, al massimo 40 (8 al giorno). Con meno di 40, dal 14/12/2026, le **ore di ogni giorno da
+   lunedì a venerdì**: Copilota propone la ripartizione automatica (36 → 8+7+7+7+7), si può scrivere a
+   mano (30 → 5+5+6+7+7) e la somma deve fare le ore settimanali. Vale per timesheet, ferie, malattia
+   e massimo del giorno, anche nei mesi passati
+   ([dettagli](README.md#dipendenti)).
 4. **Paga oraria per periodo**: almeno un periodo con il **costo lordo** (costo aziendale all'ora);
    la netta è facoltativa. Senza paga le ore contano, i costi no.
 5. **Crea dipendente**. Si apre la scheda con le altre sezioni: in cima il timesheet, sotto account,
@@ -226,8 +231,9 @@ clic porta all'elenco giusto. Se è tutto a posto c'è scritto **Tutto in ordine
    giorno** se quel giorno la persona non c'era. L'orario si imposta una volta sola, dalla stessa
    griglia: **+ Orario** sulla riga della persona.
 
-Nessuno supera mai le sue ore da contratto in un giorno (ore settimanali diviso 5, sommando tutti i
-progetti): oltre, le ore non si salvano da nessuna parte.
+Nessuno supera mai le sue ore da contratto in un giorno (8 con 40 ore settimanali; part-time le ore
+di quel giorno nella sua ripartizione, es. 6 il mercoledì con 5+5+6+7+7), sommando tutti i progetti:
+oltre, le ore non si salvano da nessuna parte.
 
 ![Dashboard HR](img/02-dashboard-hr.png)
 

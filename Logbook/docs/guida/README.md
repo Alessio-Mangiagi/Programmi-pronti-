@@ -321,8 +321,10 @@ in quelli futuri.
   "ore del giorno / max": oltre il limite il riquadro diventa rosso e **Salva giornata** si
   disattiva (il limite vale per ciascun dipendente).
 - Dall'11/12/2026 c'è anche il **massimo da contratto**: ogni dipendente lavora al massimo le sue
-  ore settimanali diviso 5 al giorno (40 ore → 8, part-time 30 → 6), **sommando tutti i
-  progetti**. Accanto al totale del giorno compare "/ max 8:00 da contratto"; oltre, il totale
+  **ore da contratto di quel giorno**, **sommando tutti i progetti**. Con 40 ore settimanali sono 8
+  ogni giorno; dal 14/12/2026 un part-time ha le ore della sua **ripartizione da lunedì a venerdì**
+  (scheda del dipendente, vedi *Contratto*): con 30 ore scritte 5+5+6+7+7 il mercoledì sono 6, il
+  venerdì 7. Accanto al totale del giorno compare "/ max 8:00 da contratto"; oltre, il totale
   diventa rosso e **Salva giornata** si spegne. Vale ovunque si scrivono ore: pannello del
   calendario, caposquadra, timbrature confermate, import Excel, convalida dell'orario generale.
 - **Salva giornata** salva tutte le righe insieme.
@@ -484,8 +486,10 @@ saltano da soli; i giorni futuri si vedono in grigio chiaro (previsti).
 
 ![Orario generale](img/79-orario-generale.png)
 
-**Il massimo non si supera mai.** Una persona lavora al massimo le sue ore settimanali diviso 5
-al giorno (40 ore → 8, part-time 30 → 6), sommando tutti i progetti:
+**Il massimo non si supera mai.** Una persona lavora al massimo le sue ore da contratto di quel
+giorno (40 ore → 8; part-time: quelle della sua ripartizione, es. 6 il mercoledì con 5+5+6+7+7),
+sommando tutti i progetti. L'orario generale vale per tutti i giorni, quindi non può essere più
+lungo del giorno più lungo della settimana:
 - l'orario generale non si salva se le sue ore, più quelle degli orari della stessa persona sugli
   altri progetti, superano il massimo; non può nemmeno sovrapporsi a quegli orari;
 - il giorno da convalidare **si riduce da solo** se la persona ha già ore su altri progetti o un
@@ -571,6 +575,24 @@ accanto al nome (es. «Rossi Mario (CF RSSMRA8)»).
 ![Matricola proposta e mansione nuova](img/38-matricola-mansione.png)
 
 - **Contratto**: contratto, assunzione e ore settimanali.
+  - **Ore settimanali** (dal 14/12/2026): **ore intere**, al massimo **40**, cioè 8 al giorno da
+    lunedì a venerdì. 37,5 o 41 non si salvano.
+  - **Ore da contratto di ogni giorno**: con 40 ore sono 8 ogni giorno e c'è solo la frase. Con meno
+    di 40 compaiono **cinque caselle, da lunedì a venerdì**, con le ore intere di ogni giorno (da 0 a
+    8). Sono già compilate con la **ripartizione automatica**: le ore divise in parti uguali e quelle
+    in più sui primi giorni (30 → 6+6+6+6+6, 36 → 8+7+7+7+7). Cambiando una casella la ripartizione
+    diventa **scritta a mano**, per esempio **30 ore = 5+5+6+7+7**; **Torna automatica** riporta quella
+    di Copilota. Accanto alle caselle la **somma**: deve fare le ore settimanali («= 30 ore, come le
+    30 settimanali»), altrimenti dice quante ne mancano o quante sono in più e **non si salva**.
+  - La ripartizione vale per **timesheet** (riga PRES), **ferie e malattia** (un giorno vale le ore
+    di quel giorno), **massimo di ore al giorno** e ore attese di riepiloghi ed estratti, **anche nei
+    mesi passati**. Le ore già salvate prima restano come sono: se il mercoledì aveva 8 ore e ora ne
+    vale 6, la quadratura di quel giorno segna -2:00. Nel sottotitolo della scheda si legge «30
+    h/sett. (5+5+6+7+7)». L'import massivo dei dipendenti non ha la colonna: dà la ripartizione
+    automatica, che si cambia poi dalla scheda.
+
+![Ore settimanali e ripartizione da lunedì a venerdì: 30 ore scritte 5+5+6+7+7](img/112-ripartizione-ore.png)
+
 - **Paga oraria per periodo** (dal 30/11/2026, la vede solo HR e serve a costi e report): una
   riga per ogni periodo in cui la paga è stata la stessa. Per ogni riga:
   - **Dal mese** e **Al mese** (mese e anno, compresi). *Al mese* vuoto vuol dire **in corso**:
@@ -644,9 +666,10 @@ oraria per periodo, progetti assegnati, festività. Non toglie niente al resto d
   progetti, assenze retribuite, totale del mese (lordo).
 - **Ore del mese**, una colonna per giorno da lunedì a venerdì (festivi in arancio):
   - **PRES – Ore giornaliere da contratto (meno assenze)** (dal 12/12/2026 sera, al posto delle
-    presenze da cartellino): la calcola Copilota e **non si scrive**. È l'orario del contratto diviso
-    5 giorni (40 ore → 8:00 al giorno, accanto c'è «8:00/g»), meno ferie, permessi, malattia e
-    infortunio approvati: con un permesso di 2 ore resta 6:00, con un giorno di ferie la cella è vuota. Sabati,
+    presenze da cartellino): la calcola Copilota e **non si scrive**. Sono le ore da contratto del
+    giorno (40 ore → 8:00 ogni giorno, accanto c'è «8:00/g»; dal 14/12/2026 un part-time ha le ore della
+    sua ripartizione e accanto c'è, per esempio, «5+5+6+7+7»), meno ferie, permessi, malattia e
+    infortunio approvati: con un permesso di 2 ore su 8 resta 6:00, con un giorno di ferie la cella è vuota. Sabati,
     domeniche, festivi e giorni fuori dal rapporto di lavoro sono vuoti. È **il massimo di ore da
     mettere sui progetti quel giorno**;
   - una riga per **progetto** con la sua **tariffa** (€/h) e le ore registrate; ci sono anche i
@@ -692,7 +715,10 @@ righe sono i progetti **assegnati al dipendente nella sua scheda**, più quelli 
 - **Non si va oltre il massimo**: i progetti del giorno insieme arrivano al massimo alla riga PRES. Se
   si scrive di più, Copilota mette **solo le ore che restano** e un avviso giallo lo dice (es. «al
   massimo 6:00 ore… scritto 6:00 al posto di 8:00»); a giornata piena la cella resta vuota. Vale anche
-  incollando una riga da Excel.
+  incollando una riga da Excel. Con la ripartizione part-time il massimo cambia da un giorno all'altro:
+  con 5+5+6+7+7 un 7 scritto il mercoledì diventa 6.
+
+![Part-time 30 ore ripartite 5+5+6+7+7: la riga PRES cambia giorno per giorno; le ore salvate prima della ripartizione danno quadratura in rosso](img/113-timesheet-ripartizione.png)
 - **Sabati, domeniche e festivi sono bloccati** (celle grigie, passandoci sopra col mouse si legge il
   motivo), come i giorni futuri e quelli fuori dal rapporto di lavoro.
 - **Salva le ore**: le ore entrano nel **calendario del dipendente** come se le avesse registrate HR:
@@ -711,7 +737,8 @@ righe sono i progetti **assegnati al dipendente nella sua scheda**, più quelli 
 **Ferie e permessi dalla griglia** (dal 12/12/2026 sera). Negli stessi mesi anche la riga **ASS-01 Ferie e
 permessi** ha le celle da scrivere, in ogni giorno lavorativo del mese, **anche nei giorni futuri** (le
 ferie si programmano).
-- **Le ore da contratto del giorno** (8 con 40 ore settimanali) = **un giorno di ferie**; **meno ore** =
+- **Le ore da contratto del giorno** (8 con 40 ore settimanali; part-time quelle del giorno, es. 7 il
+  venerdì con 5+5+6+7+7) = **un giorno di ferie**; **meno ore** =
   **un permesso** di quella durata (almeno 15 minuti); **0** o la cella svuotata = niente ferie né
   permessi quel giorno. Si può incollare una riga da Excel.
 - **Un giorno di ferie non prende ore lavorate; un permesso sì**, ma insieme non oltre le ore da
@@ -739,7 +766,8 @@ ferie si programmano).
 
 **Malattia e infortunio dalla griglia** (dal 12/12/2026 sera). Negli stessi mesi anche le righe **ASS-02
 Malattia** e **ASS-03 Infortunio** hanno le celle da scrivere, in ogni giorno lavorativo del mese.
-- **Valgono la giornata intera**: si scrivono le ore da contratto del giorno (8 con 40 ore settimanali).
+- **Valgono la giornata intera**: si scrivono le ore da contratto del giorno (8 con 40 ore settimanali;
+  part-time quelle del giorno nella ripartizione).
   Un valore più di zero diventa comunque le ore da contratto, con un avviso giallo («vale la giornata
   intera, scritto 8:00»); **0** o la cella svuotata la tolgono.
 - **Un giorno di malattia o infortunio non prende altro**: niente ore sui progetti, ferie o permessi.
@@ -818,16 +846,19 @@ riportarli in Copilota tutti insieme.
      aggiungere un progetto. È **già compilato** con i dati di oggi. La riga 2 dice come verrà
      importato il mese. Come nella griglia di Copilota:
      - **C6** = ore giornaliere da contratto; la riga **PRES** è una formula (C6 meno le assenze del
-       giorno) e non si importa;
+       giorno) e non si importa. Con una **ripartizione part-time** (dal 14/12/2026) i giorni non
+       sono tutti uguali: C6 la scrive (es. «5+5+6+7+7») e la **riga 3**, sopra ogni giorno, ha le ore
+       da contratto di quel giorno; PRES, convalida e celle rosse usano la riga 3 al posto di C6.
+       All'import la riga 3 non si legge;
      - **in giallo** le sole celle da compilare; **in grigio, bloccate**, sabati, domeniche,
        festivi, giorni fuori dal rapporto di lavoro, giorni futuri dei mesi di Copilota e quello che
        in quel mese non si importa. Nei mesi di Copilota anche la riga **ASS-01 ferie e permessi** è
        gialla, pure nei giorni futuri del mese (le ferie si programmano); dal 12/12/2026 sera lo sono
        anche **ASS-02 malattia** e **ASS-03 infortunio**, che accettano solo **0 o C6** (la giornata
-       intera; le celle in rosso segnalano malattia o infortunio insieme ad altro nello stesso giorno). Il
+       intera; con la ripartizione part-time 0 o la riga 3 del giorno; le celle in rosso segnalano malattia o infortunio insieme ad altro nello stesso giorno). Il
        foglio è **protetto senza password** (*Revisione → Rimuovi protezione* se serve);
      - una **convalida** di Excel («Valore non accettato») ferma chi scrive in un giorno più ore di
-       C6 sommando progetti e assenze, oppure ore sui progetti e ferie/permessi nello stesso giorno.
+       C6 (o della riga 3) sommando progetti e assenze, oppure ore sui progetti e ferie/permessi nello stesso giorno.
        Incollando, Excel non la applica: all'import Copilota ricontrolla comunque, e le celle di un
        giorno con ore e ferie insieme diventano **rosse** anche incollate (formattazione condizionale);
    - **Tariffe**: i periodi di tariffa del dipendente, uno per riga (codice progetto, dal mese, al
@@ -1467,7 +1498,9 @@ totali si aggiornano da soli.
 - Le **date** sono date vere e gli orari orari veri: si ordinano e si filtrano.
 - Nel **calendario lavorato** le ore di ogni fascia sono *Alle − Dalle*: correggendo un orario
   cambiano le ore del giorno, il totale e il «di cui» del progetto (somme della colonna Ore).
-  Anche le ore contrattuali attese sono una formula (giorni lavorativi × ore settimanali / 5).
+  Anche le ore contrattuali attese sono una formula (giorni lavorativi × ore settimanali / 5); con
+  una ripartizione part-time i giorni non valgono tutti uguale e la cella ha il valore, sommato giorno
+  per giorno (la riga *Contratto* scrive la ripartizione, es. «5+5+6+7+7 ore (lun-ven)»).
 - I **costi** sono *ore × paga oraria*, e la paga viene dal foglio **Paghe** in fondo al file:
   una riga per dipendente e periodo, con Matricola, Dipendente, **Dal** (primo giorno del
   mese), **Al** (ultimo giorno del mese, vuoto se il periodo è in corso), costo lordo e paga netta.
@@ -1533,7 +1566,8 @@ lunedì a venerdì con
 ore, progetti, fasce, assenze (ferie, malattia, permessi), festività, ore retribuite e
 **paga e costo netto e lordo del giorno** (paga presa dal foglio **Paghe**, costo = ore
 retribuite × paga, totali come somme: vedi *Lavorare sugli Excel*). Ferie e malattia nei
-giorni lavorativi valgono le ore del contratto di quel giorno (ore settimanali / 5), i
+giorni lavorativi valgono le ore del contratto di quel giorno (ore settimanali / 5, o la
+ripartizione da lunedì a venerdì della scheda per un part-time), i
 permessi la loro durata; le festività sono indicate senza costo. Nel **mese a calendario** le
 ore lavorate del riepilogo sono la somma della griglia, e paghe e costi del mese sono formule
 dallo stesso foglio Paghe.
