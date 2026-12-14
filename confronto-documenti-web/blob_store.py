@@ -61,11 +61,14 @@ def _sdk():
     return sdk
 
 
-def metti(pathname: str, dati: bytes, tipo: str = "application/octet-stream") -> None:
-    """Scrive (o riscrive) un blob privato. È un'operazione "avanzata" del piano: usarla con parsimonia."""
+def metti(pathname: str, dati: bytes, tipo: str = "application/octet-stream", cache_secondi: int | None = None) -> None:
+    """Scrive (o riscrive) un blob privato. È un'operazione "avanzata" del piano: usarla con parsimonia.
+    cache_secondi: quanto la rete di Vercel può servire la copia vecchia dopo una riscrittura (minimo 60); None =
+    valore dello store. Lo usa utenti.py, perché l'elenco degli utenti cambia (cambio password) e va visto presto."""
     _token()
+    extra = {"cache_control_max_age": cache_secondi} if cache_secondi else {}
     _sdk().put_blob(pathname, dati, access=ACCESSO, content_type=tipo,
-                    add_random_suffix=False, allow_overwrite=True)
+                    add_random_suffix=False, allow_overwrite=True, **extra)
 
 
 def leggi(pathname: str) -> bytes | None:

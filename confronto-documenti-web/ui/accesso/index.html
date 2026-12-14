@@ -37,7 +37,8 @@
          subito anche agli screen reader. -->
     <p class="error" id="err" role="alert"></p>
     <div class="field">
-      <label for="username">Username</label>
+      <!-- Username o email: gli utenti creati con strumenti/utenti_online.py ricevono come credenziale l'email. -->
+      <label for="username">Username o email</label>
       <input id="username" name="username" type="text" autocomplete="username" autocapitalize="none"
              spellcheck="false" maxlength="200" required autofocus />
     </div>
@@ -65,7 +66,7 @@
       <p class="caps" id="caps" hidden>Blocco maiuscole attivo</p>
     </div>
     <button class="btn" id="btn" type="submit">Entra</button>
-    <p class="hint">Stesse credenziali del Portale Suite.</p>
+    <p class="hint">Password dimenticata? Chiedi all’amministratore.</p>
     <p class="hint piede">Cosedil S.p.A. — Costruiamo il tuo domani</p>
   </form>
 

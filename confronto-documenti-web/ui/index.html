@@ -84,7 +84,7 @@
     <div class="section-title">
       <span class="kicker">Storico</span>
       <h2>I tuoi confronti</h2>
-      <p>Restano disponibili per 30 giorni, anche dopo un riavvio. I file originali non vengono conservati: solo il risultato.</p>
+      <p id="storicoDurata">Restano disponibili per 30 giorni, anche dopo un riavvio. I file originali non vengono conservati: solo il risultato.</p>
       <button type="button" class="ghost-btn help-close" id="storicoClose">Chiudi storico</button>
     </div>
     <div class="storico-lista" id="storicoLista"></div>
@@ -154,6 +154,9 @@
   <section class="hero">
     <div class="hero-inner reveal">
       <span class="eyebrow">OCR Diff Engine · Server UE, file cancellati a fine confronto</span>
+      <!-- ONLINE: per gli utenti senza storico (js/sessione.js lo mostra se /api/sessione dice senza_storico). -->
+      <p class="avviso-effimero" id="avvisoEffimero" hidden>I confronti di questa sessione si cancellano quando premi
+        <strong>Esci</strong>, o al più tardi 8 ore dopo l'accesso: scarica prima i report che ti servono.</p>
       <h1>Confronta due PDF. <em>Trova ogni differenza.</em></h1>
       <p class="lead">
         Carica due documenti — PDF, immagini, Word o testo: il testo viene

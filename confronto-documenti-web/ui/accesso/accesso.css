@@ -96,3 +96,11 @@ input[aria-invalid="true"] { border-color: #c0392b; }
 .error.info { color: var(--cosedil-blue); }
 .hint { margin-top: 1.25rem; margin-bottom: 0; font-size: 0.78rem; color: var(--cosedil-gray); text-align: center; }
 .hint.piede { margin-top: 0.6rem; color: #6b7078; }
+
+/* Pagina del cambio password (password.html), come nel Portale: banner del cambio obbligatorio, «(almeno 8
+   caratteri)» accanto all'etichetta e «Esci» come link. */
+.note { background: rgba(25,143,217,0.10); border: 1px solid rgba(25,143,217,0.35); color: var(--cosedil-blue); font-family: var(--font-ui); font-size: 0.83rem; border-radius: var(--radius-btn); padding: 0.7rem 0.85rem; margin: 0 0 1.25rem; }
+.note[hidden] { display: none; }
+.opz { font-weight: 400; color: #8a8f96; }
+.link { background: none; border: 0; padding: 0; font: inherit; font-weight: 600; color: var(--cosedil-blue); cursor: pointer; }
+.link:hover { text-decoration: underline; }

@@ -82,6 +82,7 @@ from PIL import Image
 
 import blob_store
 import storico
+import utenti
 
 from confronta_pdf import (CACHE_DIR, DocumentError, OcrCancelled, MIN_EMBEDDED_CHARS,
                            PADDLE_WORKER, align_pages, apply_ignore,
@@ -134,21 +135,60 @@ CODA_MAX_PER_UTENTE = max(1, int(os.environ.get("CONFRONTO_CODA_MAX_PER_UTENTE",
 def _identita() -> tuple[str, bool]:
     """(username, è admin) di chi chiama.
 
-    ONLINE: c'è un solo utente, quello di CONFRONTO_UTENTE con la password CONFRONTO_PASSWORD o quella del Portale
-    (CONFRONTO_PASSWORD_SCRYPT), ed è admin, come nell'originale con la password HTTP Basic o il login spento.
+    ONLINE: l'utente principale (CONFRONTO_UTENTE, password del Portale o CONFRONTO_PASSWORD) è admin, come
+    nell'originale con la password HTTP Basic o il login spento. Dal 14/12/2026 ci sono anche utenti normali
+    (utenti.py, admin False): chi è lo mette _password_gate in g.chi. Senza g.chi (cron, login spento in locale)
+    vale il principale.
     """
+    chi = g.get("chi")
+    if chi:
+        return chi["username"], chi["admin"]
     return (_UTENTE if _login_configurato() else "locale"), True
 
 
 def _puo_gestire(job: dict | None) -> bool:
     """Annullare, eliminare o annotare un confronto può farlo chi l'ha avviato o un admin.
-    I confronti fatti prima di questa regola non hanno proprietario: restano gestibili da tutti,
-    come prima, finché scadono dallo storico (CONFRONTO_STORICO_GIORNI)."""
+    I confronti senza proprietario (fatti prima della revisione del 03/11/2026, solo nella versione da PC) li
+    gestisce solo l'admin: dal 14/12/2026 online ci sono utenti normali, che non devono toccare quelli degli altri."""
     if job is None:
         return False
     username, admin = _identita()
     proprietario = job.get("proprietario")
-    return admin or not proprietario or proprietario == username
+    return admin or (bool(proprietario) and proprietario == username)
+
+
+# Proprietario dei confronti già guardati da questa istanza, per non rileggere job.json (il testo di ogni pagina)
+# a ogni anteprima chiesta da un utente normale. Il proprietario di un confronto non cambia mai.
+_PROPRIETARI: dict[str, str] = {}
+_PROPRIETARI_MAX = 500
+
+
+def _proprietario(job_id: str) -> str:
+    """Chi ha fatto il confronto ("" se non si sa o il confronto non c'è): RAM, poi cache, poi storico."""
+    with JOBS_LOCK:
+        job = JOBS.get(job_id)
+        if job is not None:
+            return job.get("proprietario") or ""
+    if job_id in _PROPRIETARI:
+        return _PROPRIETARI[job_id]
+    job = storico.carica(job_id)
+    if job is None:
+        return ""
+    if len(_PROPRIETARI) >= _PROPRIETARI_MAX:
+        _PROPRIETARI.clear()
+    _PROPRIETARI[job_id] = job.get("proprietario") or ""
+    return _PROPRIETARI[job_id]
+
+
+def _puo_vedere(job_id: str, job: dict | None = None) -> bool:
+    """Aprire un confronto (risultato, report, anteprime): l'admin tutti, un utente normale solo i suoi, anche se
+    conosce l'id di un altro (scelta dell'utente del 14/12/2026: «vede solo i confronti che fa lui»). A chi non
+    può si risponde 404 come se non esistesse, così non scopre neanche che c'è."""
+    username, admin = _identita()
+    if admin:
+        return True
+    proprietario = (job.get("proprietario") or "") if job is not None else _proprietario(job_id)
+    return bool(proprietario) and proprietario == username
 
 
 def _coda_piena(username: str) -> bool:
@@ -223,28 +263,57 @@ def _e_il_cron() -> bool:
 
 
 def _utente_giusto(utente: str) -> bool:
-    """L'utente si confronta senza maiuscole/minuscole e senza spazi ai lati, come nel Portale si scrive a mano
-    (Alessio_Mangiagi = alessio_mangiagi); la password invece deve essere identica."""
+    """True se è l'utente principale (CONFRONTO_UTENTE). Si confronta senza maiuscole/minuscole e senza spazi ai
+    lati, come nel Portale si scrive a mano (Alessio_Mangiagi = alessio_mangiagi); la password invece deve essere
+    identica."""
     return hmac.compare_digest(utente.strip().casefold().encode("utf-8"),
                                _UTENTE.strip().casefold().encode("utf-8"))
 
 
-def _credenziali_giuste(utente: str, password: str) -> bool:
-    """Utente e password giusti. La password si controlla anche con l'utente sbagliato: così la risposta ha lo
-    stesso tempo nei due casi e dal cronometro non si capisce se l'utente esiste (come nel Portale)."""
-    password_ok = _password_giusta(password)
-    return _utente_giusto(utente) and password_ok
+# ---------------------------------------------------------------------------
+# Chi è entrato: un dict in g.chi, messo da _password_gate e letto da _identita e dalle rotte.
+#   username, nome   chi è (per la barra in alto)
+#   admin            True solo per l'utente principale (variabili del progetto): vede e gestisce tutti i confronti
+#   senza_storico    i suoi confronti si cancellano alla fine della sessione (utenti.py, storico.togli_effimeri)
+#   deve_cambiare    deve scegliere una password sua prima di usare il programma (/accesso/password)
+#   sv               versione della sessione dell'utente (0 per il principale, che cambia password nel Portale)
+#   scadenza, sessione   dal cookie: fine della sessione (epoch) e "<scadenza>-<id casuale>", la chiave dei
+#                    confronti effimeri; None con HTTP Basic
+
+def _chi_principale() -> dict:
+    return {"username": _UTENTE, "nome": _UTENTE, "admin": True, "senza_storico": False, "deve_cambiare": False,
+            "sv": 0}
+
+
+def _chi_da_utente(u: dict) -> dict:
+    return {"username": u["username"], "nome": u.get("nome") or u["username"], "admin": False,
+            "senza_storico": bool(u.get("senza_storico")), "deve_cambiare": bool(u.get("mustChange")),
+            "sv": int(u.get("sv") or 1)}
+
+
+def _verifica_credenziali(accesso: str, password: str) -> dict | None:
+    """Chi entra con queste credenziali (g.chi senza i dati del cookie), None se sono sbagliate.
+    Prima l'utente principale, poi gli utenti di utenti.py, per username o per email. Con un utente che non esiste
+    lo scrypt si fa lo stesso (utenti.password_giusta): stessa durata, e dal cronometro non si capisce chi esiste."""
+    if _utente_giusto(accesso):
+        return _chi_principale() if _password_giusta(password) else None
+    u = utenti.trova(accesso)
+    return _chi_da_utente(u) if utenti.password_giusta(u, password) else None
 
 
 # ---------------------------------------------------------------------------
 # Sessione dopo l'accesso dalla pagina /accesso (ui/accesso/).
-# Il cookie confronto_sessione vale "<scadenza>.<firma>": scadenza in secondi epoch, firma = HMAC-SHA256 di
-# "<utente>|<scadenza>" con _chiave_sessione(). Niente sessioni salvate sul server: su Vercel ogni richiesta può
-# finire su un'istanza diversa, quindi il cookie deve potersi controllare da solo su qualunque istanza.
+# Il cookie confronto_sessione vale "<username>:<scadenza>:<sv>:<id sessione>:<firma>": scadenza in secondi epoch,
+# sv = versione della sessione dell'utente, id = 16 esadecimali casuali, firma = HMAC-SHA256 dei quattro campi
+# con _chiave_sessione(). Niente sessioni salvate sul server: su Vercel ogni richiesta può finire su un'istanza
+# diversa, quindi il cookie deve potersi controllare da solo su qualunque istanza. ":" non può stare in uno
+# username (utenti.USERNAME_RE), quindi fa da separatore.
 SESSIONE_COOKIE = "confronto_sessione"
 # 8 ore come il Portale (portale/server.js SESSION_MS). Si rinnova da sola quando ne resta meno della metà
-# (_rinnova_sessione), così chi lavora non viene buttato fuori a metà di un confronto lungo.
+# (_rinnova_sessione), così chi lavora non viene buttato fuori a metà di un confronto lungo. Per gli utenti
+# senza_storico NON si rinnova: la loro sessione finisce 8 ore dopo l'accesso e con lei i loro confronti.
 SESSIONE_S = 8 * 3600
+_SID_RE = re.compile(r"^[0-9a-f]{16}$")
 
 
 def _chiave_sessione() -> bytes:
@@ -252,38 +321,78 @@ def _chiave_sessione() -> bytes:
 
     CONFRONTO_SESSIONE_CHIAVE se impostata; altrimenti si ricava dalle password configurate (CONFRONTO_PASSWORD e
     l'impronta CONFRONTO_PASSWORD_SCRYPT), che sono già segrete e uguali ovunque: niente variabile in più da
-    gestire. Effetto voluto: quando la password cambia (strumenti/sincronizza_password.py) tutte le sessioni aperte
-    decadono e si rientra con quella nuova."""
+    gestire. Effetto voluto: quando la password principale cambia (strumenti/sincronizza_password.py) tutte le
+    sessioni aperte decadono. Per gli altri utenti decade solo la loro, con la versione sv (utenti.cambia_password)."""
     materiale = os.environ.get("CONFRONTO_SESSIONE_CHIAVE") or f"{_PASSWORD}\0{_PASSWORD_SCRYPT}"
-    return hashlib.sha256(("confronto-documenti/sessione/v1\0" + materiale).encode("utf-8")).digest()
+    return hashlib.sha256(("confronto-documenti/sessione/v2\0" + materiale).encode("utf-8")).digest()
 
 
-def _firma_sessione(scadenza: int) -> str:
-    testo = f"{_UTENTE.strip().casefold()}|{scadenza}"
+def _firma_sessione(username: str, scadenza: int, sv: int, sid: str) -> str:
+    testo = f"{username}|{scadenza}|{sv}|{sid}"
     return hmac.new(_chiave_sessione(), testo.encode("utf-8"), "sha256").hexdigest()
 
 
-def _nuova_sessione(ora: float | None = None) -> str:
-    scadenza = int(ora if ora is not None else time.time()) + SESSIONE_S
-    return f"{scadenza}.{_firma_sessione(scadenza)}"
+def _nuova_sessione(chi: dict, ora: float | None = None, scadenza: int | None = None, sid: str | None = None) -> str:
+    """Valore del cookie per chi. scadenza e sid si passano per tenere la stessa sessione (cambio password di un
+    utente senza_storico: i suoi confronti sono legati all'id della sessione)."""
+    if scadenza is None:
+        scadenza = int(ora if ora is not None else time.time()) + SESSIONE_S
+    sid = sid or os.urandom(8).hex()
+    username = chi["username"].strip().casefold() if chi["admin"] else chi["username"]
+    return f"{username}:{scadenza}:{chi['sv']}:{sid}:{_firma_sessione(username, scadenza, chi['sv'], sid)}"
 
 
-def _scadenza_sessione(valore: str | None, ora: float | None = None) -> int | None:
-    """Scadenza (secondi epoch) del cookie se è firmato da noi e non ancora scaduto, altrimenti None.
-    Un cookie con la scadenza allungata a mano non passa: la scadenza è dentro la firma."""
-    if not valore or "." not in valore or len(valore) > 200:
+def _leggi_sessione(valore: str | None, ora: float | None = None) -> dict | None:
+    """Campi del cookie se è firmato da noi e non ancora scaduto, altrimenti None. Un cookie con la scadenza
+    allungata a mano non passa: la scadenza è dentro la firma."""
+    if not valore or len(valore) > 300:
         return None
-    testo_scadenza, firma = valore.split(".", 1)
-    if not testo_scadenza.isdigit():
+    parti = valore.split(":")
+    if len(parti) != 5:
         return None
-    scadenza = int(testo_scadenza)
+    username, testo_scadenza, testo_sv, sid, firma = parti
+    if not (testo_scadenza.isdigit() and testo_sv.isdigit() and _SID_RE.match(sid)
+            and utenti.USERNAME_RE.match(username)):
+        return None
+    scadenza, sv = int(testo_scadenza), int(testo_sv)
     adesso = ora if ora is not None else time.time()
     # Scaduto, oppure con una scadenza oltre la durata massima (non l'abbiamo emesso noi così).
     if scadenza <= adesso or scadenza > adesso + SESSIONE_S + 60:
         return None
-    if not hmac.compare_digest(firma, _firma_sessione(scadenza)):
+    if not hmac.compare_digest(firma, _firma_sessione(username, scadenza, sv, sid)):
         return None
-    return scadenza
+    return {"username": username, "scadenza": scadenza, "sv": sv, "sid": sid}
+
+
+def _chi_dalla_sessione(valore: str | None, ora: float | None = None) -> dict | None:
+    """g.chi dal cookie di sessione, None se il cookie non vale (o l'utente non c'è più).
+    Versione sv: un cookie con sv più vecchia di quella dell'utente è di prima di un cambio password e non vale.
+    Uno con sv più NUOVA vuol dire che l'elenco degli utenti letto da questa istanza è la copia di prima del
+    cambio (lo store può servirla ancora per un minuto, utenti.CACHE_BLOB_S): vale, e la password è già cambiata."""
+    s = _leggi_sessione(valore, ora)
+    if s is None:
+        return None
+    if s["sv"] == 0:
+        if not _utente_giusto(s["username"]):
+            return None
+        chi = _chi_principale()
+    else:
+        u = utenti.trova(s["username"])
+        if u is None or u["username"] != s["username"] or s["sv"] < int(u.get("sv") or 1):
+            return None
+        chi = _chi_da_utente(u)
+        if s["sv"] > chi["sv"]:
+            chi["deve_cambiare"] = False
+        chi["sv"] = s["sv"]
+    chi["scadenza"] = s["scadenza"]
+    chi["sessione"] = f"{s['scadenza']}-{s['sid']}"
+    return chi
+
+
+def _scadenza_sessione(valore: str | None, ora: float | None = None) -> int | None:
+    """Scadenza del cookie se vale, altrimenti None (per chi deve solo sapere se si è dentro)."""
+    chi = _chi_dalla_sessione(valore, ora)
+    return chi["scadenza"] if chi else None
 
 
 def _cookie_sicuro() -> bool:
@@ -293,10 +402,12 @@ def _cookie_sicuro() -> bool:
     return ambiente.ONLINE or request.is_secure
 
 
-def _metti_sessione(resp: Response) -> Response:
+def _metti_sessione(resp: Response, chi: dict, scadenza: int | None = None, sid: str | None = None) -> Response:
     # HttpOnly: gli script della pagina non lo leggono (un XSS non ruba la sessione). SameSite=Lax: un altro sito
     # non può fare richieste POST a nome di chi è entrato (CSRF), ma un link da un'email apre lo Storico.
-    resp.set_cookie(SESSIONE_COOKIE, _nuova_sessione(), max_age=SESSIONE_S, path="/", httponly=True,
+    valore = _nuova_sessione(chi, scadenza=scadenza, sid=sid)
+    durata = max(1, int(valore.split(":")[1]) - int(time.time()))
+    resp.set_cookie(SESSIONE_COOKIE, valore, max_age=durata, path="/", httponly=True,
                     samesite="Lax", secure=_cookie_sicuro())
     return resp
 
@@ -305,17 +416,17 @@ def _metti_sessione(resp: Response) -> Response:
 def _rinnova_sessione(resp):
     """Sessione valida ma con meno di metà della durata davanti (lo segna _password_gate in g): nuovo cookie da
     8 ore sulla risposta, così chi sta lavorando non viene interrotto. Non tocca le risposte che il cookie lo
-    mettono o lo tolgono da sé (accesso, esci)."""
+    mettono o lo tolgono da sé (accesso, esci, password)."""
     if g.get("rinnova_sessione") and SESSIONE_COOKIE not in "".join(resp.headers.getlist("Set-Cookie")):
-        _metti_sessione(resp)
+        _metti_sessione(resp, g.chi)
     return resp
 
 
 # ---------------------------------------------------------------------------
 # Freno ai tentativi sbagliati, come nel Portale (LOGIN_MAX_FAIL 15, LOGIN_LOCK_MS 15 minuti): senza, da internet
-# si potrebbero provare password a raffica. Conta per indirizzo IP, perché online l'utente è uno solo. I contatori
-# stanno nella RAM dell'istanza: su Vercel ogni istanza ha i suoi, quindi è un freno e non un muro; il muro lo fanno
-# la password del Portale e lo scrypt (~50 ms a tentativo).
+# si potrebbero provare password a raffica. Conta per indirizzo IP. I contatori stanno nella RAM dell'istanza: su
+# Vercel ogni istanza ha i suoi, quindi è un freno e non un muro; il muro lo fanno le password e lo scrypt (~50 ms
+# a tentativo). Vale per l'accesso, per HTTP Basic e per la password attuale nel cambio password.
 TENTATIVI_MAX = 15
 BLOCCO_S = 15 * 60
 _TENTATIVI: dict[str, dict] = {}            # ip -> {"n": falliti, "fino": blocco fino a (epoch), "ts": ultimo}
@@ -381,9 +492,23 @@ def _torna_sicuro(torna) -> str:
     return torna
 
 
+def _togli_effimeri_scaduti() -> None:
+    """Cancella i confronti degli utenti senza_storico le cui sessioni sono già finite (chiusi senza «Esci»).
+    Si fa a ogni accesso e uscita e nel cron giornaliero: un errore dello store non deve impedire di entrare."""
+    try:
+        tolti = storico.togli_effimeri()
+        if tolti:
+            print(f"confronti di sessioni scadute cancellati: {len(tolti)}", flush=True)
+    except Exception as exc:  # noqa: BLE001 - riprova il prossimo accesso o il cron
+        print(f"pulizia dei confronti effimeri non riuscita: {exc}", flush=True)
+
+
 # Percorsi che si aprono senza essere entrati: la pagina di accesso con i suoi file, l'icona e le rotte per
 # entrare e uscire. Tutto il resto passa da _password_gate.
 _PERCORSI_PUBBLICI = {"/accesso", "/api/accesso", "/api/esci", "/favicon.ico"}
+# Cosa si può aprire mentre si deve ancora cambiare la password (deve_cambiare): la pagina del cambio e ciò che
+# le serve. Il resto del programma risponde «prima scegli una password tua».
+_PERCORSI_DURANTE_CAMBIO = {"/accesso/password", "/api/password", "/api/sessione"}
 
 
 @app.before_request
@@ -397,32 +522,42 @@ def _password_gate():
             return Response("Confronto Documenti online: manca CONFRONTO_PASSWORD nelle variabili del progetto.",
                             503)
         return None                          # prove in locale (127.0.0.1): come l'originale con il login spento
-    if request.path in _PERCORSI_PUBBLICI or request.path.startswith("/accesso/"):
+    if request.path in _PERCORSI_PUBBLICI or (request.path.startswith("/accesso/")
+                                              and request.path != "/accesso/password"):
         return None
-    scadenza = _scadenza_sessione(request.cookies.get(SESSIONE_COOKIE))
-    if scadenza is not None:
-        if scadenza - time.time() < SESSIONE_S / 2:
-            g.rinnova_sessione = True        # _rinnova_sessione mette il cookie nuovo sulla risposta
-        return None
-    # HTTP Basic resta per gli script (curl, test, la pulizia a mano) con le stesse credenziali e lo stesso freno
-    # ai tentativi. Il browser non la propone più: la risposta 401 non ha WWW-Authenticate.
-    auth = request.authorization
-    if auth and auth.type == "basic":
-        ip = _ip_chiamante()
-        restante = _blocco_restante(ip)
-        if restante:
-            return _risposta_bloccato(restante)
-        if _credenziali_giuste(auth.username or "", auth.password or ""):
-            return None
-        _nota_fallimento(ip)
-    # Non entrato. Chi apre una pagina va all'accesso e, una volta dentro, torna dov'era (es. /?job=<id> dallo
-    # Storico); le chiamate dei programmi ricevono 401 in JSON, e ui/js/sessione.js porta la pagina all'accesso.
-    if request.method == "GET" and not request.path.startswith("/api/"):
-        destinazione = "/accesso"
-        if request.path == "/" and request.query_string:
-            destinazione += "?torna=" + quote(request.full_path, safe="")
-        return redirect(destinazione, 302)
-    return jsonify({"ok": False, "error": "Accesso scaduto o mancante: entra di nuovo.", "accesso": "/accesso"}), 401
+    chi = _chi_dalla_sessione(request.cookies.get(SESSIONE_COOKIE))
+    if chi is None:
+        # HTTP Basic resta per gli script di chi amministra (curl, test, la pulizia a mano): solo l'utente
+        # principale, con lo stesso freno ai tentativi. Gli altri utenti entrano dalla pagina, che dà la sessione
+        # a cui sono legati i loro confronti. Il browser non propone la sua finestra: il 401 non ha WWW-Authenticate.
+        auth = request.authorization
+        if auth and auth.type == "basic":
+            ip = _ip_chiamante()
+            restante = _blocco_restante(ip)
+            if restante:
+                return _risposta_bloccato(restante)
+            if _utente_giusto(auth.username or "") and _password_giusta(auth.password or ""):
+                g.chi = {**_chi_principale(), "scadenza": None, "sessione": None}
+                return None
+            _nota_fallimento(ip)
+        # Non entrato. Chi apre una pagina va all'accesso e, una volta dentro, torna dov'era (es. /?job=<id> dallo
+        # Storico); le chiamate dei programmi ricevono 401 in JSON, e ui/js/sessione.js porta la pagina all'accesso.
+        if request.method == "GET" and not request.path.startswith("/api/"):
+            destinazione = "/accesso"
+            if request.path == "/" and request.query_string:
+                destinazione += "?torna=" + quote(request.full_path, safe="")
+            return redirect(destinazione, 302)
+        return jsonify({"ok": False, "error": "Accesso scaduto o mancante: entra di nuovo.",
+                        "accesso": "/accesso"}), 401
+    g.chi = chi
+    if not chi["senza_storico"] and chi["scadenza"] - time.time() < SESSIONE_S / 2:
+        g.rinnova_sessione = True            # _rinnova_sessione mette il cookie nuovo sulla risposta
+    if chi["deve_cambiare"] and request.path not in _PERCORSI_DURANTE_CAMBIO:
+        if request.method == "GET" and not request.path.startswith("/api/"):
+            return redirect("/accesso/password", 302)
+        return jsonify({"ok": False, "error": "Prima di continuare scegli una password tua.",
+                        "cambio_password": True, "accesso": "/accesso/password"}), 403
+    return None
 
 
 # Content Security Policy: l'app è interamente self-hosted (font, css, js locali),
@@ -887,6 +1022,18 @@ def _righe_firme(job: dict) -> list[str]:
     return righe
 
 
+# ONLINE, utenti senza storico (dal 14/12/2026): nomi delle letture OCR messe nella cache di questa istanza da ogni
+# giro di un confronto effimero. run_compare lavora su una sua copia dello stato, quindi i nomi passano da qui;
+# _lavora li cancella da <DATI>/.ocr_cache a fine giro. Il giro dopo, se serve, le rimette dallo stato del browser.
+_LETTURE_GIRO: dict[str, set[str]] = {}
+
+
+def _ricorda_letture(job_id: str, letture: dict) -> None:
+    with JOBS_LOCK:
+        if JOBS.get(job_id, {}).get("effimero"):
+            _LETTURE_GIRO.setdefault(job_id, set()).update(letture.keys())
+
+
 class _FineGiro(Exception):
     """ONLINE: il giro ha esaurito il suo tempo (BUDGET_S) prima di finire il confronto. Non è un errore: il job
     passa a "continua" con lo stato raggiunto e il browser rilancia il giro dopo da lì."""
@@ -1045,10 +1192,12 @@ def run_compare(job_id: str, path1: Path, path2: Path, name1: str, name2: str,
                 raise
             stato["ocr"] = {**letture_in_cache(doc1, model, dpi, lang, preprocess),
                             **letture_in_cache(doc2, model, dpi, lang, preprocess)}
+            _ricorda_letture(job_id, stato["ocr"])
             raise _FineGiro() from None
         # pagine lette: da qui in poi lo stato le porta con sé (servono a ogni giro per rifare l'allineamento)
         stato["ocr"] = {**letture_in_cache(doc1, model, dpi, lang, preprocess),
                         **letture_in_cache(doc2, model, dpi, lang, preprocess)}
+        _ricorda_letture(job_id, stato["ocr"])
         # fonte come nell'originale, che legge tutto in un colpo: "cache" solo per le pagine già in cache prima
         # del confronto, "ocr" per quelle lette in questo confronto anche se in un giro precedente
         for d, src in ((doc1, src1), (doc2, src2)):
@@ -1648,12 +1797,25 @@ def pagina_accesso():
     return resp
 
 
+@app.get("/accesso/password")
+def pagina_password():
+    """ONLINE: cambio password (ui/accesso/password.html), obbligatorio al primo accesso degli utenti di utenti.py.
+    Ci si arriva già entrati (_password_gate rimanda qui finché deve_cambiare è vero); l'utente principale la
+    password la cambia nel Portale, quindi per lui la pagina non serve e si torna al programma."""
+    if not _login_configurato() or g.chi.get("admin"):
+        return redirect("/", 302)
+    resp = send_from_directory(UI_DIR / "accesso", "password.html")
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
 @app.post("/api/accesso")
 def accesso():
-    """ONLINE: entra con username e password (ui/accesso/accesso.js).
-    Corpo JSON {username, password, torna}. Risposte: 200 {ok, vai} con il cookie di sessione; 401 credenziali
-    non valide (stesso messaggio del Portale, senza dire quale delle due); 429 dopo TENTATIVI_MAX errori dallo
-    stesso IP; 503 online senza password configurata."""
+    """ONLINE: entra con username (o email) e password (ui/accesso/accesso.js).
+    Corpo JSON {username, password, torna}. Risposte: 200 {ok, vai} con il cookie di sessione (vai è la pagina del
+    cambio password se l'utente deve ancora sceglierne una sua); 401 credenziali non valide (stesso messaggio del
+    Portale, senza dire quale delle due); 429 dopo TENTATIVI_MAX errori dallo stesso IP; 503 online senza password
+    configurata."""
     if not _login_configurato():
         if ambiente.ONLINE:
             return jsonify({"ok": False, "error": "Accesso non configurato: avvisa chi gestisce i programmi."}), 503
@@ -1664,38 +1826,104 @@ def accesso():
         return _risposta_bloccato(restante)
     dati = request.get_json(silent=True) or {}
     # Lunghezze tagliate: lo scrypt di una "password" da megabyte sarebbe un modo facile di tenere occupato il server.
-    utente = str(dati.get("username") or "")[:200]
+    accesso_ = str(dati.get("username") or "")[:200]
     password = str(dati.get("password") or "")[:500]
-    if not _credenziali_giuste(utente, password):
+    chi = _verifica_credenziali(accesso_, password)
+    if chi is None:
         _nota_fallimento(ip)
         restante = _blocco_restante(ip)
         if restante:                                       # questo era il quindicesimo errore
             return _risposta_bloccato(restante)
         return jsonify({"ok": False, "error": "Credenziali non valide"}), 401
     _azzera_tentativi(ip)
-    resp = jsonify({"ok": True, "vai": _torna_sicuro(dati.get("torna"))})
+    _togli_effimeri_scaduti()
+    vai = "/accesso/password" if chi["deve_cambiare"] else _torna_sicuro(dati.get("torna"))
+    resp = jsonify({"ok": True, "vai": vai})
     resp.headers["Cache-Control"] = "no-store"
-    return _metti_sessione(resp)
+    return _metti_sessione(resp, chi)
+
+
+@app.post("/api/password")
+def cambia_password():
+    """ONLINE: un utente di utenti.py sceglie una password sua (ui/accesso/password.js), obbligatorio al primo
+    accesso. Corpo JSON {attuale, nuova}. Regole del Portale: almeno 8 caratteri, diversa dall'attuale; la
+    password attuale sbagliata conta nel freno ai tentativi (con una sessione rubata non la si scopre a raffica).
+    Risposte: 200 {ok, vai} con un cookie nuovo (la versione sv sale: le altre sessioni di quell'utente decadono);
+    400 regole o utente principale (la sua password è quella del Portale); 403 password attuale errata; 429."""
+    chi = g.get("chi")
+    if not chi or chi.get("sessione") is None:
+        return jsonify({"ok": False, "error": "Entra dalla pagina di accesso per cambiare la password."}), 401
+    if chi["admin"]:
+        return jsonify({"ok": False, "error": "La tua password è quella del Portale: si cambia nel Portale."}), 400
+    ip = _ip_chiamante()
+    restante = _blocco_restante(ip)
+    if restante:
+        return _risposta_bloccato(restante)
+    dati = request.get_json(silent=True) or {}
+    attuale = str(dati.get("attuale") or "")[:500]
+    nuova = str(dati.get("nuova") or "")
+    u = utenti.trova(chi["username"], utenti.elenco(fresco=True))
+    if u is None:
+        return jsonify({"ok": False, "error": "Utente non più presente."}), 401
+    if not utenti.password_giusta(u, attuale):
+        _nota_fallimento(ip)
+        return jsonify({"ok": False, "error": "Password attuale errata"}), 403
+    _azzera_tentativi(ip)
+    errore = utenti.controlla_nuova_password(nuova, attuale)
+    if errore:
+        return jsonify({"ok": False, "error": errore}), 400
+    nuovo = utenti.cambia_password(chi["username"], nuova)
+    resp = jsonify({"ok": True, "vai": "/"})
+    resp.headers["Cache-Control"] = "no-store"
+    # Stessa sessione (scadenza e id) con la versione nuova: chi è senza_storico tiene legati i suoi confronti.
+    scadenza, sid = chi["sessione"].split("-", 1)
+    return _metti_sessione(resp, _chi_da_utente(nuovo), scadenza=int(scadenza), sid=sid)
 
 
 @app.post("/api/esci")
 def esci():
     """ONLINE: pulsante «Esci» della barra in alto (ui/js/sessione.js). Toglie il cookie di sessione; la pagina
-    va poi su /accesso?motivo=uscito. POST e non GET: un link o un'immagine di un altro sito non fanno uscire."""
-    resp = jsonify({"ok": True, "vai": "/accesso?motivo=uscito"})
+    va poi su /accesso?motivo=uscito. POST e non GET: un link o un'immagine di un altro sito non fanno uscire.
+    Per un utente senza_storico qui finisce la sessione: si cancellano subito i confronti fatti in questa sessione
+    (storico.togli_effimeri; quelli in corso su questa istanza si fermano), e la risposta dice alla pagina di
+    svuotare anche l'elenco Storico del browser (storico_cancellato)."""
+    chi = _chi_dalla_sessione(request.cookies.get(SESSIONE_COOKIE)) if _login_configurato() else None
+    cancellati = False
+    if chi and chi["senza_storico"]:
+        try:
+            tolti = storico.togli_effimeri(chi["username"], chi["sessione"])
+        except Exception as exc:  # noqa: BLE001 - li toglie comunque il cron, a sessione scaduta
+            print(f"uscita di {chi['username']}: confronti non cancellati ({exc})", flush=True)
+            tolti = []
+        with JOBS_LOCK:
+            for job_id, job in list(JOBS.items()):
+                if job.get("proprietario") == chi["username"] and job.get("effimero"):
+                    if job.get("status") in ("done", "error", "cancelled", "continua"):
+                        JOBS.pop(job_id, None)
+                        PREVIEWS.pop(job_id, None)
+                    else:
+                        job["cancel"] = True
+        for job_id in tolti:
+            _PROPRIETARI.pop(job_id, None)
+        cancellati = True
+    _togli_effimeri_scaduti()
+    resp = jsonify({"ok": True, "vai": "/accesso?motivo=uscito", "storico_cancellato": cancellati})
     resp.delete_cookie(SESSIONE_COOKIE, path="/", httponly=True, samesite="Lax", secure=_cookie_sicuro())
     return resp
 
 
 @app.get("/api/sessione")
 def sessione():
-    """ONLINE: chi è entrato, per la barra in alto (ui/js/sessione.js): {login: false} in locale col login spento
-    (niente pulsante «Esci»), altrimenti {login: true, utente, scade} con la scadenza in secondi epoch (null se
-    si è entrati con HTTP Basic, che non scade)."""
+    """ONLINE: chi è entrato, per la barra in alto (ui/js/sessione.js) e per la pagina del cambio password:
+    {login: false} in locale col login spento (niente pulsante «Esci»), altrimenti {login: true, utente, nome,
+    admin, senza_storico, deve_cambiare, scade} con la scadenza in secondi epoch (null con HTTP Basic, che non
+    scade)."""
     if not _login_configurato():
         return jsonify({"login": False})
-    return jsonify({"login": True, "utente": _UTENTE,
-                    "scade": _scadenza_sessione(request.cookies.get(SESSIONE_COOKIE))})
+    chi = g.get("chi") or _chi_principale()
+    return jsonify({"login": True, "utente": chi["username"], "nome": chi["nome"], "admin": chi["admin"],
+                    "senza_storico": chi["senza_storico"], "deve_cambiare": chi["deve_cambiare"],
+                    "scade": chi.get("scadenza")})
 
 
 @app.get("/<path:filename>")
@@ -1801,6 +2029,14 @@ def _lavora(job_id: str, doc_a: dict, doc_b: dict, opzioni: tuple, stato: dict, 
     finally:
         with JOBS_LOCK:
             finale = JOBS.get(job_id, {}).get("status") in ("done", "error", "cancelled")
+        # Confronto di un utente senza storico: a ogni fine giro via il testo letto con l'OCR rimasto nella cache
+        # di questa istanza (<DATI>/.ocr_cache, nomi da _ricorda_letture). Se il confronto continua, il giro dopo
+        # rimette le letture dallo stato che tiene il browser.
+        with JOBS_LOCK:
+            letture = _LETTURE_GIRO.pop(job_id, set())
+        for nome in letture:
+            if re.fullmatch(r"[0-9A-Za-z_.-]{1,200}", nome):
+                (CACHE_DIR / f"{nome}.txt").unlink(missing_ok=True)
         if finale:
             for c in copie:
                 c.unlink(missing_ok=True)
@@ -1908,9 +2144,21 @@ def compare():
     ignore_raw = str(opz.get("ignore") or "").splitlines()
     ripetute = str(opz.get("ripetute", "1")) not in ("0", "false", "off")
 
-    job_id = dati.get("job_id") if isinstance(dati.get("job_id"), str) and re.fullmatch(
-        r"[0-9a-f]{12}", dati.get("job_id")) else uuid.uuid4().hex[:12]
+    continua = isinstance(dati.get("job_id"), str) and re.fullmatch(r"[0-9a-f]{12}", dati.get("job_id"))
+    job_id = dati["job_id"] if continua else uuid.uuid4().hex[:12]
     stato = _stato_pulito(dati.get("stato"))
+    chi = g.get("chi") or {}
+    effimero = bool(chi.get("senza_storico"))
+    if continua and not chi.get("admin", True):
+        # Giro dopo il primo: il confronto deve essere di chi lo continua. Senza questo controllo un utente normale
+        # che conoscesse l'id di un confronto altrui potrebbe riscriverlo (dal 14/12/2026 ci sono più utenti).
+        # (L'admin può continuare qualunque confronto: per lui niente lettura dello storico in più a ogni giro.)
+        if _proprietario(job_id) and not _puo_vedere(job_id):
+            return jsonify({"error": "Confronto non trovato."}), 404
+    elif effimero and chi.get("sessione"):
+        # Utente senza storico: il confronto si cancella alla fine della sessione (storico.togli_effimeri). Il
+        # segnalino si scrive al primo giro, così anche un confronto lasciato a metà sparisce.
+        storico.segna_effimero(username, chi["sessione"], job_id)
 
     with JOBS_LOCK:
         JOBS[job_id] = {
@@ -1919,6 +2167,7 @@ def compare():
             "proprietario": username,   # chi può annullarlo, eliminarlo, annotarlo (oltre agli admin)
             "name_a": documenti[0]["nome"], "name_b": documenti[1]["nome"],
             "total_pages": 0, "current_page": 0, "results": [],
+            **({"effimero": True} if effimero else {}),
         }
     prune_old_jobs()
 
@@ -1971,8 +2220,13 @@ def blob_elimina():
 @app.get("/api/pulizia")
 def pulizia():
     """ONLINE: toglie dallo store i confronti più vecchi di 30 giorni e i documenti caricati e abbandonati.
-    La chiama ogni giorno il cron di Vercel (vercel.json, con CRON_SECRET); a mano chi ha la password."""
+    La chiama ogni giorno il cron di Vercel (vercel.json, con CRON_SECRET); a mano solo l'admin (utente principale):
+    gli utenti normali di utenti.py non c'entrano con la manutenzione dello store."""
+    if not _e_il_cron() and not _identita()[1]:
+        return jsonify({"error": "Riservato all'amministratore."}), 403
     esito = storico.pulisci()
+    # confronti degli utenti senza storico usciti senza «Esci»: la loro sessione è scaduta
+    esito["effimeri"] = len(storico.togli_effimeri())
     print(f"pulizia dello store: {esito}", flush=True)
     return jsonify({"ok": True, **esito})
 
@@ -1989,8 +2243,9 @@ def cancel_job(job_id: str):
 
 
 def _done_snapshot(job_id: str) -> dict | None:
+    """Il confronto finito, se chi chiama lo può vedere (_puo_vedere); altrimenti None (→ 404)."""
     job = get_job(job_id)
-    return job if job and job.get("status") == "done" else None
+    return job if job and job.get("status") == "done" and _puo_vedere(job_id, job) else None
 
 
 @app.get("/api/jobs/<job_id>/report.docx")
@@ -2036,6 +2291,8 @@ def page_preview(job_id: str, page: int, side: str):
     """Anteprima JPEG di una pagina (side: 'a' o 'b'; ?v=proc = vista OCR)."""
     if side not in ("a", "b"):
         return jsonify({"error": "side deve essere 'a' o 'b'."}), 400
+    if not _puo_vedere(job_id):
+        return jsonify({"error": "Anteprima non disponibile."}), 404
     key = f"{page}{side}" + ("p" if request.args.get("v") == "proc" else "")
     # ONLINE: le anteprime stanno solo nello store (zip a parti, storico.anteprima), mai nella RAM dell'istanza:
     # vista OCR assente (pagina non scansionata) → l'originale, come nella versione da PC
@@ -2049,7 +2306,7 @@ def page_preview(job_id: str, page: int, side: str):
 @app.get("/api/jobs/<job_id>")
 def job_status(job_id: str):
     job = get_job(job_id)
-    if job is None:
+    if job is None or not _puo_vedere(job_id, job):
         return jsonify({"error": "Confronto non trovato (forse eliminato o scaduto)."}), 404
     job.pop("stato", None)          # ONLINE: lo stato per il giro dopo (testi OCR) serve solo allo streaming
     job.pop("cancel", None)
@@ -2073,9 +2330,12 @@ def job_delete(job_id: str):
 
 @app.get("/api/storico")
 def storico_lista():
-    """Riassunti dei confronti di cui il browser conosce l'id (?ids=a,b,c)."""
+    """Riassunti dei confronti di cui il browser conosce l'id (?ids=a,b,c). Un utente normale riceve solo quelli
+    suoi (proprietario nel riassunto, storico._CAMPI_RIASSUNTO); l'admin tutti."""
     ids = [i for i in request.args.get("ids", "").split(",") if i]
-    return jsonify({"confronti": storico.riassunti(ids)})
+    username, admin = _identita()
+    confronti = [r for r in storico.riassunti(ids) if admin or r.get("proprietario") == username]
+    return jsonify({"confronti": confronti})
 
 
 @app.put("/api/jobs/<job_id>/revisione")
@@ -2090,7 +2350,7 @@ def job_revisione(job_id: str):
     if not re.fullmatch(r"\d{1,5}:\d{1,6}", chiave) or (stato and stato not in _STATI_REVISIONE):
         return jsonify({"error": "Dati di revisione non validi."}), 400
     job = get_job(job_id)
-    if job is None or job.get("status") != "done":
+    if job is None or job.get("status") != "done" or not _puo_vedere(job_id, job):
         return jsonify({"error": "Confronto non trovato."}), 404
     if not _puo_gestire(job):
         return jsonify({"error": "Puoi annotare solo i confronti che hai avviato tu."}), 403

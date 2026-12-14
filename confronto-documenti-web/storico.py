@@ -16,7 +16,13 @@ che server.py chiama senza sapere dove stanno i dati. Due posti possibili:
   - disco (<DATI>/storico/<id>/job.json + anteprime-<n>.zip): solo per le prove in locale senza store (tests/).
 
 Riservatezza: chi conosce l'id (12 caratteri casuali) può aprire il confronto, come un link condiviso, ma solo dopo
-il login dell'app. L'elenco dello storico lo tiene il browser di chi ha fatto i confronti.
+il login dell'app. L'elenco dello storico lo tiene il browser di chi ha fatto i confronti. Dal 14/12/2026 gli utenti
+normali (utenti.py) aprono solo i confronti loro, anche conoscendo l'id (server._puo_vedere).
+
+Confronti "effimeri" (utenti con senza_storico, dal 14/12/2026): per ognuno c'è un segnalino vuoto
+effimeri/<utente>/<scadenza>-<sessione>/<id> (su disco: <DATI>/effimeri/...). Quando la sessione finisce (Esci, o
+scadenza passata: la controllano l'accesso, l'uscita e il cron giornaliero) togli_effimeri cancella confronto,
+anteprime e segnalino: di quell'utente non resta storico.
 """
 
 import io
@@ -45,7 +51,9 @@ ORE_CARICATI = 24
 _ID = re.compile(r"^[0-9a-f]{12}$")
 _CHIAVE = re.compile(r"^\d{1,5}[ab]p?$")
 _LOCK = threading.Lock()
-_CAMPI_RIASSUNTO = ("id", "name_a", "name_b", "message", "diff_count", "creato", "status")
+# "proprietario" (dal 14/12/2026, utenti in più: utenti.py): l'elenco Storico di un utente normale mostra solo i
+# confronti suoi (server.storico_lista). I riassunti scritti prima non l'hanno: li vede solo l'amministratore.
+_CAMPI_RIASSUNTO = ("id", "name_a", "name_b", "message", "diff_count", "creato", "status", "proprietario")
 
 
 def _valido(job_id: str) -> bool:
@@ -293,3 +301,77 @@ def pulisci() -> dict:
                 if adesso - b.uploaded_at > timedelta(hours=ORE_CARICATI)]
     blob_store.elimina(via + caricati)
     return {"storico": len(scaduti), "caricati": len(caricati)}
+
+
+# --------------------------------------------------------------------------- confronti effimeri
+
+_SESSIONE_RE = re.compile(r"^(\d{9,11})-([0-9a-f]{16})$")
+_UTENTE_RE = re.compile(r"^[a-z0-9._-]{1,40}$")
+CARTELLA_EFFIMERI = DATI / "effimeri"              # solo senza store (prove in locale)
+
+
+def segna_effimero(utente: str, sessione: str, job_id: str) -> None:
+    """Segna il confronto job_id come da cancellare alla fine della sessione `sessione` ("<scadenza>-<16 hex>",
+    da server._sessione_corrente) di `utente`. Un segnalino vuoto: costa una scrittura per confronto."""
+    if not (_valido(job_id) and _UTENTE_RE.match(utente or "") and _SESSIONE_RE.match(sessione or "")):
+        return
+    if blob_store.attivo():
+        blob_store.metti(f"effimeri/{utente}/{sessione}/{job_id}", b"", "text/plain")
+        return
+    d = CARTELLA_EFFIMERI / utente / sessione
+    d.mkdir(parents=True, exist_ok=True)
+    (d / job_id).write_bytes(b"")
+
+
+def _segnalini(prefisso: str) -> list[tuple[str, str, str, str]]:
+    """(utente, sessione, job_id, riferimento da cancellare) dei segnalini sotto `prefisso` (relativo a
+    effimeri/). Il riferimento è il pathname nello store o il percorso su disco."""
+    out = []
+    if blob_store.attivo():
+        for b in blob_store.elenca("effimeri/" + prefisso):
+            parti = b.pathname.split("/")
+            if len(parti) == 4:
+                out.append((parti[1], parti[2], parti[3], b.pathname))
+        return out
+    base = CARTELLA_EFFIMERI / prefisso if prefisso else CARTELLA_EFFIMERI
+    if not base.is_dir():
+        return out
+    for f in base.rglob("*"):
+        if f.is_file():
+            rel = f.relative_to(CARTELLA_EFFIMERI).parts
+            if len(rel) == 3:
+                out.append((rel[0], rel[1], rel[2], str(f)))
+    return out
+
+
+def togli_effimeri(utente: str | None = None, sessione: str | None = None, ora: float | None = None) -> list[str]:
+    """Cancella i confronti effimeri e i loro segnalini; ritorna gli id cancellati.
+      - utente e sessione dati: quelli di quella sessione (Esci), anche se non è ancora scaduta;
+      - altrimenti: quelli di tutte le sessioni già scadute (accesso, uscita, cron giornaliero).
+    Le sessioni non ancora scadute degli altri non si toccano: chi sta lavorando non perde il confronto aperto."""
+    adesso = ora if ora is not None else time.time()
+    if utente and sessione:
+        if not (_UTENTE_RE.match(utente) and _SESSIONE_RE.match(sessione)):
+            return []
+        segnalini = _segnalini(f"{utente}/{sessione}/")
+    else:
+        segnalini = [s for s in _segnalini("")
+                     if (m := _SESSIONE_RE.match(s[1])) and int(m.group(1)) <= adesso]
+    tolti = []
+    for _, _, job_id, rif in segnalini:
+        if _valido(job_id):
+            elimina(job_id)
+            tolti.append(job_id)
+    if blob_store.attivo():
+        blob_store.elimina([s[3] for s in segnalini])
+    else:
+        for s in segnalini:
+            try:
+                os.remove(s[3])
+            except OSError:
+                pass
+        # cartelle di sessione rimaste vuote
+        for d in sorted(CARTELLA_EFFIMERI.rglob("*"), reverse=True) if CARTELLA_EFFIMERI.is_dir() else []:
+            if d.is_dir() and not any(d.iterdir()):
+                d.rmdir()
+    return tolti
