@@ -633,7 +633,9 @@ def _password_gate():
 # ONLINE: connect-src apre https://vercel.com, dove il client di Vercel Blob (ui/js/vendor) manda i documenti.
 _CSP = ("default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; "
         "script-src 'self'; font-src 'self'; connect-src 'self' https://vercel.com; object-src 'none'; "
-        "base-uri 'none'; frame-ancestors 'none'")
+        # form-action (revisione di sicurezza del 14/12/2026): la pagina non ha moduli che spediscono altrove; se
+        # in un punto dell'HTML finisse del markup non voluto, un modulo finto non potrebbe mandare dati fuori.
+        "base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
 
 
 @app.after_request

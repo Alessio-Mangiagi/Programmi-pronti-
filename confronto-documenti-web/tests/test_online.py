@@ -827,3 +827,12 @@ def test_utente_con_il_nome_del_principale_non_vale(con_utente):
     assert _entra(c, "finto@cosedilspa.com", "Password-finta-1").status_code == 401
     assert _entra(c).status_code == 200                                # il principale entra come sempre
     assert c.get("/api/sessione").get_json()["admin"] is True
+
+
+def test_nome_del_documento_mai_come_html_nella_pagina(client):
+    """Il nome di un documento lo sceglie chi carica: nella pagina dei risultati deve passare da esc() prima di
+    finire nell'HTML (prima il badge «solo in <nome>» lo scriveva com'era: markup e moduli finti nella pagina di
+    chi apriva quel confronto, per esempio l'amministratore). In più la CSP vieta ai moduli di spedire altrove."""
+    render = (server.UI_DIR / "js" / "render.js").read_text(encoding="utf-8")
+    assert "esc(p.only_in" in render and "+ p.only_in" not in render
+    assert "form-action 'self'" in client.get("/").headers["Content-Security-Policy"]
