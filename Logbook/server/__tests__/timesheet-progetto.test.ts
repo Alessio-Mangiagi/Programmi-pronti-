@@ -234,6 +234,13 @@ describe('timesheet del progetto: tariffe ed Excel', () => {
     expect(valore(ts.getCell(rTot, cTot + 1))).toBeCloseTo(m.totali.importoCent / 100, 1);
     expect(formula(ts.getCell(rTot + 1, 4))).toMatch(/^SUMPRODUCT\(D6:D\d+,\$C\$6:\$C\$\d+\)$/);
     expect(formula(ts.getCell(6, cTot + 1))).toBe(`${ts.getCell(6, cTot).address}*C6`);
+    // 14/12/2026 (risposte 3b 4b): «% sul costo del mese» di ogni dipendente = importo ÷ importo della riga TOT-ORE
+    const cPct = cTot + 2;
+    const imp = ts.getColumn(cTot + 1).letter;
+    expect(ts.getCell(4, cPct).value).toBe('% sul costo del mese');
+    expect(formula(ts.getCell(6, cPct))).toBe(`IF($${imp}$${rTot}>0,${imp}6/$${imp}$${rTot},"")`);
+    expect(valore(ts.getCell(6, cPct))).toBeCloseTo((m.righe[0].importoCent ?? 0) / m.totali.importoCent, 6);
+    expect(valore(ts.getCell(rTot + 1, cPct))).toBe(1); // riga COSTO: 100%
     // l'andamento del mese del timesheet è collegato al foglio 1
     const and = libro.getWorksheet('Andamento Mensile')!;
     expect(formula(and.getCell(6, 4 + 10))).toMatch(/^'Timesheet Progetto'!/);

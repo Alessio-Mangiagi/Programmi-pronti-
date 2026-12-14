@@ -230,6 +230,19 @@ describe('Excel', () => {
       if (x.getCell(1).value === 'PROG.') prog = n;
     });
     expect(valore(pag.getCell(prog, cTot + 1))).toBeCloseTo(m.totali.importoTotale / 100, 1);
+    // 14/12/2026 («dammi il tot in valore assoluto e %», risposta 3b): colonna «% sul totale del mese» con la formula
+    // importo della riga ÷ totale pagamento maturato; 100% sul totale, un decimale, zero nascosto.
+    const cPct = cTot + 2;
+    expect(pag.getCell(4, cPct).value).toBe('% sul totale del mese');
+    let rTotPag = 0;
+    pag.eachRow((x, n) => {
+      if (x.getCell(1).value === 'TOTALE') rTotPag = n;
+    });
+    const imp = pag.getColumn(cTot + 1).letter;
+    expect(formula(pag.getCell(6, cPct))).toBe(`IF($${imp}$${rTotPag}>0,${imp}6/$${imp}$${rTotPag},"")`);
+    expect(valore(pag.getCell(6, cPct))).toBeCloseTo((m.progetti[0].importoCent ?? 0) / m.totali.importoTotale, 6);
+    expect(valore(pag.getCell(rTotPag, cPct))).toBe(1);
+    expect(pag.getCell(6, cPct).numFmt).toBe('0.0%;-0.0%;""');
 
     // Archivio mesi: la colonna di novembre è collegata al Timesheet.
     const arc = libro.getWorksheet('Archivio Mesi')!;

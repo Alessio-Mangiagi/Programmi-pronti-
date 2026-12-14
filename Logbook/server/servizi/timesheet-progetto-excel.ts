@@ -32,12 +32,14 @@ import {
   FORMATO_ORE_CON_ZERO,
   FORMATO_ORE_DEC,
   FORMATO_PERCENTUALE,
+  FORMATO_PERCENTUALE_SENZA_ZERO,
   GIORNI_BREVI,
   SFONDO_FESTIVO,
   cella,
   etichetta,
   intestazione,
   nota,
+  quotaFormula,
   rif,
   stileTotale,
   titolo,
@@ -76,7 +78,15 @@ export function bloccoMeseProgetto(f: ExcelJS.Worksheet, r0: number, m: Timeshee
   const c0 = 4;
   const cTot = c0 + m.giorni.length;
   const cImp = cTot + 1;
-  intestazione(f, r0, ['Matricola', 'Dipendente', 'Tariffa (€/h)', ...m.giorni.map((g) => dataExcel(g.data)), 'Totale ore (h)', 'Importo (€)']);
+  // 14/12/2026 (risposte 1a 2a 3b 4b): dopo l'importo del mese di ogni dipendente, la sua quota sul costo del mese,
+  // con la formula (importo ÷ importo della riga TOT-ORE); 100% nella riga COSTO.
+  const cPct = cImp + 1;
+  const rTotale = r0 + 2 + m.righe.length;
+  const quota = (riga: number, importoCent: number | null) => {
+    const q = quotaFormula(cImp, riga, rTotale, importoCent, m.totali.importoCent);
+    conFormula(f.getCell(riga, cPct), q.formula, q.risultato, FORMATO_PERCENTUALE_SENZA_ZERO);
+  };
+  intestazione(f, r0, ['Matricola', 'Dipendente', 'Tariffa (€/h)', ...m.giorni.map((g) => dataExcel(g.data)), 'Totale ore (h)', 'Importo (€)', '% sul costo del mese']);
   m.giorni.forEach((_, i) => (f.getCell(r0, c0 + i).numFmt = 'dd'));
   const rGiorni = f.getRow(r0 + 1);
   m.giorni.forEach((g, i) => {
@@ -106,6 +116,7 @@ export function bloccoMeseProgetto(f: ExcelJS.Worksheet, r0: number, m: Timeshee
     });
     conFormula(x.getCell(cTot), `SUM(${cella(c0, riga)}:${cella(cTot - 1, riga)})`, ore(r.totaleMinuti), FORMATO_ORE_DEC);
     conFormula(x.getCell(cImp), `${cella(cTot, riga)}*C${riga}`, euro(r.importoCent ?? 0), FORMATO_EURO);
+    quota(riga, r.importoCent);
     mappa.righe.set(r.dipendenteId, riga);
     riga++;
   }
@@ -114,13 +125,14 @@ export function bloccoMeseProgetto(f: ExcelJS.Worksheet, r0: number, m: Timeshee
   const somma = (col: number) => (vuoto ? '0' : `SUM(${cella(col, prima)}:${cella(col, ultima)})`);
 
   // Ore del giorno: tutti i dipendenti sul progetto.
+  if (riga !== rTotale) throw new Error(`Timesheet del progetto: riga TOT-ORE ${riga} invece di ${rTotale}`);
   mappa.rTotale = riga;
   f.getCell(riga, 1).value = 'TOT-ORE';
   f.getCell(riga, 2).value = 'Ore sul progetto del giorno';
   m.giorni.forEach((g, i) => conFormula(f.getCell(riga, c0 + i), somma(c0 + i), ore(m.perGiorno[g.data].minuti), FORMATO_ORE_DEC));
   conFormula(f.getCell(riga, cTot), `SUM(${cella(c0, riga)}:${cella(cTot - 1, riga)})`, ore(m.totali.minuti), FORMATO_ORE_DEC);
   conFormula(f.getCell(riga, cImp), somma(cImp), euro(m.totali.importoCent), FORMATO_EURO);
-  stileTotale(f, riga, cImp);
+  stileTotale(f, riga, cPct);
   riga++;
 
   // Costo del giorno: ore di ogni dipendente × la sua tariffa (SUMPRODUCT sulla colonna del giorno e la colonna C).
@@ -132,7 +144,8 @@ export function bloccoMeseProgetto(f: ExcelJS.Worksheet, r0: number, m: Timeshee
     conFormula(f.getCell(riga, c0 + i), vuoto ? '0' : `SUMPRODUCT(${cella(c0 + i, prima)}:${cella(c0 + i, ultima)},${tariffe})`, m.perGiorno[g.data].importo / 100, FORMATO_EURO_SENZA_ZERO),
   );
   conFormula(f.getCell(riga, cImp), `SUM(${cella(c0, riga)}:${cella(cTot - 1, riga)})`, euro(m.totali.importoCent), FORMATO_EURO);
-  stileTotale(f, riga, cImp);
+  quota(riga, m.totali.importoCent);
+  stileTotale(f, riga, cPct);
   riga++;
 
   mappa.rProg = riga;
@@ -141,7 +154,7 @@ export function bloccoMeseProgetto(f: ExcelJS.Worksheet, r0: number, m: Timeshee
   m.giorni.forEach((g, i) =>
     conFormula(f.getCell(riga, c0 + i), i === 0 ? cella(c0, mappa.rCosto) : `${cella(c0 + i - 1, riga)}+${cella(c0 + i, mappa.rCosto)}`, m.perGiorno[g.data].progressivo / 100, FORMATO_EURO),
   );
-  stileTotale(f, riga, cImp);
+  stileTotale(f, riga, cPct);
   mappa.fine = riga;
   return mappa;
 }
@@ -154,6 +167,7 @@ export function colonneBloccoProgetto(f: ExcelJS.Worksheet, giorni: number) {
   for (let c = 4; c < 4 + giorni; c++) f.getColumn(c).width = 7;
   f.getColumn(4 + giorni).width = 12;
   f.getColumn(5 + giorni).width = 14;
+  f.getColumn(6 + giorni).width = 12; // «% sul costo del mese» (14/12/2026)
 }
 
 // ── 1. Timesheet Progetto ───────────────────────────────────────────────────────────────
