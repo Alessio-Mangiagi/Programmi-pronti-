@@ -1,4 +1,4 @@
-<!-- "><(((º> sabusabu <º)))>< -->
+<!-- "><(((º> sabusabu <º)))><" -->
 # 8. Versione online
 
 [← Indice](README.md)
@@ -22,10 +22,25 @@ browser. Il programma è lo stesso descritto negli altri capitoli:
 
 ## Entrare
 
-Apri l'indirizzo qui sopra. Il browser chiede **nome utente e password**:
-chiedili a chi gestisce i programmi. Sono impostati a parte: anche quando
-coincidono con quelli del Portale, se cambi la password nel Portale qui resta
-quella di prima. Se spunti *Ricorda la password*, il browser non la chiede più.
+Apri l'indirizzo qui sopra. Compare la pagina **Accedi**, uguale a quella del
+Portale: scrivi **username e password del Portale** e premi **Entra**. Le
+maiuscole nello username non contano, nella password sì. Il pulsante con
+l'occhio, nel campo della password, mostra quello che hai scritto. Se il blocco
+maiuscole è inserito, sotto il campo compare un avviso.
+
+![La pagina di accesso](img/19-online-accesso.png)
+
+Una volta dentro resti collegato per 8 ore. Se continui a lavorare, il tempo
+riparte da solo e non vieni interrotto a metà di un confronto. Se apri il link
+di un confronto dello Storico senza essere entrato, dopo l'accesso torni su
+quel confronto.
+
+Per uscire premi **Esci**, in alto a destra. Fallo sempre su un computer che
+non è tuo.
+
+Dopo 15 password sbagliate di fila l'accesso si blocca per 15 minuti, come nel
+Portale. Se hai cambiato la password nel Portale e la nuova qui non funziona,
+avvisa chi gestisce i programmi: la deve copiare anche nella versione online.
 
 ## Fare un confronto
 
@@ -72,7 +87,7 @@ l'elenco.
 | | Nella suite | Versione online |
 |---|---|---|
 | Dove si usa | in ufficio, nella rete aziendale | ovunque, da internet |
-| Accesso | dal Portale, con il tuo utente | utente e password chiesti dal browser |
+| Accesso | dal Portale, con il tuo utente | pagina Accedi, con username e password del Portale |
 | Dove stanno i documenti | sui server dell'azienda | caricati sul server di Francoforte, cancellati a fine confronto |
 | Storico | per utente, da qualunque PC | per browser |
 | Confronto da SkyTower | sì | no |
@@ -83,9 +98,10 @@ l'elenco.
 
 | Succede | Cosa fare |
 |---|---|
-| Il browser richiede la password ogni volta | Spunta *Ricorda la password* o salvala nel browser. Se la password è cambiata, chiedi quella nuova. |
+| «Credenziali non valide» | Username o password sbagliati. Controlla il blocco maiuscole. Se hai appena cambiato la password nel Portale, prova quella di prima e avvisa chi gestisce i programmi. |
+| «Troppi tentativi falliti. Riprova tra … minuti» | Dopo 15 errori l'accesso resta bloccato per 15 minuti. Aspetta e riprova con calma. |
+| «La sessione è scaduta: accedi di nuovo per continuare» | Sono passate 8 ore senza usare il programma, oppure è cambiata la password. Rientra: torni dov'eri. |
 | Compare «manca CONFRONTO_PASSWORD nelle variabili del progetto» | Il programma online non ha la password impostata e resta chiuso apposta. Avvisa chi gestisce i programmi. |
-| Compare «Accesso riservato.» | Hai premuto *Annulla* sulla richiesta della password, o la password è sbagliata. Ricarica la pagina e riprova. |
 | Il caricamento resta fermo | La connessione è lenta o è caduta. Annulla e riprova; con file di decine di MB serve una connessione buona. |
 | «Connessione interrotta durante il confronto» | Il programma riprova da solo due volte. Se compare lo stesso, riavvia il confronto: le pagine già lette nella prova di prima, se è passato poco tempo, vengono rilette più in fretta. |
 | Un confronto di ieri non c'è nello Storico | Lo Storico è legato al browser: controlla di usare lo stesso computer e lo stesso browser. |
