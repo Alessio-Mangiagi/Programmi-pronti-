@@ -9,7 +9,9 @@
  *   per tutti i giorni ma convalidandolo giornalmente": "Aggiungi una persona" (la assegna al
  *   progetto) e, su ogni riga, "Orario" (giorno tipo, dal giorno scelto in poi);
  * - "il target orario non può superare mai le ore massime anche se sono presenti in altri
- *   progetti" (risposta 2b): il tetto è ore settimanali / 5 su tutti i progetti. Il modulo
+ *   progetti" (risposta 2b): il tetto sono le ore da contratto del giorno su tutti i progetti (dal
+ *   14/12/2026 quelle del suo giorno nella ripartizione lunedì → venerdì; l'orario generale, che vale
+ *   per tutti i giorni, si ferma al giorno più lungo). Il modulo
  *   dell'orario non fa salvare oltre il tetto, le proposte si riducono da sole e il server
  *   ricontrolla tutto alla convalida.
  *
@@ -28,6 +30,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { dataIso, formattaData } from '../../comune/date';
 import { formattaOre, isOrarioValido, minutiDaOrario, orarioDaMinuti } from '../../comune/orari';
+import { minutiTettoGiorno } from '../../comune/orario-contratto';
 import { fasceBrevi, minutiFasce, type FasciaOraria, type PropostaOrario } from '../../comune/orario-generale';
 import { coppieSovrapposte, type ProblemaBlocco } from '../../comune/registrazioni';
 import { api, ErroreApi } from '../api';
@@ -42,6 +45,9 @@ type GiornoPersona = { minutiProgetto: number; minutiAltri: number; fasce: Fasci
 type PersonaGriglia = {
   dipendente: { id: number; nome: string; cognome: string; matricola: string; mansione: string | null; stato: string; dataAssunzione: string; dataCessazione: string | null; oreSettimanali: number };
   assegnato: boolean;
+  /** Ore da contratto lunedì → venerdì in minuti (14/12/2026, comune/orario-contratto.ts); null = contratto senza ore. */
+  orarioMinuti: number[] | null;
+  /** Il giorno più lungo della ripartizione: massimo dell'orario generale, che vale per tutti i giorni. */
   tettoMinuti: number | null;
   orario: OrarioGenerale | null;
   giorni: Record<string, GiornoPersona>;
@@ -350,7 +356,9 @@ function Casella({ persona, data, festivo, proposta, onProposta }: { persona: Pe
   const altri = g?.minutiAltri ? ` · ${formattaOre(g.minutiAltri)} su altri progetti` : '';
   const permesso = g?.assenza === 'PERMESSO' ? ` · permesso${g.minutiPermesso ? ` di ${formattaOre(g.minutiPermesso)}` : ''}` : '';
   if (g?.minutiProgetto) {
-    const piena = persona.tettoMinuti == null || g.minutiProgetto + g.minutiAltri >= persona.tettoMinuti;
+    // giornata piena = arriva alle ore da contratto di QUEL giorno (ripartizione lunedì → venerdì)
+    const tettoGiorno = minutiTettoGiorno(persona.orarioMinuti, data);
+    const piena = tettoGiorno == null || g.minutiProgetto + g.minutiAltri >= tettoGiorno;
     return (
       <Link
         to={`/calendario?dipendente=${d.id}&data=${data}&giorno=${data}`}
@@ -571,7 +579,9 @@ function ModaleProposta({ persona, proposta, invio, onChiudi, onConvalida, onSca
   const valide = fasceValide(righe);
   const minuti = valide ? minutiFasce(righe) : 0;
   const altri = giorno?.minutiAltri ?? 0;
-  const oltre = persona.tettoMinuti != null && minuti + altri > persona.tettoMinuti;
+  // massimo di questo giorno: le sue ore da contratto (il server ricontrolla alla convalida)
+  const tettoGiorno = minutiTettoGiorno(persona.orarioMinuti, proposta.data);
+  const oltre = tettoGiorno != null && minuti + altri > tettoGiorno;
   const modificate = JSON.stringify(senzaChiave(righe)) !== JSON.stringify(proposta.fasce);
   const quando = `${NOMI_GIORNO[giornoDellaSettimana(proposta.data)]} ${formattaData(proposta.data)}`;
 
@@ -589,7 +599,7 @@ function ModaleProposta({ persona, proposta, invio, onChiudi, onConvalida, onSca
           <span className="mb-1 block text-xs font-semibold text-gray-600">Fasce da convalidare</span>
           <EditorFasce righe={righe} onCambia={setRighe} disattivato={proposta.futura} />
         </div>
-        <TotaleEMassimo minuti={minuti} altri={altri} tetto={persona.tettoMinuti} maxProgetto={null} />
+        <TotaleEMassimo minuti={minuti} altri={altri} tetto={tettoGiorno} maxProgetto={null} />
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-gray-100 pt-3">
           <span className="flex flex-wrap gap-2">
             <Pulsante variante="pericolo" disabled={invio} onClick={onScarta} title="Quel giorno l'orario non vale: nessuna ora, e il giorno non si propone più">

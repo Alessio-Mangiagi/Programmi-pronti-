@@ -76,6 +76,7 @@ import {
   incongruenzaOreFerie,
   minutiDaTestoOre,
   PREFISSI_ASSENZA,
+  minutiDelGiorno,
   quotaDelMese,
   RIGHE_ASSENZA,
   rigaConMinuti,
@@ -239,7 +240,9 @@ export function TimesheetDipendente({ dipendenteId }: { dipendenteId: number }) 
   /** Malattia e infortunio del giorno (scritti o approvati): giornata intera, niente altro quel giorno. */
   const minutiSanitari = (d: string, bozza = bozzaOre) => minutiAssenza('MALATTIA', d, bozza) + minutiAssenza('INFORTUNIO', d, bozza);
   /** Malattia e infortunio si scrivono nei mesi gestiti da Copilota con le ore da contratto (la giornata intera). */
-  const celleSanitarie = celleProgetti && m.minutiGiorno != null;
+  const celleSanitarie = celleProgetti && m.orario != null;
+  /** Ore da contratto di un giorno (ripartizione lunedì → venerdì della scheda, 14/12/2026); null = contratto senza ore. */
+  const contrattoDi = (d: string) => minutiDelGiorno(m, d);
   /** Tutte le ore dei progetti di un giorno, scritte o salvate, tranne quelle del progetto `tranne`. */
   const minutiProgettiGiorno = (d: string, bozza = bozzaOre, tranne?: number) =>
     m.progetti.filter((r) => tranne == null || r.progettoId !== tranne).reduce((s, r) => s + minutiProgetto(r, d, bozza), 0);
@@ -258,23 +261,24 @@ export function TimesheetDipendente({ dipendenteId }: { dipendenteId: number }) 
     }
   };
   /** Giorno di ferie intere (scritte o salvate): le celle dei progetti non prendono ore. */
-  const giornoDiFerie = (d: string, bozza = bozzaOre) => ferieIntere(minutiFerie(d, bozza), m.minutiGiorno);
+  const giornoDiFerie = (d: string, bozza = bozzaOre) => ferieIntere(minutiFerie(d, bozza), contrattoDi(d));
   /** Giornata senza posto per ferie o permessi: ore sui progetti (e malattia) arrivano già alle ore da contratto. */
   const giornoPieno = (d: string) => {
     const ore = minutiProgettiGiorno(d);
-    return ore > 0 && (m.minutiGiorno == null || ore + minutiSanitari(d) >= m.minutiGiorno);
+    const contratto = contrattoDi(d);
+    return ore > 0 && (contratto == null || ore + minutiSanitari(d) >= contratto);
   };
   /** Quanto c'è nel giorno oltre alla riga `voce`: progetti e le altre righe di assenza (scritti o salvati). */
   const altroNelGiorno = (voce: VoceAssenza, d: string, bozza = bozzaOre) =>
     minutiProgettiGiorno(d, bozza) + VOCI_ASSENZA.filter((v) => v !== voce).reduce((t, v) => t + minutiAssenza(v, d, bozza), 0);
   /** Motivo di un giorno fuori regola fra ore e ferie/permessi (incongruenzaOreFerie), per le celle in rosso. */
-  const fuoriRegola = (ferie: number, ore: number) => {
-    const t = incongruenzaOreFerie(ferie, ore, m.minutiGiorno);
+  const fuoriRegola = (data: string, ferie: number, ore: number) => {
+    const t = incongruenzaOreFerie(ferie, ore, contrattoDi(data));
     return t ? `Questo giorno ${t}` : undefined;
   };
   /** Messaggio di incongruenza di una cella (griglia o mese a mano), se la cella ha ore in un giorno fuori regola. */
   const incongruenzaCella = (riga: string, data: string): string | undefined => {
-    if (riga === 'F') return fuoriRegola(minutiFerie(data), minutiProgettiGiorno(data));
+    if (riga === 'F') return fuoriRegola(data, minutiFerie(data), minutiProgettiGiorno(data));
     if (riga === 'M' || riga === 'I') {
       // malattia o infortunio con ore o altre assenze nello stesso giorno (scritti, o già così in Copilota)
       const voce = VOCE_DA_RIGA[riga];
@@ -283,13 +287,13 @@ export function TimesheetDipendente({ dipendenteId }: { dipendenteId: number }) 
     if (riga.startsWith('P')) {
       const r = m.progetti.find((x) => x.progettoId === Number(riga.slice(1)));
       if (!r || minutiProgetto(r, data) <= 0) return undefined;
-      return minutiSanitari(data) > 0 ? TESTO_GIORNO_SANITARIO : fuoriRegola(minutiFerie(data), minutiProgettiGiorno(data));
+      return minutiSanitari(data) > 0 ? TESTO_GIORNO_SANITARIO : fuoriRegola(data, minutiFerie(data), minutiProgettiGiorno(data));
     }
     if (riga.startsWith('S') && bozzaStorico) {
       const r0 = bozzaStorico.find((x) => x.chiave === Number(riga.slice(1)));
       if (!r0 || voceSanitaria(r0.voce) || !minutiCella(r0.ore[data])) return undefined;
       const somma = (voce: string) => bozzaStorico.filter((x) => x.voce === voce).reduce((t, x) => t + minutiCella(x.ore[data]), 0);
-      return fuoriRegola(somma('FERIE_PERMESSI'), somma('PROGETTO'));
+      return fuoriRegola(data, somma('FERIE_PERMESSI'), somma('PROGETTO'));
     }
     return undefined;
   };
@@ -336,18 +340,19 @@ export function TimesheetDipendente({ dipendenteId }: { dipendenteId: number }) 
    * nel contratto non c'è massimo. Il server ricontrolla al salvataggio.
    */
   const conMassimo = (data: string, altri: number, testo: string, nome: string, resto = 'altri progetti o assenze'): string => {
-    if (m.minutiGiorno == null || !testo.trim()) return testo;
+    const contratto = contrattoDi(data);
+    if (contratto == null || !testo.trim()) return testo;
     let minuti: number;
     try {
       minuti = minutiDaTestoOre(testo) ?? 0;
     } catch {
       return testo;
     }
-    const resta = Math.max(0, m.minutiGiorno - altri);
+    const resta = Math.max(0, contratto - altri);
     if (minuti <= resta) return testo;
     setMessaggio({
       tipo: 'attenzione',
-      testo: `${formattaData(data)}, ${nome}: al massimo ${formattaOre(resta)} ore. Le ore da contratto del giorno sono ${formattaOre(m.minutiGiorno)}${altri ? `, ${formattaOre(altri)} già su ${resto}` : ''}: ${resta ? `scritto ${formattaOre(resta)} al posto di ${formattaOre(minuti)}` : 'la cella resta vuota'}.`,
+      testo: `${formattaData(data)}, ${nome}: al massimo ${formattaOre(resta)} ore. Le ore da contratto del giorno sono ${formattaOre(contratto)}${altri ? `, ${formattaOre(altri)} già su ${resto}` : ''}: ${resta ? `scritto ${formattaOre(resta)} al posto di ${formattaOre(minuti)}` : 'la cella resta vuota'}.`,
     });
     return testoOre(resta);
   };
@@ -540,7 +545,7 @@ export function TimesheetDipendente({ dipendenteId }: { dipendenteId: number }) 
       setBozzaOre((b) => {
         // senza ore da contratto ogni ferie vale un giorno intero: con ore sui progetti quel giorno la cella resta com'è
         // (con le ore da contratto ci pensa il massimo del giorno: un permesso si ferma alle ore che restano)
-        if (m.minutiGiorno == null && piuDiZero(testo) && minutiProgettiGiorno(data, b) > 0) {
+        if (contrattoDi(data) == null && piuDiZero(testo) && minutiProgettiGiorno(data, b) > 0) {
           setMessaggio({ tipo: 'attenzione', testo: `${formattaData(data)}: ${TESTO_GIORNO_PIENO}.` });
           return b;
         }
@@ -549,10 +554,11 @@ export function TimesheetDipendente({ dipendenteId }: { dipendenteId: number }) 
     } else if (riga === 'M' || riga === 'I') {
       // Malattia e infortunio (12/12/2026 sera): giornata intera. Ogni giorno lavorativo del mese, come le ferie; un
       // valore più di zero diventa le ore da contratto, in un giorno con altro (ore o altre assenze) non si scrive.
-      if (!giornoLavorativo(data) || m.minutiGiorno == null) return;
+      // la giornata intera sono le ore da contratto di QUEL giorno (ripartizione); un giorno a 0 ore non la prende
+      const intera = contrattoDi(data);
+      if (!giornoLavorativo(data) || !intera) return;
       const voce = VOCE_DA_RIGA[riga];
       const nome = RIGHE_ASSENZA[voce].descrizione;
-      const intera = m.minutiGiorno;
       setBozzaOre((b) => {
         const chiave = chiaveCellaAssenza(voce, data);
         if (!piuDiZero(testo)) return { ...b, [chiave]: testo };
@@ -591,7 +597,7 @@ export function TimesheetDipendente({ dipendenteId }: { dipendenteId: number }) 
         if (riga0 && piuDiZero(testo)) {
           const ferie = rr.filter((r) => r.voce === 'FERIE_PERMESSI').reduce((t, r) => t + minutiCella(r.ore[data]), 0);
           const conOre = rr.some((r) => r.voce === 'PROGETTO' && r.chiave !== chiave && minutiCella(r.ore[data]) > 0);
-          if ((riga0.voce === 'PROGETTO' && ferieIntere(ferie, m.minutiGiorno)) || (riga0.voce === 'FERIE_PERMESSI' && m.minutiGiorno == null && conOre)) {
+          if ((riga0.voce === 'PROGETTO' && ferieIntere(ferie, contrattoDi(data))) || (riga0.voce === 'FERIE_PERMESSI' && contrattoDi(data) == null && conOre)) {
             setMessaggio({ tipo: 'attenzione', testo: `${formattaData(data)}, ${nome}: ${riga0.voce === 'PROGETTO' ? TESTO_GIORNO_FERIE : TESTO_GIORNO_PIENO}.` });
             return rr;
           }
@@ -706,11 +712,11 @@ export function TimesheetDipendente({ dipendenteId }: { dipendenteId: number }) 
         {!modificabile
           ? 'Il mese è chiuso: per correggerlo va riaperto (Esporta → Estratti mensili).'
           : celleProgetti
-            ? 'Riga PRES: le ore giornaliere da contratto (ore settimanali ÷ 5) meno ferie, permessi e malattia, cioè il massimo da mettere sui progetti quel giorno. Le ore di ogni progetto si scrivono nella sua riga (8, 7,5 o 7:30; si può incollare una riga copiata da Excel): oltre il massimo non si va, sabati, domeniche e festivi sono bloccati. Nella riga Ferie e permessi: le ore da contratto del giorno = un giorno di ferie, meno = un permesso di quelle ore, vuota = niente (anche nei giorni futuri del mese). Mentre scrivi si aggiornano quadratura, importi e pagamento del mese; salvate, le ore entrano nel calendario del dipendente dalle 08:00, con le regole di Copilota, e ferie e permessi diventano assenze approvate (pagina Assenze). A mese in ordine la quadratura fa 0.'
+            ? 'Riga PRES: le ore giornaliere da contratto (la ripartizione da lunedì a venerdì della scheda, es. 30 ore = 5+5+6+7+7; con 40 ore 8 al giorno) meno ferie, permessi e malattia, cioè il massimo da mettere sui progetti quel giorno. Le ore di ogni progetto si scrivono nella sua riga (8, 7,5 o 7:30; si può incollare una riga copiata da Excel): oltre il massimo non si va, sabati, domeniche e festivi sono bloccati. Nella riga Ferie e permessi: le ore da contratto del giorno = un giorno di ferie, meno = un permesso di quelle ore, vuota = niente (anche nei giorni futuri del mese). Mentre scrivi si aggiornano quadratura, importi e pagamento del mese; salvate, le ore entrano nel calendario del dipendente dalle 08:00, con le regole di Copilota, e ferie e permessi diventano assenze approvate (pagina Assenze). A mese in ordine la quadratura fa 0.'
             : bozzaStorico
               ? 'Scrivi le ore di progetti e assenze nei giorni lavorativi (sabati, domeniche e festivi sono bloccati): insieme non superano le ore giornaliere da contratto. Importi e pagamento del mese si aggiornano mentre scrivi.'
               : 'Riga PRES: le ore giornaliere da contratto meno ferie, permessi e malattia. Quadratura = PRES − ore sui progetti: a mese in ordine fa 0.'}
-        {modificabile && m.minutiGiorno == null && ' Il contratto non ha ore settimanali: niente ore da contratto né massimo del giorno (si scrivono in Modifica anagrafica).'}
+        {modificabile && m.orario == null && ' Il contratto non ha ore settimanali: niente ore da contratto né massimo del giorno (si scrivono in Modifica anagrafica).'}
       </p>
       <div className="scheda overflow-x-auto">
         <table className="cifre w-full border-collapse text-[0.78rem]">
@@ -719,8 +725,9 @@ export function TimesheetDipendente({ dipendenteId }: { dipendenteId: number }) 
             {/* PRES: ore da contratto del giorno meno le assenze, di sola lettura (12/12/2026 sera) */}
             <tr className="border-b border-gray-100">
               <Voce codice="PRES" testo="Ore giornaliere da contratto (meno assenze)" />
-              <td className="px-2 text-right text-[0.7rem] text-gray-500" title="Ore settimanali del contratto ÷ 5">
-                {m.minutiGiorno ? `${formattaOre(m.minutiGiorno)}/g` : ''}
+              {/* ore da contratto lunedì → venerdì: «8/g» se tutti i giorni sono uguali, altrimenti «5+5+6+7+7» (14/12/2026) */}
+              <td className="whitespace-nowrap px-2 text-right text-[0.7rem] text-gray-500" title="Ore da contratto da lunedì a venerdì (ripartizione della scheda del dipendente)">
+                {m.orario ? (m.orario.every((x) => x === m.orario![0]) ? `${formattaOre(m.orario[0])}/g` : m.orario.map((x) => formattaOre(x).replace(/:00$/, '')).join('+')) : ''}
               </td>
               {m.giorni.map((g) => (
                 <td key={g.data} className={`px-1 py-1 text-right text-gray-600 ${g.lavorativo ? '' : 'bg-gray-50'}`}>
