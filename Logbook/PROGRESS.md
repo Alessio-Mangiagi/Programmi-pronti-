@@ -56,8 +56,13 @@ sessione per riprendere da dove si era rimasti.
 - **Risposte del 25/11 (1a 2a 3a):** indirizzo del proprietario corretto nel .env (quello con la n, scritto solo lì); copia vecchia in Documents\suite cosedil lasciata com'è
 - **Conferma dell'utente (24/11):** Giorni 11 e 12 accettati; confermate le tre scelte aperte (festività del paese = città della sede, 4 ottobre festa nazionale, festività senza costo negli estratti)
 - **30/11:** paga oraria per periodo, Excel con le formule e foglio «Paghe», più proprietari; pubblicato su Vercel solo `Logbook/` (commit `1ec98b4`) ✅
-- **03/12:** riepiloghi personalizzabili (calendario, per dipendente, per progetto, incrocio) a schermo, in stampa e in Excel da modificare e ricaricare ✅ (non ancora pubblicato)
-- **Ultimo aggiornamento:** 03/12/2026
+- **03/12:** riepiloghi personalizzabili (calendario, per dipendente, per progetto, incrocio) a schermo, in stampa e in Excel da modificare e ricaricare ✅ (pubblicato online, c7dea53 su main)
+- **04/12:** import massivo, test di carico di import ed export, Aiuto, pagine adattate al telefono ✅
+- **10-11/12:** verifica prima del collaudo online, guida per gli amministratori dentro Copilota, stampa del progetto, presenze dal progetto con orario generale e massimo da contratto ✅
+- **12/12:** timesheet e pagamenti per dipendente (griglia, maschera, import da Excel), timesheet del progetto, stampa riassuntiva, malattia e infortunio con la password di HR, due controlli di sicurezza ✅
+- **14/12:** password di HR anche da Assenze e import massivo, «Costo lordo», percentuali sul mese, 0 nei mesi senza dati, ore da contratto da lunedì a venerdì, riepilogo per anno dal 2020, totale per anno nel progetto, PDF ed Excel delle metriche dei dipendenti ✅ (tutto pubblicato online; 523 test)
+- **Pacchetto da consegnare** (`Documenti\Copilota - distribuzione`, `scripts/crea-distribuzione.py`): rigenerato il 14/12 sera
+- **Ultimo aggiornamento:** 14/12/2026
 
 ## Cosa c'era nella cartella
 
@@ -2121,3 +2126,106 @@ registro «Convalida HR con password» OK/NEGATO).
 - **Guida**: testo e foto 109, 110, 111; voce nuova nell'Aiuto dell'import massivo.
 - **Verifica**: `server/__tests__/convalida-assenze.test.ts` nuovo (10 test); typecheck ok; 70 file, 498 test;
   prova dal vivo nel browser 25/25 (`prova_convalida_assenze.mts`), nessun errore in console.
+
+### «Paga lorda» diventa «Costo lordo» (14/12/2026)
+
+Richiesta: «modifica da paga lorda a costo lordo». La cifra è il costo aziendale all'ora, non la paga in busta;
+«Paga netta» resta com'è. Cambiano **solo i testi**: periodo di paga (`PagheDipendente.tsx`, messaggi di
+`comune/paghe.ts`), colonna «Costo lordo in corso» in Dipendenti, tariffe, timesheet del dipendente e del progetto,
+grafici, stampa del progetto, intestazioni degli Excel (estratto del mese, report, foglio «Paghe») e dei PDF.
+- **Nomi tecnici invariati** (`lordoCent`, `pagaLorda`, `costoOrarioLordoCent`): nessuna migrazione, API e JSON
+  identici. Nell'import massivo la colonna si chiama «Costo lordo €/h», ma «Paga lorda €/h» resta fra gli alias: i
+  modelli già compilati si importano ancora.
+- Guida con le foto rifatte (584243a). **Verifica**: typecheck, 498 test, build; prova dal vivo, 0 errori in console.
+
+### Riga «% sul totale del mese» nel pagamento giorno per giorno (14/12/2026)
+
+Richiesta: nella scheda dipendente, in «Pagamento del mese, giorno per giorno», la percentuale di ogni giorno sul
+totale del mese. Riga nuova «%» fra «Totale pagamento maturato» e «Progressivo cumulato», un decimale, 100% in
+fondo; calcolo in `comune/timesheet.ts#quotaDelMese` (vuota se il mese o il giorno non hanno importo, niente
+divisioni per zero). Usa il mese «dal vivo»: si ricalcola mentre si scrivono le ore. Solo a schermo (l'Excel del
+timesheet si reimporta e le sue righe sono contate dall'import).
+- **Verifica**: test di `quotaDelMese`; 499 test; prova dal vivo (1/12 = 23,9%, poi 19,6% dopo 8 ore scritte il 2/12).
+
+### Mesi e anni senza dati a 0 nell'andamento e nel riepilogo annuale (14/12/2026)
+
+Richiesta: «sui mesi che non abbiamo a sistema nel riepilogo annuale deve segnare 0». Prima la cella restava
+vuota; ora scrive 0,00 € o 0:00 a schermo (andamento mese per mese e riepilogo per anno, del dipendente e del
+progetto, compreso il costo medio orario) e negli Excel (fogli «Andamento Mensile» e «Riepilogo Annuale», nuovo
+`FORMATO_ORE_CON_ZERO`; foglio dei periodi del progetto). Archivi e griglie dei giorni restano come prima (cella
+vuota = nessuna ora). Nota: ExcelJS non salva un risultato di formula uguale a 0; il valore compare all'apertura
+grazie a `fullCalcOnLoad`.
+- **Verifica**: test nuovi su dipendente e progetto; 499 test; prova dal vivo (gennaio 2026 senza dati = 0,00 €).
+
+### Ore da contratto ripartite da lunedì a venerdì (14/12/2026)
+
+Richiesta di HR: «le ore vanno al massimo 8 e con meno di 40 ore settimanali devo poter configurare manualmente
+(es. 5+5+6+7+7), mantenendo sempre un numero intero». Risposte 1a (ripartizione automatica modificabile), 2a (vale
+anche nei mesi passati), 3a (il massimo del giorno è la sua quota), 4b (niente colonna nuova nell'import massivo).
+- **Regole** in `comune/orario-contratto.ts`: ore settimanali intere da 1 a 40, al massimo 8 al giorno,
+  ripartizione automatica a parti uguali con le ore in più sui primi giorni (36 → 8+7+7+7+7), lettura e scrittura
+  del testo «5+5+6+7+7», controllo della somma.
+- **Database**: campo nuovo `Dipendente.oreGiorni` (migrazione `20261214120000_ripartizione_ore`; null =
+  automatica, e se la ripartizione scritta è uguale all'automatica si salva null).
+- **Server**: il massimo del giorno (`erroreTettoGiorno`, ora con la data) vale in tutte le strade che scrivono ore
+  (calendario, squadra, timbrature, orario generale, import, timesheet); ferie, permessi, malattia e infortunio
+  valgono le ore di quel giorno; ore attese per giorno in riepiloghi, report, file del consulente, dashboard,
+  andamento e stampa riassuntiva. Excel del timesheet e maschera: con giorni diversi la riga 3 ha le ore di ogni
+  giorno e PRES, convalida e celle rosse leggono `X$3` (a giorni uguali il foglio resta com'era).
+- **Interfaccia**: nella scheda del dipendente, sotto le ore settimanali, cinque caselle Lun-Ven con la somma
+  accanto e «Torna automatica»; nel timesheet accanto a PRES «8:00/g» o «5+5+6+7+7».
+- I dipendenti con ore non intere o oltre 40 si correggono al prossimo salvataggio della scheda.
+- **Verifica**: `comune/__tests__/orario-contratto.test.ts` (12 test) e casi nuovi nei test di timesheet e
+  anagrafiche; 71 file, 514 test; prova dal vivo 18/18 (venerdì 8 ore rifiutate col massimo a 7).
+
+### Riepilogo per anno dal 2020 e selettore degli anni (14/12/2026)
+
+Richiesta: «sul riepilogo per anno devo poter vedere anche gli anni passati segnati come 0 e poter decidere quali
+anni vedere». Risposte 1a (anni dal 2020), 2a (un pulsante per anno), 4a (solo a schermo: gli Excel hanno sempre
+tutti gli anni).
+- `costruisciAnni` e `costruisciAnniProgetto` partono da `PRIMO_ANNO_RIEPILOGO` (2020); gli anni prima dei dati
+  sono a 0 senza calcolare mesi a vuoto; `TotaliPeriodo.conDati` dice se l'anno ha dati. `scegliPeriodi` rifà
+  totale, media e progressivo sulle sole colonne scelte.
+- `src/componenti/SceltaAnni.tsx`: un pulsante per anno, «Tutti», «Solo anni con dati»; all'apertura gli anni con
+  dati; la scelta resta nel browser per scheda (localStorage `logbook.riepilogoAnni.<dipendente|progetto>.<id>`).
+- Nel progetto il selettore è durato poco: dalla sera dello stesso giorno il riepilogo per anno del progetto è la
+  sezione «Totale per anno» in cima alla pagina, con tutti gli anni (vedi sotto). Nel dipendente resta.
+- **Verifica**: 515 test; prova dal vivo 19/19.
+
+### Colonna «% sul mese» nel pagamento e nei costi del mese (14/12/2026)
+
+Richiesta: «in Pagamento del mese, giorno per giorno dammi il tot in valore assoluto e %». Risposte 1a (colonna
+accanto al totale in €), 2a (un decimale), 3b (anche negli Excel, con la formula), 4b (anche nel progetto).
+- **Schermo**: nella scheda dipendente colonna «% sul mese» dopo Ore e Pagamento (quota di ogni progetto, assenza e
+  subtotale sul totale del mese, totale 100,0%); nel timesheet del progetto la stessa colonna per ogni dipendente
+  sul costo del mese. `IntestazioneGiorni` e `RigaTotale` accettano una terza colonna facoltativa.
+- **Excel**: foglio «Riepilogo Pagamento» con l'ultima colonna «% sul totale del mese» =
+  `IF($X$tot>0,Xriga/$X$tot,"")` (formato con lo zero nascosto); nel blocco del mese del progetto «% sul costo del
+  mese», anche negli Excel della stampa riassuntiva.
+- Guida con la foto 115. **Verifica**: 515 test; prova dal vivo 16/16. Pubblicato online (main 5d6b207).
+
+### Totale per anno in cima al progetto e metriche dei dipendenti in PDF ed Excel (14/12/2026)
+
+Richiesta: «da inserire nei progetti e non nella scheda dipendente il totale per anno con gli anni in sequenza e
+dopo gli export con le metriche dei dipendenti per poter creare il PDF da stampare per ognuno di loro con una
+metrica o tabella per pagina». Risposte 1a (sezione propria in cima al progetto, dipendente × anno), 2b (la scheda
+dipendente resta com'è), 3a (anni sempre tutti in fila dal 2020, nessun selettore), 4c (PDF dal progetto e da
+Esporta).
+- **Pagina del progetto** (solo HR): `src/componenti/TotalePerAnnoProgetto.tsx` sotto gli indicatori, una riga per
+  dipendente con ore sul progetto, una colonna per anno dal 2020 (costo sopra, ore sotto), totale del progetto,
+  costo medio orario e dipendenti con ore; si ricarica dopo «Salva le ore» e dopo le tariffe (prop `onCambio` di
+  `TimesheetProgetto`). Nel timesheet del progetto il vecchio riepilogo per anno è tolto (resta il rimando «vai al
+  totale per anno»). Rotta `GET /api/timesheet-progetti/:id/anni`.
+- **PDF** (`server/servizi/metriche-dipendenti-pdf.ts`): indice, dal progetto la pagina del totale per anno del
+  progetto, poi quattro pagine per dipendente con una tabella ciascuna: totale per anno; ore e costo per progetto
+  anno per anno; mese per mese (dell'anno scelto dal progetto, del periodo da Esporta); presenze e assenze con la
+  copertura del contratto. Limite di 600 pagine.
+- **Excel** (`metriche-dipendenti-excel.ts`): le stesse tabelle in un foglio per dipendente, tenute insieme da
+  formule (cambiando un costo nella seconda tabella si rifanno totale per anno, foglio «Totale per anno» del
+  progetto e indice), interruzioni di pagina fra le tabelle, A4 orizzontale.
+- **Rotte**: `GET /api/timesheet-progetti/:id/metriche/pdf|excel?anno=AAAA` (dipendenti con ore sul progetto) e
+  `POST /api/esporta/metriche/pdf|excel` (stessi filtri e stesso limite di 12 mesi della stampa riassuntiva,
+  tutti i progetti; la scelta dei coinvolti è `coinvoltiNelPeriodo` di `stampa-riassuntiva.ts`).
+- Guida: README (foto 116, 117, 118) e amministratori (punti 8 e 10).
+- **Verifica**: `server/__tests__/metriche-dipendenti.test.ts` (8 test); typecheck; 72 file, 523 test; prova dal
+  vivo 22/22 (Excel ricalcolati con LibreOffice: 0 differenze, 0 errori). Pubblicato online (main b640657).
