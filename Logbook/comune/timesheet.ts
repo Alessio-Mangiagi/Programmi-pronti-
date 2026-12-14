@@ -392,6 +392,20 @@ export function chiudiMese(base: BaseMese, progetti: RigaMese[], assenze: RigaMe
   };
 }
 
+/**
+ * Quota di un giorno sul pagamento del mese, in percentuale da 0 a 100 (14/12/2026, richiesta: «nella schermata
+ * Pagamento del mese, giorno per giorno, la percentuale sul totale mensile»). Importi in centesimi, anche con i
+ * decimali, come `TotaliGiorno.importo` e `TotaliMese.importoTotale`.
+ *
+ * null (cella vuota) se il mese non ha importi, o se il giorno non ha importo una volta arrotondato al centesimo:
+ * così la riga delle percentuali ha le celle vuote negli stessi giorni della riga degli euro. Le percentuali non
+ * vengono arrotondate qui: la somma esatta fa 100, quella delle cifre mostrate può scostarsi di qualche decimo.
+ */
+export function quotaDelMese(importoGiorno: number, importoMese: number): number | null {
+  if (!(importoMese > 0) || Math.round(importoGiorno) === 0) return null;
+  return (importoGiorno / importoMese) * 100;
+}
+
 // ── Anno e anni ─────────────────────────────────────────────────────────────────────────
 
 /** Una voce (progetto o assenza) nei riepiloghi di più mesi o anni. */

@@ -20,6 +20,7 @@ import {
   minutiDaTestoOre,
   rigaConMinuti,
   primoAnno,
+  quotaDelMese,
   schemaMeseStorico,
   schemaTariffe,
   tariffaDelMese,
@@ -120,6 +121,20 @@ describe('costruisciMese: l\'esempio del foglio dell\'utente', () => {
     expect(m.perGiorno['2026-12-01']).toMatchObject({ presenze: h(8), progetti: h(8), quadratura: 0, importo: 5 * 4500 + 3 * 4000 });
     const ultimo = m.giorni[m.giorni.length - 1].data;
     expect(Math.round(m.perGiorno[ultimo].progressivo)).toBe(286500);
+  });
+
+  it('% sul totale del mese (14/12/2026): quota di ogni giorno, vuota senza importo, in tutto 100', () => {
+    // 1 dicembre: 5 h a 45 € + 3 h a 40 € = 345 € su 2.865 € → 12,04%
+    expect(quotaDelMese(m.perGiorno['2026-12-01'].importo, m.totali.importoTotale)).toBeCloseTo((34500 / 286500) * 100, 6);
+    // festivo dell'8 senza ore: cella vuota
+    expect(quotaDelMese(m.perGiorno['2026-12-08'].importo, m.totali.importoTotale)).toBeNull();
+    const somma = m.giorni.reduce((s, g) => s + (quotaDelMese(m.perGiorno[g.data].importo, m.totali.importoTotale) ?? 0), 0);
+    expect(somma).toBeCloseTo(100, 6);
+    // mese senza importi (nessuna tariffa né paga): nessuna percentuale, niente divisioni per zero
+    expect(quotaDelMese(0, 0)).toBeNull();
+    expect(quotaDelMese(1000, 0)).toBeNull();
+    // meno di mezzo centesimo: come la cella in euro, vuota
+    expect(quotaDelMese(0.4, 286500)).toBeNull();
   });
 });
 
