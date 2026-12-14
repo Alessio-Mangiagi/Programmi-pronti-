@@ -289,19 +289,29 @@ Dal primo giorno del mese dopo:
    (pulsante **Timesheet** in alto): lo stesso timesheet letto per progetto, una riga per dipendente.
    Le ore si scrivono anche da qui, con lo stesso massimo del giorno e gli stessi giorni bloccati;
    **Salva le ore** le mette nel calendario di ogni dipendente (tutte o nessuna). Sotto: costi giorno
-   per giorno, andamento, riepilogo per anno (con lo stesso selettore degli anni), **tariffe dei dipendenti** sul progetto (le stesse della
+   per giorno, andamento, **tariffe dei dipendenti** sul progetto (le stesse della
    scheda del dipendente) e **Scarica Excel** con le formule.
+   Dal 14/12/2026 il riepilogo per anno del progetto è in **cima** alla pagina, sezione **Totale per
+   anno**: un dipendente per riga, gli anni sempre tutti in fila dal 2020 (costo sopra, ore sotto),
+   senza selettore. Lì ci sono **PDF metriche dei dipendenti** (quattro pagine per dipendente, una
+   tabella per pagina; il menu accanto sceglie l'anno del mese per mese) ed **Excel con formule**.
 9. **Stampa riassuntiva** (dal 12/12/2026 sera), nella pagina **Esporta**: scegliere il periodo (mesi
    interi, al massimo 12) ed eventualmente dipendenti o progetti, poi **Scarica PDF da stampare** (indice,
    prima i progetti, poi i dipendenti con timesheet ed estratto di ogni mese) o **Scarica Excel con
    formule** (un foglio per progetto e uno per dipendente). Per una sola pagina invece basta il pulsante
    **Stampa** in alto, che c'è in ogni schermata.
+10. **Metriche dei dipendenti** (dal 14/12/2026), nella pagina **Esporta** sotto la stampa
+    riassuntiva: stesso periodo e stesse spunte, poi **Scarica PDF delle metriche** (per ogni
+    dipendente totale per anno, ore e costo per progetto anno per anno, mese per mese del periodo,
+    presenze e assenze: una tabella per pagina) o **Scarica Excel con formule**. Per i soli dipendenti
+    di un progetto si scarica dalla sezione **Totale per anno** del progetto.
 
 Dettagli: [Chiusura del mese](README.md#chiusura-del-mese-solo-amministratori),
 [Presenze per il consulente](README.md#presenze-per-il-consulente-paghe),
 [Timesheet e pagamenti](README.md#timesheet-e-pagamenti-dal-12122026-solo-hr),
 [Timesheet e costi del progetto](README.md#timesheet-e-costi-del-progetto-dal-12122026-solo-hr),
 [Stampa riassuntiva](README.md#stampa-riassuntiva-pdf-ed-excel-dal-12122026),
+[Metriche dei dipendenti](README.md#metriche-dei-dipendenti-pdf-ed-excel-dal-14122026-solo-hr),
 [Stampare una schermata](README.md#stampare-una-schermata).
 
 ---
