@@ -115,7 +115,7 @@ Menu **Dipendenti** → **+ Nuovo dipendente**.
 2. **Matricola**: Copilota propone il prossimo numero libero; la sigla dipende dal contratto
    (IND, DET, APP, SOM, COL, TIR). **Mansione** dall'elenco.
 3. **Contratto**: tipo, data di assunzione, **ore settimanali** (servono per le ore attese e i saldi).
-4. **Paga oraria per periodo**: almeno un periodo con la **paga lorda** (costo aziendale all'ora);
+4. **Paga oraria per periodo**: almeno un periodo con il **costo lordo** (costo aziendale all'ora);
    la netta è facoltativa. Senza paga le ore contano, i costi no.
 5. **Crea dipendente**. Si apre la scheda con le altre sezioni: in cima il timesheet, sotto account,
    progetti, attestati e documenti.

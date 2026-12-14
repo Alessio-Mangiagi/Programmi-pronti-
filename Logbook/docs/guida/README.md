@@ -575,8 +575,8 @@ accanto al nome (es. «Rossi Mario (CF RSSMRA8)»).
   riga per ogni periodo in cui la paga è stata la stessa. Per ogni riga:
   - **Dal mese** e **Al mese** (mese e anno, compresi). *Al mese* vuoto vuol dire **in corso**:
     vale anche per i mesi che verranno. Solo l'ultimo periodo può restare in corso;
-  - **Paga lorda** in euro all'ora (es. 27,80), cioè il costo aziendale: **obbligatoria**;
-  - **Paga netta** in euro all'ora: facoltativa, e non più alta della lorda.
+  - **Costo lordo** in euro all'ora (es. 27,80), cioè il costo aziendale: **obbligatorio**;
+  - **Paga netta** in euro all'ora: facoltativa, e non più alta del costo lordo.
 
   Esempio: da gennaio a settembre 2026 una paga, da ottobre 2026 a febbraio 2027 un'altra, da
   marzo 2027 una terza in corso. **+ Aggiungi periodo** mette una riga nuova che comincia questo
@@ -588,7 +588,7 @@ accanto al nome (es. «Rossi Mario (CF RSSMRA8)»).
 
   Il costo di ogni giornata usa la paga **del suo mese**: un aumento da ottobre non cambia il
   costo di settembre. Le ore di un mese senza paga contano nelle ore ma non negli euro. In
-  elenco Dipendenti, la colonna **Paga lorda in corso** mostra quella del mese di oggi. Chi
+  elenco Dipendenti, la colonna **Costo lordo in corso** mostra quello del mese di oggi. Chi
   aveva la paga unica di prima la ritrova come primo periodo, dal mese di assunzione e in corso.
 
 ![Paga oraria per periodo nella scheda dipendente](img/63-paga-per-periodo.png)
@@ -762,9 +762,9 @@ prima di Copilota si usa **Inserisci questo mese a mano**, che dal 12/12/2026 se
 **Tariffe per progetto** (in fondo alla sezione): una riga per periodo, come la paga oraria
 (progetto, dal mese, al mese vuoto = in corso, tariffa €/h). Lo stesso progetto può avere più
 periodi che non si sovrappongono: un aumento da gennaio non cambia i mesi prima. **Salva tariffe** e
-il timesheet si ricalcola. Dove un progetto non ha tariffa nel mese vale la **paga oraria lorda del
+il timesheet si ricalcola. Dove un progetto non ha tariffa nel mese vale il **costo orario lordo del
 mese** (in corsivo nella colonna €/h); senza neanche quella l'importo resta vuoto e un avviso lo dice.
-Le assenze retribuite valgono la paga lorda del mese.
+Le assenze retribuite valgono il costo lordo del mese.
 
 ![Tariffe per progetto](img/85-tariffe-progetto.png)
 
@@ -779,7 +779,7 @@ griglia diventa un modulo.
   Pagamento e indicatori si aggiornano mentre si scrive;
 - **+ Aggiungi un progetto…**: un progetto di Copilota oppure **un progetto che non è in Copilota**
   (si scrivono codice e nome);
-- la **tariffa** sulla riga è facoltativa: vuota = tariffa del progetto in quel mese, o paga lorda;
+- la **tariffa** sulla riga è facoltativa: vuota = tariffa del progetto in quel mese, o costo lordo;
 - una nota (es. «dal foglio di marzo») e **Salva il mese**.
 
 Il mese entra nell'andamento dell'anno e nel riepilogo per anno. **Modifica il mese a mano** lo
@@ -1031,7 +1031,7 @@ le stesse operazioni. Il pulsante **Timesheet** in alto ci porta.
   l'**andamento** dei 12 mesi (clic su un mese per aprirlo) e il **riepilogo per anno**;
 - **Tariffe dei dipendenti su questo progetto**: una riga per periodo (dipendente, dal mese, al
   mese, €/ora). Sono le stesse tariffe della scheda del dipendente: cambiate qui si vedono lì, e
-  viceversa. Senza tariffa vale la paga oraria lorda del mese del dipendente (in corsivo);
+  viceversa. Senza tariffa vale il costo orario lordo del mese del dipendente (in corsivo);
 - **Scarica Excel**: quattro fogli con le **formule vive** (timesheet del progetto con costo del
   giorno e progressivo, riepilogo sintetico col preventivo, andamento mensile, riepilogo annuale).
   Cambiando ore o tariffe nel file si ricalcola tutto.
@@ -1465,7 +1465,7 @@ totali si aggiornano da soli.
   Anche le ore contrattuali attese sono una formula (giorni lavorativi × ore settimanali / 5).
 - I **costi** sono *ore × paga oraria*, e la paga viene dal foglio **Paghe** in fondo al file:
   una riga per dipendente e periodo, con Matricola, Dipendente, **Dal** (primo giorno del
-  mese), **Al** (ultimo giorno del mese, vuoto se il periodo è in corso), paga lorda e netta.
+  mese), **Al** (ultimo giorno del mese, vuoto se il periodo è in corso), costo lordo e paga netta.
   **Cambiando una paga nel foglio Paghe, o aggiungendo una riga con un periodo nuovo, tutti i
   costi del file si ricalcolano.** Utile per provare «e se da gennaio la paga fosse…» senza
   toccare Copilota.
