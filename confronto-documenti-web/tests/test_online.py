@@ -36,6 +36,7 @@ import pymupdf  # noqa: E402
 import blob_store  # noqa: E402
 import server  # noqa: E402
 import storico  # noqa: E402
+import utenti  # noqa: E402
 
 DATI = Path(os.environ["CONFRONTO_DATI"])
 
@@ -368,17 +369,22 @@ def test_credenziali_sbagliate_e_blocco_dopo_15(con_password):
 def test_cookie_falso_scaduto_o_di_un_altra_password(con_password, monkeypatch):
     c = con_password
     ora = 1_800_000_000
-    buono = server._nuova_sessione(ora)
+    principale = server._chi_principale()
+    buono = server._nuova_sessione(principale, ora)
     assert server._scadenza_sessione(buono, ora) == ora + server.SESSIONE_S
     assert server._scadenza_sessione(buono, ora + server.SESSIONE_S) is None          # scaduto
-    scadenza, firma = buono.split(".")
-    assert server._scadenza_sessione(f"{int(scadenza) + 3600}.{firma}", ora) is None  # scadenza allungata a mano
+    utente, scadenza, sv, sid, firma = buono.split(":")
+    allungato = f"{utente}:{int(scadenza) + 3600}:{sv}:{sid}:{firma}"
+    assert server._scadenza_sessione(allungato, ora) is None                        # scadenza allungata a mano
     lontano = ora + 10 * server.SESSIONE_S
-    assert server._scadenza_sessione(f"{lontano}.{server._firma_sessione(lontano)}", ora) is None
-    for falso in ("", "abc", "123.", ".abc", "x" * 300):
+    firmato_lontano = f"{utente}:{lontano}:{sv}:{sid}:{server._firma_sessione(utente, lontano, int(sv), sid)}"
+    assert server._scadenza_sessione(firmato_lontano, ora) is None
+    # un utente diverso con la firma di un altro non passa
+    assert server._scadenza_sessione(f"altro:{scadenza}:{sv}:{sid}:{firma}", ora) is None
+    for falso in ("", "abc", "123.", ".abc", "x" * 300, "a:b:c:d:e", f"{scadenza}.{firma}"):
         assert server._scadenza_sessione(falso, ora) is None
-    # cambiata la password, i cookie di prima non valgono più
-    adesso = server._nuova_sessione()
+    # cambiata la password principale, i cookie di prima non valgono più
+    adesso = server._nuova_sessione(principale)
     monkeypatch.setattr(server, "_PASSWORD", "parola-nuova")
     assert server._scadenza_sessione(adesso) is None
     c.set_cookie(server.SESSIONE_COOKIE, adesso)
@@ -387,13 +393,185 @@ def test_cookie_falso_scaduto_o_di_un_altra_password(con_password, monkeypatch):
 
 def test_sessione_si_rinnova_a_meta(con_password, monkeypatch):
     c = con_password
-    vecchio = server._nuova_sessione(time.time() - server.SESSIONE_S * 0.6)     # restano 3 ore e poco più
+    principale = server._chi_principale()
+    vecchio = server._nuova_sessione(principale, time.time() - server.SESSIONE_S * 0.6)   # restano 3 ore e poco
     c.set_cookie(server.SESSIONE_COOKIE, vecchio)
     r = c.get("/api/sessione")
     assert r.status_code == 200 and server.SESSIONE_COOKIE + "=" in r.headers["Set-Cookie"]
-    fresco = server._nuova_sessione()
+    fresco = server._nuova_sessione(principale)
     c.set_cookie(server.SESSIONE_COOKIE, fresco)
     assert "Set-Cookie" not in c.get("/api/sessione").headers
+
+
+# --------------------------------------------------------------------------- utenti in più (utenti.py)
+
+PW_NUOVO = "Iniziale-2026"
+
+
+@pytest.fixture()
+def con_utente(con_password, monkeypatch, tmp_path):
+    """Login attivo (principale: cosedil / parola-di-prova) + un utente normale senza storico, con la password da
+    cambiare al primo accesso, come quello creato da strumenti/utenti_online.py. Elenco utenti e segnalini dei
+    confronti effimeri in una cartella del test."""
+    monkeypatch.setattr(utenti, "FILE_LOCALE", tmp_path / "utenti.json")
+    monkeypatch.setattr(storico, "CARTELLA_EFFIMERI", tmp_path / "effimeri")
+    utenti.svuota_cache()
+    utenti.crea("mario.rossi", "Mario Rossi", "mario.rossi@cosedilspa.com", PW_NUOVO)
+    yield con_password
+    utenti.svuota_cache()
+
+
+def _confronto_finito(c) -> dict:
+    a, b = _pdf(RIGHE_A[:1]), _pdf(RIGHE_B[:1])
+    fine, _, _ = _giri(c, _carica("a.pdf", a), _carica("b.pdf", b))
+    assert fine["status"] == "done"
+    return fine
+
+
+def test_utente_entra_con_email_e_deve_cambiare_password(con_utente):
+    c = con_utente
+    salvato = json.loads(utenti.FILE_LOCALE.read_text(encoding="utf-8"))["utenti"][0]
+    assert PW_NUOVO not in json.dumps(salvato) and salvato["mustChange"] and salvato["senza_storico"]
+    assert _entra(c, "mario.rossi", "sbagliata").status_code == 401
+    r = _entra(c, " Mario.Rossi@CosedilSpa.com ", PW_NUOVO)
+    assert r.status_code == 200 and r.get_json()["vai"] == "/accesso/password"
+    # finché non cambia la password: il programma rimanda al cambio, le API rispondono 403
+    assert c.get("/").headers["Location"] == "/accesso/password"
+    r = c.get("/api/storico")
+    assert r.status_code == 403 and r.get_json()["cambio_password"] is True
+    assert c.get("/accesso/password").status_code == 200
+    info = c.get("/api/sessione").get_json()
+    assert info["utente"] == "mario.rossi" and info["deve_cambiare"] and info["senza_storico"] and not info["admin"]
+    # regole del Portale
+    assert c.post("/api/password", json={"attuale": "no", "nuova": "Nuova-12345"}).status_code == 403
+    r = c.post("/api/password", json={"attuale": PW_NUOVO, "nuova": "corta"})
+    assert r.status_code == 400 and "8 caratteri" in r.get_json()["error"]
+    assert c.post("/api/password", json={"attuale": PW_NUOVO, "nuova": PW_NUOVO}).status_code == 400
+    vecchio_cookie = c.get_cookie(server.SESSIONE_COOKIE).value
+    r = c.post("/api/password", json={"attuale": PW_NUOVO, "nuova": "Nuova-12345"})
+    assert r.status_code == 200 and r.get_json()["vai"] == "/"
+    assert c.get("/").status_code == 200 and c.get("/api/storico").status_code == 200
+    # stessa sessione (scadenza e id), versione nuova; il cookie di prima non vale più
+    nuovo_cookie = c.get_cookie(server.SESSIONE_COOKIE).value
+    assert nuovo_cookie.split(":")[1] == vecchio_cookie.split(":")[1]
+    assert nuovo_cookie.split(":")[3] == vecchio_cookie.split(":")[3]
+    assert server._chi_dalla_sessione(vecchio_cookie) is None
+    # la password vecchia non entra più, la nuova sì e senza cambio
+    altro = server.app.test_client()
+    assert _entra(altro, "mario.rossi", PW_NUOVO).status_code == 401
+    assert _entra(altro, "mario.rossi", "Nuova-12345").get_json()["vai"] == "/"
+
+
+def test_copia_vecchia_dell_elenco_dopo_il_cambio_password(con_utente):
+    """Dopo il cambio password un'altra istanza può leggere per un minuto l'elenco di prima (sv vecchia): il cookie
+    nuovo (sv più alta) vale lo stesso e non chiede di nuovo il cambio."""
+    c = con_utente
+    _entra(c, "mario.rossi", PW_NUOVO)
+    vecchio_elenco = utenti.FILE_LOCALE.read_bytes()
+    c.post("/api/password", json={"attuale": PW_NUOVO, "nuova": "Nuova-12345"})
+    utenti.FILE_LOCALE.write_bytes(vecchio_elenco)
+    utenti.svuota_cache()
+    chi = server._chi_dalla_sessione(c.get_cookie(server.SESSIONE_COOKIE).value)
+    assert chi is not None and chi["deve_cambiare"] is False and chi["sv"] == 2
+
+
+def test_utente_normale_vede_solo_i_suoi_confronti(con_utente):
+    admin = server.app.test_client()
+    assert _entra(admin).status_code == 200
+    mio_admin = _confronto_finito(admin)
+    mario = server.app.test_client()
+    _entra(mario, "mario.rossi", PW_NUOVO)
+    mario.post("/api/password", json={"attuale": PW_NUOVO, "nuova": "Nuova-12345"})
+    mio = _confronto_finito(mario)
+    # il suo lo vede; quello dell'admin no (404, come se non ci fosse), neanche anteprime, report e revisione
+    assert mario.get(f"/api/jobs/{mio['id']}").status_code == 200
+    for url in (f"/api/jobs/{mio_admin['id']}", f"/api/jobs/{mio_admin['id']}/report.pdf",
+                f"/api/jobs/{mio_admin['id']}/page/1/a"):
+        assert mario.get(url).status_code == 404, url
+    assert mario.put(f"/api/jobs/{mio_admin['id']}/revisione",
+                     json={"chiave": "1:0", "stato": "ok"}).status_code == 404
+    assert mario.delete(f"/api/jobs/{mio_admin['id']}").status_code == 403
+    ids = ",".join([mio["id"], mio_admin["id"]])
+    assert [x["id"] for x in mario.get(f"/api/storico?ids={ids}").get_json()["confronti"]] == [mio["id"]]
+    # l'admin vede tutti
+    assert admin.get(f"/api/jobs/{mio['id']}").status_code == 200
+    assert len(admin.get(f"/api/storico?ids={ids}").get_json()["confronti"]) == 2
+    # la pulizia a mano è dell'admin
+    assert mario.get("/api/pulizia").status_code == 403
+
+
+def test_basic_solo_per_l_utente_principale(con_utente):
+    assert con_utente.get("/api/sessione", headers=_basic("mario.rossi", PW_NUOVO)).status_code == 401
+
+
+def test_esci_cancella_i_confronti_dell_utente_senza_storico(con_utente):
+    c = con_utente
+    admin = server.app.test_client()
+    _entra(admin)
+    dell_admin = _confronto_finito(admin)
+    _entra(c, "mario.rossi", PW_NUOVO)
+    c.post("/api/password", json={"attuale": PW_NUOVO, "nuova": "Nuova-12345"})
+    primo, secondo = _confronto_finito(c), _confronto_finito(c)
+    assert storico.carica(primo["id"]) and storico.carica(secondo["id"])
+    assert len([f for f in storico.CARTELLA_EFFIMERI.rglob("*") if f.is_file()]) == 2     # un segnalino ciascuno
+    r = c.post("/api/esci")
+    assert r.get_json()["storico_cancellato"] is True
+    assert storico.carica(primo["id"]) is None and storico.carica(secondo["id"]) is None
+    assert not [f for f in storico.CARTELLA_EFFIMERI.rglob("*") if f.is_file()]
+    assert primo["id"] not in server.JOBS
+    # i confronti dell'admin restano, e l'Esci dell'admin non cancella niente
+    assert storico.carica(dell_admin["id"]) is not None
+    assert admin.post("/api/esci").get_json()["storico_cancellato"] is False
+    assert storico.carica(dell_admin["id"]) is not None
+
+
+def test_sessione_scaduta_senza_esci_cancellata_dal_cron_e_dal_prossimo_accesso(con_utente, monkeypatch):
+    c = con_utente
+    _entra(c, "mario.rossi", PW_NUOVO)
+    c.post("/api/password", json={"attuale": PW_NUOVO, "nuova": "Nuova-12345"})
+    fatto = _confronto_finito(c)
+    # la sessione dell'utente senza storico non si rinnova: finisce 8 ore dopo l'accesso
+    assert "Set-Cookie" not in c.get("/api/sessione").headers
+    chi = server._chi_dalla_sessione(c.get_cookie(server.SESSIONE_COOKIE).value)
+    # finché la sessione è aperta la pulizia non lo tocca
+    assert storico.togli_effimeri() == [] and storico.carica(fatto["id"]) is not None
+    # passata la scadenza sì (cron giornaliero o prossimo accesso di chiunque)
+    assert storico.togli_effimeri(ora=chi["scadenza"] + 1) == [fatto["id"]]
+    assert storico.carica(fatto["id"]) is None
+
+
+def test_cache_ocr_del_confronto_effimero_cancellata(con_utente, monkeypatch):
+    c = con_utente
+    _entra(c, "mario.rossi", PW_NUOVO)
+    c.post("/api/password", json={"attuale": PW_NUOVO, "nuova": "Nuova-12345"})
+    a, b = _pdf_scansione(["Contratto di appalto", "Importo lavori 1000 euro"]), _pdf_scansione(
+        ["Contratto di appalto", "Importo lavori 2000 euro"])
+    prima = set(server.CACHE_DIR.glob("*.txt")) if server.CACHE_DIR.is_dir() else set()
+    fine, _, _ = _giri(c, _carica("a.pdf", a), _carica("b.pdf", b))
+    assert fine["status"] == "done"
+    # la cache la pulisce il thread del giro dopo aver mandato l'ultima riga: si aspetta un attimo
+    for _ in range(50):
+        dopo = set(server.CACHE_DIR.glob("*.txt")) if server.CACHE_DIR.is_dir() else set()
+        if dopo <= prima:
+            break
+        time.sleep(0.1)
+    assert dopo <= prima                          # nessuna lettura OCR nuova rimasta in cache
+
+
+def test_strumento_utenti_online(con_utente, monkeypatch, capsys):
+    """strumenti/utenti_online.py: crea, elenca ed elimina; la password arriva da una variabile d'ambiente."""
+    sys.path.insert(0, str(Path(server.__file__).parent / "strumenti"))
+    import utenti_online
+    monkeypatch.setenv("NUOVA_PASSWORD", "Altra-pass-1")
+    assert utenti_online.main(["crea", "anna.bianchi", "--nome", "Anna Bianchi",
+                               "--email", "anna.bianchi@cosedilspa.com"]) == 0
+    assert utenti.trova("anna.bianchi@cosedilspa.com")["nome"] == "Anna Bianchi"
+    assert utenti_online.main(["crea", "anna.bianchi", "--nome", "Doppia"]) == 1
+    assert utenti_online.main(["elenco"]) == 0
+    uscita = capsys.readouterr().out
+    assert "anna.bianchi" in uscita and "Altra-pass-1" not in uscita
+    assert utenti_online.main(["elimina", "anna.bianchi"]) == 0
+    assert utenti.trova("anna.bianchi") is None
 
 
 @pytest.mark.parametrize("torna,atteso", [
