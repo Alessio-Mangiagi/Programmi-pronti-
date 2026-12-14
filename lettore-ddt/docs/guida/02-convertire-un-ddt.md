@@ -84,17 +84,28 @@ Nella finestra hai tre pulsanti:
 
 ## Passo 5 — Scarica e convalida
 
-Clicca **Conferma e scarica Excel**. Il file si scarica con il nome del PDF (es. *DDT Calcestruzzi Etnei
-31-10-2026.xlsx*) e compare la finestra **File salvato con successo**:
+Clicca **Conferma e scarica Excel**. Il file si scarica con un **nome corto, mai oltre i 10 caratteri** (più
+`.xlsx`) e compare la finestra **File salvato con successo**:
 
 ![Convalidare l'estrazione](img/09-convalida-excel.png)
 
-**Tanti PDF nella stessa chat.** Se a Claude alleghi molti DDT insieme (per esempio i 19 DDT del mese dello
-stesso fornitore), il nome che Claude propone è l'elenco di tutti i PDF: sarebbe troppo lungo per Windows. Il
-Lettore DDT lo accorcia da solo: tiene l'inizio e chiude con un codice di otto caratteri, per esempio
-*2026.11.03_Vinci… + 2026.11.09_Vinci__d4f61b3d.xlsx*. Lo stesso gruppo di PDF dà sempre lo stesso nome (se lo
-riscarichi aggiorna il suo export in archivio), un gruppo diverso prende un codice diverso. Per avere un nome
-più comodo puoi chiedere a Claude di scriverne uno breve nel campo *fileName* (es. *2026.11 Vinci Aggregato*).
+**Come è fatto il nome dell'Excel.**
+
+- Se il nome del PDF (o quello che Claude scrive nel campo *fileName*) sta in 10 caratteri, resta quello:
+  *DDT 001.pdf* → *DDT 001.xlsx*.
+- Se è più lungo diventa una **sigla di 4 lettere** (la prima parola del nome, di solito il fornitore) seguita
+  da un **codice di 6 caratteri**: *2026.11.03_Vinci_F_T_Aggregato__CS_03.13.pdf* → *VINCkdjoed.xlsx*. Vale anche
+  quando a Claude alleghi molti DDT insieme e il nome sarebbe l'elenco di tutti i PDF.
+- Lo stesso documento (o lo stesso gruppo di PDF) dà **sempre lo stesso nome**: se lo scarichi di nuovo aggiorna
+  il suo export in archivio invece di crearne un altro. Documenti diversi hanno codici diversi.
+- Il nome intero non si perde: l'**Archivio DDT** lo mostra accanto al nome corto, insieme al riepilogo e ai
+  numeri dei DDT.
+- Vuoi un nome che scegli tu? Chiedi a Claude di scrivere nel campo *fileName* un nome di al massimo 10
+  caratteri (es. *VINCI 1126*): viene usato così com'è.
+
+Gli export archiviati prima del 14/12/2026 restano in archivio col nome lungo che avevano: se ne riscarichi
+uno, l'Excel prende il nome corto ma in archivio si aggiorna lo stesso export, senza doppioni nel riepilogo
+Fornitori e nel Magazzino.
 
 Apri l'Excel scaricato e segui la *Checklist di convalida*: dati presenti in tutti i fogli, numeri giusti,
 niente di tagliato. Poi clicca **✓ Dati convalidati**: compare *Convalida registrata* e gli amministratori
