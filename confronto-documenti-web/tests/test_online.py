@@ -4,7 +4,8 @@
   - token di caricamento per Vercel Blob (stessa costruzione di @vercel/blob 2.4.0) e controlli su pathname;
   - /api/compare in JSON + streaming, a giri forzati (BUDGET_S piccolo): stato rimandato come fa carica.js,
     confronto finito uguale a quello fatto in un giro solo, anteprime a parti, report e revisione;
-  - login obbligatorio online (CONFRONTO_PASSWORD) e passaggio del cron con CRON_SECRET;
+  - login obbligatorio online (CONFRONTO_PASSWORD): pagina /accesso, cookie di sessione, «Esci», blocco dopo 15
+    tentativi sbagliati, HTTP Basic per gli script e passaggio del cron con CRON_SECRET;
   - pulizia di storico e caricamenti.
 Gira senza store Vercel (BLOB_READ_WRITE_TOKEN tolta): storico su disco e documenti "caricati" in
 <DATI>/caricati-locali, come prevede server._procura per le prove in locale.
@@ -20,6 +21,7 @@ import os
 import shutil
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 import pytest
@@ -235,16 +237,35 @@ def test_stato_pulito_scarta_invii_artefatti():
 
 # --------------------------------------------------------------------------- accesso
 
-def test_password_e_cron(monkeypatch):
+def _basic(utente: str, password: str) -> dict:
+    """Intestazione HTTP Basic, come la mandano gli script (curl -u)."""
+    return {"Authorization": "Basic " + base64.b64encode(f"{utente}:{password}".encode()).decode()}
+
+
+@pytest.fixture()
+def con_password(monkeypatch):
+    """Login attivo con CONFRONTO_PASSWORD = parola-di-prova, contatori dei tentativi azzerati (sono globali del
+    modulo: senza, gli errori di un test farebbero scattare il blocco in quello dopo)."""
     monkeypatch.setattr(server, "_PASSWORD", "parola-di-prova")
+    monkeypatch.setattr(server, "_PASSWORD_SCRYPT", "")
+    monkeypatch.setattr(server, "_UTENTE", "cosedil")
+    monkeypatch.setattr(server, "_TENTATIVI", {})
+    monkeypatch.delenv("CONFRONTO_SESSIONE_CHIAVE", raising=False)
+    return server.app.test_client()
+
+
+def _entra(c, utente="cosedil", password="parola-di-prova", torna="/"):
+    return c.post("/api/accesso", json={"username": utente, "password": password, "torna": torna})
+
+
+def test_password_e_cron(con_password, monkeypatch):
     monkeypatch.setattr(server, "_CRON_SECRET", "segreto-cron")
-    c = server.app.test_client()
-    assert c.get("/").status_code == 401
+    c = con_password
     assert c.get("/healthz").status_code == 200
-    vera = "Basic " + base64.b64encode(b"cosedil:parola-di-prova").decode()
-    falsa = "Basic " + base64.b64encode(b"cosedil:sbagliata").decode()
-    assert c.get("/", headers={"Authorization": vera}).status_code == 200
-    assert c.get("/", headers={"Authorization": falsa}).status_code == 401
+    # HTTP Basic vale ancora per gli script, ma senza credenziali il 401 NON chiede la finestra del browser
+    assert c.get("/api/sessione", headers=_basic("cosedil", "parola-di-prova")).status_code == 200
+    r = c.get("/api/sessione", headers=_basic("cosedil", "sbagliata"))
+    assert r.status_code == 401 and "WWW-Authenticate" not in r.headers
     assert c.get("/api/pulizia", headers={"Authorization": "Bearer segreto-cron"}).status_code == 200
     assert c.get("/api/pulizia", headers={"Authorization": "Bearer altro"}).status_code == 401
     # il segreto del cron apre solo la pulizia
@@ -260,21 +281,135 @@ def test_password_del_portale(monkeypatch):
     monkeypatch.setattr(server, "_UTENTE", "alessio_mangiagi")
     monkeypatch.setattr(server, "_PASSWORD_SCRYPT", f"{salt}:{hash_portale}")
     monkeypatch.setattr(server, "_VERIFICATE", set())
+    monkeypatch.setattr(server, "_TENTATIVI", {})
     c = server.app.test_client()
 
-    def accesso(utente, password):
-        return {"Authorization": "Basic " + base64.b64encode(f"{utente}:{password}".encode()).decode()}
-
-    assert c.get("/").status_code == 401
-    assert c.get("/", headers=accesso("alessio_mangiagi", "Portale-123")).status_code == 200
+    assert c.get("/api/sessione").status_code == 401
+    assert c.get("/api/sessione", headers=_basic("alessio_mangiagi", "Portale-123")).status_code == 200
     assert len(server._VERIFICATE) == 1 and "Portale-123" not in str(server._VERIFICATE)   # solo l'HMAC
-    assert c.get("/", headers=accesso(" Alessio_Mangiagi ", "Portale-123")).status_code == 200
-    assert c.get("/", headers=accesso("alessio_mangiagi", "portale-123")).status_code == 401
-    assert c.get("/", headers=accesso("altro", "Portale-123")).status_code == 401
+    assert c.get("/api/sessione", headers=_basic(" Alessio_Mangiagi ", "Portale-123")).status_code == 200
+    assert c.get("/api/sessione", headers=_basic("alessio_mangiagi", "portale-123")).status_code == 401
+    assert c.get("/api/sessione", headers=_basic("altro", "Portale-123")).status_code == 401
+    # dalla pagina di accesso, con l'utente scritto con le maiuscole
+    assert _entra(c, " Alessio_Mangiagi ", "Portale-123").status_code == 200
+    assert c.get("/").status_code == 200
     # con anche CONFRONTO_PASSWORD valgono tutte e due
     monkeypatch.setattr(server, "_PASSWORD", "parola-di-prova")
-    assert c.get("/", headers=accesso("alessio_mangiagi", "parola-di-prova")).status_code == 200
-    assert c.get("/", headers=accesso("alessio_mangiagi", "Portale-123")).status_code == 200
+    assert c.get("/api/sessione", headers=_basic("alessio_mangiagi", "parola-di-prova")).status_code == 200
+    assert c.get("/api/sessione", headers=_basic("alessio_mangiagi", "Portale-123")).status_code == 200
+
+
+def test_senza_sessione_si_va_alla_pagina_di_accesso(con_password):
+    """Chi apre il programma senza essere entrato va su /accesso (non la finestra HTTP Basic); il link a un
+    confronto (?job=) se lo porta dietro in ?torna=. Le chiamate dei programmi ricevono 401 in JSON."""
+    c = con_password
+    r = c.get("/")
+    assert r.status_code == 302 and r.headers["Location"] == "/accesso"
+    r = c.get("/?job=abc123")
+    assert r.status_code == 302 and r.headers["Location"] == "/accesso?torna=%2F%3Fjob%3Dabc123"
+    r = c.get("/api/storico")
+    assert r.status_code == 401 and r.get_json()["accesso"] == "/accesso"
+    assert "WWW-Authenticate" not in r.headers
+    assert c.post("/api/compare", json={}).status_code == 401
+    # la pagina di accesso e i suoi file si aprono senza essere entrati; il resto della UI no
+    r = c.get("/accesso")
+    assert r.status_code == 200 and b'id="password"' in r.data and r.headers["Cache-Control"] == "no-store"
+    for f in ("/accesso/accesso.css", "/accesso/accesso.js", "/accesso/fonts.css",
+              "/accesso/marchio-96.png", "/accesso/fonts/ubuntu-400-latin.woff2", "/favicon.ico"):
+        assert c.get(f).status_code == 200, f
+    assert c.get("/js/app.js").status_code == 302
+    assert c.get("/api/sessione").status_code == 401
+
+
+def test_accesso_dalla_pagina_cookie_ed_esci(con_password):
+    c = con_password
+    r = _entra(c, torna="/?job=abc123")
+    assert r.status_code == 200 and r.get_json() == {"ok": True, "vai": "/?job=abc123"}
+    cookie = r.headers["Set-Cookie"]
+    assert cookie.startswith(server.SESSIONE_COOKIE + "=")
+    assert "HttpOnly" in cookie and "SameSite=Lax" in cookie and f"Max-Age={server.SESSIONE_S}" in cookie
+    assert "Secure" not in cookie                       # http://127.0.0.1: col Secure il browser lo scarterebbe
+    assert c.get("/").status_code == 200
+    assert c.get("/api/sessione").get_json()["utente"] == "cosedil"
+    # già entrati, /accesso porta al programma
+    r = c.get("/accesso?torna=/%3Fjob%3Dx")
+    assert r.status_code == 302 and r.headers["Location"] == "/?job=x"
+    # Esci: il cookie va via e si torna alla pagina di accesso
+    r = c.post("/api/esci")
+    assert r.get_json()["vai"] == "/accesso?motivo=uscito" and "Max-Age=0" in r.headers["Set-Cookie"]
+    assert c.get("/").status_code == 302
+
+
+def test_accesso_online_cookie_secure(con_password, monkeypatch):
+    monkeypatch.setattr(server.ambiente, "ONLINE", True)
+    r = _entra(con_password)
+    assert r.status_code == 200 and "Secure" in r.headers["Set-Cookie"]
+
+
+def test_credenziali_sbagliate_e_blocco_dopo_15(con_password):
+    c = con_password
+    r = _entra(c, password="sbagliata")
+    assert r.status_code == 401 and r.get_json()["error"] == "Credenziali non valide"
+    assert "Set-Cookie" not in r.headers
+    assert _entra(c, utente="altro").status_code == 401
+    for _ in range(server.TENTATIVI_MAX - 3):
+        assert _entra(c, password="sbagliata").status_code == 401
+    r = _entra(c, password="sbagliata")                 # il quindicesimo errore fa scattare il blocco
+    assert r.status_code == 429 and "Riprova tra 15 minuti" in r.get_json()["error"]
+    # bloccato: neanche la password giusta passa, né dalla pagina né con HTTP Basic
+    assert _entra(c).status_code == 429
+    assert c.get("/api/sessione", headers=_basic("cosedil", "parola-di-prova")).status_code == 429
+    # passato il blocco si rientra e il contatore riparte
+    server._TENTATIVI["127.0.0.1"]["fino"] = 0
+    assert _entra(c).status_code == 200
+    assert "127.0.0.1" not in server._TENTATIVI
+
+
+def test_cookie_falso_scaduto_o_di_un_altra_password(con_password, monkeypatch):
+    c = con_password
+    ora = 1_800_000_000
+    buono = server._nuova_sessione(ora)
+    assert server._scadenza_sessione(buono, ora) == ora + server.SESSIONE_S
+    assert server._scadenza_sessione(buono, ora + server.SESSIONE_S) is None          # scaduto
+    scadenza, firma = buono.split(".")
+    assert server._scadenza_sessione(f"{int(scadenza) + 3600}.{firma}", ora) is None  # scadenza allungata a mano
+    lontano = ora + 10 * server.SESSIONE_S
+    assert server._scadenza_sessione(f"{lontano}.{server._firma_sessione(lontano)}", ora) is None
+    for falso in ("", "abc", "123.", ".abc", "x" * 300):
+        assert server._scadenza_sessione(falso, ora) is None
+    # cambiata la password, i cookie di prima non valgono più
+    adesso = server._nuova_sessione()
+    monkeypatch.setattr(server, "_PASSWORD", "parola-nuova")
+    assert server._scadenza_sessione(adesso) is None
+    c.set_cookie(server.SESSIONE_COOKIE, adesso)
+    assert c.get("/").status_code == 302
+
+
+def test_sessione_si_rinnova_a_meta(con_password, monkeypatch):
+    c = con_password
+    vecchio = server._nuova_sessione(time.time() - server.SESSIONE_S * 0.6)     # restano 3 ore e poco più
+    c.set_cookie(server.SESSIONE_COOKIE, vecchio)
+    r = c.get("/api/sessione")
+    assert r.status_code == 200 and server.SESSIONE_COOKIE + "=" in r.headers["Set-Cookie"]
+    fresco = server._nuova_sessione()
+    c.set_cookie(server.SESSIONE_COOKIE, fresco)
+    assert "Set-Cookie" not in c.get("/api/sessione").headers
+
+
+@pytest.mark.parametrize("torna,atteso", [
+    ("/", "/"), ("/?job=abc", "/?job=abc"), ("https://altro.it/", "/"), ("//altro.it", "/"),
+    ("/\\altro.it", "/"), ("javascript:alert(1)", "/"), ("/accesso", "/"), ("/api/esci", "/"), (None, "/"),
+    ("/\nX", "/"),
+])
+def test_torna_solo_su_questo_sito(torna, atteso):
+    assert server._torna_sicuro(torna) == atteso
+
+
+def test_login_spento_in_locale(client):
+    """In locale senza password (prove): /accesso porta al programma, niente «Esci»."""
+    assert client.get("/accesso").status_code == 302
+    assert client.get("/api/sessione").get_json() == {"login": False}
+    assert client.post("/api/accesso", json={}).get_json() == {"ok": True, "vai": "/"}
 
 
 def test_online_senza_password_non_serve_niente(monkeypatch):
@@ -283,6 +418,8 @@ def test_online_senza_password_non_serve_niente(monkeypatch):
     monkeypatch.setattr(server.ambiente, "ONLINE", True)
     c = server.app.test_client()
     assert c.get("/").status_code == 503
+    assert c.get("/accesso").status_code == 503
+    assert c.post("/api/accesso", json={}).status_code == 503
     assert c.get("/healthz").status_code == 200
 
 
