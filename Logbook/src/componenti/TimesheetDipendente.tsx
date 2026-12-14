@@ -15,7 +15,8 @@
  * 4. griglia degli importi del giorno col progressivo (foglio «Riepilogo pagamento») e, dal 14/12/2026, la riga
  *    «% sul totale del mese» (quota di ogni giorno sul pagamento del mese, solo a schermo);
  * 5. peso di ogni progetto sul pagamento;
- * 6. andamento dei 12 mesi dell'anno (foglio «Andamento mensile») e riepilogo per anno («Riepilogo annuale»);
+ * 6. andamento dei 12 mesi dell'anno (foglio «Andamento mensile») e riepilogo per anno («Riepilogo annuale»): dal
+ *    14/12/2026 anni dal 2020 (a 0 quelli senza dati), quali vedere si sceglie coi pulsanti di SceltaAnni.tsx;
  * 7. tariffe per progetto a periodi (risposta 1b, TariffeProgetto.tsx).
  *
  * Dal 12/12/2026 sera («le ore devo inserirle nei progetti e si devono scalare dal computo totale. riferito sempre
@@ -80,6 +81,7 @@ import {
   quotaDelMese,
   RIGHE_ASSENZA,
   rigaConMinuti,
+  scegliPeriodi,
   schemaMeseStorico,
   tariffaDelMese,
   VOCI_ASSENZA,
@@ -98,6 +100,7 @@ import { api, ErroreApi, scaricaFile } from '../api';
 import { usaDati } from '../usaDati';
 import { Icona } from './icone';
 import { ImportTimesheet } from './ImportTimesheet';
+import { SceltaAnni, useAnniScelti } from './SceltaAnni';
 import { MESE_MINIMO, SceltaMese } from './SceltaMese';
 import { TariffeProgetto, type ProgettoScelta } from './TariffeProgetto';
 import { ConvalidaHr } from './ConvalidaHr';
@@ -950,7 +953,7 @@ export function TimesheetDipendente({ dipendenteId }: { dipendenteId: number }) 
         finali="media"
       />
       <h3 className="mb-1 mt-5 text-sm font-semibold text-testo-forte">Riepilogo per anno</h3>
-      <TabellaPeriodi r={dati.anni} etichetta={(p) => p.periodo} attivo={m.mese.slice(0, 4)} finali="totale" tariffaAttuale />
+      <RiepilogoPerAnno dipendenteId={dipendenteId} r={dati.anni} attivo={m.mese.slice(0, 4)} />
 
       {/* 7. Tariffe */}
       <h3 className="mb-1 mt-5 text-sm font-semibold text-testo-forte">Tariffe per progetto</h3>
@@ -1205,6 +1208,30 @@ function PesoProgetti({ m }: { m: TimesheetMese }) {
         </table>
       </div>
       <p className="mt-1 text-xs text-gray-500">La percentuale è sul pagamento totale del mese, assenze retribuite comprese (come nel foglio originale).</p>
+    </>
+  );
+}
+
+/**
+ * Riepilogo per anno con il selettore degli anni (14/12/2026): il server manda tutti gli anni dal 2020 (a 0 quelli
+ * senza dati), qui si vedono solo quelli accesi; totale e progressivo si rifanno su quelli (scegliPeriodi).
+ * Componente a parte perché gli hook della scelta non stiano dopo i ritorni anticipati di TimesheetDipendente.
+ */
+function RiepilogoPerAnno({ dipendenteId, r, attivo }: { dipendenteId: number; r: RiepilogoPeriodi; attivo: string }) {
+  const anni = useMemo(() => r.periodi.map((p) => p.periodo), [r]);
+  const conDati = useMemo(() => r.periodi.filter((p) => p.conDati).map((p) => p.periodo), [r]);
+  const scelta = useAnniScelti(`dipendente.${dipendenteId}`, anni, conDati);
+  // scelta.visti è un array nuovo a ogni giro: la memo dipende dal suo testo («2024,2026»), che cambia solo con la scelta
+  const chiaveVisti = scelta.visti.join(',');
+  const visibile = useMemo(() => scegliPeriodi(r, chiaveVisti.split(',')), [r, chiaveVisti]);
+  return (
+    <>
+      <SceltaAnni anni={anni} conDati={conDati} scelta={scelta} />
+      {visibile.periodi.length ? (
+        <TabellaPeriodi r={visibile} etichetta={(p) => p.periodo} attivo={attivo} finali="totale" tariffaAttuale />
+      ) : (
+        <p className="scheda px-3 py-2 text-sm text-gray-500">Nessun anno scelto: accendine almeno uno qui sopra.</p>
+      )}
     </>
   );
 }

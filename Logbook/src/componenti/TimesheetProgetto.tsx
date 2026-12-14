@@ -18,7 +18,7 @@
  *    nessuna; le celle sbagliate tornano in rosso;
  * 4. costi del mese giorno per giorno (€) col progressivo;
  * 5. peso di ogni dipendente sul costo del mese;
- * 6. andamento dei 12 mesi dell'anno e riepilogo per anno;
+ * 6. andamento dei 12 mesi dell'anno e riepilogo per anno (dal 14/12/2026 anni dal 2020, scelti con SceltaAnni.tsx);
  * 7. tariffe dei dipendenti sul progetto (le stesse della scheda del dipendente, TariffeProgetto.tsx).
  *
  * Regola del 12/12/2026 sera («se ho inserito ore lavorate non devo poter inserire ferie o permessi», risposta 2b): un
@@ -26,7 +26,7 @@
  * un permesso abbassa il massimo del giorno. Una cella con più ore del massimo in un giorno di ferie o permesso (già
  * così prima della regola) è rossa: si abbassa o si svuota.
  */
-import { useEffect, useState, type ClipboardEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ClipboardEvent, type ReactNode } from 'react';
 import { formattaData } from '../../comune/date';
 import { euroDaCentesimi, formattaEuro } from '../../comune/importi';
 import { formattaOre } from '../../comune/orari';
@@ -35,6 +35,7 @@ import { minutiDaTestoOre } from '../../comune/timesheet';
 import {
   chiudiMeseProgetto,
   rigaDipendenteConMinuti,
+  scegliPeriodiProgetto,
   type ProgettoDelTimesheet,
   type RiepilogoProgetto,
   type RigaDipendente,
@@ -43,6 +44,7 @@ import {
 import { api, ErroreApi, scaricaFile } from '../api';
 import { usaDati } from '../usaDati';
 import { Icona } from './icone';
+import { SceltaAnni, useAnniScelti } from './SceltaAnni';
 import { MESE_MINIMO, SceltaMese } from './SceltaMese';
 import { TariffeDipendentiProgetto, type DipendenteScelta, type TariffaDipendente } from './TariffeProgetto';
 import { Avviso, Caricamento, Etichetta, Pulsante } from './ui';
@@ -400,7 +402,7 @@ export function TimesheetProgetto({ progettoId }: { progettoId: number }) {
       <p className="mb-2 text-xs text-gray-500">Clic su un mese per aprirlo.</p>
       <TabellaPeriodi r={dati.anno} etichetta={(x) => meseLeggibile(x).replace(/ \d{4}$/, '')} attivo={m.mese} onPeriodo={modificato ? undefined : vai} finali="media" />
       <h3 className="mb-1 mt-5 text-sm font-semibold text-testo-forte">Riepilogo per anno</h3>
-      <TabellaPeriodi r={dati.anni} etichetta={(x) => x} attivo={m.mese.slice(0, 4)} finali="totale" />
+      <RiepilogoPerAnno progettoId={progettoId} r={dati.anni} attivo={m.mese.slice(0, 4)} />
 
       {/* 7. Tariffe dei dipendenti sul progetto */}
       <h3 className="mb-1 mt-5 text-sm font-semibold text-testo-forte">Tariffe dei dipendenti su questo progetto</h3>
@@ -515,6 +517,30 @@ function PesoDipendenti({ m }: { m: TimesheetMeseProgetto }) {
           </tbody>
         </table>
       </div>
+    </>
+  );
+}
+
+/**
+ * Riepilogo per anno del progetto con il selettore degli anni (14/12/2026, come nel timesheet del dipendente): anni
+ * dal 2020, all'apertura quelli con ore sul progetto; totale e progressivo sugli anni accesi (scegliPeriodiProgetto).
+ * «Costo fino a oggi» in alto resta su tutti gli anni (usa dati.anni, non questa scelta).
+ */
+function RiepilogoPerAnno({ progettoId, r, attivo }: { progettoId: number; r: RiepilogoProgetto; attivo: string }) {
+  const anni = useMemo(() => r.periodi.map((p) => p.periodo), [r]);
+  const conDati = useMemo(() => r.periodi.filter((p) => p.minuti > 0 || p.importo > 0).map((p) => p.periodo), [r]);
+  const scelta = useAnniScelti(`progetto.${progettoId}`, anni, conDati);
+  // scelta.visti è un array nuovo a ogni giro: la memo dipende dal suo testo, che cambia solo con la scelta
+  const chiaveVisti = scelta.visti.join(',');
+  const visibile = useMemo(() => scegliPeriodiProgetto(r, chiaveVisti.split(',')), [r, chiaveVisti]);
+  return (
+    <>
+      <SceltaAnni anni={anni} conDati={conDati} scelta={scelta} />
+      {visibile.periodi.length ? (
+        <TabellaPeriodi r={visibile} etichetta={(x) => x} attivo={attivo} finali="totale" />
+      ) : (
+        <p className="scheda px-3 py-2 text-sm text-gray-500">Nessun anno scelto: accendine almeno uno qui sopra.</p>
+      )}
     </>
   );
 }
