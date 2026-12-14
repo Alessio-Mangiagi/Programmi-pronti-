@@ -11,8 +11,11 @@ Gli altri programmi della suite non sono stati controllati in questo giro.
 - La più seria: i confronti degli utenti «senza storico» **non venivano cancellati** all'uscita, al contrario
   di quanto promesso. Nessun dato è rimasto in giro: lo store di produzione era vuoto e Antonino Vecchio non
   era ancora entrato.
-- Restano **7 punti aperti** che non sono errori del codice ma scelte o limiti: li trovi in fondo, con cosa ti propongo.
-- Per chi usa il programma non cambia niente. Alla pubblicazione le sessioni aperte sono decadute: si rientra.
+- C'erano poi **7 punti aperti**, non errori del codice ma scelte o limiti. In un secondo giro, lo stesso giorno,
+  **sei sono stati chiusi** senza cambiare come si usa il programma. Ne resta uno, che è una scelta tua (B).
+- Per chi usa il programma cambiano due cose: «Esci» chiude tutte le sessioni di quell'account, anche su altri
+  dispositivi, e le password troppo comuni vengono rifiutate. Alla pubblicazione le sessioni aperte sono
+  decadute: si rientra.
 
 ## Cosa ho controllato
 
@@ -131,23 +134,101 @@ Al primo invio un utente normale non può usare l'id di un confronto che non è 
 - **Dipendenze:** nessuna vulnerabilità nota, né in Python né in JavaScript.
 - **Git:** nessun segreto nei file o nella storia della cartella.
 
-## Punti aperti: decisioni tue
+## Punti aperti: come sono stati chiusi
 
-| N. | Punto | Cosa propongo |
-|---|---|---|
-| A | Il blocco dei tentativi conta per indirizzo IP e sta nella memoria di ogni macchina di Vercel. Chi prova password da molti indirizzi su un account noto non viene frenato. Le email aziendali si indovinano. | Aggiungere un blocco anche per account. Contro: un estraneo potrebbe tenere fuori una persona sbagliando apposta. Decidi tu. |
-| B | Per l'amministratore valgono due password: quella del Portale e `CONFRONTO_PASSWORD`. | Se la seconda non ti serve più, toglierla dalle variabili di Vercel. |
-| C | «Esci» toglie il cookie dal browser ma non lo annulla sul server. Un cookie copiato prima varrebbe fino alla scadenza, al massimo 8 ore. | Accettabile: il cookie non è leggibile dagli script e viaggia solo su HTTPS. Si può annullare all'uscita per gli utenti in più, al costo di una scrittura nello store. |
-| D | Chi è entrato può caricare molti file grandi (200 MB l'uno) e consumare le quote del piano Hobby. Non c'è un tetto per utente. | Accettabile con pochi utenti fidati. Da rivedere se gli utenti crescono. |
-| E | Le regole delle password chiedono solo 8 caratteri. | Alzare a 10–12 e rifiutare le password più comuni. Vale anche per il Portale, da cui la regola è copiata. |
-| F | La verifica delle firme digitali contatta gli indirizzi scritti nei certificati del file. Un file preparato apposta fa partire richieste verso indirizzi scelti da chi l'ha fatto. | Online il danno possibile è minimo. Il motore è quello comune a tutta la suite (`shared/firma`): va valutato lì, pensando ai programmi in rete aziendale. |
-| G | Lo store può dare per un minuto la copia vecchia dell'elenco degli utenti. Se due modifiche arrivano entro quel minuto, la seconda può annullare la prima: per esempio un utente appena eliminato che ricompare perché un altro ha cambiato password subito dopo. | Dopo aver creato o eliminato un utente, rilanciare `utenti_online.py elenco` un minuto dopo e controllare. Una correzione vera richiede di cambiare dove sta l'elenco. |
+La richiesta era chiuderli senza stravolgere il programma. Stesse pagine, stessi messaggi, stessa soglia di 15
+errori: per ogni punto è stata scelta la variante che toglie il rischio lasciando l'uso com'è.
 
-Due cose che da qui non posso vedere e che ti consiglio di controllare: l'**autenticazione a due fattori** sul
-tuo account Vercel e su GitHub. Chi entra lì ha in mano store, variabili e codice.
+| N. | Com'era | Com'è ora | Stato |
+|---|---|---|---|
+| A | Il blocco dei tentativi contava solo per indirizzo IP. Cambiando indirizzo si provavano password senza fine sulla stessa persona. | Conta anche per account: 15 errori sulla stessa persona, da qualunque indirizzo, la bloccano per 15 minuti. | Chiuso |
+| B | Per l'amministratore valgono due password: quella del Portale e `CONFRONTO_PASSWORD`. | Invariato: non tolgo credenziali senza il tuo sì. Vedi sotto. | **Tua scelta** |
+| C | «Esci» toglieva il cookie dal browser ma non lo annullava sul server. Una copia valeva fino a 8 ore, e per chi ha lo storico si rinnovava a ogni uso. | «Esci» vale anche sul server: una copia del cookie smette di funzionare entro mezzo minuto. | Chiuso |
+| D | Nessun tetto ai caricamenti di un utente. | Un utente normale può caricare 40 documenti l'ora, cioè 20 confronti. Poi un messaggio chiaro e si aspetta. | Chiuso |
+| E | Alle password si chiedevano solo 8 caratteri. | Sempre 8, come nel Portale, ma si rifiutano le più comuni e quelle con il proprio nome. | Chiuso |
+| F | La verifica delle firme contattava qualunque indirizzo scritto nei certificati del file, anche interno. | Online il motore si collega solo a indirizzi pubblici di internet. | Chiuso |
+| G | Lo store poteva dare la copia vecchia dell'elenco degli utenti, e una modifica poteva annullare la precedente. | L'elenco si legge sempre nella versione di adesso, su ogni macchina. | Chiuso |
 
-Resta com'era, ed è già scritto nella guida: chi chiude il browser senza «Esci» lascia i suoi confronti nello
-store fino a circa un giorno dopo la scadenza della sessione.
+### A. Blocco per account, senza poter chiudere fuori nessuno
+
+Il rischio di un blocco per account è noto: chiunque potrebbe tenere fuori una persona sbagliando apposta la
+sua password. Qui non succede. Quando qualcuno entra con la password giusta, il suo browser riceve un
+contrassegno di «dispositivo noto», valido 180 giorni. Da quel browser il blocco dell'account non vale: resta
+solo quello per indirizzo. Il contrassegno da solo non fa entrare e vale per un solo account.
+
+In pratica: chi attacca viene fermato dopo 15 tentativi anche cambiando indirizzo; la persona vera, dal suo
+computer, continua a entrare. Resta fuori per 15 minuti solo chi prova da un dispositivo mai usato mentre
+l'account è sotto attacco. Un nome che non esiste si blocca allo stesso modo, così non si capisce quali
+account esistono.
+
+### B. Le due password dell'amministratore: la scelta che resta
+
+`CONFRONTO_PASSWORD` ha 11 caratteri di tre tipi. Con il blocco per account non è più indovinabile a tentativi,
+quindi non è urgente. Ti propongo comunque di sostituirla con una casuale lunga: serve solo ai controlli
+automatici, tu entri con la password del Portale. Lo faccio io se mi dici di sì. Cambiandola, le sessioni
+aperte decadono una volta e si rientra.
+
+### C. «Esci» che vale sul server
+
+Ogni account ha un numero di versione delle sessioni. «Esci» lo aumenta, e i cookie con il numero di prima non
+valgono più. Provato in produzione: la copia di un cookie è stata accettata l'ultima volta 21 secondi dopo
+«Esci», poi sempre rifiutata.
+
+Due cose da sapere. Uscendo si chiudono **tutte** le sessioni di quell'account: chi è dentro da due dispositivi
+esce da entrambi. E per te, utente principale, le altre macchine di Vercel se ne accorgono entro 5 minuti invece
+di mezzo minuto: è voluto, per non consumare le letture del piano. Se lo store non risponde, entri lo stesso.
+
+### D. Tetto ai caricamenti
+
+Quaranta documenti l'ora per utente normale; nessun tetto per te. Si cambia con la variabile
+`CONFRONTO_CARICAMENTI_ORA`. Conta i documenti, non il loro peso.
+
+### E. Password
+
+La lunghezza minima resta 8, uguale al Portale, per non avere due regole diverse nella suite. In più si
+rifiutano circa 120 password tra le più provate («Password2026!», «Qwerty123», il nome della ditta, le
+squadre, i mesi), quelle fatte quasi di un solo carattere o di cifre in fila, e quelle che contengono nome,
+username o email della persona. Vale anche quando crei o reimposti un utente dal PC. Le password già in uso
+non vengono ricontrollate. Il Portale non è stato toccato.
+
+### F. Firme digitali
+
+Il limite è nel motore comune (`shared/firma`) ma si accende solo qui, con `FIRMA_SOLO_INTERNET=1`. Nei
+programmi in rete aziendale resta spento e non cambia niente.
+
+Una scoperta fatta provando: il primo filtro non bastava. La libreria che verifica le firme, quando può, usa un
+suo canale di rete che con un indirizzo numerico scritto nel certificato saltava il controllo. Ora, con il
+limite acceso, tutto passa da un canale solo. La prova è una busta vera con la revoca su un indirizzo interno:
+acceso, quell'indirizzo non riceve nessuna chiamata.
+
+### G. Elenco degli utenti
+
+Qui la prima correzione è fallita in produzione, ed è servito misurare. Lo store non dà la copia vecchia per
+un minuto, come credevo, ma per **oltre due minuti e mezzo**, e i trucchi soliti per scavalcarla non
+funzionano. Un utente appena creato non riusciva a entrare.
+
+La soluzione: a ogni modifica si salva anche una copia con l'impronta del contenuto nel nome. Un nome nuovo
+non ha copie vecchie, e lo store dice sempre qual è l'impronta di adesso. Risultato: ogni macchina legge
+l'elenco vero. Un utente creato entra subito; uno eliminato o uscito smette di valere entro mezzo minuto.
+
+Costo: una scrittura in più a ogni modifica dell'elenco, compreso ogni «Esci». Sono 2 operazioni sulle 2.000
+al mese del piano; un confronto ne usa circa 6.
+
+## Cosa resta a te
+
+1. **Punto B:** dimmi se sostituisco `CONFRONTO_PASSWORD` con una casuale lunga.
+2. **Autenticazione a due fattori** sul tuo account Vercel e su GitHub. Da qui non posso vederla. Chi entra lì
+   ha in mano store, variabili e codice.
+
+## Limiti che restano
+
+- I contatori dei tentativi e dei caricamenti stanno nella memoria di ogni macchina di Vercel. Sono freni, non
+  conti esatti: con più macchine accese i tentativi possibili si moltiplicano. Il muro vero restano le password.
+- Due modifiche all'elenco degli utenti nello stesso istante possono ancora sovrapporsi. Con pochi utenti è
+  un caso raro; lo store non offre una scrittura condizionata.
+- Chi chiude il browser senza «Esci» lascia i suoi confronti nello store fino a circa un giorno dopo la
+  scadenza della sessione. È già scritto nella guida.
+- Le regole delle password del Portale sono rimaste quelle di prima.
 
 ## Verifiche fatte
 
@@ -161,6 +242,20 @@ store fino a circa un giorno dopo la scadenza della sessione.
   richiesta da un altro sito rifiutata. Utente di prova eliminato.
 - **Store di produzione prima delle correzioni:** nessun confronto presente, nessuno rimasto per la falla 1.
 
+Secondo giro, punti aperti:
+
+- **Test:** 110 passati nella versione online, 22 nel motore della firma. Ogni punto chiuso ha il suo test.
+- **Browser, copia locale:** primo accesso con password comune e con il proprio nome rifiutate; contrassegno
+  del dispositivo presente; copia del cookie accettata prima di «Esci» e rifiutata dopo; confronto a cinque
+  giri di un utente senza storico come prima.
+- **Produzione, prima pubblicazione:** l'utente di prova non riusciva a entrare. Dai log del server e da una
+  misura sullo store è venuta la correzione del punto G.
+- **Produzione, seconda pubblicazione:** utente di prova creato ed entrato al primo tentativo; password comune
+  rifiutata; confronto vero con una busta firmata `.p7m`; copia del cookie rifiutata dopo «Esci»; rientro
+  riuscito; store vuoto alla fine; utente di prova eliminato. Tu entri come prima.
+- **Non provato in produzione:** i 15 errori di fila. Avrebbero bloccato per 15 minuti l'indirizzo
+  dell'ufficio. Li coprono i test.
+
 ## Dove sono le correzioni
 
 | Commit | Contenuto |
@@ -170,6 +265,11 @@ store fino a circa un giorno dopo la scadenza della sessione.
 | `f2de193` | Excel senza formule nella versione da PC, con il suo test |
 | `4e4d80f` | nome del documento nella pagina, versione online, con il suo test |
 | `103421b` | nome del documento nella pagina, versione da PC |
+| `54e1992` | motore della firma: solo indirizzi pubblici con `FIRMA_SOLO_INTERNET` (`shared/firma`) |
+| `ed876e1` | punti A, C, D, E, F, G nella versione online |
+| `2187e11` | test dei punti aperti |
+| `eae6730` | elenco degli utenti sempre «di adesso» (correzione del punto G dopo la misura sullo store) |
+| `7998787` | test con uno store finto che si comporta come quello vero |
 
 Le regole da non rompere in futuro sono riassunte nel [README](../README.md), sezione «Revisione di sicurezza
 del 14/12/2026».

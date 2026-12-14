@@ -100,8 +100,13 @@ preso da `portale/assets/css/login.css`). Se la pagina del Portale cambia, va ri
 - La chiave dell'HMAC si ricava dalle password configurate (con scrypt, una volta per istanza), quindi non c'è
   una variabile in più. Quando cambia la password, tutte le sessioni aperte decadono. Con
   `CONFRONTO_SESSIONE_CHIAVE` si può dare una chiave a parte.
-- Dopo 15 errori dallo stesso IP l'accesso si blocca per 15 minuti (429), come nel Portale. Il contatore sta
-  nella RAM dell'istanza: è un freno, non un muro.
+- Dopo 15 errori dallo stesso IP, o sullo stesso account da qualunque IP, l'accesso si blocca per 15 minuti
+  (429), come nel Portale. Il blocco dell'account non vale dal browser da cui quella persona è già entrata
+  (cookie `confronto_dispositivo`, 180 giorni, `Path=/api`): così non si può chiudere fuori qualcuno sbagliando
+  apposta la sua password. I contatori stanno nella RAM dell'istanza: sono un freno, non un muro.
+- **Esci** vale anche sul server: la versione di sessione dell'account sale (`utenti.chiudi_sessioni`) e i
+  cookie di prima non valgono più, su nessun dispositivo. Le altre istanze se ne accorgono entro mezzo minuto,
+  5 minuti per l'utente principale.
 - Senza sessione le pagine rimandano a `/accesso?torna=...`, e `torna` accetta solo percorsi di questo sito. Le
   API rispondono 401 in JSON. `ui/js/sessione.js` porta la pagina all'accesso e mostra **Esci** (`POST /api/esci`).
 - HTTP Basic vale ancora per gli script (`curl -u utente:password`), con lo stesso blocco dei tentativi, ma solo
@@ -124,9 +129,20 @@ set NUOVA_PASSWORD=...          (oppure la chiede a schermo)
 
 - Si entra con username o email. Al primo accesso e dopo `reimposta` (`mustChange`) il programma resta chiuso
   (403 sulle API, rinvio alle pagine) finché non si sceglie una password propria su `/accesso/password`
-  (`POST /api/password`, regole del Portale). Il cambio fa salire la versione di sessione `sv`.
-- Il cookie porta `username:scadenza:sv:id:firma`. Un'istanza che legge ancora l'elenco vecchio (lo store lo
-  serve in cache fino a 60 s) accetta un cookie con `sv` più alta.
+  (`POST /api/password`). Regole in `utenti.controlla_nuova_password`: almeno 8 caratteri come nel Portale,
+  diversa dall'attuale, non tra le più comuni (`PASSWORD_COMUNI`) e senza il proprio nome, username o email.
+  Valgono anche per `crea` e `reimposta`. Il cambio fa salire la versione di sessione `sv`.
+- Il cookie porta `username:scadenza:sv:id:firma`. Un'istanza che ha ancora in memoria l'elenco di prima (lo
+  rilegge ogni 30 secondi) accetta un cookie con `sv` più alta. A credenziali giuste l'elenco si rilegge dallo
+  store e si ricontrolla (`_conferma_accesso`).
+- **L'elenco si legge sempre nella versione di adesso.** Dopo una riscrittura lo store serve la copia di prima
+  per oltre due minuti e mezzo (misurato il 14/12/2026). Per questo `utenti.json` si scrive con
+  `blob_store.metti_con_copia`, che salva anche `utenti/versioni/<md5>.json`, e si legge con
+  `blob_store.leggi_di_adesso`: `head_blob` dice l'impronta di adesso e si scarica la copia con quel nome. Costa
+  una scrittura in più a ogni modifica, «Esci» compreso. Se il contenuto di adesso non si riesce ad avere
+  (`CopiaVecchia`) non si scrive niente: `/api/password` risponde 503 e lo strumento dice di riprovare.
+- Un utente normale può caricare 40 documenti l'ora (`CONFRONTO_CARICAMENTI_ORA`), poi riceve 429. L'admin non
+  ha tetto.
 - Un utente normale vede solo i propri confronti (`_puo_vedere`: risultato, report, anteprime, revisione,
   elenco Storico); agli altri risponde 404. L'admin vede tutto. `/api/pulizia` a mano è solo dell'admin.
 - **Senza storico** (`senza_storico`, predefinito): a ogni confronto `storico.segna_effimero` scrive il segnalino
@@ -162,6 +178,17 @@ Il resoconto completo (cosa è stato controllato, le falle chiuse, i rischi che 
   `innerHTML` (anche il nome del file: `render.js`, `BADGE.missing`). La CSP ha `form-action 'self'`.
 - **Niente copie.** Tutte le risposte di `/api/` hanno `Cache-Control: no-store`. Dei confronti senza storico
   nei log va solo lo stato, non i messaggi con i nomi dei documenti.
+- **Blocco dei tentativi per IP e per account.** Chi controlla una password passa da `_freno` e, se sbaglia,
+  conta sia l'IP sia l'account (`/api/accesso`, HTTP Basic, password attuale in `/api/password`). Il cookie del
+  dispositivo noto esenta solo dal blocco dell'account e non fa entrare.
+- **Versione di sessione.** Cambio password ed «Esci» la fanno salire; un cookie con la versione più bassa non
+  vale. Per l'utente principale sta in `utenti.json` (`principale_sv`) e, se lo store non risponde, vale l'ultima
+  letta: non deve mai restare chiuso fuori.
+- **Elenco degli utenti.** Mai leggerlo con `blob_store.leggi` per poi riscriverlo: sempre
+  `elenco(fresco=True)` prima di `salva`.
+- **Firme digitali.** `ambiente.py` accende `FIRMA_SOLO_INTERNET=1`: il motore si collega solo a indirizzi
+  pubblici (`firma/firma.py` `_solo_internet`, `firma/firma_digitale.py` `_canale_di_rete`). Chi aggiunge al
+  motore un altro modo di andare in rete lo fa passare da lì; lo sorveglia `shared/firma/test_firma.py`.
 
 Se la password cambia nel Portale, lancia
 `.venv\Scripts\python.exe strumenti\sincronizza_password.py`. Lo script copia la nuova impronta e ripubblica;

@@ -41,11 +41,15 @@ di un confronto dello Storico senza essere entrato, dopo l'accesso torni su
 quel confronto.
 
 Per uscire premi **Esci**, in alto a destra. Fallo sempre su un computer che
-non è tuo.
+non è tuo. **Esci** chiude l'accesso dappertutto: se eri dentro anche da un
+altro computer o dal telefono, lì dovrai entrare di nuovo.
 
 Dopo 15 password sbagliate di fila l'accesso si blocca per 15 minuti, come nel
-Portale. Se hai cambiato la password nel Portale e la nuova qui non funziona,
-avvisa chi gestisce i programmi: la deve copiare anche nella versione online.
+Portale. Il blocco scatta anche se qualcun altro sbaglia 15 volte la tua
+password: in quel caso dal computer con cui sei già entrato continui a entrare,
+da un computer nuovo devi aspettare. Se hai cambiato la password nel Portale e
+la nuova qui non funziona, avvisa chi gestisce i programmi: la deve copiare
+anche nella versione online.
 
 ## Primo accesso con un account della versione online
 
@@ -55,6 +59,14 @@ tua (almeno 8 caratteri, diversa da quella di prima) e ripetila. Finché non lo
 fai, il programma non si apre. Da quel momento entri con la password nuova.
 
 ![Il cambio password al primo accesso](img/20-online-cambio-password.png)
+
+Il programma non accetta le password più facili da indovinare: quelle comuni
+(«Password2026», «Qwerty123», il nome della ditta), quelle fatte di cifre in
+fila o di un solo carattere ripetuto, e quelle che contengono il tuo nome, il
+tuo username o la tua email. Se ne scrivi una così, una riga rossa ti dice
+perché: scegline un'altra. Tre parole a caso unite da un trattino vanno bene.
+
+![Una password rifiutata, con il motivo](img/22-online-password-rifiutata.png)
 
 Con questo account:
 
@@ -129,8 +141,11 @@ l'elenco.
 | Succede | Cosa fare |
 |---|---|
 | «Credenziali non valide» | Username o password sbagliati. Controlla il blocco maiuscole. Se hai appena cambiato la password nel Portale, prova quella di prima e avvisa chi gestisce i programmi. |
-| «Troppi tentativi falliti. Riprova tra … minuti» | Dopo 15 errori l'accesso resta bloccato per 15 minuti. Aspetta e riprova con calma. |
-| «La sessione è scaduta: accedi di nuovo per continuare» | Sono passate 8 ore senza usare il programma, oppure è cambiata la password. Rientra: torni dov'eri. Con un account senza storico i confronti di prima non ci sono più. |
+| «Troppi tentativi falliti. Riprova tra … minuti» | Dopo 15 errori l'accesso resta bloccato per 15 minuti. Aspetta e riprova con calma. Se non hai sbagliato tu, qualcuno ha provato la tua password: avvisa chi gestisce i programmi. |
+| «La sessione è scaduta: accedi di nuovo per continuare» | Sono passate 8 ore senza usare il programma, è cambiata la password, oppure hai premuto **Esci** da un altro computer. Rientra: torni dov'eri. Con un account senza storico i confronti di prima non ci sono più. |
+| «Questa password è tra le più facili da indovinare» o «La password non deve contenere il tuo nome…» | La password nuova è troppo semplice. Scegline una meno comune e senza il tuo nome. |
+| «Il server è occupato: riprova tra un minuto» nel cambio password | Non è stato cambiato niente. Aspetta un minuto e premi di nuovo **Aggiorna password**. |
+| «Hai caricato 40 documenti nell'ultima ora: è il massimo» | C'è un tetto di 40 documenti l'ora, cioè 20 confronti. Riprova più tardi. |
 | «Password attuale errata» nel cambio password | Scrivi la password che ti è stata data (o quella che usi adesso), non quella nuova. |
 | Un confronto di oggi non c'è più | Con un account senza storico i confronti si cancellano all'uscita o dopo 8 ore. Rifallo. |
 | Compare «manca CONFRONTO_PASSWORD nelle variabili del progetto» | Il programma online non ha la password impostata e resta chiuso apposta. Avvisa chi gestisce i programmi. |
