@@ -1,3 +1,4 @@
+// "><(((º> sabusabu <º)))><"
 /**
  * Lettore DDT in versione cloud: le rotte che la pagina del Lettore DDT chiama, con il database al posto
  * delle cartelle data/<commessa>/.
@@ -9,10 +10,11 @@
  *
  *   GET    /prompts                      preset + prompt personalizzati
  *   GET    /prompts/custom               POST /prompts/custom   DELETE /prompts/custom/:id
- *   POST   /claude-to-excel              { response, pdfFileName } → .xlsx (+ intestazione X-Magazzino)
+ *   POST   /claude-to-excel              { response, pdfFileName, nomeArchivio? } → .xlsx (+ intestazioni
+ *                                        X-Magazzino e X-Export-Name: il nome corto dell'Excel)
  *   GET    /json-exports                 archivio della commessa (admin)
  *   GET    /json-exports/:name           un export (admin)
- *   POST   /ddt-check-duplicates         { ddtNumbers, excludeName }
+ *   POST   /ddt-check-duplicates         { ddtNumbers, excludeName, archiveName? }
  *   POST   /log-excel-validation         { fileName, validated }
  *   GET    /paniere   POST /paniere   POST /paniere/da-archivio   DELETE /paniere/:id   DELETE /paniere
  *   POST   /paniere/unisci               → .xlsx unito
@@ -31,6 +33,7 @@ import { estraiConsegne, dettaglioFornitore, riepilogoFornitori, type Consegna }
 import { extractDdtNumbers, extractM3ByDate } from '../servizi/ddtArchive';
 import { ExcelService } from '../servizi/excelService';
 import { mergeSheets, safeFileBase, writeMergedXlsx, writeXlsxForData, type MergeEntry } from '../servizi/mergeSheets';
+import { CARATTERI_VIETATI, nomiPerExport } from '../servizi/nomiExport';
 import { tuttiIPrompt } from '../servizi/prompts';
 import { controllaPdf, ErroreLettura, leggiDdt, letturaAttiva, limiteTotale, limiteUtente, MAX_PDF_BYTE } from '../servizi/letturaDdt';
 import { eliminaPromptCustom, getPromptCustom, listaPromptCustom, MAX_PROMPT_CUSTOM, salvaPromptCustom } from '../servizi/promptCustom';
@@ -38,8 +41,6 @@ import { eliminaPromptCustom, getPromptCustom, listaPromptCustom, MAX_PROMPT_CUS
 const router = express.Router();
 const MAX_PANIERE = 500;
 const MAX_VOCE_BYTE = 3 * 1024 * 1024;
-// eslint-disable-next-line no-control-regex
-const CARATTERI_VIETATI = /[<>:"/\\|?*\x00-\x1f]/g;
 
 function inviaXlsx(res: Response, buf: Buffer, nome: string): void {
   const sicuro = nome.replace(CARATTERI_VIETATI, '_');
@@ -139,22 +140,8 @@ router.delete('/prompts/custom/:id', richiedeAccesso, async (req: Request, res: 
 });
 
 // ----------------------------------------------------------------------------- salvataggio DDT → Excel
-/** Nome dell'export: il "fileName" che Claude riporta nel JSON, poi quello mandato dalla pagina, poi data e ora. */
-function nomeExcel(parsed: Record<string, unknown>, pdfFileName: unknown): string {
-  const dalJson =
-    typeof parsed.fileName === 'string' && parsed.fileName.trim() && !/[[\]]/.test(parsed.fileName) ? parsed.fileName.trim() : undefined;
-  const richiesto = dalJson || (typeof pdfFileName === 'string' ? pdfFileName : '');
-  const base = path
-    .basename(String(richiesto || ''))
-    .replace(CARATTERI_VIETATI, '_')
-    .replace(/\.[^.]+$/, '')
-    .trim()
-    .slice(0, 150);
-  if (base) return `${base}.xlsx`;
-  const t = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Rome', dateStyle: 'short', timeStyle: 'medium' }).format(new Date());
-  return `DDT_${t.replace(' ', '_').replace(/:/g, '-')}.xlsx`;
-}
-
+// Il nome dell'Excel e la chiave d'archivio li decide servizi/nomiExport (mai oltre 10 caratteri, vedi lì):
+// la pagina non li calcola più, li legge dall'intestazione X-Export-Name.
 router.post('/claude-to-excel', richiedeCommessa, async (req: Request, res: Response) => {
   const grezzo = req.body?.response;
   if (typeof grezzo !== 'string' || !grezzo.trim()) return res.status(400).json({ error: 'Risposta di Claude mancante' });
@@ -166,12 +153,16 @@ router.post('/claude-to-excel', richiedeCommessa, async (req: Request, res: Resp
   }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return res.status(400).json({ error: 'La risposta non è un oggetto JSON con i fogli ("sheets")' });
   const commessa = req.commessa!;
-  const nomeFile = nomeExcel(parsed, req.body?.pdfFileName);
-  const nomeExport = nomeFile.replace(/\.xlsx$/, '.json');
   // l'Excel prima del salvataggio: se il JSON non si trasforma, non resta niente di mezzo nel database
   const xlsx = await writeXlsxForData(parsed);
   const d = await db();
+  let nomeFile = '';
   const esito: EsitoCarico | null = await d.tx(async (t) => {
+    // dentro la transazione: la chiave si sceglie guardando le righe già in archivio (un export salvato
+    // con il nome lungo di prima si aggiorna sotto quel nome, così i suoi carichi non raddoppiano)
+    const nomi = await nomiPerExport(t, commessa, parsed, req.body?.pdfFileName, req.body?.nomeArchivio);
+    nomeFile = nomi.nomeExcel;
+    const nomeExport = nomi.chiave;
     await t.esegui(
       `INSERT INTO ddt_export (commessa, nome, dati, utente) VALUES ($1, $2, $3, $4)
        ON CONFLICT (commessa, nome) DO UPDATE SET dati = EXCLUDED.dati, salvato_il = now(), utente = EXCLUDED.utente`,
@@ -184,7 +175,9 @@ router.post('/claude-to-excel', richiedeCommessa, async (req: Request, res: Resp
     return carico;
   });
   if (esito?.messaggio) res.setHeader('X-Magazzino', encodeURIComponent(JSON.stringify(esito)));
-  res.setHeader('Access-Control-Expose-Headers', 'X-Magazzino');
+  // il nome corto deciso qui: la pagina lo usa per il file scaricato, i «File recenti» e la convalida
+  res.setHeader('X-Export-Name', encodeURIComponent(nomeFile));
+  res.setHeader('Access-Control-Expose-Headers', 'X-Magazzino, X-Export-Name');
   inviaXlsx(res, xlsx, nomeFile);
 });
 
@@ -213,12 +206,20 @@ router.get('/json-exports/:name', richiedeAdmin, richiedeCommessa, async (req: R
 });
 
 router.post('/ddt-check-duplicates', richiedeCommessa, async (req: Request, res: Response) => {
-  const { ddtNumbers, excludeName } = req.body || {};
+  const { ddtNumbers, excludeName, archiveName } = req.body || {};
   if (!Array.isArray(ddtNumbers) || !ddtNumbers.length) return res.json({ duplicates: [] });
   const cercati = new Set(ddtNumbers.slice(0, 2000).map((n: unknown) => String(n).trim()).filter(Boolean));
-  const righe = await (await db()).q<{ nome: string; salvato_il: Date; dati: unknown }>(
-    'SELECT nome, salvato_il, dati FROM ddt_export WHERE commessa = $1 AND nome <> $2',
-    [req.commessa, String(excludeName || '')]
+  const d = await db();
+  // L'export che si sta rifacendo non è un doppione di se stesso. `excludeName` è il "fileName" del
+  // JSON così com'è (la pagina non sa più il nome corto), `archiveName` la riga dell'Archivio riaperta:
+  // si esclude la chiave che /claude-to-excel userebbe, più il nome grezzo (pagine aperte da prima
+  // dell'aggiornamento mandano già "<nome>.json").
+  const dichiarato = typeof excludeName === 'string' && excludeName.trim() ? excludeName.trim() : undefined;
+  const esclusi = [String(excludeName || '')];
+  if (dichiarato || archiveName) esclusi.push((await nomiPerExport(d, req.commessa!, { fileName: dichiarato }, dichiarato, archiveName)).chiave);
+  const righe = await d.q<{ nome: string; salvato_il: Date; dati: unknown }>(
+    'SELECT nome, salvato_il, dati FROM ddt_export WHERE commessa = $1 AND nome <> ALL($2::text[])',
+    [req.commessa, esclusi]
   );
   const duplicates: Array<{ ddt: string; file: string; savedAt: string }> = [];
   for (const r of righe) {

@@ -1,9 +1,11 @@
+// "><(((º> sabusabu <º)))><"
 /**
  * DDT e Magazzino insieme: un DDT salvato produce l'Excel, finisce nell'archivio della commessa e carica
  * il magazzino a nome di chi l'ha salvato; prelievi, movimenti e scansioni restano per utente.
  */
 import ExcelJS from 'exceljs';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { nomeExportSicuro } from '../server/servizi/nomiExport';
 import { app, comeAdmin, comeUtente } from './aiuti';
 
 const DDT = {
@@ -22,8 +24,11 @@ const DDT = {
   ],
 };
 
+// Il nome corto dell'export: "CAVA" (sigla) + 6 caratteri di impronta del nome intero.
+const CORTO = nomeExportSicuro(DDT.fileName)!;
+
 let a: Awaited<ReturnType<typeof app>>;
-let mario: Awaited<ReturnType<typeof comeUtente>>['agente'];
+let mario:Awaited<ReturnType<typeof comeUtente>>['agente'];
 let admin: Awaited<ReturnType<typeof comeAdmin>>;
 
 beforeAll(async () => {
@@ -48,9 +53,12 @@ describe('DDT salvato → Excel, archivio e magazzino', () => {
       .parse(binario);
     expect(r.status).toBe(200);
     expect(r.headers['content-type']).toMatch(/spreadsheetml/);
-    expect(r.headers['content-disposition']).toMatch(/Cava Etna marzo\.xlsx/);
+    // "Cava Etna marzo" supera i 10 caratteri: sigla + impronta (server/servizi/nomiExport.ts)
+    expect(r.headers['content-disposition']).toContain(`${CORTO}.xlsx`);
+    expect(decodeURIComponent(r.headers['x-export-name'])).toBe(`${CORTO}.xlsx`);
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.load(r.body);
+    expect(CORTO).toMatch(/^CAVA[0-9a-z]{6}$/);
     expect(wb.worksheets.map((w) => w.name)).toContain('F1-Dettaglio DDT');
     const esito = JSON.parse(decodeURIComponent(r.headers['x-magazzino']));
     expect(esito).toMatchObject({ righe: 3, nuove: 2, scartate: 1, ubicazione: 'Cantiere 101-003' });
@@ -75,12 +83,12 @@ describe('DDT salvato → Excel, archivio e magazzino', () => {
 
   it('doppioni, archivio e fornitori', async () => {
     const dup = await mario.post('/ddt-check-duplicates').send({ ddtNumbers: ['118', '999'] });
-    expect(dup.body.duplicates).toEqual([expect.objectContaining({ ddt: '118', file: 'Cava Etna marzo.json' })]);
+    expect(dup.body.duplicates).toEqual([expect.objectContaining({ ddt: '118', file: `${CORTO}.json` })]);
     // l'archivio è degli amministratori, nella commessa scelta
     expect((await mario.get('/json-exports')).status).toBe(403);
     await admin.post('/guscio/commessa').send({ codice: '101-003' });
     const arch = await admin.get('/json-exports');
-    expect(arch.body.exports[0]).toMatchObject({ name: 'Cava Etna marzo.json', ddtNumbers: ['118', '131', '140'] });
+    expect(arch.body.exports[0]).toMatchObject({ name: `${CORTO}.json`, fileName: 'Cava Etna marzo.pdf', ddtNumbers: ['118', '131', '140'] });
     const forn = await admin.get('/fornitori');
     expect(forn.body.fornitori[0]).toMatchObject({ nome: 'Cave Etna S.r.l.', piva: '02988140873', ddt: 3 });
   });

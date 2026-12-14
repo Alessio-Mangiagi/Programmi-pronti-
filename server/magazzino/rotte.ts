@@ -1,3 +1,4 @@
+// "><(((º> sabusabu <º)))><"
 /**
  * Magazzino Operativo in versione cloud: le rotte di app.py portate su Postgres, montate sotto /magazzino.
  * La pagina (web/magazzino, la stessa del Magazzino della suite) chiama /magazzino/api/...
@@ -24,6 +25,7 @@ import { controllaMezzo, controllaUbicazione, eLimitato, filtroLimitati, visibil
 import rotteManutenzioni, { documentiMezzo, interventiMezzo } from './manutenzioni';
 import rotteScadenze, { GIORNI_AVVISO, noliInScadenza, ORE_AVVISO, scadenzeAperte, scadenzeMezzo } from './scadenze';
 import { estraiConsegne } from '../servizi/consegne';
+import { chiaveArchivio, nomeExportSicuro, nomeRichiesto } from '../servizi/nomiExport';
 
 const router = express.Router();
 const TIPI_UBICAZIONE = ['deposito', 'cantiere', 'officina', 'fornitore', 'altro'] as const;
@@ -1048,11 +1050,18 @@ router.post('/api/importazioni/upload', async (req: Request, res: Response) => {
   const commessa = String(b.commessa ?? '').trim();
   const d = await db();
   if (!commessa || !(await d.uno('SELECT 1 FROM commesse WHERE codice = $1', [commessa]))) throw new ApiError('Indica una commessa del registro');
-  const nome = path.basename(String(b.nome || 'export.json')).replace(/[^\w .()-]/g, '_').slice(0, 120) || 'export.json';
   const parsed = b.dati;
-  const righe = estraiConsegne(parsed, commessa, nome);
-  if (!righe.length) throw new ApiError("Il file non è un export DDT del Lettore DDT: manca un foglio con N°DDT e Fornitore/Cedente");
+  // Nome dell'export = chiave in archivio e dei carichi: quello corto di servizi/nomiExport (mai oltre
+  // 10 caratteri), lo stesso che darebbe il Lettore DDT allo stesso file. `nomeDiPrima` è la regola in
+  // uso fino al 14/12/2026 (fino a 120 caratteri): se quel file è già stato caricato con il nome lungo
+  // si aggiorna quella riga, così i suoi carichi si sostituiscono invece di raddoppiare.
+  const nomeDiPrima = path.basename(String(b.nome || 'export.json')).replace(/[^\w .()-]/g, '_').slice(0, 120) || 'export.json';
+  const nomeCorto = `${nomeExportSicuro(String(b.nome || '')) ?? 'export'}.json`;
+  if (!estraiConsegne(parsed, commessa, nomeCorto).length) throw new ApiError("Il file non è un export DDT del Lettore DDT: manca un foglio con N°DDT e Fornitore/Cedente");
+  let nome = nomeCorto;
   const esito = await d.tx(async (t) => {
+    nome = await chiaveArchivio(t, commessa, [nomeDiPrima], nomeRichiesto(parsed, '').dichiarato, nomeCorto);
+    const righe = estraiConsegne(parsed, commessa, nome);
     await t.esegui(
       `INSERT INTO ddt_export (commessa, nome, dati, utente) VALUES ($1, $2, $3, $4)
        ON CONFLICT (commessa, nome) DO UPDATE SET dati = EXCLUDED.dati, salvato_il = now(), utente = EXCLUDED.utente`,
