@@ -16,6 +16,11 @@
  * - PUT /:id/tariffe        {tariffe:[{dipendenteId,dalMese,alMese,tariffaCent}]}: sostituisce tutte le tariffe dei
  *                           dipendenti su questo progetto (le stesse della scheda del dipendente)
  * - GET /:id/excel?mese=    il file Excel con le formule vive (servizi/timesheet-progetto-excel.ts)
+ * - GET /:id/anni           totale per anno del progetto (14/12/2026, risposte 1a 3a): una colonna per anno dal 2020
+ *                           a oggi, una riga per dipendente con ore; lo mostra la sezione in cima alla pagina del progetto
+ * - GET /:id/metriche/pdf|excel?anno=AAAA  metriche dei dipendenti sul progetto (14/12/2026, risposta 4c): per ognuno
+ *                           una tabella per pagina, mese per mese dell'anno scelto (vuoto = anno di oggi); vedi
+ *                           servizi/metriche-dipendenti.ts
  *
  * Come nel timesheet del dipendente: un mese chiuso non si modifica, i mesi inseriti a mano di un dipendente si
  * cambiano dal suo timesheet, le tariffe si possono cambiare anche per mesi chiusi.
@@ -26,7 +31,10 @@ import { RE_MESE } from '../../comune/estratto-mese';
 import { costruisciAnniProgetto, costruisciAnnoProgetto, costruisciMeseProgetto, schemaOreProgetto, schemaTariffeProgetto } from '../../comune/timesheet-progetto';
 import { nonTrovato, richiestaNonValida } from '../errori';
 import { idDaParametro, richiediAdmin } from '../middleware';
-import { inviaExcel } from '../servizi/excel';
+import { inviaExcel, inviaPdf } from '../servizi/excel';
+import { annoMetriche, caricaMetricheProgetto, type DatiMetriche } from '../servizi/metriche-dipendenti';
+import { creaExcelMetriche } from '../servizi/metriche-dipendenti-excel';
+import { creaPdfMetriche } from '../servizi/metriche-dipendenti-pdf';
 import { caricaDatiTimesheetProgetto } from '../servizi/timesheet-progetto';
 import { creaExcelTimesheetProgetto } from '../servizi/timesheet-progetto-excel';
 import { analizzaOreGriglia, meseInizioCopilota, salvaPianiTimesheet, type PianoImport } from '../servizi/timesheet-import';
@@ -144,6 +152,27 @@ export function rotteTimesheetProgetti(prisma: PrismaClient, oggi: () => string)
     const d = await carica(id);
     const libro = creaExcelTimesheetProgetto(d, mese);
     await inviaExcel(res, libro, `Copilota - timesheet progetto ${d.progetto.codice} ${mese}.xlsx`);
+  });
+
+  // --- 14/12/2026 (risposte 1a 3a 4c): totale per anno in cima alla pagina del progetto e metriche dei dipendenti ---
+
+  /** Totale per anno del progetto: una colonna per anno dal 2020 a oggi, una riga per dipendente con ore. */
+  router.get('/:id/anni', richiediAdmin, async (req, res) => {
+    const d = await carica(idDaParametro(req.params.id)!);
+    res.json({ oggi: oggi(), progetto: d.progetto, anni: costruisciAnniProgetto(d) });
+  });
+
+  /** Nome del file delle metriche: codice del progetto e anno del mese per mese. */
+  const nomeMetriche = (dati: DatiMetriche, est: string) => `Copilota - metriche dipendenti ${dati.progetto!.p.codice} ${dati.mesi[0].slice(0, 4)}.${est}`;
+
+  router.get('/:id/metriche/pdf', richiediAdmin, async (req, res) => {
+    const dati = await caricaMetricheProgetto(prisma, idDaParametro(req.params.id)!, annoMetriche(req.query.anno, oggi()), oggi());
+    inviaPdf(res, await creaPdfMetriche(dati, req.utente!.username), nomeMetriche(dati, 'pdf'));
+  });
+
+  router.get('/:id/metriche/excel', richiediAdmin, async (req, res) => {
+    const dati = await caricaMetricheProgetto(prisma, idDaParametro(req.params.id)!, annoMetriche(req.query.anno, oggi()), oggi());
+    await inviaExcel(res, creaExcelMetriche(dati, req.utente!.username), nomeMetriche(dati, 'xlsx'));
   });
 
   return router;

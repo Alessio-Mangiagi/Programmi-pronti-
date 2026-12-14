@@ -9,12 +9,18 @@
  * - POST /progetti     report "ore per progetto" (.xlsx)
  * - POST /stampa-riassuntiva/pdf|excel  stampa riassuntiva (12/12/2026): corpo { da, a, dipendenteIds, progettoIds },
  *   mesi interi (al massimo 12), prima i progetti poi i dipendenti; vedi servizi/stampa-riassuntiva.ts
+ * - POST /metriche/pdf|excel  metriche dei dipendenti (14/12/2026): stesso corpo e stessi dipendenti della stampa
+ *   riassuntiva; per ognuno totale per anno dal 2020, progetti anno per anno, mese per mese del periodo, presenze e
+ *   assenze, una tabella per pagina; vedi servizi/metriche-dipendenti.ts
  */
 import { Router } from 'express';
 import type { PrismaClient } from '../../generated/prisma/client';
 import { richiediAdmin } from '../middleware';
-import { inviaExcel } from '../servizi/excel';
+import { inviaExcel, inviaPdf } from '../servizi/excel';
 import { caricaEstratti, creaExcelMeseCalendario, creaExcelMeseGiorni, nomeMese, schemaFiltriMese } from '../servizi/estratto-mese';
+import { caricaMetricheDipendenti, schemaMetriche } from '../servizi/metriche-dipendenti';
+import { creaExcelMetriche } from '../servizi/metriche-dipendenti-excel';
+import { creaPdfMetriche } from '../servizi/metriche-dipendenti-pdf';
 import { caricaDatiReport, creaReportCalendario, creaReportProgetti, schemaFiltriReport } from '../servizi/report';
 import { creaCsvConsulente, creaExcelConsulente, inviaCsv } from '../servizi/report-consulente';
 import { caricaStampaRiassuntiva, schemaStampaRiassuntiva } from '../servizi/stampa-riassuntiva';
@@ -86,17 +92,27 @@ export function rotteEsporta(prisma: PrismaClient, oggi: () => string) {
 
   router.post('/stampa-riassuntiva/pdf', async (req, res) => {
     const dati = await caricaStampaRiassuntiva(prisma, schemaStampaRiassuntiva.parse(req.body), oggi());
-    const pdf = await creaPdfStampaRiassuntiva(dati, req.utente!.username);
-    const nome = nomeStampa(dati.mesi, 'pdf');
-    // Stessa intestazione di inviaExcel: nome ASCII per i browser vecchi, filename* con gli accenti.
-    res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `attachment; filename="${nome.replace(/[^\x20-\x7e]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(nome)}`);
-    res.send(Buffer.from(pdf));
+    inviaPdf(res, await creaPdfStampaRiassuntiva(dati, req.utente!.username), nomeStampa(dati.mesi, 'pdf'));
   });
 
   router.post('/stampa-riassuntiva/excel', async (req, res) => {
     const dati = await caricaStampaRiassuntiva(prisma, schemaStampaRiassuntiva.parse(req.body), oggi());
     await inviaExcel(res, creaExcelStampaRiassuntiva(dati, req.utente!.username), nomeStampa(dati.mesi, 'xlsx'));
+  });
+
+  // --- Metriche dei dipendenti (14/12/2026): per ognuno una tabella per pagina, tutti i progetti; vedi servizi/metriche-dipendenti.ts ---
+
+  /** Nome del file: periodo della tabella mese per mese (es. «2026-10 2026-12»). */
+  const nomeMetriche = (mesi: string[], est: string) => `Copilota - metriche dipendenti ${mesi[0]}${mesi.length > 1 ? ` ${mesi[mesi.length - 1]}` : ''}.${est}`;
+
+  router.post('/metriche/pdf', async (req, res) => {
+    const dati = await caricaMetricheDipendenti(prisma, schemaMetriche.parse(req.body), oggi());
+    inviaPdf(res, await creaPdfMetriche(dati, req.utente!.username), nomeMetriche(dati.mesi, 'pdf'));
+  });
+
+  router.post('/metriche/excel', async (req, res) => {
+    const dati = await caricaMetricheDipendenti(prisma, schemaMetriche.parse(req.body), oggi());
+    await inviaExcel(res, creaExcelMetriche(dati, req.utente!.username), nomeMetriche(dati.mesi, 'xlsx'));
   });
 
   return router;
