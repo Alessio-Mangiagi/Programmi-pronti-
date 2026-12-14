@@ -65,6 +65,7 @@ import hmac
 import io
 import json
 import os
+import posixpath
 import re
 import shutil
 import sys
@@ -297,8 +298,19 @@ def _verifica_credenziali(accesso: str, password: str) -> dict | None:
     lo scrypt si fa lo stesso (utenti.password_giusta): stessa durata, e dal cronometro non si capisce chi esiste."""
     if _utente_giusto(accesso):
         return _chi_principale() if _password_giusta(password) else None
-    u = utenti.trova(accesso)
+    u = _utente_in_piu(accesso)
     return _chi_da_utente(u) if utenti.password_giusta(u, password) else None
+
+
+def _utente_in_piu(accesso: str) -> dict | None:
+    """L'utente di utenti.py con quello username o quella email, None se non c'è. Uno che avesse lo STESSO username
+    dell'utente principale non vale (revisione di sicurezza del 14/12/2026): entrando con la sua email sarebbe un
+    utente normale con il nome dell'amministratore, e i confronti si riconoscono dal nome di chi li ha fatti
+    (_puo_vedere, _puo_gestire): vedrebbe quelli dell'amministratore."""
+    u = utenti.trova(accesso)
+    if u is not None and _utente_giusto(str(u.get("username", ""))):
+        return None
+    return u
 
 
 # ---------------------------------------------------------------------------
@@ -316,15 +328,34 @@ SESSIONE_S = 8 * 3600
 _SID_RE = re.compile(r"^[0-9a-f]{16}$")
 
 
+_CHIAVI_SESSIONE: dict[str, bytes] = {}      # SHA-256 del materiale -> chiave derivata (vedi _chiave_sessione)
+
+
 def _chiave_sessione() -> bytes:
-    """Chiave HMAC dei cookie di sessione, uguale su tutte le istanze di Vercel.
+    """Chiave HMAC dei cookie di sessione (e del sigillo dello stato dei giri, _sigillo_stato), uguale su tutte le
+    istanze di Vercel.
 
     CONFRONTO_SESSIONE_CHIAVE se impostata; altrimenti si ricava dalle password configurate (CONFRONTO_PASSWORD e
     l'impronta CONFRONTO_PASSWORD_SCRYPT), che sono già segrete e uguali ovunque: niente variabile in più da
     gestire. Effetto voluto: quando la password principale cambia (strumenti/sincronizza_password.py) tutte le
-    sessioni aperte decadono. Per gli altri utenti decade solo la loro, con la versione sv (utenti.cambia_password)."""
-    materiale = os.environ.get("CONFRONTO_SESSIONE_CHIAVE") or f"{_PASSWORD}\0{_PASSWORD_SCRYPT}"
-    return hashlib.sha256(("confronto-documenti/sessione/v2\0" + materiale).encode("utf-8")).digest()
+    sessioni aperte decadono. Per gli altri utenti decade solo la loro, con la versione sv (utenti.cambia_password).
+
+    Revisione di sicurezza del 14/12/2026: la chiave si ricava con scrypt e non più con un solo SHA-256. Chi ha un
+    cookie valido (qualunque utente normale) può provare a casa sua, senza passare dal server, quali password
+    darebbero quella firma: con SHA-256 sono miliardi di prove al secondo, con scrypt qualche decina. Conta quando
+    è configurata solo CONFRONTO_PASSWORD; con l'impronta del Portale o una chiave dedicata il materiale è già
+    impossibile da indovinare. Si calcola una volta per istanza (~50 ms) e resta in memoria."""
+    dedicata = os.environ.get("CONFRONTO_SESSIONE_CHIAVE")
+    materiale = f"k\0{dedicata}" if dedicata else f"p\0{_PASSWORD}\0{_PASSWORD_SCRYPT}"
+    indice = hashlib.sha256(materiale.encode("utf-8")).hexdigest()
+    chiave = _CHIAVI_SESSIONE.get(indice)
+    if chiave is None:
+        chiave = hashlib.scrypt(materiale.encode("utf-8"), salt=b"confronto-documenti/sessione/v3",
+                                n=16384, r=8, p=1, dklen=32, maxmem=64 * 1024 * 1024)
+        if len(_CHIAVI_SESSIONE) >= 8:          # nei test il materiale cambia spesso: la memoria non cresce
+            _CHIAVI_SESSIONE.clear()
+        _CHIAVI_SESSIONE[indice] = chiave
+    return chiave
 
 
 def _firma_sessione(username: str, scadenza: int, sv: int, sid: str) -> str:
@@ -377,7 +408,7 @@ def _chi_dalla_sessione(valore: str | None, ora: float | None = None) -> dict | 
             return None
         chi = _chi_principale()
     else:
-        u = utenti.trova(s["username"])
+        u = _utente_in_piu(s["username"])
         if u is None or u["username"] != s["username"] or s["sv"] < int(u.get("sv") or 1):
             return None
         chi = _chi_da_utente(u)
@@ -511,10 +542,46 @@ _PERCORSI_PUBBLICI = {"/accesso", "/api/accesso", "/api/esci", "/favicon.ico"}
 _PERCORSI_DURANTE_CAMBIO = {"/accesso/password", "/api/password", "/api/sessione"}
 
 
+def _percorso_pubblico(percorso: str) -> bool:
+    """True per i percorsi che si aprono senza essere entrati: _PERCORSI_PUBBLICI e i file della pagina di accesso
+    (/accesso/<file>, tranne la pagina del cambio password). Revisione di sicurezza del 14/12/2026: il percorso deve
+    essere già "pulito". Prima "/accesso/../js/app.js" cominciava con /accesso/ e passava, ma send_from_directory
+    lo risolve in ui/js/app.js: si leggevano i file della pagina senza login (online lo ferma già la rete di
+    Vercel, che normalizza i percorsi; in locale o dietro un altro proxy no)."""
+    if percorso in _PERCORSI_PUBBLICI:
+        return True
+    if not percorso.startswith("/accesso/") or percorso == "/accesso/password":
+        return False
+    return "\\" not in percorso and posixpath.normpath(percorso) == percorso
+
+
+def _da_un_altro_sito() -> bool:
+    """True se una richiesta che cambia qualcosa (POST, PUT, DELETE) arriva da una pagina di un altro sito.
+    Revisione di sicurezza del 14/12/2026, in più rispetto a SameSite=Lax del cookie (che copre solo chi è già
+    entrato): senza, un sito qualunque poteva far mandare dal browser di una persona quindici accessi sbagliati a
+    /api/accesso e farle scattare il blocco dei tentativi. I browser dicono da dove parte la richiesta in
+    Sec-Fetch-Site (tutti quelli recenti) o in Origin; gli script (curl, strumenti/) non mandano né l'uno né
+    l'altro e passano, perché lì non c'è un browser con una sessione da sfruttare."""
+    if request.method in ("GET", "HEAD", "OPTIONS"):
+        return False
+    provenienza = request.headers.get("Sec-Fetch-Site")
+    if provenienza:
+        return provenienza not in ("same-origin", "none")
+    origine = request.headers.get("Origin")
+    if not origine:
+        return False
+    # Browser vecchi, senza Sec-Fetch-Site: l'origine deve essere questo sito (X-Forwarded-Host: il nome con cui
+    # il browser ci ha chiamati, se davanti c'è un proxy che cambia Host).
+    return urlsplit(origine).netloc.lower() not in {request.host.lower(),
+                                                    request.headers.get("X-Forwarded-Host", "").lower()}
+
+
 @app.before_request
 def _password_gate():
     if request.path == "/healthz":          # controllo di salute: niente dati
         return None
+    if _da_un_altro_sito():
+        return jsonify({"ok": False, "error": "Richiesta da un altro sito: rifiutata."}), 403
     if _e_il_cron():
         return None
     if not _login_configurato():
@@ -522,8 +589,7 @@ def _password_gate():
             return Response("Confronto Documenti online: manca CONFRONTO_PASSWORD nelle variabili del progetto.",
                             503)
         return None                          # prove in locale (127.0.0.1): come l'originale con il login spento
-    if request.path in _PERCORSI_PUBBLICI or (request.path.startswith("/accesso/")
-                                              and request.path != "/accesso/password"):
+    if _percorso_pubblico(request.path):
         return None
     chi = _chi_dalla_sessione(request.cookies.get(SESSIONE_COOKIE))
     if chi is None:
@@ -576,6 +642,10 @@ def _security_headers(resp):
     resp.headers.setdefault("X-Content-Type-Options", "nosniff")   # niente MIME sniffing
     resp.headers.setdefault("X-Frame-Options", "DENY")             # anti-clickjacking (browser vecchi)
     resp.headers.setdefault("Referrer-Policy", "no-referrer")
+    if request.path.startswith("/api/"):
+        # Risultati, anteprime e report sono documenti riservati: né il browser né un proxy ne tengono copia
+        # (revisione di sicurezza del 14/12/2026; conta soprattutto per gli utenti senza storico su un PC condiviso).
+        resp.headers.setdefault("Cache-Control", "no-store")
     return resp
 
 JOBS: dict[str, dict] = {}
@@ -757,8 +827,13 @@ def update_job(job_id: str, **fields):
     with JOBS_LOCK:
         if job_id in JOBS:
             JOBS[job_id].update(fields)
+        effimero = bool(JOBS.get(job_id, {}).get("effimero"))
     if "message" in fields:
-        print(f"[{job_id}] {fields['message']}", flush=True)
+        # Utenti senza storico: i messaggi possono contenere il nome dei documenti («Verifica della firma digitale
+        # di ...», errori di apertura) e i log di Vercel restano per giorni. Di quei confronti nei log va solo lo
+        # stato (revisione di sicurezza del 14/12/2026).
+        testo = (fields.get("status") or "avanzamento") if effimero else fields["message"]
+        print(f"[{job_id}] {testo}", flush=True)
 
 
 def is_cancelled(job_id: str) -> bool:
@@ -1074,6 +1149,27 @@ def _stato_pulito(grezzo) -> dict:
 def _stato_da_mandare(stato: dict) -> dict:
     """ONLINE: lo stato com'è da mandare al browser (JSON: l'insieme gia_in_cache diventa una lista)."""
     return {**stato, "gia_in_cache": sorted(stato["gia_in_cache"])}
+
+
+def _sigillo_stato(job_id: str, username: str, legame: str, stato: dict) -> str:
+    """ONLINE: firma (HMAC-SHA256 con _chiave_sessione) dello stato che un giro manda al browser, da ricontrollare
+    quando il browser lo rimanda per il giro dopo. `stato` è quello ripulito da _stato_pulito.
+
+    Revisione di sicurezza del 14/12/2026. Lo stato passa dal browser, quindi senza firma chi è entrato poteva:
+      - scrivere letture OCR inventate nella cache dell'istanza (semina_cache): la cache è comune a tutti gli
+        utenti, e chi dopo confrontava lo stesso documento sulla stessa istanza riceveva quel testo falso al posto
+        dell'OCR vero (una clausola cambiata che non risulta);
+      - continuare un confronto non suo conoscendone l'id, o far passare per «continuazione» un confronto nuovo.
+    La firma lega lo stato al confronto (job_id), a chi lo fa (username) e, per gli utenti senza storico, alla
+    sessione (`legame`, "" per gli altri la cui sessione si rinnova): uno stato di un'altra persona, di un altro
+    confronto, di una sessione chiusa o ritoccato non passa. Delle letture OCR si firma l'impronta SHA-256 del
+    testo; i riquadri del confronto pixel (boxes) restano fuori: sono numeri con la virgola che il browser può
+    riscrivere in un altro modo, e chi li ritocca cambia solo il proprio risultato."""
+    letture = sorted((nome, hashlib.sha256(testo.encode("utf-8", "surrogatepass")).hexdigest())
+                     for nome, testo in stato["ocr"].items() if isinstance(nome, str) and isinstance(testo, str))
+    corpo = json.dumps([job_id, username, legame, stato["fatte"], stato["parti"], stato["creato"],
+                        sorted(stato["gia_in_cache"]), letture], separators=(",", ":"))
+    return hmac.new(_chiave_sessione(), b"giro\0" + corpo.encode("utf-8"), "sha256").hexdigest()
 
 
 def run_compare_in_coda(job_id: str, path1: Path, path2: Path, *args, stato: dict, fine: float):
@@ -1591,6 +1687,17 @@ def build_report_xlsx(job: dict) -> bytes:
     from openpyxl import Workbook
     from openpyxl.styles import Alignment, Font, PatternFill
 
+    def riga(foglio, valori):
+        """Aggiunge una riga tenendo TESTO quello che è testo. Revisione di sicurezza del 14/12/2026: openpyxl
+        scrive come formula ogni stringa che comincia con "=", e qui le stringhe sono il testo dei documenti
+        confrontati (anche di terzi: un'offerta, un contratto ricevuto), i nomi dei file e le note. Una riga del
+        documento come =HYPERLINK("http://...";"clicca") o un comando DDE diventava una formula viva nell'Excel
+        scaricato. Le celle restano stringhe: in Excel si vede il testo com'è, col suo "=" davanti."""
+        foglio.append(valori)
+        for cella in foglio[foglio.max_row]:
+            if cella.data_type == "f":
+                cella.data_type = "s"
+
     revisione = job.get("revisione") or {}
     wb = Workbook()
     ws = wb.active
@@ -1603,9 +1710,9 @@ def build_report_xlsx(job: dict) -> bytes:
         cell.fill = PatternFill("solid", fgColor="104070")
     for d in righe_differenze(job):
         rev = revisione.get(f'{d["risultato"]}:{d["op"]}', {}) if d["op"] is not None else {}
-        ws.append([d["pag_a"], d["pag_b"], d["tipo"], "sì" if d["numeri"] else "",
-                   d["a"], d["b"], d["parole_a"], d["parole_b"],
-                   _STATI_REVISIONE.get(rev.get("stato"), ""), rev.get("nota", "")])
+        riga(ws, [d["pag_a"], d["pag_b"], d["tipo"], "sì" if d["numeri"] else "",
+                  d["a"], d["b"], d["parole_a"], d["parole_b"],
+                  _STATI_REVISIONE.get(rev.get("stato"), ""), rev.get("nota", "")])
     for col, w in zip("ABCDEFGHIJ", (8, 8, 22, 12, 60, 60, 25, 25, 14, 40)):
         ws.column_dimensions[col].width = w
     for row in ws.iter_rows(min_row=2):
@@ -1628,7 +1735,7 @@ def build_report_xlsx(job: dict) -> bytes:
     for k, v in (("Documento A", job.get("name_a", "")), ("Documento B", job.get("name_b", "")),
                  ("Esito", job.get("message", "")), *firme,
                  ("Data", datetime.now().strftime("%d/%m/%Y %H:%M"))):
-        info.append([k, v])
+        riga(info, [k, v])
         info.cell(info.max_row, 1).font = Font(bold=True)
     info.column_dimensions["A"].width = 14
     info.column_dimensions["B"].width = 100
@@ -2005,10 +2112,12 @@ def _procura(pathname: str, ext: str) -> Path:
     return copia
 
 
-def _lavora(job_id: str, doc_a: dict, doc_b: dict, opzioni: tuple, stato: dict, fine: float):
+def _lavora(job_id: str, doc_a: dict, doc_b: dict, opzioni: tuple, stato: dict, fine: float,
+            effimero: tuple[str, str] | None = None):
     """ONLINE: il thread di un giro. Prende i due documenti dallo store, fa il giro (run_compare_in_coda) e, se il
     confronto è finito (fatto, errore o annullato), cancella i documenti caricati: nello store restano solo
-    risultato e anteprime, come la versione da PC tiene solo quelli nello storico."""
+    risultato e anteprime, come la versione da PC tiene solo quelli nello storico.
+    `effimero` = (utente, sessione) per i confronti degli utenti senza storico: vedi in fondo."""
     copie = []
     try:
         update_job(job_id, status="rendering", message="Lettura dei documenti caricati...")
@@ -2045,27 +2154,45 @@ def _lavora(job_id: str, doc_a: dict, doc_b: dict, opzioni: tuple, stato: dict, 
                     blob_store.elimina([doc_a["pathname"], doc_b["pathname"]])
             except Exception as exc:  # noqa: BLE001 - li toglie comunque /api/pulizia entro un giorno
                 print(f"[{job_id}] documenti caricati non cancellati: {exc}", flush=True)
+            # Utente senza storico uscito («Esci») mentre il giro lavorava, magari su un'altra istanza: l'uscita
+            # ha già cancellato il segnalino e quello che c'era del confronto, e il salvataggio arrivato dopo
+            # sarebbe rimasto nello storico senza più niente che lo tolga (revisione di sicurezza del 14/12/2026).
+            # Se il segnalino non c'è più, il confronto appena salvato si cancella qui.
+            if effimero:
+                try:
+                    if not storico.effimero_segnato(effimero[0], effimero[1], job_id):
+                        storico.elimina(job_id)
+                        with JOBS_LOCK:
+                            JOBS.pop(job_id, None)
+                            PREVIEWS.pop(job_id, None)
+                        print(f"[{job_id}] sessione già chiusa: confronto non tenuto", flush=True)
+                except Exception as exc:  # noqa: BLE001 - store non raggiungibile: resta il caso raro di prima
+                    print(f"[{job_id}] controllo del segnalino non riuscito: {exc}", flush=True)
 
 
 # Campi del job mandati a ogni aggiornamento dello streaming: quelli che compare.js usava dal polling.
 _CAMPI_AVANZAMENTO = ("status", "message", "total_pages", "current_page", "pages_a", "pages_b")
 
 
-def _riga_finale(job_id: str) -> dict:
+def _riga_finale(job_id: str, legame: str = "") -> dict:
     """L'ultima riga dello streaming: il job completo se fatto (come GET /api/jobs/<id>), lo stato per il giro
-    dopo se "continua", stato e messaggio se errore o annullato."""
+    dopo se "continua", stato e messaggio se errore o annullato. Lo stato parte con il suo sigillo
+    (_sigillo_stato, `legame` = sessione per gli utenti senza storico): il giro dopo lo accetta solo così."""
     with JOBS_LOCK:
         job = dict(JOBS.get(job_id) or {})
     status = job.get("status")
     if status == "done":
         return {k: v for k, v in job.items() if k not in ("cancel", "stato")}
     if status == "continua":
-        return {"id": job_id, "status": "continua", "message": job.get("message"), "stato": job.get("stato"),
+        stato = job.get("stato") or {}
+        sigillo = _sigillo_stato(job_id, job.get("proprietario") or "", legame, _stato_pulito(stato))
+        return {"id": job_id, "status": "continua", "message": job.get("message"),
+                "stato": {**stato, "sigillo": sigillo},
                 "total_pages": job.get("total_pages"), "current_page": job.get("current_page")}
     return {"id": job_id, "status": status or "error", "message": job.get("message") or "Confronto interrotto."}
 
 
-def _flusso(job_id: str):
+def _flusso(job_id: str, legame: str = ""):
     """ONLINE: la risposta di /api/compare, in streaming (NDJSON: una riga JSON per aggiornamento). Al posto del
     polling su /api/jobs/<id> dell'originale, che online non funziona: la richiesta dopo può arrivare a
     un'istanza che quel job non l'ha mai visto. Prima riga: {"id", "status": "queued"}; poi i campi di
@@ -2082,7 +2209,7 @@ def _flusso(job_id: str):
                 vista = {k: job.get(k) for k in _CAMPI_AVANZAMENTO} if job else None
             if vista is None or vista["status"] in ("done", "error", "cancelled", "continua"):
                 finito = True
-                yield json.dumps(_riga_finale(job_id), ensure_ascii=False) + "\n"
+                yield json.dumps(_riga_finale(job_id, legame), ensure_ascii=False) + "\n"
                 return
             adesso = time.monotonic()
             if vista != ultimo or adesso - ultimo_invio > BATTITO_S:
@@ -2104,9 +2231,13 @@ def compare():
       {"a": {"pathname": "caricati/<32 hex>/<nome>", "nome": "<nome originale>"}, "b": {...},
        "opzioni": {"model", "dpi", "lang", "tolerant", "preprocess", "ripetute", "ignore"},   stessi valori
                   della FormData dell'originale ('1'/'0' per le caselle), validati allo stesso modo;
-       "job_id": "<12 hex>" e "stato": {...}   solo nei giri dopo il primo (riga "continua" del giro prima)}
+       "job_id": "<12 hex>"   l'id del confronto: la pagina lo sceglie e lo manda fin dal primo giro;
+       "stato": {...}         solo nei giri dopo il primo: lo stato della riga "continua" del giro prima, così
+                              com'è, con il suo "sigillo" (_sigillo_stato). Senza stato è un primo giro.}
     I documenti li ha già caricati il browser nello store (/api/blob/token); qui arrivano solo i pathname, che
     devono essere quelli dei caricamenti (blob_store.CARICATI_RE): nessun altro file dello store è raggiungibile.
+    Risposte prima dello streaming: 400 richiesta o stato non validi, 401 utente senza storico senza sessione,
+    404 id di un confronto di un altro utente, 429 troppi confronti in coda.
     """
     inizio = time.monotonic()
     username, _ = _identita()
@@ -2144,21 +2275,45 @@ def compare():
     ignore_raw = str(opz.get("ignore") or "").splitlines()
     ripetute = str(opz.get("ripetute", "1")) not in ("0", "false", "off")
 
-    continua = isinstance(dati.get("job_id"), str) and re.fullmatch(r"[0-9a-f]{12}", dati.get("job_id"))
-    job_id = dati["job_id"] if continua else uuid.uuid4().hex[:12]
-    stato = _stato_pulito(dati.get("stato"))
+    # Primo giro o giro dopo? Revisione di sicurezza del 14/12/2026: lo dice lo STATO, non l'id. La pagina manda
+    # l'id fin dal primo giro (lo sceglie lei, carica.js nuovoId, per metterlo subito nello Storico) e il codice di
+    # prima prendeva ogni richiesta con un id per una continuazione: così per gli utenti senza storico il
+    # segnalino del confronto non veniva mai scritto e i loro confronti restavano nello storico dopo «Esci».
+    #   - giro dopo il primo: c'è lo stato del giro prima, con il sigillo messo dal server (_sigillo_stato);
+    #   - primo giro: niente stato (uno stato senza id si ignora: niente letture OCR da seminare in cache).
+    id_dato = dati.get("job_id") if isinstance(dati.get("job_id"), str) else ""
+    id_dato = id_dato if re.fullmatch(r"[0-9a-f]{12}", id_dato) else ""
+    stato_grezzo = dati.get("stato") if isinstance(dati.get("stato"), dict) else {}
+    continua = bool(id_dato and stato_grezzo)
+    job_id = id_dato or uuid.uuid4().hex[:12]
     chi = g.get("chi") or {}
     effimero = bool(chi.get("senza_storico"))
-    if continua and not chi.get("admin", True):
-        # Giro dopo il primo: il confronto deve essere di chi lo continua. Senza questo controllo un utente normale
-        # che conoscesse l'id di un confronto altrui potrebbe riscriverlo (dal 14/12/2026 ci sono più utenti).
-        # (L'admin può continuare qualunque confronto: per lui niente lettura dello storico in più a ogni giro.)
-        if _proprietario(job_id) and not _puo_vedere(job_id):
-            return jsonify({"error": "Confronto non trovato."}), 404
-    elif effimero and chi.get("sessione"):
-        # Utente senza storico: il confronto si cancella alla fine della sessione (storico.togli_effimeri). Il
-        # segnalino si scrive al primo giro, così anche un confronto lasciato a metà sparisce.
-        storico.segna_effimero(username, chi["sessione"], job_id)
+    # A cosa è legato il sigillo oltre che all'utente: per chi è senza storico alla sessione (non si rinnova mai,
+    # e i suoi confronti finiscono con lei); per gli altri a niente, perché la loro sessione si rinnova a metà.
+    legame = (chi.get("sessione") or "") if effimero else ""
+    if effimero and not legame:
+        return jsonify({"error": "Entra dalla pagina di accesso per fare un confronto."}), 401
+    if continua:
+        stato = _stato_pulito(stato_grezzo)
+        sigillo = stato_grezzo.get("sigillo")
+        if not (isinstance(sigillo, str)
+                and hmac.compare_digest(sigillo, _sigillo_stato(job_id, username, legame, stato))):
+            return jsonify({"error": "Il confronto non può continuare (stato non valido o di un'altra sessione): "
+                                     "avviarlo di nuovo."}), 400
+    else:
+        stato = _stato_pulito(None)
+        if id_dato and not chi.get("admin", True):
+            # L'id proposto dal browser non deve essere quello di un confronto di qualcun altro: un utente normale
+            # che ne conoscesse uno lo riscriverebbe. (L'admin gestisce comunque tutti i confronti: per lui niente
+            # lettura dello storico in più.) Lo stesso utente può rifare un suo confronto con lo stesso id: è
+            # quello che fa la pagina quando un primo giro cade a metà.
+            esistente = get_job(job_id)
+            if esistente is not None and not _puo_gestire(esistente):
+                return jsonify({"error": "Confronto non trovato."}), 404
+        if effimero:
+            # Utente senza storico: il confronto si cancella alla fine della sessione (storico.togli_effimeri). Il
+            # segnalino si scrive al primo giro, così anche un confronto lasciato a metà sparisce.
+            storico.segna_effimero(username, legame, job_id)
 
     with JOBS_LOCK:
         JOBS[job_id] = {
@@ -2174,10 +2329,11 @@ def compare():
     threading.Thread(
         target=_lavora,
         args=(job_id, documenti[0], documenti[1],
-              (model, dpi, lang, tolerant, preprocess, ignore_raw, ripetute), stato, inizio + BUDGET_S),
+              (model, dpi, lang, tolerant, preprocess, ignore_raw, ripetute), stato, inizio + BUDGET_S,
+              (username, legame) if effimero else None),
         daemon=True,
     ).start()
-    return Response(_flusso(job_id), mimetype="application/x-ndjson",
+    return Response(_flusso(job_id, legame), mimetype="application/x-ndjson",
                     headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
 

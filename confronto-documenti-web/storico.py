@@ -344,6 +344,17 @@ def _segnalini(prefisso: str) -> list[tuple[str, str, str, str]]:
     return out
 
 
+def effimero_segnato(utente: str, sessione: str, job_id: str) -> bool:
+    """True se il segnalino del confronto c'è ancora, cioè se la sessione che l'ha fatto non è stata chiusa.
+    Lo chiede server._lavora dopo aver salvato un confronto di un utente senza storico: se intanto l'utente è
+    uscito («Esci» ha già tolto segnalino e confronto), quello appena salvato va cancellato subito.
+    Online si guarda l'ELENCO dello store e non il contenuto del segnalino: la lettura di un blob appena
+    cancellato può ancora dare la copia in cache per un minuto, l'elenco no."""
+    if not (_valido(job_id) and _UTENTE_RE.match(utente or "") and _SESSIONE_RE.match(sessione or "")):
+        return False
+    return any(s[2] == job_id for s in _segnalini(f"{utente}/{sessione}/"))
+
+
 def togli_effimeri(utente: str | None = None, sessione: str | None = None, ora: float | None = None) -> list[str]:
     """Cancella i confronti effimeri e i loro segnalini; ritorna gli id cancellati.
       - utente e sessione dati: quelli di quella sessione (Esci), anche se non è ancora scaduta;
