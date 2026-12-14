@@ -110,17 +110,70 @@ export function uniqueOutputPath(commessaId: string, ext: string = '.xlsx'): str
   return path.join(OUTPUT_FOLDER, `${commessaId}_${stamp}_${process.pid}_${rand}${ext}`);
 }
 
-// ── Nome leggibile di un export del flusso manuale ──────────────────────────
+// ── Nome corto di un export del flusso manuale ──────────────────────────────
 // Il nome arriva da fuori: il campo "fileName" che Claude riporta nel JSON (il nome del PDF allegato su
 // claude.ai) o il nome del PDF caricato nella pagina. Con più PDF allegati insieme Claude li unisce con
 // " + ": 19 DDT fanno oltre 1.000 caratteri, e Windows non scrive un file il cui nome supera i 255
 // (l'errore è un ENOENT fuorviante). Con quel nome si scrivono la copia JSON dell'archivio
 // (data/<commessa>/json_exports), l'Excel scaricato e i documenti mandati a SkyTower e al Magazzino.
 //
-// 120 e non 255: al nome si aggiungono ".json" e il suffisso del file temporaneo di
-// writeFileAtomicSerial, e il percorso intero deve restare sotto i 260 caratteri per i programmi che
-// non reggono i percorsi lunghi (Esplora file, backup, il Magazzino in Python).
-export const LUNGHEZZA_MAX_NOME_EXPORT = 120;
+// Regola dell'utente (14/12/2026): «i nomi devono essere il più corto possibile, mai oltre i 10
+// caratteri». I 10 caratteri sono del nome, l'estensione (".xlsx", ".json") non conta.
+export const LUNGHEZZA_MAX_NOME_EXPORT = 10;
+
+// Un nome più lungo diventa SIGLA + impronta: fino a 4 lettere maiuscole che dicono di cosa si tratta
+// (di solito il fornitore) e 6 caratteri minuscoli che lo rendono unico. 4 + 6 = 10.
+const LETTERE_SIGLA = 4;
+const CARATTERI_IMPRONTA = LUNGHEZZA_MAX_NOME_EXPORT - LETTERE_SIGLA;
+// Parole che non dicono niente sul documento: le estensioni rimaste in mezzo ai nomi uniti da " + "
+// e "DDT", che c'è in quasi tutti i nomi. "DDT" resta la sigla di riserva quando non c'è altro.
+const PAROLE_GENERICHE = new Set([
+  'pdf',
+  'json',
+  'xlsx',
+  'xls',
+  'p7m',
+  'tsd',
+  'm7m',
+  'ddt',
+  'file',
+]);
+
+/**
+ * Sigla di un nome lungo: le prime lettere della prima parola fatta di sole lettere (almeno 3).
+ * "2026.11.03_Vinci_F_T_Aggregato__CS_03.13" → "VINC"; "2026.11.03_3460_SICILIANA_PREFABBRICATI" →
+ * "SICI". Date, numeri di DDT e codici di cantiere ("CS", "F", "T") si saltano; gli accenti si tolgono.
+ */
+function siglaDelNome(base: string): string {
+  const parola = base
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .split(/[^A-Za-z0-9]+/)
+    .find((p) => /^[A-Za-z]{3,}$/.test(p) && !PAROLE_GENERICHE.has(p.toLowerCase()));
+  return (parola || 'DDT').slice(0, LETTERE_SIGLA).toUpperCase();
+}
+
+// Caratteri che Windows non ammette in un nome di file (più i caratteri di controllo).
+// eslint-disable-next-line no-control-regex -- i caratteri di controllo sono proprio ciò che va tolto dai nomi file
+export const CARATTERI_VIETATI_NEI_NOMI = /[<>:"/\\|?*\x00-\x1f]/g;
+
+/**
+ * Il nome richiesto ridotto a un nome di file valido, ancora lungo quanto serve: ultimo pezzo del
+ * percorso, caratteri vietati sostituiti da "_", estensione vera tolta, niente punti o spazi in fondo.
+ * È il primo passo di nomeExportSicuro; da solo serve a services/chiaveExport per ritrovare gli export
+ * archiviati con le regole di prima.
+ */
+export function nomeBasePulito(nomeRichiesto: string): string {
+  return (
+    path
+      .basename(nomeRichiesto)
+      .replace(CARATTERI_VIETATI_NEI_NOMI, '_')
+      .replace(/\.(?=[A-Za-z0-9]{1,5}$)(?=[0-9]*[A-Za-z])[A-Za-z0-9]+$/, '')
+      .trim()
+      // Windows scarta punti e spazi in fondo al nome: "DDT." e "DDT" sarebbero lo stesso file
+      .replace(/[. ]+$/, '')
+  );
+}
 
 /**
  * Nome base (senza estensione) con cui archiviare e far scaricare un export, oppure `undefined` se dal
@@ -131,30 +184,35 @@ export const LUNGHEZZA_MAX_NOME_EXPORT = 120;
  *   una lettera (".pdf", ".xlsx", ".p7m"). I DDT di cantiere hanno i punti nel nome
  *   ("2026.11.03_Vinci_CS_03.13", "2026.11_FORNITORE (19 file)"): togliere tutto dall'ultimo punto
  *   li riduceva a "2026", e ogni riepilogo del mese sovrascriveva il precedente in "2026.json";
- * - oltre LUNGHEZZA_MAX_NOME_EXPORT si accorcia e si chiude con "_" + 8 cifre dell'impronta SHA-1 del
- *   nome intero: lo stesso lotto di PDF dà sempre lo stesso nome (riesportarlo aggiorna il suo export),
- *   due lotti che cominciano con gli stessi file no (non si sovrascrivono).
+ * - fino a LUNGHEZZA_MAX_NOME_EXPORT caratteri il nome resta com'è ("DDT 001");
+ * - oltre diventa sigla + impronta (siglaDelNome + 6 caratteri in base 36 dello SHA-1 del nome
+ *   intero), per esempio "VINCk3f9a2".
+ *
+ * Perché un'impronta e non un numero progressivo o la data: il nome dell'export è la CHIAVE con cui
+ * il registro consegne (services/consegne, `perExport`), il Magazzino e SkyTower riconoscono un
+ * documento già visto. Lo stesso documento deve dare sempre lo stesso nome (riesportarlo aggiorna il
+ * suo blocco invece di contarlo due volte) e due documenti diversi mai lo stesso (uno cancellerebbe
+ * l'altro): tagliare il nome a 10 caratteri non basta, "2026.11.03" è l'inizio di tutti i DDT del giorno.
+ * 6 caratteri in base 36 sono oltre due miliardi di combinazioni per sigla. Il nome intero non si
+ * perde: resta nel campo "fileName" dentro l'export, che l'Archivio DDT mostra.
+ *
+ * Il risultato è un punto fisso (ripassarlo dalla funzione lo lascia uguale): serve quando la pagina
+ * riapre un export dall'archivio e rimanda il suo nome.
  *
  * La usano /claude-to-excel (per scrivere) e /ddt-check-duplicates (per riconoscere l'export che si
  * sta rifacendo): devono dare lo stesso nome, quindi il calcolo sta solo qui.
  */
 export function nomeExportSicuro(nomeRichiesto: unknown): string | undefined {
   if (typeof nomeRichiesto !== 'string') return undefined;
-  const base = path
-    .basename(nomeRichiesto)
-    // eslint-disable-next-line no-control-regex -- i caratteri di controllo sono proprio ciò che va tolto dai nomi file
-    .replace(/[<>:"/\\|?*\x00-\x1f]/g, '_')
-    .replace(/\.(?=[A-Za-z0-9]{1,5}$)(?=[0-9]*[A-Za-z])[A-Za-z0-9]+$/, '')
-    .trim()
-    // Windows scarta punti e spazi in fondo al nome: "DDT." e "DDT" sarebbero lo stesso file
-    .replace(/[. ]+$/, '');
+  const base = nomeBasePulito(nomeRichiesto);
   if (!base) return undefined;
   if (base.length <= LUNGHEZZA_MAX_NOME_EXPORT) return base;
-  const impronta = createHash('sha1').update(base).digest('hex').slice(0, 8);
-  const testa = base
-    .slice(0, LUNGHEZZA_MAX_NOME_EXPORT - impronta.length - 1)
-    .replace(/[. ]+$/, '');
-  return `${testa}_${impronta}`;
+  // 10 cifre esadecimali = 40 bit: stanno in un numero JavaScript senza perdere precisione
+  const impronta = parseInt(createHash('sha1').update(base).digest('hex').slice(0, 10), 16)
+    .toString(36)
+    .padStart(CARATTERI_IMPRONTA, '0')
+    .slice(-CARATTERI_IMPRONTA);
+  return `${siglaDelNome(base)}${impronta}`;
 }
 
 // ── Pulizia: elimina i file più vecchi di maxAgeMs ──────────────────────────

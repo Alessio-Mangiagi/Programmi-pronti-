@@ -571,9 +571,9 @@ export default function App({ user, onLogout }: AppProps = {}) {
       let excelName = baseName ? baseName.replace(/\.[^.]+$/, '.xlsx') : 'claude_export.xlsx';
       if (!/\.xlsx$/i.test(excelName)) excelName += '.xlsx';
       // Il nome vero lo decide il server (X-Export-Name, src/routes/claude.routes.ts): è quello con
-      // cui ha archiviato l'export, accorciato se Claude ha unito i nomi di molti PDF (oltre i 255
-      // caratteri Windows non scrive il file) e senza scambiare per estensione i punti dei nomi di
-      // cantiere («2026.11_FORNITORE» diventava «2026»). Il calcolo qui sopra resta solo di riserva.
+      // cui ha archiviato l'export, mai oltre i 10 caratteri (helpers.nomeExportSicuro: un nome più
+      // lungo diventa sigla + impronta, es. «VINC6u60h6»). Il calcolo qui sopra resta solo di riserva
+      // per un server che non manda l'intestazione.
       try {
         const dalServer = decodeURIComponent(res.headers.get('X-Export-Name') || '');
         if (/\.xlsx$/i.test(dalServer)) excelName = dalServer;

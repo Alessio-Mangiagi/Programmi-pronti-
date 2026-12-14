@@ -10,8 +10,9 @@
 // la pagina mostrava «NetworkError when attempting to fetch resource».
 //
 // Qui si prova che: (1) una scrittura fallita non lascia promesse rifiutate in giro; (2) il nome
-// dell'export resta sempre scrivibile (nomeExportSicuro); (3) /claude-to-excel con un nome enorme
-// risponde, archivia il JSON e dice alla pagina il nome usato; (4) un nome con i punti dentro
+// dell'export non supera mai i 10 caratteri (regola dell'utente, nomeExportSicuro: sigla + impronta)
+// e resta lo stesso per lo stesso documento; (3) /claude-to-excel con un nome enorme risponde,
+// archivia il JSON e dice alla pagina il nome usato; (4) un nome con i punti dentro
 // («2026.11_FORNITORE (19 file)») non viene più troncato al primo pezzo («2026»).
 
 import fs from 'fs';
@@ -62,25 +63,45 @@ describe('writeFileAtomicSerial', () => {
 });
 
 describe('nomeExportSicuro', () => {
-  it('toglie l’estensione vera e i caratteri vietati da Windows', () => {
+  // Regola dell'utente (14/12/2026): nomi il più corto possibile, mai oltre i 10 caratteri.
+  it('la regola è 10 caratteri, estensione esclusa', () => {
+    expect(LUNGHEZZA_MAX_NOME_EXPORT).toBe(10);
+  });
+
+  it('un nome già corto resta com’è: via l’estensione vera e i caratteri vietati da Windows', () => {
     expect(nomeExportSicuro('DDT 001.pdf')).toBe('DDT 001');
     expect(nomeExportSicuro('DDT 001.PDF')).toBe('DDT 001');
     expect(nomeExportSicuro('riepilogo.xlsx')).toBe('riepilogo');
     expect(nomeExportSicuro('bolla|n*3?.pdf')).toBe('bolla_n_3_');
     expect(nomeExportSicuro('../../etc/passwd.json')).toBe('passwd');
+    expect(nomeExportSicuro('1234567890.pdf')).toBe('1234567890'); // 10 esatti: non si tocca
   });
 
-  it('non scambia per estensione un pezzo del nome dopo un punto', () => {
-    // prima diventava «2026»: tutti i riepiloghi del mese si sovrascrivevano in 2026.json
-    expect(nomeExportSicuro('2026.11_SICILIANA_PREFABBRICATI_CEMENTO_DDT3460-3862 (19 file)')).toBe(
-      '2026.11_SICILIANA_PREFABBRICATI_CEMENTO_DDT3460-3862 (19 file)'
+  it('un nome oltre i 10 caratteri diventa sigla di 4 lettere + 6 caratteri di impronta', () => {
+    const vinci = nomeExportSicuro('2026.11.03_Vinci_F_T_Aggregato__CS_03.13.pdf')!;
+    expect(vinci).toMatch(/^VINC[0-9a-z]{6}$/);
+    // la sigla è la prima parola vera: date, numeri di DDT e codici di una o due lettere si saltano
+    expect(nomeExportSicuro('2026.11.03_3460_SICILIANA_PREFABBRICATI_CEMENTO.pdf')).toMatch(
+      /^SICI[0-9a-z]{6}$/
     );
-    // codice di cantiere in fondo, senza «.pdf»: prima perdeva il «.13»
+    // «DDT» c'è in quasi tutti i nomi e non distingue niente: si prende la parola dopo
+    expect(nomeExportSicuro('DDT Calcestruzzi Etnei 31-10-2026.pdf')).toMatch(/^CALC[0-9a-z]{6}$/);
+    // accenti tolti (il nome va anche a SkyTower e al Magazzino), sigla di riserva senza parole
+    expect(nomeExportSicuro('2026-11 Società Èdile.pdf')).toMatch(/^SOCI[0-9a-z]{6}$/);
+    expect(nomeExportSicuro('2026.11.03_3460_0012.pdf')).toMatch(/^DDT[0-9a-z]{6}$/);
+  });
+
+  it('i punti dentro al nome non sono un’estensione', () => {
+    // prima «2026.11_… (19 file)» diventava «2026» (tutti i riepiloghi del mese in 2026.json) e
+    // «…CS_03.13» perdeva il «.13»: con o senza «.pdf» il documento è lo stesso e il nome pure
+    expect(
+      nomeExportSicuro('2026.11_SICILIANA_PREFABBRICATI_CEMENTO_DDT3460-3862 (19 file)')
+    ).toMatch(/^SICI[0-9a-z]{6}$/);
     expect(nomeExportSicuro('2026.11.03_Vinci_F_T_Aggregato__CS_03.13')).toBe(
-      '2026.11.03_Vinci_F_T_Aggregato__CS_03.13'
+      nomeExportSicuro('2026.11.03_Vinci_F_T_Aggregato__CS_03.13.pdf')
     );
-    expect(nomeExportSicuro('2026.11.03_Vinci_F_T_Aggregato__CS_03.13.pdf')).toBe(
-      '2026.11.03_Vinci_F_T_Aggregato__CS_03.13'
+    expect(nomeExportSicuro('2026.11.03_Vinci_F_T_Aggregato__CS_03.13')).not.toBe(
+      nomeExportSicuro('2026.11.03_Vinci_F_T_Aggregato__CS_03')
     );
   });
 
@@ -92,23 +113,40 @@ describe('nomeExportSicuro', () => {
     expect(nomeExportSicuro(42)).toBeUndefined();
   });
 
-  it('un nome troppo lungo si accorcia, con un’impronta che distingue due lotti diversi', () => {
+  it('stesso documento → stesso nome; documenti diversi → nomi diversi, anche se cominciano uguale', () => {
+    // Il nome è la chiave del registro consegne, del Magazzino e di SkyTower: riesportare lo stesso
+    // lotto deve aggiornare il suo blocco, un lotto diverso non deve cancellare quello di prima.
     const pdf = (n: number) =>
       `2026.11.${String(n).padStart(2, '0')}_Vinci_F_T_Aggregato__CS_03.13.pdf`;
     const lottoA = Array.from({ length: 19 }, (_, i) => pdf(i + 1)).join(' + ');
     const lottoB = Array.from({ length: 19 }, (_, i) => pdf(i + 2)).join(' + ');
     const a = nomeExportSicuro(lottoA)!;
-    const b = nomeExportSicuro(lottoB)!;
-    expect(a.length).toBeLessThanOrEqual(LUNGHEZZA_MAX_NOME_EXPORT);
-    expect(a.startsWith('2026.11.01_Vinci_F_T_Aggregato__CS_03.13.pdf + 2026.11.02')).toBe(true);
-    expect(a).toMatch(/_[0-9a-f]{8}$/);
-    // stesso lotto → stesso nome (riesportarlo sovrascrive il suo export); lotto diverso → nome diverso
+    expect(a).toMatch(/^VINC[0-9a-z]{6}$/);
     expect(nomeExportSicuro(lottoA)).toBe(a);
-    expect(b).not.toBe(a);
-    // Windows rifiuta i nomi che finiscono con un punto o uno spazio
-    expect(
-      nomeExportSicuro(`${'a'.repeat(LUNGHEZZA_MAX_NOME_EXPORT - 10)}. ${'b'.repeat(40)}`)
-    ).not.toMatch(/[. ]_[0-9a-f]{8}$/);
+    expect(nomeExportSicuro(lottoB)).not.toBe(a);
+    // tagliare a 10 caratteri non sarebbe bastato: i DDT dello stesso giorno cominciano tutti uguale
+    const delGiorno = ['Vinci_CS_03.13', 'Vinci_CS_08.18', 'Ecoin_Misto', 'DESCAT_Misto'].map((n) =>
+      nomeExportSicuro(`2026.11.03_${n}.pdf`)!
+    );
+    expect(new Set(delGiorno).size).toBe(delGiorno.length);
+  });
+
+  it('nessun nome supera mai i 10 caratteri, e il nome prodotto non cambia se lo si ripassa', () => {
+    const nomi = [
+      'DDT 001.pdf',
+      '2026.11.03_Vinci_F_T_Aggregato__CS_03.13.pdf',
+      '2026_10_01_31_DESCAT_Misto_Granulometrico_CS_07_17.pdf + 2026_10_01_31_DESCAT_Misto.pdf',
+      'Cls Sicilia febbraio.json',
+      `${'x'.repeat(400)}. `,
+      'àèìòù '.repeat(30),
+    ];
+    for (const n of nomi) {
+      const corto = nomeExportSicuro(n)!;
+      expect(corto.length).toBeLessThanOrEqual(10);
+      expect(corto).not.toMatch(/[. ]$/); // Windows rifiuta i nomi che finiscono con punto o spazio
+      // la pagina, riaprendo un export dall'archivio, rimanda «<nome>.json»: deve restare lo stesso file
+      expect(nomeExportSicuro(`${corto}.json`)).toBe(corto);
+    }
   });
 });
 
@@ -162,6 +200,7 @@ describe('/claude-to-excel con nomi difficili', () => {
     expect(res.headers['content-type']).toMatch(/spreadsheetml/);
 
     const base = nomeExportSicuro(lungo)!;
+    expect(base).toMatch(/^SICI[0-9a-z]{6}$/);
     // la pagina usa questo nome per il download, per la convalida e per lo storico
     expect(decodeURIComponent(res.headers['x-export-name'])).toBe(`${base}.xlsx`);
     expect(await aspettaFile(`${base}.json`)).toBe(true);
@@ -179,14 +218,83 @@ describe('/claude-to-excel con nomi difficili', () => {
     expect(altro.body.duplicates.map((d: { file: string }) => d.file)).toEqual([`${base}.json`]);
   });
 
-  it('un riepilogo «2026.11_… (19 file)» si archivia col suo nome, non come 2026.json', async () => {
+  it('un riepilogo «2026.11_… (19 file)» ha un nome corto suo, non 2026.json; quello intero resta dentro', async () => {
     const nome = '2026.11_SICILIANA_PREFABBRICATI_CEMENTO_DDT3460-3862 (19 file)';
     const res = await agent
       .post('/claude-to-excel')
       .send({ response: JSON.stringify(dati(nome, '3862')) });
     expect(res.status).toBe(200);
-    expect(decodeURIComponent(res.headers['x-export-name'])).toBe(`${nome}.xlsx`);
-    expect(await aspettaFile(`${nome}.json`)).toBe(true);
+    const corto = nomeExportSicuro(nome)!;
+    expect(corto.length).toBeLessThanOrEqual(10);
+    expect(decodeURIComponent(res.headers['x-export-name'])).toBe(`${corto}.xlsx`);
+    expect(await aspettaFile(`${corto}.json`)).toBe(true);
     expect(fs.existsSync(path.join(commessaJsonFolder(COMMESSA), '2026.json'))).toBe(false);
+    // il nome intero non si perde: l'Archivio DDT lo legge dal campo fileName dell'export
+    const archiviato = JSON.parse(
+      fs.readFileSync(path.join(commessaJsonFolder(COMMESSA), `${corto}.json`), 'utf8')
+    );
+    expect(archiviato.fileName).toBe(nome);
+  });
+
+  // Export archiviati prima della regola dei 10 caratteri: tengono il nome lungo come chiave, sennò
+  // riscaricandoli il registro consegne li conterebbe due volte (services/chiaveExport).
+  describe('export già in archivio col nome di prima', () => {
+    const cartella = () => commessaJsonFolder(COMMESSA);
+    const elenco = () => fs.readdirSync(cartella()).sort();
+
+    it('riscaricato dall’Archivio aggiorna il suo file: nessun doppione, Excel col nome corto', async () => {
+      const vecchio = 'Calcestruzzi Sicilia marzo.json';
+      const contenuto = { sheets: dati('', '7001').sheets }; // senza fileName, come gli export più vecchi
+      fs.writeFileSync(path.join(cartella(), vecchio), JSON.stringify(contenuto));
+      const prima = elenco();
+
+      // la scheda Archivio rimanda il contenuto e, come nome, quello del file
+      const res = await agent
+        .post('/claude-to-excel')
+        .send({ response: JSON.stringify(contenuto), pdfFileName: vecchio });
+      expect(res.status).toBe(200);
+      expect(decodeURIComponent(res.headers['x-export-name'])).toMatch(/^CALC[0-9a-z]{6}\.xlsx$/);
+      await new Promise((r) => setTimeout(r, 400));
+      expect(elenco()).toEqual(prima);
+
+      // e nel controllo duplicati non risulta doppione di se stesso
+      const dup = await agent
+        .post('/ddt-check-duplicates')
+        .send({ ddtNumbers: ['7001'], excludeName: vecchio });
+      expect(dup.body.duplicates).toEqual([]);
+    });
+
+    it('«2026.json» della regola vecchia: stesso riepilogo lo riusa, un altro riepilogo no', async () => {
+      // la regola di prima tagliava «2026.11_… (19 file)» a «2026»: riepiloghi diversi, stesso file
+      const siciliana = dati('2026.11_SICILIANA_BETON_DDT100-119 (19 file)', '7100');
+      const altroFornitore = dati('2026.11_VINCI_AGGREGATI_DDT200-219 (19 file)', '7200');
+      fs.writeFileSync(path.join(cartella(), '2026.json'), JSON.stringify(siciliana));
+      const prima = elenco();
+
+      expect(
+        (await agent.post('/claude-to-excel').send({ response: JSON.stringify(siciliana) })).status
+      ).toBe(200);
+      await new Promise((r) => setTimeout(r, 400));
+      expect(elenco()).toEqual(prima); // riusato 2026.json
+
+      expect(
+        (await agent.post('/claude-to-excel').send({ response: JSON.stringify(altroFornitore) }))
+          .status
+      ).toBe(200);
+      const suo = `${nomeExportSicuro(altroFornitore.fileName)}.json`;
+      expect(await aspettaFile(suo)).toBe(true);
+      // il riepilogo dell'altro fornitore non ha toccato 2026.json
+      const rimasto = JSON.parse(fs.readFileSync(path.join(cartella(), '2026.json'), 'utf8'));
+      expect(rimasto.fileName).toBe(siciliana.fileName);
+    });
+  });
+
+  it('il nome di un PDF caricato nella pagina (pdfFileName) segue la stessa regola', async () => {
+    const res = await agent.post('/claude-to-excel').send({
+      response: JSON.stringify({ sheets: dati('', '9001').sheets }),
+      pdfFileName: '2026.11.09_Ecoin_Misto_Cementato_CS_03.13.pdf',
+    });
+    expect(res.status).toBe(200);
+    expect(decodeURIComponent(res.headers['x-export-name'])).toMatch(/^ECOI[0-9a-z]{6}\.xlsx$/);
   });
 });

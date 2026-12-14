@@ -30,6 +30,7 @@ import { insertDDTValidation } from '../models/database';
 import { logActivity } from '../models/activityLog';
 import { extractDdtNumbers, extractM3ByDate } from '../services/ddtArchive';
 import { registraEsportazione } from '../services/consegne';
+import { chiaveArchivio, nomiExportStorici } from '../services/chiaveExport';
 import { codiceCommessaPer, inviaDdtASkyTower, inviaExcelASkyTower } from '../services/skytower';
 import { caricaInMagazzino, EsitoMagazzino } from '../services/magazzino';
 import { tuttiIPrompt } from '../batch/prompts';
@@ -300,8 +301,8 @@ router.post(
           ? parsed.fileName.trim()
           : undefined;
       const requestedName = jsonFileName || pdfFileName;
-      // Nome sicuro e mai troppo lungo (helpers.nomeExportSicuro): niente path traversal, niente
-      // caratteri vietati da Windows, e i 19 nomi di PDF uniti da " + " accorciati con un'impronta.
+      // Nome sicuro e corto (helpers.nomeExportSicuro): niente path traversal, niente caratteri vietati
+      // da Windows, mai oltre i 10 caratteri (un nome più lungo diventa sigla + impronta, "VINC6u60h6").
       let outputFilename: string | undefined;
       const safeBase = nomeExportSicuro(requestedName);
       if (safeBase) outputFilename = `${safeBase}.xlsx`;
@@ -331,7 +332,15 @@ router.post(
 
       // Salva una copia JSON per audit trail (non blocca la risposta HTTP)
       const jsonFolder = commessaJsonFolder(req.commessaId!);
-      const jsonFilename = outputFilename.replace(/\.xlsx$/, '.json');
+      // Chiave dell'export in archivio, nel registro consegne, in Magazzino e in SkyTower: di norma il
+      // nome corto dell'Excel; ma un documento già archiviato col nome lungo di prima del 14/12/2026
+      // tiene quello, altrimenti riscaricandolo verrebbe contato due volte (services/chiaveExport).
+      const jsonFilename = chiaveArchivio(
+        req.commessaId!,
+        requestedName,
+        jsonFileName,
+        outputFilename.replace(/\.xlsx$/, '.json')
+      );
       const jsonPath = path.join(jsonFolder, jsonFilename);
       // Identità del portale (gate SSO), non lo username DDT: se differiscono SkyTower e Magazzino
       // attribuirebbero il documento o il carico a un omonimo o all'utente tecnico.
@@ -529,13 +538,15 @@ router.post(
     const wanted = new Set(ddtNumbers.map((n: unknown) => String(n).trim()).filter(Boolean));
     // L'export che si sta rifacendo non conta come duplicato di se stesso. La pagina manda il nome
     // così com'è nel JSON di Claude ("fileName"): qui lo si porta al nome con cui /claude-to-excel lo
-    // archivia (stessa funzione, anche quando accorcia). Vale anche il nome esatto del file, per chi
-    // manda già "<nome>.json".
+    // archivia (stessa funzione, anche quando accorcia) e ai nomi che gli davano le regole di prima,
+    // sotto cui può essere ancora in archivio. Vale anche il nome esatto del file, per chi manda già
+    // "<nome>.json".
     const esclusi = new Set<string>();
     if (typeof excludeName === 'string' && excludeName) {
       esclusi.add(excludeName);
       const base = nomeExportSicuro(excludeName);
       if (base) esclusi.add(`${base}.json`);
+      for (const storico of nomiExportStorici(excludeName)) esclusi.add(`${storico}.json`);
     }
     const folder = commessaJsonFolder(req.commessaId!);
     let files: string[] = [];

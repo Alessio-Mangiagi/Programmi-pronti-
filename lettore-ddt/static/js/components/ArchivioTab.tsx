@@ -90,7 +90,13 @@ export const ArchivioTab = React.memo(function ArchivioTab({
       const blob = await res.blob();
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
+      // Nome dell'Excel: quello corto deciso dal server (X-Export-Name, mai oltre i 10 caratteri, vedi
+      // src/routes/helpers.ts nomeExportSicuro). Il nome ricavato qui resta di riserva.
       a.download = (e.fileName || e.name).replace(/\.[^.]+$/, '.xlsx');
+      try {
+        const dalServer = decodeURIComponent(res.headers.get('X-Export-Name') || '');
+        if (/\.xlsx$/i.test(dalServer)) a.download = dalServer;
+      } catch {}
       a.click();
       URL.revokeObjectURL(a.href);
       notify('Excel scaricato: ' + a.download, 'success');
