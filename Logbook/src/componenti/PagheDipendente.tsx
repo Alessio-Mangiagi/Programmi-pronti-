@@ -2,7 +2,7 @@
 /**
  * Paga oraria per periodo nella scheda dipendente (30/11/2026, solo HR). Richiesta dell'utente: una paga
  * diversa per periodo, «da gennaio a settembre paga X, da ottobre a febbraio dell'anno dopo paga Y».
- * Una riga per periodo: dal mese, al mese (vuoto = in corso), paga lorda obbligatoria, netta facoltativa.
+ * Una riga per periodo: dal mese, al mese (vuoto = in corso), costo lordo obbligatorio, paga netta facoltativa.
  * Regole e messaggi in comune/paghe.ts (gli stessi del server); qui solo i campi.
  * Il mese si sceglie con mese + anno e non con <input type="month">: Firefox, il browser dell'ufficio,
  * non ha il selettore del mese e mostrerebbe una casella di testo da riempire a mano.
@@ -56,7 +56,7 @@ export function PagheDipendente({ righe, onChange, errori, oggi }: { righe: Riga
     <div>
       <p className="mb-3 text-xs text-gray-500">
         Una riga per periodo, da un mese a un mese compresi; l'ultimo può restare <em>in corso</em>. Il costo di ogni giornata usa la
-        paga del suo mese. Lorda (costo aziendale) obbligatoria, netta facoltativa.
+        paga del suo mese. Costo lordo (costo aziendale) obbligatorio, paga netta facoltativa.
       </p>
       {righe.length === 0 && <p className="mb-3 text-sm italic text-gray-500">Nessuna paga: le ore di questo dipendente non hanno costo nei report.</p>}
       <div className="space-y-2">
@@ -68,8 +68,8 @@ export function PagheDipendente({ righe, onChange, errori, oggi }: { righe: Riga
             <Campo etichetta="Al mese" errore={err(i, 'alMese')} aiuto="Vuoto = in corso">
               <CampoMese etichetta="Al mese" vuoto="in corso" valore={r.alMese} errore={err(i, 'alMese')} onChange={(v) => cambia(r.chiave, 'alMese', v)} />
             </Campo>
-            <Campo etichetta="Paga lorda (€/ora)" obbligatorio errore={err(i, 'lordoCent')} className="w-[9rem]">
-              <input inputMode="decimal" aria-label="Paga lorda (€/ora)" className={`${classiInput(err(i, 'lordoCent'))} text-right`} value={r.lordo} onChange={(e) => cambia(r.chiave, 'lordo', e.target.value)} />
+            <Campo etichetta="Costo lordo (€/ora)" obbligatorio errore={err(i, 'lordoCent')} className="w-[9rem]">
+              <input inputMode="decimal" aria-label="Costo lordo (€/ora)" className={`${classiInput(err(i, 'lordoCent'))} text-right`} value={r.lordo} onChange={(e) => cambia(r.chiave, 'lordo', e.target.value)} />
             </Campo>
             <Campo etichetta="Paga netta (€/ora)" errore={err(i, 'nettoCent')} className="w-[9rem]">
               <input inputMode="decimal" aria-label="Paga netta (€/ora)" className={`${classiInput(err(i, 'nettoCent'))} text-right`} value={r.netto} onChange={(e) => cambia(r.chiave, 'netto', e.target.value)} />

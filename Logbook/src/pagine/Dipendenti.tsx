@@ -106,7 +106,7 @@ const colonneDipendenti = (andamento: ReturnType<typeof usaAndamento>, saldi: Ma
     },
     allinea: 'destra',
   },
-  { chiave: 'lordo', titolo: 'Paga lorda in corso', valore: (d) => d.costoOrarioLordoCent ?? null, render: (d) => formattaEuro(d.costoOrarioLordoCent), allinea: 'destra' },
+  { chiave: 'lordo', titolo: 'Costo lordo in corso', valore: (d) => d.costoOrarioLordoCent ?? null, render: (d) => formattaEuro(d.costoOrarioLordoCent), allinea: 'destra' },
   {
     chiave: 'account',
     titolo: 'Account',

@@ -202,7 +202,7 @@ function OrePerProgetto12Mesi({ progetti }: { progetti: DatiAndamento['progetti'
 
   if (righe.length === 0) return null;
   return (
-    <Riquadro titolo="Ore per progetto, ultimi 12 mesi" tabella={tabella} onTabella={() => setTabella(!tabella)} nota="Costo lordo: ore × paga oraria lorda del dipendente nel mese di ogni giornata.">
+    <Riquadro titolo="Ore per progetto, ultimi 12 mesi" tabella={tabella} onTabella={() => setTabella(!tabella)} nota="Costo lordo: ore × costo orario lordo del dipendente nel mese di ogni giornata.">
       {tabella ? (
         <div className="overflow-x-auto">
           <table className="cifre w-full text-sm">

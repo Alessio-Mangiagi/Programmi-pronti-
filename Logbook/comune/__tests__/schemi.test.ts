@@ -51,7 +51,7 @@ describe('schemaDipendente', () => {
     expect(primaAssunzione.success).toBe(false);
   });
 
-  it('la paga lorda di un periodo non può essere inferiore alla netta (30/11/2026: paghe per periodo)', () => {
+  it('il costo lordo di un periodo non può essere inferiore alla paga netta (30/11/2026: paghe per periodo)', () => {
     const r = schemaDipendente.safeParse({ ...dipendenteValido, paghe: [{ dalMese: '2026-01', alMese: null, lordoCent: 1500, nettoCent: 2000 }] });
     expect(r.success).toBe(false);
     if (!r.success) expect(erroriPerCampo(r.error)['paghe.0.lordoCent']).toBeDefined();

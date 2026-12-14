@@ -203,7 +203,7 @@ export function creaMaschera(opz: {
     'Una riga per periodo: da che mese a che mese vale la tariffa oraria del dipendente su quel progetto (mesi come 03/2025 o 2025-03).',
     'Per i progetti scritti in questo foglio i periodi diventano quelli del foglio; i progetti che non compaiono restano come sono in Copilota.',
     'Per togliere tutte le tariffe di un progetto usa la scheda dipendente (Timesheet e pagamenti → Tariffe per progetto).',
-    'Dove non c\'è una tariffa per il mese vale la paga oraria lorda del dipendente.',
+    'Dove non c\'è una tariffa per il mese vale il costo orario lordo del dipendente.',
   ].forEach((testo, i) => {
     const c = tar.getCell(3 + i, 7);
     c.value = testo;
@@ -587,7 +587,7 @@ function analizzaCalendario(c: Contesto, fm: FoglioMese, m: TimesheetMese, out: 
     // Le righe di assenza (ASS-01 ferie e permessi, dal 12/12/2026 sera anche ASS-02 malattia e ASS-03 infortunio) le
     // analizza prima analizzaMeseCalendario; qui resta solo l'avviso sulla tariffa.
     if (r.tariffaCent !== undefined && r.tariffaCent !== calcolata.tariffaCent) {
-      out.avvisi.push(`${posizione(fm.foglio, 3, r.riga)}: la tariffa delle assenze è la paga oraria lorda della scheda; quella del foglio non si importa`);
+      out.avvisi.push(`${posizione(fm.foglio, 3, r.riga)}: la tariffa delle assenze è il costo orario lordo della scheda; quella del foglio non si importa`);
     }
   }
 
@@ -952,7 +952,7 @@ function analizzaStorico(c: Contesto, fm: FoglioMese, m: TimesheetMese, out: Mes
       if (minuti > 0) x.minuti[data] = minuti;
       else delete x.minuti[data];
     }
-    // Tariffa della riga (colonna C). Una tariffa uguale a quella che vale già (periodo del progetto o paga lorda)
+    // Tariffa della riga (colonna C). Una tariffa uguale a quella che vale già (periodo del progetto o costo lordo)
     // non si «congela» sulla riga, e su una riga senza ore non conta nulla. Prova dal vivo del 12/12/2026: una
     // maschera scaricata prima di cambiare le tariffe ha in colonna C quelle di allora, e reimportata creava un mese
     // a mano fatto solo di una tariffa vecchia. Per i progetti di Copilota la tariffa si cambia nel foglio Tariffe

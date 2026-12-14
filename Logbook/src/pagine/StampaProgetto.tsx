@@ -224,7 +224,7 @@ export function StampaProgetto() {
                 <tr>
                   <th className={th}>Dipendente</th>
                   <th className={`${th} ${destra}`}>Ore</th>
-                  <th className={`${th} ${destra}`}>Paga oraria lorda</th>
+                  <th className={`${th} ${destra}`}>Costo orario lordo</th>
                   <th className={`${th} ${destra}`}>Costo lordo</th>
                   <th className={`${th} ${destra}`}>Costo netto</th>
                 </tr>

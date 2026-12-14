@@ -231,7 +231,7 @@ export function costruisciMeseProgetto(d: DatiTimesheetProgetto, mese: string): 
     if (!rigaProgetto?.totaleMinuti && !(dip.assegnato && inRapporto && apertoNelMese && m.origine === 'copilota')) continue;
     const minuti = rigaProgetto?.minuti ?? {};
     // Tariffa del dipendente sul progetto nel mese: quella della riga (anche scritta nel mese a mano) o, senza riga,
-    // il periodo del progetto o la paga lorda, come nel suo timesheet.
+    // il periodo del progetto o il costo lordo, come nel suo timesheet.
     const tariffa = rigaProgetto ? { tariffaCent: rigaProgetto.tariffaCent, origineTariffa: rigaProgetto.origineTariffa } : tariffaRiga(dip.dati, mese, p.id, null);
     const nome = `${dip.cognome} ${dip.nome}`;
 

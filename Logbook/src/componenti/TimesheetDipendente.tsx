@@ -291,7 +291,7 @@ export function TimesheetDipendente({ dipendenteId }: { dipendenteId: number }) 
   };
   /**
    * Tariffa di una riga del mese a mano, come la sceglie il server (comune/timesheet.ts#tariffaRiga): quella scritta
-   * sulla riga, poi il periodo del progetto nel mese, poi la paga oraria lorda del mese.
+   * sulla riga, poi il periodo del progetto nel mese, poi il costo orario lordo del mese.
    */
   const tariffaBozza = (r: RigaBozza): { tariffaCent: number | null; origineTariffa: OrigineTariffa } => {
     let scritta: number | null = null;
@@ -688,7 +688,7 @@ export function TimesheetDipendente({ dipendenteId }: { dipendenteId: number }) 
       )}
       {mv.totali.importiIncompleti && (
         <Avviso tipo="attenzione" className="mb-3">
-          Alcune righe con ore non hanno né tariffa né paga oraria lorda per {meseLeggibile(m.mese)}: i loro importi mancano dai totali. Aggiungi una tariffa
+          Alcune righe con ore non hanno né tariffa né costo orario lordo per {meseLeggibile(m.mese)}: i loro importi mancano dai totali. Aggiungi una tariffa
           qui sotto o la paga oraria nella scheda.
         </Avviso>
       )}
@@ -1000,7 +1000,7 @@ function Voce({ codice, testo, forte = false }: { codice: string; testo: string;
  * ore scritte e non ancora salvate.
  */
 function RigaLettura({ r, m, cellaScrivibile }: { r: RigaMese; m: TimesheetMese; cellaScrivibile?: (data: string) => ReactNode | null }) {
-  const origine = r.origineTariffa === 'progetto' ? 'tariffa del progetto' : r.origineTariffa === 'paga' ? 'paga oraria lorda del mese' : r.origineTariffa === 'riga' ? 'scritta sulla riga' : 'nessuna tariffa né paga';
+  const origine = r.origineTariffa === 'progetto' ? 'tariffa del progetto' : r.origineTariffa === 'paga' ? 'costo orario lordo del mese' : r.origineTariffa === 'riga' ? 'scritta sulla riga' : 'nessuna tariffa né paga';
   return (
     <tr className="border-b border-gray-100">
       <Voce codice={r.codice} testo={r.descrizione} />
@@ -1096,7 +1096,7 @@ function RigaModulo({
           aria-label={`Tariffa ${nome}`}
           inputMode="decimal"
           placeholder={r.voce === 'PROGETTO' && r.progettoId != null ? 'progetto' : 'paga'}
-          title="Vuota = tariffa del progetto nel mese o paga oraria lorda del mese"
+          title="Vuota = tariffa del progetto nel mese o costo orario lordo del mese"
           className={`w-[4.2rem] rounded border px-1 py-0.5 text-right text-[0.78rem] ${err('tariffaCent') ? 'border-errore' : 'border-gray-200'}`}
           value={r.tariffa}
           onChange={(e) => onCambia(r.chiave, { tariffa: e.target.value })}
@@ -1115,7 +1115,7 @@ function RigaModulo({
         );
       })}
       <td className="px-2 text-right font-medium">{ore(viva?.totaleMinuti)}</td>
-      <td className="whitespace-nowrap px-2 text-right" title={viva?.origineTariffa === 'paga' ? 'Alla paga oraria lorda del mese' : undefined}>
+      <td className="whitespace-nowrap px-2 text-right" title={viva?.origineTariffa === 'paga' ? 'Al costo orario lordo del mese' : undefined}>
         {euro(viva?.importoCent)}
       </td>
     </tr>

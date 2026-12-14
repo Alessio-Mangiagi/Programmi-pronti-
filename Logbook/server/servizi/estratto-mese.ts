@@ -238,7 +238,7 @@ export function creaExcelMeseCalendario(estratti: EstrattoConPaghe[]): ExcelJS.W
     scriviDestra('Paga oraria netta del mese', null);
     conFormula(foglio.getCell(rNetta, 8), paghe.formula('netta', matricola, dataFormula(primo)), paghe.risultato('netta', d.matricola, primo), FORMATO_EURO_SENZA_ZERO);
     const rLorda = r;
-    scriviDestra('Paga oraria lorda del mese', null);
+    scriviDestra('Costo orario lordo del mese', null);
     conFormula(foglio.getCell(rLorda, 8), paghe.formula('lorda', matricola, dataFormula(primo)), paghe.risultato('lorda', d.matricola, primo), FORMATO_EURO_SENZA_ZERO);
     for (const [etichetta, rPaga, tipo] of [['Costo netto del mese', rNetta, 'netta'], ['Costo lordo del mese', rLorda, 'lorda']] as const) {
       const rCosto = r;
@@ -315,7 +315,7 @@ export function creaExcelMeseGiorni(estratti: EstrattoConPaghe[]): ExcelJS.Workb
     }
     foglio.addRow([]);
     const intestazione = foglio.addRow([
-      'Data', 'Giorno', 'Ore lavorate', 'Progetti', 'Fasce', 'Assenza', 'Festività', 'Ore retribuite', 'Paga netta €/h', 'Paga lorda €/h', 'Costo netto', 'Costo lordo',
+      'Data', 'Giorno', 'Ore lavorate', 'Progetti', 'Fasce', 'Assenza', 'Festività', 'Ore retribuite', 'Paga netta €/h', 'Costo lordo €/h', 'Costo netto', 'Costo lordo',
     ]);
     stileIntestazione(intestazione);
     foglio.views = [{ state: 'frozen', ySplit: intestazione.number }];

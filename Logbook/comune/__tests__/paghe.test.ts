@@ -47,9 +47,9 @@ describe('controlli sui periodi', () => {
     expect(schemaPaghe.parse([])).toEqual([]);
   });
 
-  it('paga lorda obbligatoria, netta non più alta, mesi validi e in ordine', () => {
-    expect(errori([{ dalMese: '2026-01', alMese: null, lordoCent: null, nettoCent: 1200 }])['0.lordoCent']).toBe('Paga lorda: campo obbligatorio');
-    expect(errori([{ dalMese: '2026-01', alMese: null, lordoCent: 1000, nettoCent: 1200 }])['0.lordoCent']).toMatch(/inferiore alla netta/);
+  it('costo lordo obbligatorio, netta non più alta, mesi validi e in ordine', () => {
+    expect(errori([{ dalMese: '2026-01', alMese: null, lordoCent: null, nettoCent: 1200 }])['0.lordoCent']).toBe('Costo lordo: campo obbligatorio');
+    expect(errori([{ dalMese: '2026-01', alMese: null, lordoCent: 1000, nettoCent: 1200 }])['0.lordoCent']).toMatch(/inferiore alla paga netta/);
     expect(errori([{ dalMese: '2026-13', alMese: null, lordoCent: 1000, nettoCent: null }])['0.dalMese']).toMatch(/mese non valido/);
     expect(errori([{ dalMese: '2026-05', alMese: '2026-04', lordoCent: 1000, nettoCent: null }])['0.alMese']).toMatch(/finisce prima/);
   });

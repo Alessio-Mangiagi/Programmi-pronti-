@@ -286,7 +286,7 @@ function paginaMeseProgetto(imp: Impaginatore, p: ProgettoStampa, i: number) {
   const w = (UTILE - fisse) / Math.max(1, m.giorni.length);
   const colonne: ColonnaPdf[] = [{ titolo: 'Dipendente', larghezza: 150 }, { titolo: '€/h', larghezza: 30, allinea: 'dx' }, ...colonneGiorni(m.giorni, w), { titolo: 'Totale', larghezza: 36, allinea: 'dx' }, { titolo: 'Importo', larghezza: 52, allinea: 'dx' }];
   const vuote = ['', ''];
-  imp.sottotitolo('Ore dei dipendenti sul progetto', 'ore del timesheet di ogni dipendente; tariffa del dipendente sul progetto o, dove manca, la sua paga oraria lorda');
+  imp.sottotitolo('Ore dei dipendenti sul progetto', 'ore del timesheet di ogni dipendente; tariffa del dipendente sul progetto o, dove manca, il suo costo orario lordo');
   imp.tabella(colonne, [
     ...m.righe.map((r) => ({
       celle: [`${r.descrizione} (${r.codice})${r.origine === 'storico' ? ' · a mano' : ''}`, tariffa(r.tariffaCent), ...m.giorni.map((g) => ore(r.minuti[g.data])), ore(r.totaleMinuti), euro(r.importoCent)],
@@ -392,7 +392,7 @@ function paginaMeseDipendente(imp: Impaginatore, x: DipendenteStampa, i: number)
     { celle: ['€', 'Pagamento del giorno (€)', '', ...m.giorni.map((g) => euroBreve(m.perGiorno[g.data]?.importo ?? 0)), '', euro(t.importoTotale)] },
     { celle: ['PROG.', 'Progressivo cumulato (€)', '', ...m.giorni.map((g) => (g.data > x.dati.oggi ? '' : euroBreve(m.perGiorno[g.data]?.progressivo ?? 0))), '', ''] },
   ]);
-  if (t.importiIncompleti) imp.nota('Attenzione: alcune righe con ore non hanno né tariffa né paga oraria lorda: i loro importi mancano dai totali.');
+  if (t.importiIncompleti) imp.nota('Attenzione: alcune righe con ore non hanno né tariffa né costo orario lordo: i loro importi mancano dai totali.');
 }
 
 function paginaEstratto(imp: Impaginatore, x: DipendenteStampa, i: number) {

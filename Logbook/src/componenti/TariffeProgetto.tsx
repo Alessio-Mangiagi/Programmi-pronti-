@@ -11,7 +11,7 @@
  *
  * Una riga per periodo: chi (progetto o dipendente), dal mese, al mese (vuoto = in corso), tariffa €/h. Lo stesso
  * progetto (o dipendente) può avere più periodi, che non si sovrappongono (regole in comune/timesheet.ts, uguali al
- * server). Senza tariffa nel mese vale la paga lorda del mese del dipendente (Paga oraria per periodo).
+ * server). Senza tariffa nel mese vale il costo lordo del mese del dipendente (Paga oraria per periodo).
  * Salvataggio a parte dal resto della scheda: manda sempre tutti i periodi (il server li sostituisce).
  */
 import { useEffect, useState } from 'react';
@@ -52,8 +52,8 @@ export function TariffeProgetto({ dipendenteId, tariffe, progetti, oggi, onSalva
       scelte={progetti.map((p) => ({ id: p.id, testo: `${p.codice} · ${p.nome}`, sigla: p.codice, assegnato: p.assegnato }))}
       oggi={oggi}
       onSalvate={onSalvate}
-      spiegazione="Una riga per periodo, da un mese a un mese compresi; l'ultimo periodo di un progetto può restare in corso. Il timesheet usa la tariffa del mese; dove un progetto non ne ha, la paga oraria lorda del mese (sezione Anagrafica e contratto)."
-      vuoto="Nessuna tariffa per progetto: tutte le ore valgono la paga oraria lorda del mese."
+      spiegazione="Una riga per periodo, da un mese a un mese compresi; l'ultimo periodo di un progetto può restare in corso. Il timesheet usa la tariffa del mese; dove un progetto non ne ha, il costo orario lordo del mese (sezione Anagrafica e contratto)."
+      vuoto="Nessuna tariffa per progetto: tutte le ore valgono il costo orario lordo del mese."
     />
   );
 }
@@ -73,8 +73,8 @@ export function TariffeDipendentiProgetto({ progettoId, tariffe, dipendenti, ogg
         .map((d) => ({ id: d.id, testo: `${d.cognome} ${d.nome} (${d.matricola})`, sigla: `${d.cognome} ${d.nome.slice(0, 1)}.`, assegnato: d.assegnato }))}
       oggi={oggi}
       onSalvate={onSalvate}
-      spiegazione="Una riga per periodo, da un mese a un mese compresi; l'ultimo periodo di un dipendente può restare in corso. Sono le stesse tariffe della scheda del dipendente (Timesheet e pagamenti): dove un dipendente non ne ha, le sue ore valgono la sua paga oraria lorda del mese."
-      vuoto="Nessuna tariffa su questo progetto: le ore di ogni dipendente valgono la sua paga oraria lorda del mese."
+      spiegazione="Una riga per periodo, da un mese a un mese compresi; l'ultimo periodo di un dipendente può restare in corso. Sono le stesse tariffe della scheda del dipendente (Timesheet e pagamenti): dove un dipendente non ne ha, le sue ore valgono il suo costo orario lordo del mese."
+      vuoto="Nessuna tariffa su questo progetto: le ore di ogni dipendente valgono il suo costo orario lordo del mese."
     />
   );
 }

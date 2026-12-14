@@ -223,7 +223,7 @@ export function creaAvvisi(prisma: PrismaClient, opzioni: OpzioniAvvisi = {}) {
         prisma.timbratura.count({ where: { progettoId, stato: { in: ['APERTA', 'DA_CONFERMARE'] } } }),
         prisma.notaSpesa.count({ where: { progettoId, stato: 'RICHIESTA' } }),
       ]);
-      // Stesso calcolo di server/rotte/costi-progetti.ts: minuti × paga lorda del mese di ogni giornata.
+      // Stesso calcolo di server/rotte/costi-progetti.ts: minuti × costo lordo del mese di ogni giornata.
       let minuti = 0;
       let lordo = 0;
       const senzaCosto = new Set<number>();

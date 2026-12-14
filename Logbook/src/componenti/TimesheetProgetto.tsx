@@ -267,7 +267,7 @@ export function TimesheetProgetto({ progettoId }: { progettoId: number }) {
       {messaggio && <Avviso tipo={messaggio.tipo} className="mb-3">{messaggio.testo}</Avviso>}
       {t.importiIncompleti && (
         <Avviso tipo="attenzione" className="mb-3">
-          Alcuni dipendenti con ore non hanno né tariffa su questo progetto né paga oraria lorda per {meseLeggibile(m.mese)}: i loro importi mancano dai totali. Aggiungi una
+          Alcuni dipendenti con ore non hanno né tariffa su questo progetto né costo orario lordo per {meseLeggibile(m.mese)}: i loro importi mancano dai totali. Aggiungi una
           tariffa qui sotto o la paga oraria nella loro scheda.
         </Avviso>
       )}
@@ -320,7 +320,7 @@ export function TimesheetProgetto({ progettoId }: { progettoId: number }) {
                 return (
                   <tr key={r.dipendenteId} className="border-b border-gray-100">
                     <Voce codice={r.codice + (r.assegnato ? '' : ' · non assegnato')} testo={r.descrizione} sotto={r.origine === 'storico' ? 'mese inserito a mano' : undefined} />
-                    <td className={`px-2 text-right ${r.origineTariffa === 'paga' ? 'italic text-gray-500' : 'text-gray-600'}`} title={r.origineTariffa === 'progetto' ? 'Tariffa del dipendente su questo progetto' : r.origineTariffa === 'paga' ? 'Paga oraria lorda del mese (nessuna tariffa sul progetto)' : r.origineTariffa === 'riga' ? 'Scritta nel mese inserito a mano' : 'Nessuna tariffa né paga'}>
+                    <td className={`px-2 text-right ${r.origineTariffa === 'paga' ? 'italic text-gray-500' : 'text-gray-600'}`} title={r.origineTariffa === 'progetto' ? 'Tariffa del dipendente su questo progetto' : r.origineTariffa === 'paga' ? 'Costo orario lordo del mese (nessuna tariffa sul progetto)' : r.origineTariffa === 'riga' ? 'Scritta nel mese inserito a mano' : 'Nessuna tariffa né paga'}>
                       {r.tariffaCent != null ? euroDaCentesimi(r.tariffaCent) : '—'}
                     </td>
                     {m.giorni.map((g) => {

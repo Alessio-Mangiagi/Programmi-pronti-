@@ -46,7 +46,7 @@ const schemaPreventivo = z.object({
 
 type Fascia = { progettoId: number; dipendenteId: number; data: string; oraInizio: string; oraFine: string };
 /** Somma ore e costi di un insieme di fasce, ognuna con la paga del suo mese; `senzaCosto` =
- * dipendenti con ore in mesi senza paga lorda. `paghe`: le paghe lorde usate (per la colonna «costo orario»). */
+ * dipendenti con ore in mesi senza costo lordo. `paghe`: i costi orari lordi usati (per la colonna «costo orario»). */
 function totali(fasce: Fascia[], paghe: Map<number, PagaPeriodo[]>) {
   let minuti = 0;
   let lordo = 0;
@@ -109,7 +109,7 @@ export function rotteCostiProgetti(prisma: PrismaClient) {
           dipendenteId,
           nome: d ? `${d.cognome} ${d.nome}` : `Dipendente ${dipendenteId}`,
           minuti: sue.minuti,
-          // una sola paga lorda in tutte le sue ore: si mostra; più paghe (periodi diversi): «varia»
+          // un solo costo lordo in tutte le sue ore: si mostra; più paghe (periodi diversi): «varia»
           costoOrarioLordoCent: sue.pagheUsate.length === 1 ? sue.pagheUsate[0] : null,
           costoOrarioVaria: sue.pagheUsate.length > 1,
           costoLordoCent: sue.pagheUsate.length ? sue.costoLordoCent : null,
