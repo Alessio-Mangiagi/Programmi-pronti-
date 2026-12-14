@@ -35,6 +35,7 @@ import {
   mesiAnno,
   minutiDelGiorno,
   minutiGiorno,
+  PRIMO_ANNO_RIEPILOGO,
   tariffaRiga,
   type DatiTimesheet,
   type OrigineTariffa,
@@ -343,15 +344,40 @@ function riepilogaProgetto(d: DatiTimesheetProgetto, gruppi: { periodo: string; 
   const elenco = [...voci.values()]
     .map((v) => ({ ...v, totaleMinuti: v.minuti.reduce((s, x) => s + x, 0), totaleImporto: v.importi.reduce((s, x) => s + x, 0) }))
     .sort((a, b) => a.descrizione.localeCompare(b.descrizione, 'it'));
+  return { periodi, voci: elenco, ...totaliEMediaProgetto(periodi) };
+}
+
+/** Colonne «Totale» e «Media» (sui periodi con un importo, come la «Media mensile» del foglio). */
+function totaliEMediaProgetto(periodi: PeriodoProgetto[]): Pick<RiepilogoProgetto, 'totale' | 'media'> {
   const minuti = periodi.reduce((s, x) => s + x.minuti, 0);
   const imp = periodi.reduce((s, x) => s + x.importo, 0);
   const conImporto = periodi.filter((x) => x.importo > 0).length;
   return {
-    periodi,
-    voci: elenco,
     totale: { minuti, importo: imp, costoMedioOrarioCent: minuti > 0 ? Math.round((imp * 60) / minuti) : null },
     media: { minuti: conImporto ? Math.round(minuti / conImporto) : 0, importo: conImporto ? Math.round(imp / conImporto) : 0 },
   };
+}
+
+/**
+ * Lo stesso riepilogo del progetto con le sole colonne di `scelti` (selettore degli anni, 14/12/2026): totale,
+ * media e progressivo rifatti sulle colonne rimaste; spariscono i dipendenti senza minuti in quelle colonne.
+ */
+export function scegliPeriodiProgetto(r: RiepilogoProgetto, scelti: Iterable<string>): RiepilogoProgetto {
+  const tieni = new Set(scelti);
+  const indici = r.periodi.flatMap((p, i) => (tieni.has(p.periodo) ? [i] : []));
+  let progressivo = 0;
+  const periodi = indici.map((i) => {
+    progressivo += r.periodi[i].importo;
+    return { ...r.periodi[i], progressivo };
+  });
+  const voci = r.voci
+    .map((v) => {
+      const minuti = indici.map((i) => v.minuti[i]);
+      const importi = indici.map((i) => v.importi[i]);
+      return { ...v, minuti, importi, totaleMinuti: minuti.reduce((s, x) => s + x, 0), totaleImporto: importi.reduce((s, x) => s + x, 0) };
+    })
+    .filter((v) => v.totaleMinuti > 0);
+  return { periodi, voci, ...totaliEMediaProgetto(periodi) };
 }
 
 /** Andamento dei 12 mesi di un anno del progetto: una colonna per mese, una riga per dipendente. */
@@ -374,9 +400,14 @@ export function primoAnnoProgetto(d: DatiTimesheetProgetto): number {
   return Math.max(2020, Number(primo.slice(0, 4)));
 }
 
-/** Riepilogo per anno del progetto: una colonna per anno, dal primo con dati a quello di oggi. */
+/**
+ * Riepilogo per anno del progetto: una colonna per anno, dal 2020 a quello di oggi (14/12/2026, come costruisciAnni
+ * del dipendente: gli anni senza dati segnano 0, quali vedere lo sceglie l'interfaccia). Prima di primoAnnoProgetto
+ * il progetto non ha ore: quei gruppi restano senza mesi (tutto 0) invece di calcolare 12 mesi a vuoto.
+ */
 export function costruisciAnniProgetto(d: DatiTimesheetProgetto): RiepilogoProgetto {
+  const primo = primoAnnoProgetto(d);
   const gruppi: { periodo: string; mesi: string[] }[] = [];
-  for (let a = primoAnnoProgetto(d); a <= Number(d.oggi.slice(0, 4)); a++) gruppi.push({ periodo: String(a), mesi: mesiAnno(a) });
+  for (let a = PRIMO_ANNO_RIEPILOGO; a <= Number(d.oggi.slice(0, 4)); a++) gruppi.push({ periodo: String(a), mesi: a < primo ? [] : mesiAnno(a) });
   return riepilogaProgetto(d, gruppi);
 }

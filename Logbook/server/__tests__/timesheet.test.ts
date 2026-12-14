@@ -142,8 +142,10 @@ describe('mese inserito a mano', () => {
     expect(dati.mese.totali.assenze).toBe(480);
     const vecchio = dati.mese.progetti.find((x: { codice: string }) => x.codice === 'OLD-1');
     expect(vecchio).toMatchObject({ tariffaCent: 3000, importoCent: 12000, origineTariffa: 'riga' });
-    expect(dati.anni.periodi[0].periodo).toBe('2025');
-    expect(dati.anni.periodi[0].progetti).toBe(960);
+    // dal 14/12/2026 gli anni partono dal 2020 (a 0 quelli senza dati): il 2025 è il sesto
+    expect(dati.anni.periodi[0]).toMatchObject({ periodo: '2020', conDati: false, importoTotale: 0 });
+    const anno2025 = dati.anni.periodi.find((p: { periodo: string }) => p.periodo === '2025');
+    expect(anno2025).toMatchObject({ conDati: true, progetti: 960 });
     // correzione: un mese a mano già salvato si riscrive intero (qui resta solo la prima riga)
     expect((await admin.chiama('PUT', `/api/timesheet/${idMario}/storico/2025-03`, { righe: righe().slice(0, 1) })).stato).toBe(200);
     dati = (await admin.chiama('GET', `/api/timesheet/${idMario}?mese=2025-03`)).corpo;
