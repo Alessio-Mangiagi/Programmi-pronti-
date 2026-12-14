@@ -541,7 +541,9 @@ function TabellaPeriodi({
       <td className="px-2 text-right text-gray-600">{tariffa != null ? euroDaCentesimi(tariffa) : ''}</td>
       {valori.map((v, i) => (
         <td key={r.periodi[i].periodo} className={`px-2 py-1 text-right ${colonnaAttiva(r.periodi[i].periodo)}`}>
-          {v ? formato(v) : ''}
+          {/* 14/12/2026, «sui mesi che non abbiamo a sistema nel riepilogo annuale deve segnare 0»: come nel timesheet
+              del dipendente, un periodo senza dati mostra 0 e non la cella vuota. */}
+          {formato(v ?? 0)}
         </td>
       ))}
       <td className="whitespace-nowrap px-2 text-right font-medium">{fine[0]}</td>
@@ -586,7 +588,7 @@ function TabellaPeriodi({
           {riga('PROG', 'PROG.', 'Progressivo cumulato (€)', r.periodi.map((x) => x.progressivo), [e(r.totale.importo), ''], e)}
           {riga('ORE', 'ORE', 'Ore sul progetto', r.periodi.map((x) => x.minuti), [formattaOre(r.totale.minuti), finali === 'media' ? formattaOre(r.media.minuti) : ''], formattaOre)}
           {riga('DIP', 'DIP.', 'Dipendenti con ore', r.periodi.map((x) => x.dipendenti), ['', ''], String)}
-          {riga('MEDIO', '€/h', 'Costo medio orario', r.periodi.map((x) => x.costoMedioOrarioCent), [r.totale.costoMedioOrarioCent != null ? e(r.totale.costoMedioOrarioCent) : '', ''], e)}
+          {riga('MEDIO', '€/h', 'Costo medio orario', r.periodi.map((x) => x.costoMedioOrarioCent), [e(r.totale.costoMedioOrarioCent ?? 0), ''], e)}
         </tbody>
       </table>
     </div>

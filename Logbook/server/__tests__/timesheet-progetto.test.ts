@@ -224,5 +224,13 @@ describe('timesheet del progetto: tariffe ed Excel', () => {
     // l'andamento del mese del timesheet è collegato al foglio 1
     const and = libro.getWorksheet('Andamento Mensile')!;
     expect(formula(and.getCell(6, 4 + 10))).toMatch(/^'Timesheet Progetto'!/);
+    // 14/12/2026 («sui mesi che non abbiamo a sistema nel riepilogo annuale deve segnare 0»): un mese senza costo
+    // vale 0, scritto (FORMATO_EURO), anche nelle righe dei dipendenti che non sono valori di formula.
+    const anno = (await leggi()).anno;
+    const meseVuoto = anno.periodi.findIndex((p: { importo: number }) => p.importo === 0);
+    expect(meseVuoto).toBeGreaterThanOrEqual(0);
+    const zero = and.getCell(6, 4 + meseVuoto);
+    expect(valore(zero)).toBe(0);
+    expect(zero.numFmt).toBe('#,##0.00 "€"');
   });
 });
