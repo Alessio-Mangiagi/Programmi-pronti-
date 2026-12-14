@@ -100,6 +100,19 @@ def _giri(client, a: dict, b: dict, opzioni: dict | None = None, auth=None):
         assert giri < 50, "troppi giri: lo stato non fa avanzare il confronto"
 
 
+@pytest.fixture(autouse=True)
+def _stato_pulito_per_ogni_test(monkeypatch, tmp_path):
+    """Elenco degli utenti in una cartella del test (dal 14/12/2026 ci scrive anche «Esci» dell'utente principale,
+    con la versione delle sue sessioni: senza, un test lascerebbe la sua versione a quello dopo) e contatori in
+    memoria azzerati."""
+    monkeypatch.setattr(utenti, "FILE_LOCALE", tmp_path / "utenti.json")
+    monkeypatch.setattr(server, "_SV_PRINCIPALE_NOTA", 0)
+    monkeypatch.setattr(server, "_CARICAMENTI", {})
+    utenti.svuota_cache()
+    yield
+    utenti.svuota_cache()
+
+
 @pytest.fixture()
 def client(monkeypatch):
     monkeypatch.setattr(server, "_PASSWORD", "")
@@ -406,7 +419,8 @@ def test_sessione_si_rinnova_a_meta(con_password, monkeypatch):
 
 # --------------------------------------------------------------------------- utenti in più (utenti.py)
 
-PW_NUOVO = "Iniziale-2026"
+# password data da chi amministra, da cambiare al primo accesso (non una delle "comuni" di utenti.PASSWORD_COMUNI)
+PW_NUOVO = "Avvio-Lampada-26"
 
 
 @pytest.fixture()
@@ -836,3 +850,266 @@ def test_nome_del_documento_mai_come_html_nella_pagina(client):
     render = (server.UI_DIR / "js" / "render.js").read_text(encoding="utf-8")
     assert "esc(p.only_in" in render and "+ p.only_in" not in render
     assert "form-action 'self'" in client.get("/").headers["Content-Security-Policy"]
+
+
+# --------------------------------------------------------------------------- punti A-G della revisione del 14/12/2026
+# Le decisioni rimaste aperte nel resoconto, chiuse senza cambiare come si usa il programma. Anche qui ogni test
+# fallisce sul codice di prima.
+
+def _ip_sempre_diversi(monkeypatch):
+    """Ogni richiesta arriva da un indirizzo IP nuovo, come chi attacca passando da tanti computer."""
+    conta = iter(range(1, 100000))
+    monkeypatch.setattr(server, "_ip_chiamante", lambda: f"203.0.113.{next(conta)}")
+
+
+def test_blocco_dell_account_anche_cambiando_ip(con_utente, monkeypatch):
+    """A. Quindici password sbagliate sulla stessa persona da quindici IP diversi: l'account si blocca per chi
+    arriva da un dispositivo mai visto, anche con la password giusta. Prima il conto era solo per IP: cambiando IP
+    si provava all'infinito."""
+    _ip_sempre_diversi(monkeypatch)
+    for _ in range(server.TENTATIVI_MAX - 1):
+        assert _entra(server.app.test_client(), "mario.rossi", "sbagliata").status_code == 401
+    r = _entra(server.app.test_client(), "mario.rossi@cosedilspa.com", "sbagliata")    # stessa persona, con l'email
+    assert r.status_code == 429 and "Riprova tra 15 minuti" in r.get_json()["error"]
+    assert _entra(server.app.test_client(), "mario.rossi", PW_NUOVO).status_code == 429
+    # gli altri account non c'entrano; un nome che non esiste si blocca allo stesso modo (non si capisce chi esiste)
+    assert _entra(server.app.test_client()).status_code == 200
+    for _ in range(server.TENTATIVI_MAX - 1):
+        assert _entra(server.app.test_client(), "nessuno", "sbagliata").status_code == 401
+    assert _entra(server.app.test_client(), "nessuno", "sbagliata").status_code == 429
+    # anche HTTP Basic (solo il principale) passa dal conto dell'account
+    for _ in range(server.TENTATIVI_MAX):
+        server.app.test_client().get("/api/sessione", headers=_basic("cosedil", "sbagliata"))
+    assert server.app.test_client().get(
+        "/api/sessione", headers=_basic("cosedil", "parola-di-prova")).status_code == 429
+    # passato il blocco si rientra
+    server._TENTATIVI["conto:mario.rossi"]["fino"] = 0
+    assert _entra(server.app.test_client(), "mario.rossi", PW_NUOVO).status_code == 200
+
+
+def test_dispositivo_noto_non_resta_chiuso_fuori(con_utente, monkeypatch):
+    """A. Il blocco dell'account non vale per il browser da cui la persona è già entrata: sbagliando apposta la
+    password di qualcuno non lo si tiene fuori dal programma. Il cookie del dispositivo non fa entrare da solo e
+    vale solo per il suo account."""
+    _ip_sempre_diversi(monkeypatch)
+    suo = server.app.test_client()
+    r = _entra(suo, "mario.rossi", PW_NUOVO)
+    cookie = [c for c in r.headers.getlist("Set-Cookie") if c.startswith(server.DISPOSITIVO_COOKIE + "=")]
+    assert len(cookie) == 1 and "HttpOnly" in cookie[0] and "SameSite=Lax" in cookie[0] and "Path=/api" in cookie[0]
+    assert suo.post("/api/esci").status_code == 200                       # «Esci» non toglie il dispositivo noto
+    for _ in range(server.TENTATIVI_MAX):
+        _entra(server.app.test_client(), "mario.rossi", "sbagliata")
+    assert _entra(server.app.test_client(), "mario.rossi", PW_NUOVO).status_code == 429     # dispositivo mai visto
+    assert _entra(suo, "mario.rossi", "sbagliata").status_code == 401      # il suo: la password si controlla ancora
+    assert _entra(suo, "mario.rossi", PW_NUOVO).status_code == 200
+    # il cookie del dispositivo da solo non è una sessione
+    solo = server.app.test_client()
+    solo.set_cookie(server.DISPOSITIVO_COOKIE, suo.get_cookie(server.DISPOSITIVO_COOKIE, path="/api").value, path="/api")
+    assert solo.get("/api/storico").status_code == 401
+    # quello di Mario non esenta dal blocco di un altro account, e uno falso non esenta nessuno
+    for _ in range(server.TENTATIVI_MAX):
+        _entra(server.app.test_client(), "cosedil", "sbagliata")
+    assert _entra(solo).status_code == 429
+    falso = server.app.test_client()
+    falso.set_cookie(server.DISPOSITIVO_COOKIE, f"mario.rossi:{int(time.time()) + 3600}:{'0' * 64}", path="/api")
+    assert _entra(falso, "mario.rossi", PW_NUOVO).status_code == 429
+
+
+def test_esci_chiude_le_sessioni_anche_sul_server(con_utente):
+    """C. Dopo «Esci» una copia del cookie (rimasta su un altro computer, o rubata) non vale più: prima valeva
+    fino a 8 ore. Vale per l'utente normale e per il principale; rientrando si ha una sessione buona."""
+    for utente, password in (("mario.rossi", PW_NUOVO), ("cosedil", "parola-di-prova")):
+        c, altro = server.app.test_client(), server.app.test_client()
+        assert _entra(c, utente, password).status_code == 200
+        assert _entra(altro, utente, password).status_code == 200
+        copia = c.get_cookie(server.SESSIONE_COOKIE).value
+        assert server._chi_dalla_sessione(copia) is not None
+        assert c.post("/api/esci").status_code == 200
+        assert server._chi_dalla_sessione(copia) is None, utente
+        ladro = server.app.test_client()
+        ladro.set_cookie(server.SESSIONE_COOKIE, copia)
+        assert ladro.get("/api/sessione").status_code == 401
+        assert altro.get("/api/sessione").status_code == 401                # tutte le sessioni dell'account
+        assert _entra(c, utente, password).status_code == 200
+        assert c.get("/api/sessione").get_json()["utente"] == utente
+    # un «Esci» senza sessione valida (cookie falso) non chiude le sessioni di nessuno
+    dentro = server.app.test_client()
+    _entra(dentro)
+    falso = server.app.test_client()
+    falso.set_cookie(server.SESSIONE_COOKIE, "cosedil:9999999999:0:" + "a" * 16 + ":" + "0" * 64)
+    assert falso.post("/api/esci").status_code == 200
+    assert dentro.get("/api/sessione").status_code == 200
+
+
+def test_rientro_dopo_esci_con_un_istanza_rimasta_indietro(con_utente):
+    """C. Un'istanza che ha ancora l'elenco di prima dell'«Esci» (lo rilegge ogni mezzo minuto) accetta il cookie
+    nuovo, che ha la versione più alta, e non butta fuori chi è appena rientrato."""
+    for utente, password in (("mario.rossi", PW_NUOVO), ("cosedil", "parola-di-prova")):
+        c = server.app.test_client()
+        _entra(c, utente, password)
+        prima = utenti.FILE_LOCALE.read_bytes()
+        c.post("/api/esci")
+        assert _entra(c, utente, password).status_code == 200
+        nuovo = c.get_cookie(server.SESSIONE_COOKIE).value
+        dopo = utenti.FILE_LOCALE.read_bytes()
+        utenti.FILE_LOCALE.write_bytes(prima)                 # l'altra istanza: la copia di prima
+        utenti.svuota_cache()
+        assert server._chi_dalla_sessione(nuovo) is not None, utente
+        utenti.FILE_LOCALE.write_bytes(dopo)
+        utenti.svuota_cache()
+
+
+def test_principale_non_resta_fuori_se_l_elenco_non_si_legge(con_password, monkeypatch):
+    """C. La versione delle sessioni del principale sta nell'elenco degli utenti: se lo store non risponde vale
+    l'ultima letta, e l'amministratore continua a entrare e a lavorare."""
+    c = con_password
+    assert _entra(c).status_code == 200
+
+    def guasto():
+        raise RuntimeError("store irraggiungibile")
+    monkeypatch.setattr(utenti, "sv_principale", guasto)
+    monkeypatch.setattr(utenti, "elenco", lambda fresco=False: guasto())
+    assert c.get("/api/sessione").status_code == 200
+    assert _entra(server.app.test_client()).status_code == 200
+
+
+def test_accesso_ricontrollato_sull_elenco_di_adesso(con_utente):
+    """C/G. Password cambiata da un'altra istanza mentre questa ha ancora l'elenco di prima in memoria: con la
+    password VECCHIA non si entra più (prima, per mezzo minuto, sì)."""
+    c = con_utente
+    utenti.elenco()                                            # questa istanza ha in memoria l'elenco di adesso
+    vecchi = [dict(u) for u in utenti._cache["utenti"]]
+    utenti.cambia_password("mario.rossi", "Nuova-12345")       # "un'altra istanza" cambia la password...
+    utenti._cache.update(utenti=vecchi, quando=time.time())    # ...e questa non lo sa ancora
+    assert _entra(c, "mario.rossi", PW_NUOVO).status_code == 401
+    assert _entra(c, "mario.rossi", "Nuova-12345").status_code == 200
+
+
+def test_tetto_ai_caricamenti_dell_utente_normale(con_utente, monkeypatch):
+    """D. Un utente normale ha un massimo di documenti caricabili in un'ora; l'amministratore no."""
+    monkeypatch.setenv("BLOB_READ_WRITE_TOKEN", "vercel_blob_rw_STORE_segreto")
+    monkeypatch.setattr(server, "CARICAMENTI_MAX_ORA", 3)
+    # con il token dello store impostato utenti.py leggerebbe l'elenco dallo store vero: qui resta sul file del test
+    monkeypatch.setattr(utenti, "_leggi_grezzo", lambda fresco=False: (
+        json.loads(utenti.FILE_LOCALE.read_text(encoding="utf-8"))["utenti"], 0))
+    monkeypatch.setattr(utenti, "salva", lambda lista, principale_sv=None: utenti.FILE_LOCALE.write_text(
+        json.dumps({"utenti": lista}), encoding="utf-8") and utenti.svuota_cache())
+
+    def chiedi(c):
+        return c.post("/api/blob/token", json={"type": "blob.generate-client-token",
+                                               "payload": {"pathname": f"caricati/{os.urandom(16).hex()}/a.pdf"}})
+    mario = server.app.test_client()
+    _entra_mario(mario)
+    assert [chiedi(mario).status_code for _ in range(4)] == [200, 200, 200, 429]
+    r = chiedi(mario)
+    assert r.status_code == 429 and "massimo" in r.get_json()["error"]
+    # una richiesta non valida non consuma il tetto, e dopo un'ora si riparte
+    assert server._troppi_caricamenti("mario.rossi", time.time() + 3601) is False
+    admin = server.app.test_client()
+    _entra(admin)
+    assert [chiedi(admin).status_code for _ in range(5)] == [200] * 5
+
+
+def test_password_comuni_o_col_proprio_nome_rifiutate(con_utente, monkeypatch, capsys):
+    """E. Stessa lunghezza minima del Portale, ma non le password che si provano per prime né il proprio nome."""
+    c = con_utente
+    assert _entra(c, "mario.rossi", PW_NUOVO).status_code == 200
+    for nuova, parola in (("Password2026!", "facili"), ("Qwerty123", "facili"), ("12345678", "facili"),
+                          ("aaaaaaaaaa", "facili"), ("Cosedil-2026", "facili"), ("Mario.Rossi77", "nome"),
+                          ("il-ROSSI-di-casa", "nome")):
+        r = c.post("/api/password", json={"attuale": PW_NUOVO, "nuova": nuova})
+        assert r.status_code == 400 and parola in r.get_json()["error"], nuova
+    assert c.post("/api/password", json={"attuale": PW_NUOVO, "nuova": "Tre-gatti-blu"}).status_code == 200
+    # anche lo strumento di chi amministra: né alla creazione né reimpostando
+    sys.path.insert(0, str(Path(server.__file__).parent / "strumenti"))
+    import utenti_online
+    monkeypatch.setenv("NUOVA_PASSWORD", "Benvenuto2026")
+    assert utenti_online.main(["crea", "anna.bianchi", "--nome", "Anna Bianchi"]) == 1
+    assert utenti_online.main(["reimposta", "mario.rossi"]) == 1
+    assert utenti.password_giusta(utenti.trova("mario.rossi"), "Tre-gatti-blu")
+    monkeypatch.setenv("NUOVA_PASSWORD", "Ripartenza-Verde-9")
+    assert utenti_online.main(["reimposta", "mario.rossi"]) == 0
+    assert utenti.trova("mario.rossi")["mustChange"] is True
+    assert utenti_online.main(["reimposta", "chi.non.esiste"]) == 1
+    assert "Benvenuto2026" not in capsys.readouterr().out
+
+
+class _StoreFinto:
+    """Quel che serve dell'SDK di Vercel Blob a blob_store.leggi_fresco: head_blob dice l'impronta di adesso,
+    get_blob risponde con le letture preparate, nell'ordine."""
+
+    class BlobNotFoundError(Exception):
+        pass
+
+    def __init__(self, impronta: str | None, letture: list):
+        from types import SimpleNamespace
+        self._ns, self.impronta, self.letture, self.chieste = SimpleNamespace, impronta, list(letture), []
+
+    def head_blob(self, pathname):
+        if self.impronta is None:
+            raise self.BlobNotFoundError(pathname)
+        return self._ns(etag=self.impronta, url="https://store.finto/" + pathname)
+
+    def get_blob(self, cosa, access):
+        self.chieste.append(cosa)
+        impronta, corpo = self.letture.pop(0)
+        return self._ns(body=corpo, metadata=self._ns(etag=impronta))
+
+
+def test_lettura_fresca_riconosce_la_copia_vecchia(monkeypatch):
+    """G. Prima di riscrivere un file intero lo si legge nella versione di adesso: impronta del contenuto uguale a
+    quella che dice lo store; se arriva la copia di prima si riprova per un'altra via e, se non basta, ci si ferma."""
+    monkeypatch.setenv("BLOB_READ_WRITE_TOKEN", "vercel_blob_rw_STORE_segreto")
+    casi = [
+        (_StoreFinto("v2", [("v2", b"nuovo")]), b"nuovo", 1),
+        (_StoreFinto("v2", [("v1", b"vecchio"), ("v2", b"nuovo")]), b"nuovo", 2),
+        (_StoreFinto(None, []), None, 0),
+    ]
+    for finto, atteso, letture in casi:
+        monkeypatch.setattr(blob_store, "_sdk", lambda finto=finto: finto)
+        assert blob_store.leggi_fresco("utenti/utenti.json") == atteso
+        assert len(finto.chieste) == letture
+    # la seconda via è l'indirizzo del blob con un parametro casuale, ogni volta diverso
+    assert casi[1][0].chieste[0] == "utenti/utenti.json"
+    assert casi[1][0].chieste[1].startswith("https://store.finto/utenti/utenti.json?nc=")
+    ostinato = _StoreFinto("v2", [("v1", b"vecchio"), ("v1", b"vecchio")])
+    monkeypatch.setattr(blob_store, "_sdk", lambda: ostinato)
+    with pytest.raises(blob_store.CopiaVecchia):
+        blob_store.leggi_fresco("utenti/utenti.json")
+
+
+def test_con_la_copia_vecchia_non_si_scrive(con_utente, monkeypatch, capsys):
+    """G. Se lo store dà la copia di prima, il cambio password si ferma con «riprova» e NON riscrive l'elenco
+    (prima lo riscriveva dalla copia vecchia, annullando la modifica precedente). Entrare si può lo stesso."""
+    c = con_utente
+    scritture = []
+    contenuto = utenti.FILE_LOCALE.read_bytes()
+
+    def vecchia(pathname):
+        raise blob_store.CopiaVecchia("lo store sta ancora servendo la copia di prima")
+    monkeypatch.setattr(blob_store, "attivo", lambda: True)
+    monkeypatch.setattr(blob_store, "leggi", lambda pathname: contenuto)
+    monkeypatch.setattr(blob_store, "leggi_fresco", vecchia)
+    monkeypatch.setattr(blob_store, "metti", lambda *a, **k: scritture.append(a[0]))
+    utenti.svuota_cache()
+    assert _entra(c, "mario.rossi", PW_NUOVO).status_code == 200
+    r = c.post("/api/password", json={"attuale": PW_NUOVO, "nuova": "Nuova-12345"})
+    assert r.status_code == 503 and "riprova" in r.get_json()["error"].lower()
+    assert c.post("/api/esci").status_code == 200                           # si esce comunque da questo browser
+    assert scritture == []
+    sys.path.insert(0, str(Path(server.__file__).parent / "strumenti"))
+    import utenti_online
+    monkeypatch.setenv("NUOVA_PASSWORD", "Ripartenza-Verde-9")
+    assert utenti_online.main(["crea", "anna.bianchi", "--nome", "Anna Bianchi"]) == 1
+    assert utenti_online.main(["elimina", "mario.rossi"]) == 1
+    assert "copia di prima" in capsys.readouterr().err and scritture == []
+
+
+def test_firma_online_solo_verso_internet():
+    """F. Online il motore della firma non deve collegarsi a indirizzi interni scritti nei certificati dei
+    documenti caricati: ambiente.py accende il limite e la copia del motore pubblicata lo contiene (il limite
+    stesso lo prova shared/firma/test_firma.py, classe SoloInternet)."""
+    assert os.environ.get("FIRMA_SOLO_INTERNET") == "1"
+    motore = Path(server.__file__).parent / "firma"
+    assert "_solo_internet()" in (motore / "firma.py").read_text(encoding="utf-8")
+    assert "fetcher_backend=_canale_di_rete()" in (motore / "firma_digitale.py").read_text(encoding="utf-8")
