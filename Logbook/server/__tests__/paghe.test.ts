@@ -70,7 +70,7 @@ describe('periodi nella scheda dipendente', () => {
     expect(r.stato).toBe(400);
     expect(r.corpo.campi['paghe.1.dalMese']).toMatch(/Si sovrappone/);
     const senzaLorda = await admin.chiama('PUT', `/api/dipendenti/${id}`, { ...scheda, paghe: [{ dalMese: '2026-01', alMese: null, lordoCent: null, nettoCent: 1000 }] });
-    expect(senzaLorda.corpo.campi['paghe.0.lordoCent']).toBe('Paga lorda: campo obbligatorio');
+    expect(senzaLorda.corpo.campi['paghe.0.lordoCent']).toBe('Costo lordo: campo obbligatorio');
     expect((await admin.chiama('GET', `/api/dipendenti/${id}`)).corpo.paghe).toEqual(PAGHE);
   });
 

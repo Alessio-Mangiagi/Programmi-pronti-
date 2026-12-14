@@ -169,7 +169,7 @@ model Dipendente {
   /// che conta per i costi): la scrive il server a ogni salvataggio della scheda.
   costoOrarioNettoCent Int?
   /// Costo orario lordo (costo aziendale) in centesimi di euro. Visibile solo a HR.
-  /// Come sopra: copia della paga lorda del mese in corso.
+  /// Come sopra: copia del costo lordo del mese in corso.
   costoOrarioLordoCent Int?
   /// Paghe orarie per periodo (30/11/2026): il costo di ogni giornata usa quella del suo mese.
   paghe                PagaOraria[]

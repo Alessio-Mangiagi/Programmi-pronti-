@@ -274,7 +274,7 @@ export function foglioTimesheet(libro: ExcelJS.Workbook, dip: DipendenteTimeshee
     nota(f, `A${riga + 3}`, 'Non cambiare il nome del foglio, la colonna A (codici), la riga 4 (date) e la cella B2 (collaboratore): servono a Copilota per leggere il file.');
     return mappa;
   }
-  nota(f, `A${riga + 2}`, 'Tariffa: quella del progetto nel periodo (scheda dipendente → Timesheet e pagamenti); dove manca, la paga oraria lorda del mese. Ferie, malattia e infortunio valgono le ore del contratto del giorno, un permesso la sua durata.');
+  nota(f, `A${riga + 2}`, 'Tariffa: quella del progetto nel periodo (scheda dipendente → Timesheet e pagamenti); dove manca, il costo orario lordo del mese. Ferie, malattia e infortunio valgono le ore del contratto del giorno, un permesso la sua durata.');
   nota(f, `A${riga + 3}`, 'Cambiando ore o tariffe in questo foglio si ricalcolano totali, quadratura, pagamenti, sintesi e archivi del mese.');
   nota(f, `A${riga + 4}`, 'Questo foglio si può reimportare (Timesheet e pagamenti → Importa da Excel): ore e, nei mesi inseriti a mano, assenze e tariffe della riga. La riga PRES è calcolata e non si importa.');
   return mappa;

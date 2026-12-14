@@ -53,8 +53,10 @@ export const COLONNE_MASSIVO: Record<TipoMassivo, ColonnaMassiva[]> = {
     c('reparto', 'Reparto', [], 11, 'Produzione', ''),
     c('email', 'Email', ['e-mail'], 15, '', 'Per gli avvisi via email'),
     c('telefono', 'Telefono', ['cellulare'], 10, '', ''),
-    c('pagaLorda', 'Paga lorda €/h', ['paga lorda', 'costo orario lordo'], 9, '22,50', 'Diventa la paga dal mese di assunzione, in corso'),
-    c('pagaNetta', 'Paga netta €/h', ['paga netta', 'costo orario netto'], 9, '', 'Facoltativa, solo con la paga lorda'),
+    // 14/12/2026: la colonna «Paga lorda €/h» si chiama «Costo lordo €/h» (è il costo aziendale all'ora). Le intestazioni
+    // vecchie restano tra gli alias, così i modelli già scaricati e compilati si importano ancora.
+    c('pagaLorda', 'Costo lordo €/h', ['Paga lorda €/h', 'paga lorda', 'costo orario lordo'], 9, '22,50', 'Diventa il costo dal mese di assunzione, in corso'),
+    c('pagaNetta', 'Paga netta €/h', ['paga netta', 'costo orario netto'], 9, '', 'Facoltativa, solo con il costo lordo'),
   ],
   progetti: [
     c('codice', 'Codice', ['codice progetto', 'commessa'], 10, 'PRG-120', 'Lettere, numeri, punto, trattino, barra', { obbligatoria: true }),

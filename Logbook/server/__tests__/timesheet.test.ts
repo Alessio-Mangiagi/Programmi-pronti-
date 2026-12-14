@@ -82,7 +82,7 @@ describe('tariffe per progetto', () => {
     expect(fantasma.stato).toBe(400);
   });
 
-  it('salvate, entrano nel mese col loro periodo; il resto usa la paga lorda', async () => {
+  it('salvate, entrano nel mese col loro periodo; il resto usa il costo lordo', async () => {
     const r = await admin.chiama('PUT', `/api/timesheet/${idMario}/tariffe`, {
       tariffe: [
         { progettoId: prg1, dalMese: '2026-01', alMese: '2026-10', tariffaCent: 4000 },

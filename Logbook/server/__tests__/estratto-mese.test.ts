@@ -101,7 +101,7 @@ describe('Excel', () => {
     // Anagrafica a destra (colonne G-H)
     const etichette: string[] = [];
     foglio.getColumn(7).eachCell((c) => etichette.push(String(c.value)));
-    expect(etichette).toEqual(expect.arrayContaining(['Matricola', 'Codice fiscale', 'Paga oraria lorda del mese', 'Ore lavorate', 'Costo lordo del mese']));
+    expect(etichette).toEqual(expect.arrayContaining(['Matricola', 'Codice fiscale', 'Costo orario lordo del mese', 'Ore lavorate', 'Costo lordo del mese']));
     // Ore della griglia = totale del mese
     let somma = 0;
     for (let r = 5; r < 4 + 6 * 3; r += 3) for (let c = 1; c <= 5; c++) if (foglio.getCell(r, c).value != null) somma += minuti(foglio.getCell(r, c).value);
@@ -124,7 +124,7 @@ describe('Excel', () => {
     });
     expect(righeGiorno).toBe(22); // solo lunedì-venerdì (Giorno 25)
     expect(minuti(totale!.getCell(3).value)).toBe(rossi.totali.minutiLavorati);
-    // 30/11/2026: colonne Paga netta e Paga lorda prima dei costi (costi in K e L)
+    // 30/11/2026: colonne Paga netta e Costo lordo prima dei costi (costi in K e L)
     expect(totale!.getCell(12).value).toBeCloseTo(rossi.totali.costoLordoCent! / 100, 2);
     expect(totale!.getCell(11).value).toBeCloseTo(rossi.totali.costoNettoCent! / 100, 2);
   });

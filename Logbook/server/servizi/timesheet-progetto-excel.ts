@@ -170,7 +170,7 @@ function foglioTimesheetProgetto(libro: ExcelJS.Workbook, d: DatiTimesheetProget
   f.getCell('D2').alignment = { horizontal: 'left' };
   nota(f, 'H2', `Periodo del progetto: dal ${formattaData(d.progetto.dataInizio)}${d.progetto.dataFine ? ` al ${formattaData(d.progetto.dataFine)}` : ', senza fine prevista'}.`);
   const t = bloccoMeseProgetto(f, 4, m);
-  nota(f, `A${t.fine + 2}`, 'Ore e tariffe dei timesheet dei dipendenti: tariffa del dipendente sul progetto nel mese (Timesheet e pagamenti) o, dove manca, la sua paga oraria lorda.');
+  nota(f, `A${t.fine + 2}`, 'Ore e tariffe dei timesheet dei dipendenti: tariffa del dipendente sul progetto nel mese (Timesheet e pagamenti) o, dove manca, il suo costo orario lordo.');
   nota(f, `A${t.fine + 3}`, 'Cambiando ore o tariffe in questo foglio si ricalcolano totali, costo del giorno, progressivo, sintesi e andamento.');
   if (m.totali.importiIncompleti) nota(f, `A${t.fine + 4}`, 'Attenzione: qualche dipendente con ore non ha né tariffa né paga oraria: il suo importo non è contato.');
   return t;

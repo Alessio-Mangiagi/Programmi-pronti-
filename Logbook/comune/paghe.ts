@@ -3,7 +3,7 @@
  * Paga oraria per periodo (30/11/2026). Richiesta dell'utente: «si deve poter aggiungere una diversa
  * paga oraria per dipendente che possa essere diversa per periodo, es. da gennaio a settembre paga X,
  * da ottobre a febbraio dell'anno successivo paga Y». Risposte del 30/11: periodi da mese a mese,
- * l'ultimo può restare aperto (2a); paga lorda obbligatoria, netta facoltativa (3).
+ * l'ultimo può restare aperto (2a); costo lordo obbligatorio, paga netta facoltativa (3).
  *
  * Un periodo vale per mesi interi, da `dalMese` ad `alMese` compresi ("AAAA-MM"; alMese null = in
  * corso). Il costo di una giornata usa la paga del mese di quella giornata (pagaDelGiorno): così un
@@ -73,19 +73,19 @@ const mese = (etichetta: string) =>
 
 const centesimiOra = z.number({ error: 'Importo non valido' }).int('Importo non valido').max(100_000, 'Importo troppo alto');
 
-/** Un periodo: lorda obbligatoria (maggiore di zero), netta facoltativa e non più alta della lorda. */
+/** Un periodo: costo lordo obbligatorio (maggiore di zero), paga netta facoltativa e non più alta del costo lordo. */
 export const schemaPaga = z
   .object({
     dalMese: mese('Dal mese'),
     alMese: z.preprocess((v) => (v === '' || v === undefined ? null : v), mese('Al mese').nullable()),
     // null o mancante (campo vuoto) → "campo obbligatorio"
-    lordoCent: z.number({ error: 'Paga lorda: campo obbligatorio' }).int('Importo non valido').min(1, 'Paga lorda: campo obbligatorio').max(100_000, 'Importo troppo alto'),
+    lordoCent: z.number({ error: 'Costo lordo: campo obbligatorio' }).int('Importo non valido').min(1, 'Costo lordo: campo obbligatorio').max(100_000, 'Importo troppo alto'),
     nettoCent: z.preprocess((v) => (v === '' || v === undefined ? null : v), centesimiOra.min(0, "L'importo non può essere negativo").nullable()),
   })
   .superRefine((p, ctx) => {
     if (p.alMese && p.alMese < p.dalMese) ctx.addIssue({ code: 'custom', path: ['alMese'], message: 'Il periodo finisce prima di cominciare' });
     if (p.nettoCent != null && p.lordoCent < p.nettoCent) {
-      ctx.addIssue({ code: 'custom', path: ['lordoCent'], message: 'La paga lorda non può essere inferiore alla netta' });
+      ctx.addIssue({ code: 'custom', path: ['lordoCent'], message: 'Il costo lordo non può essere inferiore alla paga netta' });
     }
   });
 

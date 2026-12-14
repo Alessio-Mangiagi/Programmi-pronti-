@@ -89,7 +89,7 @@ export function pagheDelLibro(dipendenti: DipendenteConPaghe[]) {
     scrivi(libro: ExcelJS.Workbook) {
       const foglio = libro.addWorksheet(NOME_FOGLIO_PAGHE, { views: [{ state: 'frozen', ySplit: 1 }] });
       foglio.columns = [{ width: 12 }, { width: 28 }, { width: 13 }, { width: 20 }, { width: 16 }, { width: 16 }, { width: 3 }, { width: 70 }];
-      stileIntestazione(foglio.addRow(['Matricola', 'Dipendente', 'Dal', 'Al (vuoto = in corso)', 'Paga lorda €/h', 'Paga netta €/h']));
+      stileIntestazione(foglio.addRow(['Matricola', 'Dipendente', 'Dal', 'Al (vuoto = in corso)', 'Costo lordo €/h', 'Paga netta €/h']));
       for (const d of dipendenti) {
         for (const p of ordinaPaghe(d.paghe)) {
           // ultimo giorno del mese: Date.UTC(anno, mese, 0) = giorno 0 del mese dopo

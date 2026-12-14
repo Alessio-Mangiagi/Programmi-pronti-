@@ -314,9 +314,9 @@ async function analizzaDipendenti(prisma: ClientDb, righe: RigaLetta[]): Promise
     if (r.v.dataCessazione && !dataCessazione) errori.push(`Data di cessazione non valida: "${r.v.dataCessazione}" (gg/mm/aaaa)`);
     const lorda = numeroDaTesto(r.v.pagaLorda);
     const netta = numeroDaTesto(r.v.pagaNetta);
-    if (lorda !== null && !(lorda > 0)) errori.push(`Paga lorda non valida: "${r.v.pagaLorda}"`);
+    if (lorda !== null && !(lorda > 0)) errori.push(`Costo lordo non valido: "${r.v.pagaLorda}"`);
     if (netta !== null && !(netta >= 0)) errori.push(`Paga netta non valida: "${r.v.pagaNetta}"`);
-    if (netta !== null && lorda === null) errori.push('La paga netta va insieme alla paga lorda');
+    if (netta !== null && lorda === null) errori.push('La paga netta va insieme al costo lordo');
     const ore = numeroDaTesto(r.v.oreSettimanali);
     const letto = schemaDipendente.safeParse({
       matricola: r.v.matricola, nome: r.v.nome, cognome: r.v.cognome, codiceFiscale: r.v.codiceFiscale, email: r.v.email, telefono: r.v.telefono,

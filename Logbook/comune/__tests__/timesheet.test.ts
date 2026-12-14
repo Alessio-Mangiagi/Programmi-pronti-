@@ -3,7 +3,7 @@
  * Calcolo del timesheet (comune/timesheet.ts, 12/12/2026). Il caso principale rifà l'esempio del foglio Excel
  * dell'utente: dicembre 2026, PRJ-01 34 h a 45 €, PRJ-02 25 h a 40 €, PRJ-03 5 h a 35 €, un giorno di ferie (8 h)
  * a 20 € → 2.705 € sui progetti, 160 € di assenze, 2.865 € in tutto. Qui le ore vengono da fasce di Copilota, le
- * tariffe dai periodi per progetto e le ferie dalla paga lorda del mese.
+ * tariffe dai periodi per progetto e le ferie dal costo lordo del mese.
  * Dal 12/12/2026 sera la riga PRES sono le ore giornaliere da contratto meno le assenze (non più il cartellino):
  * 21 giorni lavorativi (8 e 25 festivi) meno il 14 di ferie = 20 × 8 h = 160 h, di cui 64 sui progetti.
  */
@@ -28,7 +28,7 @@ import {
 
 const h = (ore: number) => ore * 60;
 
-/** Dati di base: 40 ore settimanali, paga lorda 20 €/h da gennaio 2026, tre progetti con tariffa. */
+/** Dati di base: 40 ore settimanali, costo lordo 20 €/h da gennaio 2026, tre progetti con tariffa. */
 function datiEsempio(): DatiTimesheet {
   const fasce: DatiTimesheet['fasce'] = [];
   const ore = (data: string, progettoId: number, n: number) => fasce.push({ data, progettoId, minuti: h(n) });
@@ -101,11 +101,11 @@ describe('costruisciMese: l\'esempio del foglio dell\'utente', () => {
       ['PRJ-04', 0, 2000, 0],
     ]);
     expect(m.progetti[0].origineTariffa).toBe('progetto');
-    // PRJ-04 non ha tariffa propria: paga lorda del mese
+    // PRJ-04 non ha tariffa propria: costo lordo del mese
     expect(m.progetti[3].origineTariffa).toBe('paga');
   });
 
-  it('assenze: ferie alla paga lorda, ore del contratto del giorno', () => {
+  it('assenze: ferie al costo lordo, ore del contratto del giorno', () => {
     expect(m.assenze.map((r) => [r.codice, r.totaleMinuti, r.tariffaCent, r.importoCent])).toEqual([
       ['ASS-01', h(8), 2000, 16000],
       ['ASS-02', 0, 2000, 0],

@@ -239,7 +239,7 @@ const NOME_ORE_MESE = 'Ore per mese';
 
 /**
  * Report 2: progetti lavorati per dipendente, con totali e foglio riassuntivo. Dal 30/11/2026 con le formule:
- * il foglio «Ore per mese» ha una riga per dipendente, progetto e mese con ore, paga lorda del mese (dal foglio
+ * il foglio «Ore per mese» ha una riga per dipendente, progetto e mese con ore, costo lordo del mese (dal foglio
  * «Paghe») e costo = ore × paga; ore e costi degli altri fogli sono SOMMA.PIÙ.SE di quel foglio. Cambiando
  * una paga nel foglio «Paghe» tutto si ricalcola.
  */
@@ -312,8 +312,8 @@ export function creaReportProgetti(dati: DatiReport): ExcelJS.Workbook {
     }
     tot.getCell(4).border = { top: { style: 'thin' }, bottom: { style: 'double' } };
     const nota = d.paghe.length
-      ? `Paga oraria lorda: ${d.paghe.map((pg) => `${formattaEuro(pg.lordoCent)} ${periodoLeggibile(pg)}`).join('; ')} (foglio «Paghe»)`
-      : 'Paga oraria lorda non indicata in scheda (si può scrivere nel foglio «Paghe»)';
+      ? `Costo orario lordo: ${d.paghe.map((pg) => `${formattaEuro(pg.lordoCent)} ${periodoLeggibile(pg)}`).join('; ')} (foglio «Paghe»)`
+      : 'Costo orario lordo non indicato in scheda (si può scrivere nel foglio «Paghe»)';
     foglio.addRow(['', nota]).font = { italic: true, color: { argb: 'FF6B7280' } };
     foglio.addRow([]);
   }
@@ -347,7 +347,7 @@ export function creaReportProgetti(dati: DatiReport): ExcelJS.Workbook {
   // Foglio 3: ore per dipendente, progetto e mese, con la paga del mese e il costo (la base dei costi del file).
   const mesi = libro.addWorksheet(NOME_ORE_MESE, { views: [{ state: 'frozen', ySplit: 1 }] });
   mesi.columns = [{ width: 12 }, { width: 26 }, { width: 12 }, { width: 30 }, { width: 16 }, { width: 10 }, { width: 15 }, { width: 14 }];
-  stileIntestazione(mesi.addRow(['Matricola', 'Dipendente', 'Codice', 'Progetto', 'Mese', 'Ore', 'Paga lorda €/h', 'Costo lordo']));
+  stileIntestazione(mesi.addRow(['Matricola', 'Dipendente', 'Codice', 'Progetto', 'Mese', 'Ore', 'Costo lordo €/h', 'Costo lordo']));
   for (const r of righeMese) {
     const riga = mesi.addRow([r.d.matricola, `${r.d.cognome} ${r.d.nome}`, r.p.codice, r.p.nome, dataExcel(`${r.mese}-01`), durataExcel(r.minuti)]);
     riga.getCell(5).numFmt = FORMATO_MESE;

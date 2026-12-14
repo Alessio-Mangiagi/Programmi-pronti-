@@ -8,14 +8,14 @@
  *
  * Qui gli stessi numeri, calcolati dai dati di Copilota (funzioni pure: il server carica, l'interfaccia e
  * l'Excel mostrano). Scelte dell'utente:
- * - tariffa per progetto a periodi da mese a mese (risposta 1b); senza tariffa nel mese vale la paga lorda
+ * - tariffa per progetto a periodi da mese a mese (risposta 1b); senza tariffa nel mese vale il costo lordo
  *   del mese del dipendente (PagaOraria), senza neanche quella l'importo resta vuoto;
  * - le ore di presenza le scriveva HR (risposta 2, tabella PresenzaCartellino); dal 12/12/2026 sera («le ore nel
  *   riquadro Ore presenza (cartellino) sostituiscile con le ore giornaliere da contratto») la riga PRES sono le ore
  *   da contratto del giorno meno le assenze (costruisciMese), e il cartellino salvato prima non si usa più;
  * - assenze con i tipi di oggi (risposta 3b): «Ferie e permessi» (FERIE + PERMESSO) e «Malattia», con la
  *   regola degli estratti (ferie e malattia = ore del contratto nei giorni lavorativi, permesso = la sua
- *   durata, comune/estratto-mese.ts#minutiAssenzaGiorno), pagate alla paga lorda del mese;
+ *   durata, comune/estratto-mese.ts#minutiAssenzaGiorno), pagate al costo lordo del mese;
  * - i mesi passati si possono inserire a mano per costruire lo storico (risposta 1, tabella MeseStorico): in
  *   un mese inserito a mano le righe di progetti e assenze sono quelle scritte da HR, non le ore di Copilota.
  * - (12/12/2026 sera, «nei dipendenti malattie e infortuni devono poter essere inseriti dal timesheet ma alla chiusura
@@ -75,7 +75,7 @@ export type RigaStorico = {
   progettoId: number | null;
   codice: string;
   descrizione: string;
-  /** Tariffa scritta sulla riga (€/h in centesimi); vuota = quella del progetto nel mese, o la paga lorda. */
+  /** Tariffa scritta sulla riga (€/h in centesimi); vuota = quella del progetto nel mese, o il costo lordo. */
   tariffaCent: number | null;
   minuti: Record<string, number>;
 };
@@ -117,7 +117,7 @@ export type RigaMese = {
   codice: string;
   descrizione: string;
   tariffaCent: number | null;
-  /** Da dove viene la tariffa: periodo del progetto, riga scritta a mano, paga lorda del mese, nessuna. */
+  /** Da dove viene la tariffa: periodo del progetto, riga scritta a mano, costo lordo del mese, nessuna. */
   origineTariffa: OrigineTariffa;
   /** Minuti per giorno (solo i giorni con ore). */
   minuti: Record<string, number>;
@@ -167,7 +167,7 @@ export type TimesheetMese = {
    */
   minutiGiorno: number | null;
   /**
-   * Paga oraria lorda del mese in centesimi, o null: la tariffa di riserva delle righe senza tariffa propria. Serve
+   * Costo orario lordo del mese in centesimi, o null: la tariffa di riserva delle righe senza tariffa propria. Serve
    * all'interfaccia per rifare dal vivo gli importi del mese inserito a mano (chiudiMese).
    */
   pagaCent: number | null;
@@ -187,7 +187,7 @@ export function tariffaDelMese(tariffe: readonly TariffaPeriodo[], progettoId: n
 }
 
 /**
- * Tariffa di una riga nel mese: quella scritta sulla riga, poi il periodo del progetto, poi la paga lorda del mese.
+ * Tariffa di una riga nel mese: quella scritta sulla riga, poi il periodo del progetto, poi il costo lordo del mese.
  * Esportata per l'import del timesheet: una tariffa del file uguale a quella che vale già non si «congela» sulla riga.
  */
 export function tariffaRiga(dati: DatiTimesheet, mese: string, progettoId: number | null, scritta: number | null): { tariffaCent: number | null; origineTariffa: OrigineTariffa } {
@@ -293,7 +293,7 @@ export function costruisciMese(dati: DatiTimesheet, mese: string): TimesheetMese
     .map((r) => finisci({ chiave: r.chiave, voce: 'PROGETTO', progettoId: r.progettoId, codice: r.codice, descrizione: r.descrizione, minuti: r.minuti }, r.tariffaCent))
     .sort((a, b) => a.codice.localeCompare(b.codice, 'it') || a.descrizione.localeCompare(b.descrizione, 'it'));
   const assenze = VOCI_ASSENZA.map((voce) =>
-    // le assenze non hanno tariffa di progetto: quella scritta sulla riga o la paga lorda del mese
+    // le assenze non hanno tariffa di progetto: quella scritta sulla riga o il costo lordo del mese
     finisci({ chiave: voce, voce, progettoId: null, ...RIGHE_ASSENZA[voce], minuti: grezzeAssenze[voce].minuti }, grezzeAssenze[voce].tariffaCent),
   );
 
