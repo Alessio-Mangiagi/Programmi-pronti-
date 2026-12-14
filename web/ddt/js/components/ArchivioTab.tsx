@@ -10,13 +10,14 @@
  */
 import React from 'react';
 import { S } from '../styles';
+import { nomeExcelDalServer } from '../nomeExport';
 
 export const ArchivioTab = React.memo(function ArchivioTab({
   notify,
   onReopen,
 }: {
   notify: (msg: string, type?: string) => void;
-  onReopen: (parsed: any, name: string) => void;
+  onReopen: (parsed: any, name: string, nomeArchivio?: string) => void;
 }) {
   const [exportsList, setExportsList] = React.useState<any[] | null>(null);
   const [q, setQ] = React.useState('');
@@ -71,7 +72,7 @@ export const ArchivioTab = React.memo(function ArchivioTab({
   const reopen = async (e: any) => {
     try {
       const content = await fetchContent(e.name);
-      onReopen(content, e.fileName || e.name);
+      onReopen(content, e.fileName || e.name, e.name);
     } catch (err: any) {
       notify('Errore: ' + err.message, 'error');
     }
@@ -84,13 +85,16 @@ export const ArchivioTab = React.memo(function ArchivioTab({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify({ response: JSON.stringify(content), pdfFileName: e.fileName || e.name }),
+        // nomeArchivio: il server aggiorna QUESTA riga (gli export di prima hanno ancora il nome lungo:
+        // senza, il nome corto di oggi ne creerebbe una seconda, con i carichi di magazzino doppi)
+        body: JSON.stringify({ response: JSON.stringify(content), pdfFileName: e.fileName || e.name, nomeArchivio: e.name }),
       });
       if (!res.ok) throw new Error('Errore generazione Excel');
       const blob = await res.blob();
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
-      a.download = (e.fileName || e.name).replace(/\.[^.]+$/, '.xlsx');
+      // nome corto deciso dal server (X-Export-Name), mai oltre 10 caratteri
+      a.download = nomeExcelDalServer(res);
       a.click();
       URL.revokeObjectURL(a.href);
       notify('Excel scaricato: ' + a.download, 'success');
@@ -222,11 +226,13 @@ export const ArchivioTab = React.memo(function ArchivioTab({
                     return next;
                   })}
                 />
-                <div style={{ flex: 1, minWidth: 240 }}>
-                  <div style={{ fontSize: 13, fontWeight: 600, color: '#212326' }}>{e.fileName || e.name}</div>
+                <div style={{ flex: 1, minWidth: 240, overflow: 'hidden' }}>
+                  {/* Il "fileName" di più PDF insieme supera i 1.000 caratteri: una riga sola con i
+                      puntini (il nome intero resta nel suggerimento); sotto, il nome corto dell'export. */}
+                  <div title={e.fileName || e.name} style={{ fontSize: 13, fontWeight: 600, color: '#212326', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{e.fileName || e.name}</div>
                   <div style={{ fontSize: 12, color: '#434549', overflow: 'hidden', textOverflow: 'ellipsis' }}>{e.summary}</div>
                   <div style={{ fontSize: 11, color: '#8a8d92' }}>
-                    {fmtDate(e.savedAt)}{e.ddtNumbers?.length ? ` · ${e.ddtNumbers.length} DDT` : ''}
+                    {String(e.name).replace(/\.json$/i, '')} · {fmtDate(e.savedAt)}{e.ddtNumbers?.length ? ` · ${e.ddtNumbers.length} DDT` : ''}
                   </div>
                 </div>
                 <button onClick={() => reopen(e)} style={{ ...S.btn('secondary'), fontSize: 12, padding: '6px 12px' }}>👁 Anteprima</button>

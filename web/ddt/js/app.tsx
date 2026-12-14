@@ -1,3 +1,4 @@
+// "><(((º> sabusabu <º)))><"
 /**
  * app.tsx — Lettore DDT
  * Compilato con Vite.
@@ -15,6 +16,7 @@ import { PromptBuilder } from './components/PromptBuilder';
 import { FirmaBadge, FirmaDdt } from './components/FirmaBadge';
 import { S } from './styles';
 import { computeDdtChecks, ddtNumbersFromParsed } from './ddtChecks';
+import { nomeExcelDalServer } from './nomeExport';
 
 declare const XLSX: any;
 
@@ -333,6 +335,9 @@ export default function App({ user, onLogout }: AppProps = {}) {
   });
   const pdfFileInputRef = useRef(null);
   const pendingPromptRef = useRef(null);
+  // Riga dell'Archivio da cui viene l'export in anteprima ('' se è una risposta incollata o letta ora).
+  // Un ref e non uno stato: lo leggono callback memoizzate, e non cambia niente a schermo.
+  const nomeArchivioRef = useRef('');
 
   // Sidebar states
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -568,13 +573,14 @@ export default function App({ user, onLogout }: AppProps = {}) {
 
     const nums = ddtNumbersFromParsed(parsed);
     if (nums.length === 0) return;
-    const jsonName = (typeof parsed.fileName === 'string' && parsed.fileName ? parsed.fileName : '')
-      .replace(/\.[^.]+$/, '.json');
+    // L'export che si sta rifacendo non è un doppione di se stesso: al server va il "fileName" così
+    // com'è (il nome corto con cui è archiviato lo sa lui) e, se si è riaperto dall'Archivio, la sua riga.
+    const fileNameJson = typeof parsed.fileName === 'string' && parsed.fileName ? parsed.fileName : '';
     fetch('/ddt-check-duplicates', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'include',
-      body: JSON.stringify({ ddtNumbers: nums, excludeName: jsonName || undefined }),
+      body: JSON.stringify({ ddtNumbers: nums, excludeName: fileNameJson || undefined, archiveName: nomeArchivioRef.current || undefined }),
     })
       .then(r => r.json())
       .then(d => {
@@ -605,6 +611,7 @@ export default function App({ user, onLogout }: AppProps = {}) {
       const clean = text.replace(/```json|```/g, '').trim();
       const parsed = JSON.parse(clean);
       if (!parsed.sheets || !Array.isArray(parsed.sheets)) throw new Error('Campo "sheets" mancante');
+      nomeArchivioRef.current = ''; // risposta nuova: non è più l'export riaperto dall'Archivio
       setClaudeResponse(text);
       openPreviewWithChecks(parsed);
     } catch (e: any) {
@@ -619,8 +626,11 @@ export default function App({ user, onLogout }: AppProps = {}) {
     handleClaudeToExcel(json);
   }, [handleClaudeToExcel]);
 
-  // Riapre un export archiviato in anteprima (tab Archivio)
-  const handleReopenExport = useCallback((parsed: any, name: string) => {
+  // Riapre un export archiviato in anteprima (tab Archivio). `nomeArchivio` è il nome della sua riga:
+  // «Conferma e scarica» lo rimanda al server, che aggiorna quella riga invece di crearne una seconda
+  // (gli export salvati prima dei nomi corti hanno ancora il nome lungo).
+  const handleReopenExport = useCallback((parsed: any, name: string, nomeArchivio?: string) => {
+    nomeArchivioRef.current = nomeArchivio || '';
     setClaudeResponse(JSON.stringify(parsed));
     setPdfFileName(name);
     openPreviewWithChecks(parsed);
@@ -633,7 +643,7 @@ export default function App({ user, onLogout }: AppProps = {}) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify({ response: claudeResponse, pdfFileName })
+        body: JSON.stringify({ response: claudeResponse, pdfFileName, nomeArchivio: nomeArchivioRef.current || undefined })
       });
       if (!res.ok) {
         const errData = await fetchJSON(res);
@@ -643,18 +653,9 @@ export default function App({ user, onLogout }: AppProps = {}) {
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      // Nome export: 1° il "fileName" che Claude riporta nel JSON (nome del PDF allegato),
-      // 2° il nome del PDF caricato via drag-drop, 3° fallback generico.
-      let jsonFileName = '';
-      try {
-        const p = JSON.parse(claudeResponse.replace(/```json|```/g, '').trim());
-        if (typeof p.fileName === 'string' && p.fileName.trim() && !/[\[\]]/.test(p.fileName)) {
-          jsonFileName = p.fileName.trim();
-        }
-      } catch {}
-      const baseName = jsonFileName || pdfFileName;
-      let excelName = baseName ? baseName.replace(/\.[^.]+$/, '.xlsx') : 'claude_export.xlsx';
-      if (!/\.xlsx$/i.test(excelName)) excelName += '.xlsx';
+      // Il nome lo decide il server (dal "fileName" che Claude riporta nel JSON, poi dal nome del PDF
+      // scelto qui) e lo accorcia a 10 caratteri: vedi nomeExcelDalServer.
+      const excelName = nomeExcelDalServer(res);
       a.download = excelName;
       a.click();
       URL.revokeObjectURL(url);
@@ -763,7 +764,8 @@ export default function App({ user, onLogout }: AppProps = {}) {
         });
         if (!res.ok) throw new Error('Errore server');
         const blob = await res.blob();
-        const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = entry.name; a.click();
+        // nome corto del server: le voci salvate prima dell'aggiornamento hanno ancora quello lungo
+        const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nomeExcelDalServer(res); a.click();
       } else if (entry.type === 'wbs-excel') {
         const wb = XLSX.utils.book_new();
         const rows = [["WBS","Codice","Descrizione","UM","Q.Budget","P.U.","Ricavi","C.D.","MDC1%"]];
@@ -974,7 +976,9 @@ export default function App({ user, onLogout }: AppProps = {}) {
       const senzaP7m = (n: string) => n.replace(/(\.p7m)+$/i, '');
       const exportName = files.length === 1
         ? senzaP7m(files[0].name)
-        : files.map(f => senzaP7m(f.name).replace(/\.pdf$/i, '')).join(' + ').slice(0, 150) + '.pdf';
+        // tutti i nomi, senza tagli: il server ne fa un nome corto e unico (tagliando a 150 caratteri due
+        // gruppi di PDF che cominciano con gli stessi file finivano nello stesso export)
+        : files.map(f => senzaP7m(f.name).replace(/\.pdf$/i, '')).join(' + ') + '.pdf';
       setPdfFileName(exportName);
       try { localStorage.setItem('cosedil-last-pdf-name', exportName); } catch {}
         setFirmeCaricate([]);
