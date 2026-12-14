@@ -37,6 +37,8 @@ export type Dipendente = {
   dataCessazione: string | null;
   tipoContratto: TipoContratto;
   oreSettimanali: number;
+  /** Ripartizione lunedì → venerdì («5+5+6+7+7», 14/12/2026); null = automatica (comune/orario-contratto.ts). */
+  oreGiorni?: string | null;
   /** Presenti solo per l'admin. Dal 30/11/2026 sono la paga del mese in corso (copia dei periodi). */
   costoOrarioNettoCent?: number | null;
   costoOrarioLordoCent?: number | null;

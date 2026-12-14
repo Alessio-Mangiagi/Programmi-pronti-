@@ -101,14 +101,15 @@ export function EditorGiornata({
   const [invio, setInvio] = useState(false);
   const [fatto, setFatto] = useState<string | null>(null);
   // Tetto giornaliero da contratto: serve la scheda del dipendente (solo HR la legge; in sola lettura non serve).
+  // Dal 14/12/2026 sono le ore di QUEL giorno nella ripartizione lunedì → venerdì (oreGiorni della scheda).
   const [tetto, setTetto] = useState<number | null>(null);
   useEffect(() => {
     if (soloVista) return;
     api
       .get<Dipendente>(`/api/dipendenti/${dipendenteId}`)
-      .then((d) => setTetto(minutiMassimiGiorno(d.oreSettimanali)))
+      .then((d) => setTetto(minutiMassimiGiorno(d, data)))
       .catch(() => setTetto(null));
-  }, [dipendenteId, soloVista]);
+  }, [dipendenteId, data, soloVista]);
 
   useEffect(() => {
     Promise.all([

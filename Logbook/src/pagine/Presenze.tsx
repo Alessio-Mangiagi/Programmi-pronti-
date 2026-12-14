@@ -26,6 +26,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { aggiungiGiorni, dataIso, formattaData, giorniNelMese } from '../../comune/date';
 import { formattaOre } from '../../comune/orari';
+import { minutiContrattoGiorno, orarioSettimana } from '../../comune/orario-contratto';
 import { SIGLE_ASSENZA, type DatiRiepilogo, type TipoAssenzaGiorno } from '../../comune/riepiloghi-output';
 import { api } from '../api';
 import { useAuth } from '../auth';
@@ -118,14 +119,17 @@ export function Presenze() {
     }
     return mappa;
   }, [inAttesa, da, a]);
-  const rapporto = useMemo(() => new Map((anagrafica ?? []).map((d) => [d.id, { dal: d.dataAssunzione, al: d.dataCessazione }])), [anagrafica]);
+  // dal 14/12/2026 anche le ore da contratto lunedì → venerdì (ripartizione della scheda), per la casella «piena»
+  const rapporto = useMemo(() => new Map((anagrafica ?? []).map((d) => [d.id, { dal: d.dataAssunzione, al: d.dataCessazione, orario: orarioSettimana(d) }])), [anagrafica]);
 
   // Caselle di ogni dipendente, calcolate una volta per mese e dati.
   const righe = useMemo(() => {
     if (!dati) return [];
     return dati.dipendenti.map((d) => {
       const r = rapporto.get(d.id);
-      const attesoGiorno = Math.round((d.oreSettimanali * 60) / 5);
+      // ore attese di un giorno: quelle della ripartizione (senza anagrafica, le ore settimanali come prima ÷ 5)
+      const orario = r?.orario ?? orarioSettimana({ oreSettimanali: d.oreSettimanali });
+      const attesoGiorno = (g: string) => minutiContrattoGiorno(orario, g) ?? 0;
       let vuoti = 0;
       const caselle = dati.giorni.map((g): Casella => {
         if (dati.festivita[g]) return { tipo: 'festivo', nome: dati.festivita[g] };
@@ -135,7 +139,7 @@ export function Presenze() {
         const minuti = d.perGiorno[g] ?? 0;
         if (assenza && assenza.tipo !== 'PERMESSO') return { tipo: 'assenza', assenza: assenza.tipo, minuti };
         if (assenza) return { tipo: 'assenza', assenza: 'PERMESSO', minuti };
-        if (minuti > 0) return { tipo: 'ore', minuti, piena: minuti >= attesoGiorno, attesa };
+        if (minuti > 0) return { tipo: 'ore', minuti, piena: minuti >= attesoGiorno(g), attesa };
         if (g > ieri) return { tipo: 'futuro', attesa };
         vuoti++;
         return { tipo: 'vuoto', attesa };

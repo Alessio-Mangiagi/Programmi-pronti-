@@ -41,6 +41,7 @@ import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'reac
 import { DATA_MINIMA, formattaData, oggiIso } from '../../comune/date';
 import { centesimiDaEuro, euroDaCentesimi } from '../../comune/importi';
 import { normalizzaMatricola } from '../../comune/matricola';
+import { GIORNI_RIPARTIZIONE, ORE_MASSIME_GIORNO, ORE_MASSIME_SETTIMANA, ripartizioneAutomatica } from '../../comune/orario-contratto';
 import { DATA_MINIMA_ASSUNZIONE, erroriPerCampo, ETICHETTE_CONTRATTO, schemaDipendente, TIPI_CONTRATTO } from '../../comune/schemi';
 import { api, ErroreApi } from '../api';
 import { coloreProgetto } from '../colori';
@@ -56,22 +57,89 @@ import { ETICHETTE_STATO_PROGETTO } from './SchedaProgetto';
 /** Valori del modulo: tutto testo, come nei campi. */
 type Modulo = Record<
   | 'matricola' | 'nome' | 'cognome' | 'codiceFiscale' | 'email' | 'telefono' | 'mansione' | 'reparto'
-  | 'dataAssunzione' | 'dataCessazione' | 'tipoContratto' | 'oreSettimanali' | 'stato',
+  | 'dataAssunzione' | 'dataCessazione' | 'tipoContratto' | 'oreSettimanali' | 'oreGiorni' | 'stato',
   string
 >;
 
 const VUOTO: Modulo = {
   matricola: '', nome: '', cognome: '', codiceFiscale: '', email: '', telefono: '', mansione: '', reparto: '',
   dataAssunzione: oggiIso(), dataCessazione: '', tipoContratto: 'INDETERMINATO', oreSettimanali: '40',
-  stato: 'ATTIVO',
+  oreGiorni: '', stato: 'ATTIVO',
 };
 
 const daDipendente = (d: Dipendente): Modulo => ({
   matricola: d.matricola, nome: d.nome, cognome: d.cognome, codiceFiscale: d.codiceFiscale, email: d.email ?? '',
   telefono: d.telefono ?? '', mansione: d.mansione ?? '', reparto: d.reparto ?? '', dataAssunzione: d.dataAssunzione,
   dataCessazione: d.dataCessazione ?? '', tipoContratto: d.tipoContratto, oreSettimanali: String(d.oreSettimanali),
-  stato: d.stato,
+  // ripartizione lunedì → venerdì scritta da HR; vuota = automatica (comune/orario-contratto.ts)
+  oreGiorni: d.oreGiorni ?? '', stato: d.stato,
 });
+
+/**
+ * Ripartizione delle ore settimanali da lunedì a venerdì (14/12/2026, richiesta: «nel caso di meno di 40 ore
+ * settimanali devo poter configurare manualmente es: 35 5+5+6+7+7, mantenendo sempre un numero intero»; la somma
+ * dell'esempio è 30, e la somma deve sempre tornare con le ore settimanali).
+ * - 40 ore: 8 ogni giorno, niente da scegliere (solo la frase);
+ * - meno di 40: cinque caselle di ore intere da 0 a 8, già compilate con la ripartizione automatica (risposta 1a: le
+ *   ore in più sui primi giorni, 36 → 8+7+7+7+7); cambiandone una la ripartizione diventa «scritta a mano»
+ *   (`valore` = «5+5+6+7+7»), «Torna automatica» la svuota. Sotto, la somma rispetto alle ore settimanali.
+ * Le regole (massimo 8, somma uguale) sono di comune/orario-contratto.ts: le ricontrolla schemaDipendente al
+ * salvataggio, qui servono solo a vederle mentre si scrive.
+ */
+function RipartizioneOre({ oreSettimanali, valore, errore, onCambia, className = '' }: { oreSettimanali: string; valore: string; errore?: string; onCambia: (v: string) => void; className?: string }) {
+  const ore = Number(oreSettimanali.replace(',', '.'));
+  if (!Number.isInteger(ore) || ore < 1 || ore > ORE_MASSIME_SETTIMANA) return null;
+  if (ore === ORE_MASSIME_SETTIMANA) {
+    return (
+      <p className={`text-xs text-gray-500 ${className}`}>
+        Con {ORE_MASSIME_SETTIMANA} ore: {ORE_MASSIME_GIORNO} ore ogni giorno, da lunedì a venerdì.
+      </p>
+    );
+  }
+  // split('+') e non una regex che salta i vuoti: una casella svuotata resta al suo posto («5++6+7+7»)
+  const scritta = valore.trim() ? valore.split('+').map((x) => x.trim()) : null;
+  // caselle come testo (così una casella si può svuotare mentre si scrive); senza ripartizione scritta, l'automatica
+  const caselle = scritta && scritta.length === 5 ? scritta : ripartizioneAutomatica(ore).map((m) => String(m / 60));
+  const somma = caselle.reduce((s, x) => s + (Number(x) || 0), 0);
+  const cambia = (i: number, testo: string) => onCambia(caselle.map((x, j) => (j === i ? testo.replace(/\D/g, '') : x)).join('+'));
+  return (
+    <div className={`text-sm ${className}`}>
+      <span className="mb-1 block font-ui text-[0.82rem] font-semibold text-gray-600">Ore da contratto di ogni giorno (ore intere, al massimo {ORE_MASSIME_GIORNO})</span>
+      <div className="flex flex-wrap items-end gap-2">
+        {GIORNI_RIPARTIZIONE.map((g, i) => (
+          <label key={g} className="block w-16 text-center text-xs text-gray-500">
+            {g}
+            <input
+              type="number"
+              min={0}
+              max={ORE_MASSIME_GIORNO}
+              step={1}
+              aria-label={`Ore da contratto di ${g}`}
+              className={`${classiInput(errore)} mt-0.5 text-center`}
+              value={caselle[i]}
+              onChange={(e) => cambia(i, e.target.value)}
+            />
+          </label>
+        ))}
+        <span className={`cifre pb-2 text-xs ${somma === ore ? 'text-verde-testo' : 'font-semibold text-errore'}`}>
+          = {somma} {somma === ore ? `ore, come le ${ore} settimanali` : `ore: ${somma < ore ? `mancano ${ore - somma}` : `${somma - ore} in più`} rispetto alle ${ore} settimanali`}
+        </span>
+        {scritta && (
+          <button type="button" className="pb-2 text-xs text-marchio hover:underline" onClick={() => onCambia('')}>
+            Torna automatica
+          </button>
+        )}
+      </div>
+      {errore ? (
+        <span className="mt-0.5 block text-xs text-errore">{errore}</span>
+      ) : (
+        <span className="mt-0.5 block text-xs text-gray-500">
+          {scritta ? 'Ripartizione scritta a mano.' : 'Ripartizione automatica: cambia una casella per scriverla a mano.'} Valgono per timesheet, ferie, malattia e massimo di ore al giorno, anche nei mesi passati.
+        </span>
+      )}
+    </div>
+  );
+}
 
 /** Periodi di paga salvati → righe del modulo (importi come testo "27,80"). */
 const righeDa = (d: Dipendente | null): RigaPaga[] =>
@@ -239,6 +307,8 @@ export function SchedaDipendente() {
     // paghe per periodo: mese vuoto "al" = in corso; importi in centesimi, errori sul campo della riga
     const corpo = {
       ...modulo,
+      // con 40 ore la ripartizione è sempre 8 al giorno: una scritta prima (con meno ore) non si manda
+      oreGiorni: Number(modulo.oreSettimanali) === ORE_MASSIME_SETTIMANA ? '' : modulo.oreGiorni,
       paghe: paghe.map((r, i) => ({
         dalMese: r.dalMese,
         alMese: r.alMese || null,
@@ -292,7 +362,8 @@ export function SchedaDipendente() {
         `Matricola ${dipendente.matricola}`,
         `CF ${dipendente.codiceFiscale}`,
         dipendente.mansione,
-        `${ETICHETTE_CONTRATTO[dipendente.tipoContratto]}, ${String(dipendente.oreSettimanali).replace('.', ',')} h/sett.`,
+        // con la ripartizione scritta a mano anche le ore dei giorni: «30 h/sett. (5+5+6+7+7)»
+        `${ETICHETTE_CONTRATTO[dipendente.tipoContratto]}, ${String(dipendente.oreSettimanali).replace('.', ',')} h/sett.${dipendente.oreGiorni ? ` (${dipendente.oreGiorni})` : ''}`,
       ]
         .filter(Boolean)
         .join(' · ')
@@ -433,9 +504,22 @@ export function SchedaDipendente() {
               <Campo etichetta="Data assunzione" obbligatorio errore={err('dataAssunzione')}>
                 <input type="date" min={DATA_MINIMA_ASSUNZIONE} className={classiInput(err('dataAssunzione'))} {...campo('dataAssunzione')} />
               </Campo>
-              <Campo etichetta="Ore contrattuali settimanali" obbligatorio errore={err('oreSettimanali')}>
-                <input type="number" min={1} max={60} step={0.5} className={classiInput(err('oreSettimanali'))} {...campo('oreSettimanali')} />
+              <Campo etichetta="Ore contrattuali settimanali" obbligatorio errore={err('oreSettimanali')} aiuto={`Ore intere, al massimo ${ORE_MASSIME_SETTIMANA} (${ORE_MASSIME_GIORNO} al giorno)`}>
+                <input type="number" min={1} max={ORE_MASSIME_SETTIMANA} step={1} className={classiInput(err('oreSettimanali'))} {...campo('oreSettimanali')} />
               </Campo>
+              {/* 14/12/2026: ripartizione lunedì → venerdì, a tutta larghezza sotto le ore settimanali */}
+              <RipartizioneOre
+                className="!flex-[1_1_100%]"
+                oreSettimanali={modulo.oreSettimanali}
+                valore={modulo.oreGiorni}
+                errore={err('oreGiorni')}
+                onCambia={(oreGiorni) => {
+                  setModulo((m) => ({ ...m, oreGiorni }));
+                  // l'errore del salvataggio precedente («la somma fa 31 ore») parla di caselle che non ci sono più:
+                  // lo togliamo appena si cambia la ripartizione, la somma sotto le caselle dice già se torna
+                  setErrori(({ oreGiorni: _vecchio, ...altri }) => altri);
+                }}
+              />
               <Campo etichetta="Stato" errore={err('stato')}>
                 <select className={classiInput(err('stato'))} {...campo('stato')}>
                   <option value="ATTIVO">Attivo</option>
