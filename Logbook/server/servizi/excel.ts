@@ -37,6 +37,17 @@ export async function inviaExcel(res: Response, libro: ExcelJS.Workbook, nomeFil
 }
 
 /**
+ * Manda un PDF come download, con la stessa intestazione di inviaExcel (nome ASCII per i browser vecchi, filename* con
+ * gli accenti). La usano la stampa riassuntiva e, dal 14/12/2026, le metriche dei dipendenti.
+ */
+export function inviaPdf(res: Response, pdf: Uint8Array, nomeFile: string) {
+  const ascii = nomeFile.replace(/[^\x20-\x7e]/g, '_').replace(/"/g, '');
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(nomeFile)}`);
+  res.send(Buffer.from(pdf));
+}
+
+/**
  * Carica un .xlsx da un Buffer. Solleva un errore leggibile se non è un file Excel valido.
  *
  * 04/12/2026: un file valido per Excel ma scritto da un altro programma (openpyxl, Python) metteva le note

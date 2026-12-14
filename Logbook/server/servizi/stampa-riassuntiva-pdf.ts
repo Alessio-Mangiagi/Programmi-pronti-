@@ -28,21 +28,24 @@ import type { DatiStampa, DipendenteStampa, ProgettoStampa } from './stampa-rias
 
 // ── Misure e colori ─────────────────────────────────────────────────────────────────────
 
+// Misure, colori e Impaginatore sono esportati dal 14/12/2026: li usa anche il PDF delle metriche dei dipendenti
+// (servizi/metriche-dipendenti-pdf.ts), così le due stampe hanno la stessa testata, lo stesso piè di pagina e le
+// stesse tabelle che continuano nella pagina dopo.
 const LARGHEZZA = 841.89;
-const ALTEZZA = 595.28;
-const MARGINE = 24;
-const UTILE = LARGHEZZA - 2 * MARGINE;
+export const ALTEZZA = 595.28;
+export const MARGINE = 24;
+export const UTILE = LARGHEZZA - 2 * MARGINE;
 /** Sotto questa altezza la pagina è piena (resta il posto per il piè di pagina). */
 const FONDO = MARGINE + 18;
 
-const BLU = rgb(12 / 255, 69 / 255, 119 / 255);
+export const BLU = rgb(12 / 255, 69 / 255, 119 / 255);
 const TESTO = rgb(0.13, 0.15, 0.18);
-const GRIGIO = rgb(0.42, 0.45, 0.5);
+export const GRIGIO = rgb(0.42, 0.45, 0.5);
 const LINEA = rgb(0.85, 0.87, 0.9);
 const SFONDO_TOTALE = rgb(0.91, 0.933, 0.96);
 const SFONDO_FESTIVO = rgb(0.992, 0.906, 0.824);
 const SFONDO_BLOCCATO = rgb(0.953, 0.957, 0.965);
-const ROSSO = rgb(0.72, 0.11, 0.11);
+export const ROSSO = rgb(0.72, 0.11, 0.11);
 
 const ore = (m: number | undefined | null) => (m ? formattaOre(m) : '');
 const euro = (c: number | null | undefined) => (c ? formattaEuro(Math.round(c)) : '');
@@ -61,7 +64,7 @@ type Allinea = 'sx' | 'dx' | 'centro';
 export type ColonnaPdf = { titolo: string; sopra?: string; larghezza: number; allinea?: Allinea; sfondo?: RGB | null };
 export type RigaPdf = { celle: string[]; stile?: 'normale' | 'totale' | 'titolo'; sfondi?: (RGB | null)[]; colore?: (RGB | null)[] };
 
-class Impaginatore {
+export class Impaginatore {
   pagine: { pagina: PDFPage; sezione: string }[] = [];
   pagina!: PDFPage;
   y = 0;
