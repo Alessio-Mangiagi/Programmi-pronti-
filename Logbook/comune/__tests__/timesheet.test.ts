@@ -21,6 +21,7 @@ import {
   minutiDelGiorno,
   rigaConMinuti,
   primoAnno,
+  scegliPeriodi,
   quotaDelMese,
   schemaMeseStorico,
   schemaTariffe,
@@ -275,15 +276,41 @@ describe('anno e anni', () => {
     expect(a.voci[0].tariffaAttualeCent).toBe(4500);
   });
 
-  it('anni: dal primo con dati a quello di oggi, mesi a mano compresi', () => {
+  it('anni: dal 2020 a quello di oggi, a 0 quelli senza dati, mesi a mano compresi', () => {
     const dati = datiEsempio();
     dati.storico.set('2024-05', [{ voce: 'PROGETTO', progettoId: null, codice: 'OLD-1', descrizione: 'Vecchio', tariffaCent: 1000, minuti: { '2024-05-02': h(5) } }]);
     expect(primoAnno(dati)).toBe(2024);
     const anni = costruisciAnni(dati);
-    expect(anni.periodi.map((p) => p.periodo)).toEqual(['2024', '2025', '2026']);
-    expect(anni.periodi[0].importoTotale).toBe(5000);
-    expect(anni.periodi[2].importoTotale).toBe(286500);
+    // 14/12/2026: «vedere anche gli anni passati segnati come 0» → dal 2020 (DATA_MINIMA), non dal primo con dati
+    expect(anni.periodi.map((p) => p.periodo)).toEqual(['2020', '2021', '2022', '2023', '2024', '2025', '2026']);
+    expect(anni.periodi.map((p) => p.conDati)).toEqual([false, false, false, false, true, false, true]);
+    expect(anni.periodi[0]).toMatchObject({ importoTotale: 0, presenze: 0, progetti: 0, progressivo: 0, costoMedioOrarioCent: null });
+    expect(anni.periodi[4].importoTotale).toBe(5000);
+    expect(anni.periodi[6].importoTotale).toBe(286500);
+    expect(anni.periodi[6].progressivo).toBe(291500);
     expect(anni.voci.find((v) => v.codice === 'OLD-1')).toMatchObject({ tariffaAttualeCent: 1000, totaleMinuti: h(5) });
+  });
+
+  it('scegliPeriodi: solo gli anni scelti, totale e progressivo rifatti, spariscono i progetti senza ore', () => {
+    const dati = datiEsempio();
+    dati.storico.set('2024-05', [{ voce: 'PROGETTO', progettoId: null, codice: 'OLD-1', descrizione: 'Vecchio', tariffaCent: 1000, minuti: { '2024-05-02': h(5) } }]);
+    const anni = costruisciAnni(dati);
+    // 2022 (vuoto) e 2026: il progressivo riparte dagli anni scelti e l'ultimo coincide col totale
+    const s = scegliPeriodi(anni, ['2026', '2022']);
+    expect(s.periodi.map((p) => p.periodo)).toEqual(['2022', '2026']);
+    expect(s.periodi.map((p) => p.progressivo)).toEqual([0, 286500]);
+    expect(s.totale.importoTotale).toBe(286500);
+    expect(s.media.importoTotale).toBe(286500);
+    // OLD-1 ha ore solo nel 2024: sparisce; le assenze restano sempre, con un valore per colonna scelta
+    expect(s.voci.some((v) => v.codice === 'OLD-1')).toBe(false);
+    expect(s.voci.filter((v) => v.voce !== 'PROGETTO').map((v) => v.importi.length)).toEqual([2, 2, 2]);
+    // solo il 2024: c'è OLD-1, totale = i suoi 50 €
+    const solo2024 = scegliPeriodi(anni, ['2024']);
+    expect(solo2024.voci.find((v) => v.codice === 'OLD-1')).toMatchObject({ minuti: [h(5)], totaleImporto: 5000 });
+    expect(solo2024.totale).toMatchObject({ importoTotale: 5000, progetti: h(5), costoMedioOrarioCent: 1000 });
+    // nessun anno: tabella vuota, totali a 0
+    expect(scegliPeriodi(anni, []).periodi).toEqual([]);
+    expect(scegliPeriodi(anni, []).totale.importoTotale).toBe(0);
   });
 });
 

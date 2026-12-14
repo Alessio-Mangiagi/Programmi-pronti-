@@ -31,7 +31,7 @@
  */
 import { z } from 'zod';
 import { schemaProtocollo } from './assenze';
-import { dataIso, formattaData, giorniNelMese, giornoSettimana, isDataValida, isFineSettimana } from './date';
+import { DATA_MINIMA, dataIso, formattaData, giorniNelMese, giornoSettimana, isDataValida, isFineSettimana } from './date';
 import { minutiAssenzaGiorno, RE_MESE } from './estratto-mese';
 import { formattaOre } from './orari';
 import { minutiContrattoGiorno, orarioSettimana } from './orario-contratto';
@@ -445,6 +445,11 @@ export type TotaliPeriodo = {
   periodo: string;
   /** Per i mesi: da dove vengono i numeri ("vuoto" = nessun dato). */
   origine?: 'copilota' | 'storico' | 'vuoto';
+  /**
+   * Il periodo ha dati: almeno un mese inserito a mano o con ore (progetti o assenze). Serve al selettore degli anni
+   * del riepilogo per anno (14/12/2026): all'apertura si vedono gli anni con dati, gli altri segnano 0.
+   */
+  conDati: boolean;
   presenze: number;
   progetti: number;
   quadratura: number;
@@ -460,9 +465,9 @@ export type TotaliPeriodo = {
 export type RiepilogoPeriodi = {
   periodi: TotaliPeriodo[];
   voci: VocePeriodi[];
-  totale: Omit<TotaliPeriodo, 'periodo' | 'origine' | 'progressivo'>;
+  totale: Omit<TotaliPeriodo, 'periodo' | 'origine' | 'conDati' | 'progressivo'>;
   /** Media sui periodi con un importo (come la colonna «Media mensile» del foglio: CONTA.SE > 0). */
-  media: Omit<TotaliPeriodo, 'periodo' | 'origine' | 'progressivo' | 'costoMedioOrarioCent'>;
+  media: Omit<TotaliPeriodo, 'periodo' | 'origine' | 'conDati' | 'progressivo' | 'costoMedioOrarioCent'>;
 };
 
 /** Mesi "AAAA-MM" di un anno. */
@@ -526,6 +531,7 @@ function riepiloga(dati: DatiTimesheet, gruppi: { periodo: string; mesi: Timeshe
     return {
       periodo: g.periodo,
       ...(g.mesi.length === 1 ? { origine: conDati(g.mesi[0]) ? g.mesi[0].origine : ('vuoto' as const) } : {}),
+      conDati: g.mesi.some(conDati),
       presenze,
       progetti,
       quadratura: presenze - progetti,
@@ -537,6 +543,14 @@ function riepiloga(dati: DatiTimesheet, gruppi: { periodo: string; mesi: Timeshe
       costoMedioOrarioCent: progetti > 0 ? Math.round((importoProgetti * 60) / progetti) : null,
     };
   });
+  return { periodi, voci: elenco, ...totaliEMedia(periodi) };
+}
+
+/**
+ * Colonne «Totale» e «Media» di un riepilogo: somme dei periodi, costo medio orario dei progetti e media sui periodi
+ * con un importo (come la colonna «Media mensile» del foglio: CONTA.SE > 0). La usano riepiloga e scegliPeriodi.
+ */
+function totaliEMedia(periodi: TotaliPeriodo[]): Pick<RiepilogoPeriodi, 'totale' | 'media'> {
   const tot = (f: (t: TotaliPeriodo) => number) => periodi.reduce((x, p) => x + f(p), 0);
   const totale = {
     presenze: tot((p) => p.presenze),
@@ -553,8 +567,6 @@ function riepiloga(dati: DatiTimesheet, gruppi: { periodo: string; mesi: Timeshe
   const conImporto = periodi.filter((p) => p.importoTotale > 0).length;
   const media = (x: number) => (conImporto ? Math.round(x / conImporto) : 0);
   return {
-    periodi,
-    voci: elenco,
     totale,
     media: {
       presenze: media(totale.presenze),
@@ -584,7 +596,7 @@ export function costruisciMesi(dati: DatiTimesheet, mesi: readonly string[]): Ri
 /**
  * Primo anno con dati del dipendente: ore registrate, mesi inseriti a mano, assenze (il cartellino non conta più
  * dal 12/12/2026 sera: la riga PRES sono le ore da contratto). Senza dati l'anno di oggi. Mai prima del 2020
- * (prima data ammessa in Copilota).
+ * (prima data ammessa in Copilota). Prima di quest'anno il riepilogo per anno è tutto 0 (costruisciAnni).
  */
 export function primoAnno(dati: DatiTimesheet): number {
   const date = [...dati.fasce.map((f) => f.data), ...[...dati.storico.keys()].map((m) => `${m}-01`), ...dati.assenze.map((a) => a.dataInizio)];
@@ -592,12 +604,45 @@ export function primoAnno(dati: DatiTimesheet): number {
   return Math.max(2020, Number(primo.slice(0, 4)));
 }
 
-/** Riepilogo per anno (foglio «Riepilogo annuale»): una colonna per anno, dal primo con dati a quello di oggi. */
+/** Primo anno dei riepiloghi per anno: quello di DATA_MINIMA, la prima data che si può inserire in Copilota. */
+export const PRIMO_ANNO_RIEPILOGO = Number(DATA_MINIMA.slice(0, 4));
+
+/**
+ * Riepilogo per anno (foglio «Riepilogo annuale»): una colonna per anno, dal 2020 a quello di oggi. Dal 14/12/2026
+ * (richiesta «sul riepilogo per anno devo poter vedere anche gli anni passati segnati come 0 e poter decidere quali
+ * anni vedere», risposte 1a 2a 4a) ci sono anche gli anni prima del primo con dati, a 0; quali vedere lo sceglie
+ * l'interfaccia (scegliPeriodi), l'Excel li ha tutti. Gli anni prima di primoAnno non hanno dati per costruzione:
+ * si saltano i loro mesi (gruppo vuoto = tutto 0) invece di calcolarne 12 a vuoto.
+ */
 export function costruisciAnni(dati: DatiTimesheet): RiepilogoPeriodi {
   const ultimo = Number(dati.oggi.slice(0, 4));
+  const primo = primoAnno(dati);
   const gruppi: { periodo: string; mesi: TimesheetMese[] }[] = [];
-  for (let a = primoAnno(dati); a <= ultimo; a++) gruppi.push({ periodo: String(a), mesi: mesiAnno(a).map((m) => costruisciMese(dati, m)) });
+  for (let a = PRIMO_ANNO_RIEPILOGO; a <= ultimo; a++) gruppi.push({ periodo: String(a), mesi: a < primo ? [] : mesiAnno(a).map((m) => costruisciMese(dati, m)) });
   return riepiloga(dati, gruppi);
+}
+
+/**
+ * Lo stesso riepilogo con le sole colonne di `scelti` (es. gli anni accesi nel selettore del riepilogo per anno).
+ * Totale, media e progressivo si rifanno sulle colonne rimaste, così l'ultimo progressivo coincide col totale;
+ * spariscono i progetti senza minuti nelle colonne scelte (come in riepiloga), le assenze restano sempre.
+ */
+export function scegliPeriodi(r: RiepilogoPeriodi, scelti: Iterable<string>): RiepilogoPeriodi {
+  const tieni = new Set(scelti);
+  const indici = r.periodi.flatMap((p, i) => (tieni.has(p.periodo) ? [i] : []));
+  let progressivo = 0;
+  const periodi = indici.map((i) => {
+    progressivo += r.periodi[i].importoTotale;
+    return { ...r.periodi[i], progressivo };
+  });
+  const voci = r.voci
+    .map((v) => {
+      const minuti = indici.map((i) => v.minuti[i]);
+      const importi = indici.map((i) => v.importi[i]);
+      return { ...v, minuti, importi, totaleMinuti: minuti.reduce((s, x) => s + x, 0), totaleImporto: importi.reduce((s, x) => s + x, 0) };
+    })
+    .filter((v) => v.voce !== 'PROGETTO' || v.totaleMinuti > 0);
+  return { periodi, voci, ...totaliEMedia(periodi) };
 }
 
 // ── Ore scritte a mano ──────────────────────────────────────────────────────────────────

@@ -15,6 +15,7 @@
 import ExcelJS from 'exceljs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { durataMinuti } from '../../comune/orari';
+import { scegliPeriodiProgetto, type RiepilogoProgetto } from '../../comune/timesheet-progetto';
 import { CREDENZIALI_DEMO, semina } from '../../prisma/seed';
 import { avviaServer, OGGI_PROVA, type ClientProva } from './client-prova';
 import { creaDbProva, type DbProva } from './db-prova';
@@ -86,6 +87,18 @@ describe('timesheet del progetto: lettura', () => {
     expect(corpo.anno.periodi).toHaveLength(12);
     expect(corpo.anno.periodi[10].minuti).toBe(m.totali.minuti);
     expect(corpo.anni.periodi.at(-1).periodo).toBe('2026');
+    // 14/12/2026: riepilogo per anno dal 2020, a 0 gli anni senza ore; il selettore vede solo quelli scelti
+    const anni = corpo.anni as RiepilogoProgetto;
+    expect(anni.periodi.map((p) => p.periodo)).toEqual(['2020', '2021', '2022', '2023', '2024', '2025', '2026']);
+    expect(anni.periodi[0]).toMatchObject({ minuti: 0, importo: 0, progressivo: 0, dipendenti: 0 });
+    expect(anni.periodi.at(-1)!.progressivo).toBe(anni.totale.importo);
+    const vuoto = scegliPeriodiProgetto(anni, ['2021']);
+    expect(vuoto.voci).toEqual([]);
+    expect(vuoto.totale).toMatchObject({ minuti: 0, importo: 0 });
+    const s = scegliPeriodiProgetto(anni, ['2021', '2026']);
+    expect(s.periodi.map((p) => p.progressivo)).toEqual([0, anni.periodi.at(-1)!.importo]);
+    expect(s.totale.minuti).toBe(anni.periodi.at(-1)!.minuti);
+    expect(s.voci.every((v) => v.minuti.length === 2 && v.totaleMinuti > 0)).toBe(true);
   });
 
   it('massimo del giorno = riga PRES meno gli altri progetti; festivi, futuro e non assegnati bloccati', async () => {
