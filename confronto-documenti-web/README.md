@@ -40,8 +40,11 @@ Questi file sono stati scritti apposta per la versione online, oppure cambiati r
 |---|---|
 | `ambiente.py` | Prepara le variabili prima di tutto il resto: niente SSO, dati in `/tmp`, motore della firma in `firma/`, `ONLINE` quando c'è `VERCEL`. |
 | `blob_store.py` | Accesso allo store Vercel Blob (lettura, scrittura, elenco, cancellazione) e generazione del token per il caricamento dal browser. |
-| `server.py` | Il server dell'originale con in più il login (`/accesso`, `/api/accesso`, `/api/esci`, `/api/sessione`), il confronto a giri in NDJSON (`/api/compare`), `/api/blob/token`, `/api/blob/elimina` e `/api/pulizia`. |
+| `server.py` | Il server dell'originale con in più il login (`/accesso`, `/accesso/password`, `/api/accesso`, `/api/password`, `/api/esci`, `/api/sessione`), il confronto a giri in NDJSON (`/api/compare`), `/api/blob/token`, `/api/blob/elimina` e `/api/pulizia`. |
 | `storico.py` | Lo Storico sullo store quando è configurato, sul disco quando non lo è (prove in locale). |
+| `utenti.py` | Gli utenti in più, oltre al principale (store Blob `utenti/utenti.json`): impronte scrypt, cambio password, ricerca per username o email. |
+| `strumenti/utenti_online.py` | Crea, elenca, reimposta ed elimina gli utenti in più dal PC (non va online: `.vercelignore`). |
+| `ui/accesso/` | Pagine di accesso e di cambio password, copie di quelle del Portale. |
 | `confronta_pdf.py` | Il motore dell'originale con in più `tesserocr` e le funzioni per riprendere il lavoro tra un giro e l'altro (`letture_in_cache`, `semina_cache`). |
 | `ui/js/carica.js` | Caricamento nello store e ciclo dei giri, usato sia dal confronto singolo sia dai lotti. |
 | `firma/` | Copia del motore della firma di `shared/firma`, eseguito con lo stesso Python della funzione. |
@@ -100,7 +103,38 @@ preso da `portale/assets/css/login.css`). Se la pagina del Portale cambia, va ri
   nella RAM dell'istanza: è un freno, non un muro.
 - Senza sessione le pagine rimandano a `/accesso?torna=...`, e `torna` accetta solo percorsi di questo sito. Le
   API rispondono 401 in JSON. `ui/js/sessione.js` porta la pagina all'accesso e mostra **Esci** (`POST /api/esci`).
-- HTTP Basic vale ancora per gli script (`curl -u utente:password`), con lo stesso blocco dei tentativi.
+- HTTP Basic vale ancora per gli script (`curl -u utente:password`), con lo stesso blocco dei tentativi, ma solo
+  per l'utente principale.
+
+### Utenti in più (solo online)
+
+Dal 14/12/2026 oltre all'utente principale (admin, variabili del progetto) ci possono essere utenti che hanno accesso
+solo a questo programma, senza account nel Portale (`utenti.py`). L'elenco sta nello store Blob,
+`utenti/utenti.json`, con le password solo come impronta scrypt, calcolata come nel Portale. Si gestisce dal PC con
+`strumenti/utenti_online.py`, che usa il token di `.env.local`; non serve ripubblicare.
+
+```bat
+set NUOVA_PASSWORD=...          (oppure la chiede a schermo)
+.venv\Scripts\python.exe strumenti\utenti_online.py crea nome.cognome --nome "Nome Cognome" --email nome.cognome@cosedilspa.com
+.venv\Scripts\python.exe strumenti\utenti_online.py elenco
+.venv\Scripts\python.exe strumenti\utenti_online.py reimposta nome.cognome
+.venv\Scripts\python.exe strumenti\utenti_online.py elimina nome.cognome
+```
+
+- Si entra con username o email. Al primo accesso e dopo `reimposta` (`mustChange`) il programma resta chiuso
+  (403 sulle API, rinvio alle pagine) finché non si sceglie una password propria su `/accesso/password`
+  (`POST /api/password`, regole del Portale). Il cambio fa salire la versione di sessione `sv`.
+- Il cookie porta `username:scadenza:sv:id:firma`. Un'istanza che legge ancora l'elenco vecchio (lo store lo
+  serve in cache fino a 60 s) accetta un cookie con `sv` più alta.
+- Un utente normale vede solo i propri confronti (`_puo_vedere`: risultato, report, anteprime, revisione,
+  elenco Storico); agli altri risponde 404. L'admin vede tutto. `/api/pulizia` a mano è solo dell'admin.
+- **Senza storico** (`senza_storico`, predefinito): a ogni confronto `storico.segna_effimero` scrive il segnalino
+  `effimeri/<utente>/<scadenza>-<id sessione>/<id confronto>`. «Esci» (`/api/esci`) cancella i confronti della
+  sessione. Quelli di sessioni scadute li cancellano ogni accesso, ogni uscita e il cron giornaliero
+  (`storico.togli_effimeri`). La sessione non si rinnova: finisce 8 ore dopo l'accesso. A ogni fine giro si
+  toglie anche il testo OCR dalla cache dell'istanza (`_ricorda_letture`), e il browser svuota l'elenco Storico.
+  Chi chiude il browser senza Esci lascia i confronti nello store fino al primo di questi eventi, al massimo
+  circa un giorno dopo la scadenza.
 
 Se la password cambia nel Portale, lancia
 `.venv\Scripts\python.exe strumenti\sincronizza_password.py`. Lo script copia la nuova impronta e ripubblica;
@@ -129,7 +163,8 @@ I test di `tests/test_online.py` coprono:
 - i giri, con un confronto spezzato a forza confrontato con quello fatto in un giro solo;
 - l'OCR a giri;
 - report, revisione e Storico;
-- errori, password, pagina di accesso, sessione, blocco dei tentativi, cron, pulizia, CSP.
+- errori, password, pagina di accesso, sessione, blocco dei tentativi, utenti in più (cambio password, solo i
+  propri confronti, cancellazione a fine sessione), cron, pulizia, CSP.
 
 Non usano lo store: senza `BLOB_READ_WRITE_TOKEN` tutto finisce su disco.
 
