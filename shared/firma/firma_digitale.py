@@ -43,6 +43,7 @@ import base64
 import binascii
 import email
 import hashlib
+import os
 import re
 from datetime import UTC, datetime, timedelta
 from pathlib import PurePath
@@ -302,13 +303,27 @@ def _catena(cert, altri, ancore, momento: datetime, rete: bool, crls, uso_esteso
     return _memo_catena[chiave]
 
 
+def _canale_di_rete():
+    """Con quale libreria pyhanko scarica revoche e certificati. None = la sua scelta (aiohttp se c'è, se no
+    requests), come sempre nella suite.
+    Con FIRMA_SOLO_INTERNET=1 (Confronto Documenti online, vedi firma.py _solo_internet) si impone requests: il
+    limite agli indirizzi pubblici sta in socket.getaddrinfo, e requests ci passa per ogni collegamento, anche
+    quando nel certificato c'è un indirizzo IP scritto in chiaro. aiohttp in quel caso si collega senza chiedere
+    niente a getaddrinfo: con lui http://127.0.0.1/... scritto in un certificato passerebbe."""
+    if os.environ.get("FIRMA_SOLO_INTERNET", "").strip().lower() not in ("1", "si", "true", "on"):
+        return None
+    from pyhanko_certvalidator.fetchers.requests_fetchers import RequestsFetcherBackend
+    return RequestsFetcherBackend()
+
+
 def _catena_calcolata(cert, altri, ancore, momento: datetime, rete: bool, crls, uso_esteso=None) -> tuple[str, str | None]:
     if not ancore:
         return "da verificare", "Elenchi degli enti certificatori non disponibili (rete assente al primo avvio?)"
     # data nel passato (marca temporale, data dichiarata): le risposte OCSP/CRL di oggi valgono anche per allora
     passato = momento < datetime.now(UTC) - timedelta(minutes=5)
     ctx = ValidationContext(trust_roots=ancore, other_certs=altri, moment=momento, allow_fetching=rete,
-                            crls=list(crls), revocation_mode="hard-fail", retroactive_revinfo=passato)
+                            crls=list(crls), revocation_mode="hard-fail", retroactive_revinfo=passato,
+                            fetcher_backend=_canale_di_rete() if rete else None)
     validatore = CertificateValidator(cert, altri, validation_context=ctx)
     try:
         asyncio.run(validatore.async_validate_usage(set(), extended_key_usage=uso_esteso))

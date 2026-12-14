@@ -8,7 +8,8 @@
 Niente rete: gli elenchi ufficiali sono sostituiti dal certificato dell'ente di prova (ancore_extra) o da una
 Trusted List finta (test degli elenchi). Casi: firma valida (firma digitale), documento alterato, busta annidata,
 base64, ente sconosciuto, certificato non qualificato, revocato (CRL), scaduto senza e con marca temporale, marca
-che non riguarda la firma, file non firmato, .p7m rotto, client busta.py e riga di comando.
+che non riguarda la firma, file non firmato, .p7m rotto, client busta.py e riga di comando, limite agli
+indirizzi pubblici con FIRMA_SOLO_INTERNET (qui con un servizio di prova su 127.0.0.1).
 """
 from __future__ import annotations
 
@@ -557,6 +558,139 @@ class RigaDiComandoEClient(unittest.TestCase):
                     os.environ.pop(k, None)
                 else:
                     os.environ[k] = v
+
+
+# Programmi di prova per SoloInternet, lanciati in un processo a parte (il limite sostituisce una funzione di
+# socket per tutto il processo: nel processo dei test resterebbe attivo per gli altri).
+# 1) un servizio HTTP su 127.0.0.1 (cioè un "servizio interno") chiamato con requests e con urllib;
+_PROVA_SOLO_INTERNET = """
+import http.server, json, socket, sys, threading, urllib.request
+sys.path.insert(0, sys.argv[1])
+import firma, requests
+class Risponde(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200); self.end_headers(); self.wfile.write(b"interno")
+    def log_message(self, *a): pass
+servizio = http.server.HTTPServer(("127.0.0.1", 0), Risponde)
+threading.Thread(target=servizio.serve_forever, daemon=True).start()
+firma._solo_internet()
+esito = {}
+for nome, chiama in (("requests", lambda u: requests.get(u, timeout=5).text),
+                     ("urllib", lambda u: urllib.request.urlopen(u, timeout=5).read().decode())):
+    for host in ("127.0.0.1", "localhost"):
+        try:
+            esito[nome + " " + host] = chiama("http://%s:%d/" % (host, servizio.server_port))
+        except Exception as e:
+            esito[nome + " " + host] = "rifiutato: " + type(e).__name__
+# un indirizzo pubblico scritto in chiaro si risolve senza rete e deve restare
+esito["pubblico"] = [r[4][0] for r in socket.getaddrinfo("93.184.216.34", 80, type=socket.SOCK_STREAM)]
+print(json.dumps(esito))
+"""
+# 2) la verifica vera di una busta il cui certificato dice di scaricare la revoca da un indirizzo interno.
+_PROVA_VERIFICA_CON_RETE = """
+import json, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import firma
+firma._solo_internet()
+import elenchi_fiduciari, firma_digitale
+ente = elenchi_fiduciari.carica_certificato(Path(sys.argv[2]))
+elenchi = elenchi_fiduciari.Elenchi([], aggiornato="prova", fonte="prova", extra=[ente])
+r = firma_digitale.apri(Path(sys.argv[3]).read_bytes(), "contratto.pdf.p7m", rete=True, elenchi=elenchi)
+print(json.dumps({"esito": r["esito"], "motivi": r["firme"][0]["motivi"]}))
+"""
+
+
+class SoloInternet(unittest.TestCase):
+    """FIRMA_SOLO_INTERNET=1 (Confronto Documenti online): il motore non si collega a indirizzi interni, anche se
+    stanno scritti nei certificati del documento caricato."""
+
+    def test_quali_indirizzi_restano(self):
+        import firma
+
+        def risultati(*indirizzi):
+            return [(2, 1, 6, "", (ip, 80)) for ip in indirizzi]
+
+        interni = ["127.0.0.1", "10.1.2.3", "172.16.0.9", "192.168.1.10", "169.254.169.254", "100.64.0.1", "0.0.0.0",
+                   "::1", "fe80::1%eth0", "fc00::1", "::ffff:127.0.0.1", "::ffff:192.168.1.10", "64:ff9b::a00:1",
+                   "224.0.0.1", "non-un-indirizzo"]
+        for ip in interni:
+            self.assertEqual(firma._indirizzi_pubblici(risultati(ip)), [], ip)
+        pubblici = ["93.184.216.34", "8.8.8.8", "2606:4700:4700::1111", "::ffff:8.8.8.8"]
+        for ip in pubblici:
+            self.assertEqual(len(firma._indirizzi_pubblici(risultati(ip))), 1, ip)
+        # un nome che risponde con un indirizzo pubblico e uno interno: resta solo il pubblico
+        misti = firma._indirizzi_pubblici(risultati("10.0.0.1", "8.8.8.8"))
+        self.assertEqual([r[4][0] for r in misti], ["8.8.8.8"])
+
+    def _lancia(self, programma: str, argomenti: list, valore: str | None) -> dict:
+        ambiente = {k: v for k, v in os.environ.items() if k != "FIRMA_SOLO_INTERNET"}
+        # niente proxy: la prova deve arrivare da sola al servizio su 127.0.0.1
+        ambiente.update(NO_PROXY="*", no_proxy="*")
+        if valore is not None:
+            ambiente["FIRMA_SOLO_INTERNET"] = valore
+        r = subprocess.run([sys.executable, "-c", programma, str(CARTELLA), *map(str, argomenti)],
+                           capture_output=True, text=True, encoding="utf-8", env=ambiente, timeout=180)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return json.loads(r.stdout.strip().splitlines()[-1])
+
+    def test_acceso_rifiuta_gli_indirizzi_interni(self):
+        esito = self._lancia(_PROVA_SOLO_INTERNET, [], "1")
+        for chiave in ("requests 127.0.0.1", "requests localhost", "urllib 127.0.0.1", "urllib localhost"):
+            self.assertTrue(esito[chiave].startswith("rifiutato"), (chiave, esito[chiave]))
+        self.assertEqual(esito["pubblico"], ["93.184.216.34"])
+
+    def test_spento_non_cambia_niente(self):
+        # senza la variabile (la suite in rete locale) il servizio interno si raggiunge come prima
+        esito = self._lancia(_PROVA_SOLO_INTERNET, [], None)
+        self.assertEqual(esito["requests 127.0.0.1"], "interno")
+        self.assertEqual(esito["urllib 127.0.0.1"], "interno")
+
+    def test_revoca_su_un_indirizzo_interno_non_viene_chiamata(self):
+        """La prova che conta: una busta vera, con nel certificato «la revoca si scarica da http://127.0.0.1:...».
+        Spento, il motore la scarica (la firma risulta valida); acceso, quell'indirizzo non riceve NESSUNA
+        chiamata e la revoca risulta non controllabile. Fallisce se un domani pyhanko scaricasse per un'altra via."""
+        import http.server
+        import threading
+
+        ca, ca_key = ente()
+        crl = (x509.CertificateRevocationListBuilder().issuer_name(ca.subject)
+               .last_update(ADESSO - timedelta(hours=1)).next_update(ADESSO + timedelta(days=7))
+               .sign(ca_key, hashes.SHA256())).public_bytes(serialization.Encoding.DER)
+        chiamate = []
+
+        class Revoche(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                chiamate.append(self.path)
+                self.send_response(200)
+                self.send_header("Content-Type", "application/pkix-crl")
+                self.send_header("Content-Length", str(len(crl)))
+                self.end_headers()
+                self.wfile.write(crl)
+
+            def log_message(self, *a):
+                pass
+
+        servizio = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Revoche)
+        threading.Thread(target=servizio.serve_forever, daemon=True).start()
+        try:
+            cert, key = titolare(ca, ca_key, crl_url=f"http://127.0.0.1:{servizio.server_port}/ente.crl")
+            with tempfile.TemporaryDirectory() as tmp:
+                tmp = Path(tmp)
+                (tmp / "ente.pem").write_bytes(ca.public_bytes(serialization.Encoding.PEM))
+                (tmp / "contratto.pdf.p7m").write_bytes(p7m(PDF, cert, key))
+                argomenti = [tmp / "ente.pem", tmp / "contratto.pdf.p7m"]
+                spento = self._lancia(_PROVA_VERIFICA_CON_RETE, argomenti, None)
+                self.assertEqual(spento["esito"], "valida", spento)
+                self.assertTrue(chiamate, "spento, la revoca andava scaricata dal servizio di prova")
+                chiamate.clear()
+                acceso = self._lancia(_PROVA_VERIFICA_CON_RETE, argomenti, "1")
+                self.assertEqual(chiamate, [], "acceso, l'indirizzo interno non doveva ricevere chiamate")
+                self.assertEqual(acceso["esito"], "da verificare", acceso)
+                self.assertIn("revoca", " ".join(acceso["motivi"]).lower())
+        finally:
+            servizio.shutdown()
+            servizio.server_close()
 
 
 if __name__ == "__main__":
