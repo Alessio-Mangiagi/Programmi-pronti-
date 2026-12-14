@@ -661,9 +661,11 @@ oraria per periodo, progetti assegnati, festività. Non toglie niente al resto d
     mensili). Dal 12/12/2026 sera **si scrivono qui** (vedi «Ferie e permessi dalla griglia» e
     «Malattia e infortunio dalla griglia» sotto), oppure nella pagina Assenze;
   - **Totale giornata** (progetti + assenze) e, a destra, totale ore e importo di ogni riga.
-- **Pagamento del mese, giorno per giorno**: la stessa griglia in euro (ore × tariffa), il totale e
-  il **progressivo cumulato**. Mentre si scrivono le ore **si aggiorna da solo**, insieme agli
-  indicatori, prima ancora di salvare.
+- **Pagamento del mese, giorno per giorno**: la stessa griglia in euro (ore × tariffa), il totale, la
+  riga **% sul totale del mese** (dal 14/12/2026: quanto pesa ogni giorno sul pagamento del mese, con un
+  decimale; vuota nei giorni senza importo, 100% in fondo) e il **progressivo cumulato**. Mentre si
+  scrivono le ore **si aggiorna da solo**, percentuali comprese, insieme agli indicatori, prima ancora
+  di salvare. Le percentuali sono arrotondate: la loro somma può fare 99,9% o 100,1%.
 - **Progetti del mese**: tariffa, ore, importo e **% sul pagamento** (assenze comprese, come nel
   foglio).
 - **Andamento dell'anno, mese per mese**: importi per voce, totale, progressivo, ore (ore da contratto,
@@ -701,7 +703,7 @@ righe sono i progetti **assegnati al dipendente nella sua scheda**, più quelli 
 
 ![Oltre il massimo del giorno: Copilota scrive solo le ore che restano e lo dice](img/91-timesheet-ore-massimo.png)
 
-![Pagamento del mese aggiornato mentre si scrivono le ore](img/92-timesheet-pagamento-dal-vivo.png)
+![Pagamento del mese aggiornato mentre si scrivono le ore, con la % di ogni giorno sul totale](img/92-timesheet-pagamento-dal-vivo.png)
 
 **Ferie e permessi dalla griglia** (dal 12/12/2026 sera). Negli stessi mesi anche la riga **ASS-01 Ferie e
 permessi** ha le celle da scrivere, in ogni giorno lavorativo del mese, **anche nei giorni futuri** (le
