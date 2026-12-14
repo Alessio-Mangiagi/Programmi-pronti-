@@ -162,8 +162,13 @@ model Dipendente {
   /// "AAAA-MM-GG", valorizzata quando lo stato passa a CESSATO.
   dataCessazione       String?
   tipoContratto        TipoContratto
-  /// Ore contrattuali settimanali (es. 40, 30 per un part-time).
+  /// Ore contrattuali settimanali (es. 40, 30 per un part-time). Dal 14/12/2026 ore intere da 1 a 40
+  /// (la scheda lo controlla; schede più vecchie con mezze ore o più di 40 restano leggibili).
   oreSettimanali       Float
+  /// Ripartizione delle ore settimanali da lunedì a venerdì, testo «5+5+6+7+7» (14/12/2026, ore intere,
+  /// massimo 8 al giorno, somma = oreSettimanali). Vuota = ripartizione automatica (36 → 8+7+7+7+7).
+  /// Regole e calcolo: comune/orario-contratto.ts.
+  oreGiorni            String?
   /// Costo orario netto in centesimi di euro (richiesta del 23/11/2026). Visibile solo a HR.
   /// Dal 30/11/2026 è la COPIA della paga del mese in corso (tabella PagaOraria, che è quella
   /// che conta per i costi): la scrive il server a ogni salvataggio della scheda.

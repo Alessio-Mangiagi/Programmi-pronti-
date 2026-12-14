@@ -8,7 +8,8 @@
  * 2. "Giorni e costi": una riga per giorno con ore, assenze, festività e costo del giorno.
  *
  * Costo del giorno (risposta 4c): netto e lordo, calcolati su ore lavorate + ore di
- * assenza retribuita. Ferie e malattia valgono le ore del contratto di quel giorno (ore
+ * assenza retribuita. Ferie e malattia valgono le ore del contratto di quel giorno (dal
+ * 14/12/2026 la ripartizione lunedì → venerdì, comune/orario-contratto.ts; prima ore
  * settimanali / 5) se il giorno è lavorativo; un permesso vale la sua durata; le festività
  * si indicano ma senza costo. Senza costo orario in scheda il costo resta vuoto (null).
  *
@@ -22,6 +23,7 @@
  */
 import { aggiungiGiorni, dataIso, giorniNelMese, giornoSettimana, isFineSettimana } from './date';
 import { durataMinuti } from './orari';
+import { minutiContrattoGiorni, minutiContrattoGiorno, orarioSettimana } from './orario-contratto';
 import { inizioSettimana } from './riepiloghi';
 
 // INFORTUNIO (12/12/2026) è un tipo a sé: conta a parte da malattia nei totali e negli estratti.
@@ -39,6 +41,8 @@ export type DipendenteEstratto = {
   reparto: string | null;
   tipoContratto: string;
   oreSettimanali: number;
+  /** Ripartizione lunedì → venerdì della scheda (comune/orario-contratto.ts), vuota = automatica. */
+  oreGiorni?: string | null;
   dataAssunzione: string;
   dataCessazione: string | null;
   costoOrarioNettoCent: number | null;
@@ -118,7 +122,8 @@ export function limitiMese(mese: string): { da: string; a: string } {
 /**
  * Minuti retribuiti di un'assenza approvata in un giorno (regola della risposta 4c del 23/11/2026, usata anche
  * dal timesheet del 12/12/2026, comune/timesheet.ts): ferie e malattia valgono le ore del contratto del giorno
- * (ore settimanali / 5) solo nei giorni lavorativi; un permesso vale la sua durata.
+ * (`minutiGiornoContratto`: dal 14/12/2026 quelle del suo giorno della settimana, comune/orario-contratto.ts) solo
+ * nei giorni lavorativi; un permesso vale la sua durata.
  */
 export function minutiAssenzaGiorno(tipo: TipoAssenzaEstratto, minutiPermesso: number | null, lavorativo: boolean, minutiGiornoContratto: number): number {
   return tipo === 'PERMESSO' ? (minutiPermesso ?? 0) : lavorativo ? minutiGiornoContratto : 0;
@@ -129,11 +134,13 @@ const costo = (minuti: number, centOrari: number | null) => (centOrari == null ?
 export function costruisciEstratto(dati: DatiEstratto): EstrattoDipendente {
   const { dipendente: dip } = dati;
   const { a } = limitiMese(dati.mese);
-  const minutiGiornoContratto = Math.round((dip.oreSettimanali * 60) / 5);
+  const orario = orarioSettimana(dip);
   const giorni: GiornoEstratto[] = [];
 
   for (let g = 1; g <= Number(a.slice(8)); g++) {
     const data = `${dati.mese}-${String(g).padStart(2, '0')}`;
+    // ore da contratto di questo giorno della settimana (ripartizione della scheda)
+    const minutiGiornoContratto = minutiContrattoGiorno(orario, data) ?? 0;
     const festivita = dati.festivita.get(data) ?? null;
     const fuoriRapporto = data < dip.dataAssunzione || (dip.dataCessazione != null && data > dip.dataCessazione);
     const lavorativo = !fuoriRapporto && !isFineSettimana(data) && !festivita;
@@ -190,7 +197,8 @@ export function costruisciEstratto(dati: DatiEstratto): EstrattoDipendente {
       minutiLavorati: somma((g) => g.minutiLavorati),
       giorniConOre: giorni.filter((g) => g.minutiLavorati > 0).length,
       giorniLavorativi,
-      minutiAttesi: giorniLavorativi * minutiGiornoContratto,
+      // ore attese: somma delle ore da contratto di ogni giorno lavorativo (con la ripartizione non tutti uguali)
+      minutiAttesi: minutiContrattoGiorni(orario, giorni.filter((g) => g.lavorativo).map((g) => g.data)),
       giorniFerie: giorniTipo('FERIE'),
       giorniMalattia: giorniTipo('MALATTIA'),
       giorniInfortunio: giorniTipo('INFORTUNIO'),

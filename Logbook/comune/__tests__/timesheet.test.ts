@@ -18,6 +18,7 @@ import {
   incongruenzaOreFerie,
   MESSAGGIO_ORE_E_FERIE,
   minutiDaTestoOre,
+  minutiDelGiorno,
   rigaConMinuti,
   primoAnno,
   quotaDelMese,
@@ -25,6 +26,7 @@ import {
   schemaTariffe,
   tariffaDelMese,
   type DatiTimesheet,
+  type RigaStorico,
 } from '../timesheet';
 
 const h = (ore: number) => ore * 60;
@@ -84,7 +86,7 @@ describe('costruisciMese: l\'esempio del foglio dell\'utente', () => {
     expect(m.totali.presenze).toBe(h(160));
     expect(m.totali.progetti).toBe(h(64));
     expect(m.totali.quadratura).toBe(h(96));
-    expect(m.minutiGiorno).toBe(h(8));
+    expect(m.orario).toEqual([h(8), h(8), h(8), h(8), h(8)]);
     expect(m.pagaCent).toBe(2000);
     expect(m.totali.assenze).toBe(h(8));
     expect(m.totali.generale).toBe(h(72));
@@ -151,9 +153,34 @@ describe('costruisciMese: casi', () => {
     expect(m.presenze['2026-12-15']).toBe(h(8) - 90); // permesso di un'ora e mezza
     expect(m.presenze['2026-12-30']).toBeUndefined(); // dopo la cessazione
     expect(m.perGiorno['2026-12-15'].quadratura).toBe(h(8) - 90);
-    // contratto da 36 ore: 7:12 al giorno
+    // 14/12/2026: contratto da 36 ore senza ripartizione scritta → automatica 8+7+7+7+7 (prima 7:12 ogni giorno)
     dati.dipendente.oreSettimanali = 36;
-    expect(costruisciMese(dati, '2026-12').presenze['2026-12-02']).toBe(432);
+    const m36 = costruisciMese(dati, '2026-12');
+    expect(m36.orario).toEqual([h(8), h(7), h(7), h(7), h(7)]);
+    expect(m36.presenze['2026-12-07']).toBe(h(8)); // lunedì
+    expect(m36.presenze['2026-12-02']).toBe(h(7)); // mercoledì
+  });
+
+  it('ripartizione scritta (30 = 5+5+6+7+7): PRES, ferie e massimo seguono il giorno della settimana', () => {
+    const dati = datiEsempio();
+    dati.dipendente.oreSettimanali = 30;
+    dati.dipendente.oreGiorni = '5+5+6+7+7';
+    // ferie di venerdì 04/12: valgono le 7 ore di quel venerdì
+    dati.assenze.push({ tipo: 'FERIE', dataInizio: '2026-12-04', dataFine: '2026-12-04', minutiPermesso: null });
+    const m = costruisciMese(dati, '2026-12');
+    expect(m.orario).toEqual([h(5), h(5), h(6), h(7), h(7)]);
+    expect(minutiDelGiorno(m, '2026-12-07')).toBe(h(5)); // lunedì
+    expect(minutiDelGiorno(m, '2026-12-02')).toBe(h(6)); // mercoledì
+    expect(minutiDelGiorno(m, '2026-12-05')).toBe(0); // sabato
+    expect(m.presenze['2026-12-07']).toBe(h(5));
+    expect(m.presenze['2026-12-02']).toBe(h(6));
+    expect(m.presenze['2026-12-04']).toBeUndefined(); // tutto di ferie
+    expect(m.assenze.find((r) => r.voce === 'FERIE_PERMESSI')!.minuti['2026-12-04']).toBe(h(7));
+    // mese a mano: il massimo del giorno è quello del suo giorno della settimana (mercoledì 6, giovedì 7)
+    const riga = (minuti: Record<string, number>): RigaStorico => ({ voce: 'PROGETTO', progettoId: 1, codice: 'PRJ-01', descrizione: '', tariffaCent: null, minuti });
+    const errori = erroriGiorniMeseAMano(dati, [riga({ '2026-12-02': h(7), '2026-12-03': h(7) })], null);
+    expect(errori.map((e) => e.data)).toEqual(['2026-12-02']);
+    expect(errori[0].messaggio).toMatch(/al massimo a 6:00 ore/);
   });
 
   it('chiudiMese e rigaConMinuti: lo stesso calcolo rifatto con ore non salvate (la griglia dal vivo)', () => {
