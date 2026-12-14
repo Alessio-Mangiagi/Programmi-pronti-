@@ -9,7 +9,11 @@
  * - PUT  /api/timesheet/:id/ore quando cambiano malattia o infortunio (campo `convalida` del corpo, risposta 1c);
  * - POST /api/timesheet/:id/importa/conferma quando il file cambia malattia o infortunio (intestazione
  *   X-Convalida-Hr, risposta 3a);
- * - POST /api/mesi-chiusi, la chiusura del mese (sempre, risposta 1c).
+ * - POST /api/mesi-chiusi, la chiusura del mese (sempre, risposta 1c), e DELETE /api/mesi-chiusi/:mese, la riapertura;
+ * - dal 14/12/2026 (controllo di sicurezza, risposta 1b) anche la pagina Assenze e l'import massivo: POST, PUT,
+ *   DELETE e POST /:id/decisione di /api/assenze quando toccano malattia o infortunio approvati (campo `password`
+ *   del corpo, rotte/assenze.ts) e le conferme di /api/import-massivo con righe di malattia o infortunio (campo
+ *   `password` del JSON, rotte/import-massivo.ts).
  * Ogni verifica costa (scrypt) e si può tirare a indovinare: stesso blocco progressivo del cambio password, per
  * utente (chiave «convalida|<id>», servizi/limitatore.ts). L'esito va nel registro attività (OK / NEGATO) con cosa si
  * stava convalidando, mai la password.

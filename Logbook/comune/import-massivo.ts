@@ -110,6 +110,11 @@ export type EsitoMassivo = {
   riepilogo: { totali: number; nuove: number; presenti: number; ignorate: number; conErrori: number };
   importabile: boolean;
   erroreGenerale?: string;
+  /**
+   * Solo per le assenze: quante righe di malattia o infortunio verrebbero salvate come approvate. Se sono più di 0,
+   * al salvataggio l'interfaccia chiede la password di HR (14/12/2026, convalida di HR anche nell'import massivo).
+   */
+  sanitarie?: number;
 };
 
 /** Nome normalizzato di una colonna (minuscole, senza accenti, parentesi e simboli). */
