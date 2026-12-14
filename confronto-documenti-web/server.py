@@ -277,13 +277,30 @@ def _utente_giusto(utente: str) -> bool:
 #   admin            True solo per l'utente principale (variabili del progetto): vede e gestisce tutti i confronti
 #   senza_storico    i suoi confronti si cancellano alla fine della sessione (utenti.py, storico.togli_effimeri)
 #   deve_cambiare    deve scegliere una password sua prima di usare il programma (/accesso/password)
-#   sv               versione della sessione dell'utente (0 per il principale, che cambia password nel Portale)
+#   sv               versione della sessione dell'utente: sale a ogni cambio password e a ogni «Esci»
+#                    (utenti.py: "sv" dell'utente, "principale_sv" per il principale, che parte da 0)
 #   scadenza, sessione   dal cookie: fine della sessione (epoch) e "<scadenza>-<id casuale>", la chiave dei
 #                    confronti effimeri; None con HTTP Basic
 
+_SV_PRINCIPALE_NOTA = 0          # ultima versione di sessione del principale letta bene (vedi _sv_principale)
+
+
+def _sv_principale() -> int:
+    """Versione di sessione dell'utente principale (utenti.sv_principale: sale quando preme «Esci»). Se l'elenco
+    non si riesce a leggere (store irraggiungibile) vale l'ultima letta bene: l'amministratore non deve restare
+    chiuso fuori per un guasto dello store; nel caso peggiore un suo cookie di prima di «Esci» vale qualche minuto
+    in più."""
+    global _SV_PRINCIPALE_NOTA
+    try:
+        _SV_PRINCIPALE_NOTA = utenti.sv_principale()
+    except Exception as exc:  # noqa: BLE001 - guasto dello store: si va avanti con l'ultima nota
+        print(f"versione di sessione del principale non letta ({exc})", flush=True)
+    return _SV_PRINCIPALE_NOTA
+
+
 def _chi_principale() -> dict:
     return {"username": _UTENTE, "nome": _UTENTE, "admin": True, "senza_storico": False, "deve_cambiare": False,
-            "sv": 0}
+            "sv": _sv_principale()}
 
 
 def _chi_da_utente(u: dict) -> dict:
@@ -300,6 +317,21 @@ def _verifica_credenziali(accesso: str, password: str) -> dict | None:
         return _chi_principale() if _password_giusta(password) else None
     u = _utente_in_piu(accesso)
     return _chi_da_utente(u) if utenti.password_giusta(u, password) else None
+
+
+def _conferma_accesso(accesso: str, password: str, chi: dict) -> dict | None:
+    """Dopo credenziali giuste: rilegge l'elenco degli utenti dallo store e ricontrolla (revisione di sicurezza del
+    14/12/2026). Senza, un'istanza con la copia in memoria di mezzo minuto prima avrebbe fatto entrare con una
+    password appena cambiata o un utente appena tolto, e avrebbe dato un cookie con la versione di sessione
+    vecchia, che le altre istanze rifiutano dopo un «Esci» (utenti.chiudi_sessioni). Si fa solo a credenziali
+    giuste: chi tira a indovinare non fa leggere lo store a ogni tentativo. Se lo store non risponde si entra con
+    quello che si sa (chi)."""
+    try:
+        utenti.elenco(fresco=True)
+    except Exception as exc:  # noqa: BLE001 - store irraggiungibile o copia vecchia: vale la verifica già fatta
+        print(f"accesso di {chi['username']}: elenco degli utenti non riletto ({exc})", flush=True)
+        return chi
+    return _verifica_credenziali(accesso, password)
 
 
 def _utente_in_piu(accesso: str) -> dict | None:
@@ -397,19 +429,22 @@ def _leggi_sessione(valore: str | None, ora: float | None = None) -> dict | None
 
 def _chi_dalla_sessione(valore: str | None, ora: float | None = None) -> dict | None:
     """g.chi dal cookie di sessione, None se il cookie non vale (o l'utente non c'è più).
-    Versione sv: un cookie con sv più vecchia di quella dell'utente è di prima di un cambio password e non vale.
-    Uno con sv più NUOVA vuol dire che l'elenco degli utenti letto da questa istanza è la copia di prima del
-    cambio (lo store può servirla ancora per un minuto, utenti.CACHE_BLOB_S): vale, e la password è già cambiata."""
+    Versione sv: un cookie con sv più vecchia di quella dell'utente è di prima di un cambio password o di un
+    «Esci» (utenti.chiudi_sessioni) e non vale. Uno con sv più NUOVA vuol dire che l'elenco degli utenti letto da
+    questa istanza è la copia di prima (lo store può servirla ancora per un minuto, utenti.CACHE_BLOB_S): vale, e
+    la password è già cambiata. Il principale si riconosce dal nome (nessun utente di utenti.py può averlo, vedi
+    _utente_in_piu) e la sua versione è utenti.sv_principale."""
     s = _leggi_sessione(valore, ora)
     if s is None:
         return None
-    if s["sv"] == 0:
-        if not _utente_giusto(s["username"]):
-            return None
+    if _utente_giusto(s["username"]):
         chi = _chi_principale()
+        if s["sv"] < chi["sv"]:
+            return None
+        chi["sv"] = s["sv"]
     else:
         u = _utente_in_piu(s["username"])
-        if u is None or u["username"] != s["username"] or s["sv"] < int(u.get("sv") or 1):
+        if s["sv"] < 1 or u is None or u["username"] != s["username"] or s["sv"] < int(u.get("sv") or 1):
             return None
         chi = _chi_da_utente(u)
         if s["sv"] > chi["sv"]:
@@ -455,13 +490,81 @@ def _rinnova_sessione(resp):
 
 # ---------------------------------------------------------------------------
 # Freno ai tentativi sbagliati, come nel Portale (LOGIN_MAX_FAIL 15, LOGIN_LOCK_MS 15 minuti): senza, da internet
-# si potrebbero provare password a raffica. Conta per indirizzo IP. I contatori stanno nella RAM dell'istanza: su
-# Vercel ogni istanza ha i suoi, quindi è un freno e non un muro; il muro lo fanno le password e lo scrypt (~50 ms
-# a tentativo). Vale per l'accesso, per HTTP Basic e per la password attuale nel cambio password.
+# si potrebbero provare password a raffica. I contatori stanno nella RAM dell'istanza: su Vercel ogni istanza ha i
+# suoi, quindi è un freno e non un muro; il muro lo fanno le password e lo scrypt (~50 ms a tentativo). Vale per
+# l'accesso, per HTTP Basic e per la password attuale nel cambio password.
+# Si conta due volte, con la stessa soglia e la stessa durata:
+#   - per indirizzo IP: ferma chi prova tante password da un posto solo;
+#   - per ACCOUNT (revisione di sicurezza del 14/12/2026): ferma chi prova la password di una persona cambiando IP
+#     a ogni tentativo. Il blocco dell'account NON vale per i dispositivi da cui quella persona è già entrata
+#     (cookie DISPOSITIVO_COOKIE, vedi _dispositivo_noto): altrimenti chiunque potrebbe tenere fuori una persona
+#     sbagliando apposta la sua password. Dai dispositivi noti resta il freno per IP.
 TENTATIVI_MAX = 15
 BLOCCO_S = 15 * 60
-_TENTATIVI: dict[str, dict] = {}            # ip -> {"n": falliti, "fino": blocco fino a (epoch), "ts": ultimo}
+# chiave -> {"n": falliti, "fino": blocco fino a (epoch), "ts": ultimo}; la chiave è l'IP oppure "conto:<account>"
+_TENTATIVI: dict[str, dict] = {}
 _TENTATIVI_LOCK = threading.Lock()
+# Oltre questo numero di voci (qualcuno prova migliaia di nomi diversi) si buttano quelle senza blocco in corso.
+_TENTATIVI_VOCI_MAX = 20000
+
+# Cookie del dispositivo noto: "<username>:<scadenza>:<firma>", messo a ogni accesso riuscito dalla pagina. Dice
+# solo «da questo browser quella persona è già entrata con la password giusta»: non fa entrare, esenta soltanto
+# dal blocco dell'account. Firma HMAC con la chiave delle sessioni (quando la password principale cambia decadono
+# anche questi: si rifanno al primo accesso). Path /api: non viaggia con le pagine e i file, solo con le chiamate.
+DISPOSITIVO_COOKIE = "confronto_dispositivo"
+DISPOSITIVO_S = 180 * 24 * 3600
+
+
+def _firma_dispositivo(username: str, scadenza: int) -> str:
+    return hmac.new(_chiave_sessione(), f"dispositivo|{username}|{scadenza}".encode("utf-8"), "sha256").hexdigest()
+
+
+def _conto(accesso: str) -> tuple[str, str]:
+    """(chiave del contatore, username) dell'account a cui punta quello che è stato scritto nel campo utente.
+    Username ed email della stessa persona danno la stessa chiave. Un nome che non esiste ha anche lui la sua
+    chiave (un'impronta del testo, username vuoto) e si blocca allo stesso modo: dalla risposta non si capisce
+    quali account esistono."""
+    if _utente_giusto(accesso):
+        username = _UTENTE.strip().casefold()
+        return "conto:" + username, username
+    u = _utente_in_piu(accesso)
+    if u is not None:
+        return "conto:" + u["username"], u["username"]
+    return "conto:?" + hashlib.sha256(accesso.strip().casefold().encode("utf-8")).hexdigest()[:32], ""
+
+
+def _dispositivo_noto(username: str, ora: float | None = None) -> bool:
+    """True se la richiesta porta il cookie del dispositivo noto di quell'account, firmato da noi e non scaduto."""
+    valore = request.cookies.get(DISPOSITIVO_COOKIE, "")
+    parti = valore.split(":") if username and len(valore) <= 200 else []
+    if len(parti) != 3 or not parti[1].isdigit():
+        return False
+    adesso = ora if ora is not None else time.time()
+    return (parti[0] == username and int(parti[1]) > adesso
+            and hmac.compare_digest(parti[2], _firma_dispositivo(username, int(parti[1]))))
+
+
+def _metti_dispositivo(resp: Response, chi: dict) -> Response:
+    """Segna questo browser come dispositivo noto di chi è appena entrato (stessi attributi del cookie di sessione)."""
+    username = chi["username"].strip().casefold() if chi["admin"] else chi["username"]
+    scadenza = int(time.time()) + DISPOSITIVO_S
+    resp.set_cookie(DISPOSITIVO_COOKIE, f"{username}:{scadenza}:{_firma_dispositivo(username, scadenza)}",
+                    max_age=DISPOSITIVO_S, path="/api", httponly=True, samesite="Lax", secure=_cookie_sicuro())
+    return resp
+
+
+def _freno(ip: str, accesso: str) -> tuple[int, str]:
+    """(secondi di blocco che restano, chiave dell'account) per chi prova a entrare come `accesso` da `ip`.
+    Blocco dell'IP, oppure blocco dell'account se la richiesta non arriva da un dispositivo noto di quell'account.
+    Con l'IP bloccato l'account non si guarda nemmeno (chiave vuota): niente lettura dell'elenco degli utenti per
+    chi sta già tirando a indovinare."""
+    restante = _blocco_restante(ip)
+    if restante:
+        return restante, ""
+    conto, username = _conto(accesso)
+    if not _dispositivo_noto(username):
+        restante = _blocco_restante(conto)
+    return restante, conto
 
 
 def _ip_chiamante() -> str:
@@ -475,7 +578,7 @@ def _ip_chiamante() -> str:
 
 
 def _blocco_restante(ip: str, ora: float | None = None) -> int:
-    """Secondi di blocco che restano per questo IP (0 = può provare)."""
+    """Secondi di blocco che restano per questo IP, o per questa chiave "conto:..." (0 = può provare)."""
     adesso = ora if ora is not None else time.time()
     with _TENTATIVI_LOCK:
         voce = _TENTATIVI.get(ip)
@@ -489,6 +592,9 @@ def _nota_fallimento(ip: str, ora: float | None = None) -> None:
         # Pulizia delle voci vecchie: la RAM non cresce con gli IP che hanno sbagliato una volta e basta.
         for vecchio in [k for k, v in _TENTATIVI.items() if adesso - v["ts"] > BLOCCO_S and v["fino"] <= adesso]:
             del _TENTATIVI[vecchio]
+        if len(_TENTATIVI) >= _TENTATIVI_VOCI_MAX:
+            for vecchio in [k for k, v in _TENTATIVI.items() if v["fino"] <= adesso]:
+                del _TENTATIVI[vecchio]
         voce = _TENTATIVI.setdefault(ip, {"n": 0, "fino": 0.0, "ts": adesso})
         voce["n"] += 1
         voce["ts"] = adesso
@@ -599,13 +705,14 @@ def _password_gate():
         auth = request.authorization
         if auth and auth.type == "basic":
             ip = _ip_chiamante()
-            restante = _blocco_restante(ip)
+            restante, conto = _freno(ip, (auth.username or "")[:200])
             if restante:
                 return _risposta_bloccato(restante)
             if _utente_giusto(auth.username or "") and _password_giusta(auth.password or ""):
                 g.chi = {**_chi_principale(), "scadenza": None, "sessione": None}
                 return None
             _nota_fallimento(ip)
+            _nota_fallimento(conto)
         # Non entrato. Chi apre una pagina va all'accesso e, una volta dentro, torna dov'era (es. /?job=<id> dallo
         # Storico); le chiamate dei programmi ricevono 401 in JSON, e ui/js/sessione.js porta la pagina all'accesso.
         if request.method == "GET" and not request.path.startswith("/api/"):
@@ -1923,24 +2030,28 @@ def accesso():
     """ONLINE: entra con username (o email) e password (ui/accesso/accesso.js).
     Corpo JSON {username, password, torna}. Risposte: 200 {ok, vai} con il cookie di sessione (vai è la pagina del
     cambio password se l'utente deve ancora sceglierne una sua); 401 credenziali non valide (stesso messaggio del
-    Portale, senza dire quale delle due); 429 dopo TENTATIVI_MAX errori dallo stesso IP; 503 online senza password
-    configurata."""
+    Portale, senza dire quale delle due); 429 dopo TENTATIVI_MAX errori dallo stesso IP o sullo stesso account
+    (per l'account solo dai dispositivi da cui quella persona non è mai entrata: vedi _freno); 503 online senza
+    password configurata. A credenziali giuste mette anche il cookie del dispositivo noto (_metti_dispositivo)."""
     if not _login_configurato():
         if ambiente.ONLINE:
             return jsonify({"ok": False, "error": "Accesso non configurato: avvisa chi gestisce i programmi."}), 503
         return jsonify({"ok": True, "vai": "/"})          # in locale col login spento si entra e basta
     ip = _ip_chiamante()
-    restante = _blocco_restante(ip)
-    if restante:
-        return _risposta_bloccato(restante)
     dati = request.get_json(silent=True) or {}
     # Lunghezze tagliate: lo scrypt di una "password" da megabyte sarebbe un modo facile di tenere occupato il server.
     accesso_ = str(dati.get("username") or "")[:200]
     password = str(dati.get("password") or "")[:500]
+    restante, conto = _freno(ip, accesso_)
+    if restante:
+        return _risposta_bloccato(restante)
     chi = _verifica_credenziali(accesso_, password)
+    if chi is not None:
+        chi = _conferma_accesso(accesso_, password, chi)
     if chi is None:
         _nota_fallimento(ip)
-        restante = _blocco_restante(ip)
+        _nota_fallimento(conto)
+        restante = _freno(ip, accesso_)[0]
         if restante:                                       # questo era il quindicesimo errore
             return _risposta_bloccato(restante)
         return jsonify({"ok": False, "error": "Credenziali non valide"}), 401
@@ -1949,39 +2060,47 @@ def accesso():
     vai = "/accesso/password" if chi["deve_cambiare"] else _torna_sicuro(dati.get("torna"))
     resp = jsonify({"ok": True, "vai": vai})
     resp.headers["Cache-Control"] = "no-store"
-    return _metti_sessione(resp, chi)
+    return _metti_dispositivo(_metti_sessione(resp, chi), chi)
 
 
 @app.post("/api/password")
 def cambia_password():
     """ONLINE: un utente di utenti.py sceglie una password sua (ui/accesso/password.js), obbligatorio al primo
-    accesso. Corpo JSON {attuale, nuova}. Regole del Portale: almeno 8 caratteri, diversa dall'attuale; la
-    password attuale sbagliata conta nel freno ai tentativi (con una sessione rubata non la si scopre a raffica).
+    accesso. Corpo JSON {attuale, nuova}. Regole di utenti.controlla_nuova_password: almeno 8 caratteri, diversa
+    dall'attuale, non tra le più comuni e senza il proprio nome; la password attuale sbagliata conta nel freno ai
+    tentativi, per IP e per account (con una sessione rubata non la si scopre a raffica).
     Risposte: 200 {ok, vai} con un cookie nuovo (la versione sv sale: le altre sessioni di quell'utente decadono);
-    400 regole o utente principale (la sua password è quella del Portale); 403 password attuale errata; 429."""
+    400 regole o utente principale (la sua password è quella del Portale); 403 password attuale errata; 429;
+    503 se lo store non dà la copia di adesso dell'elenco degli utenti (blob_store.CopiaVecchia: si riprova)."""
     chi = g.get("chi")
     if not chi or chi.get("sessione") is None:
         return jsonify({"ok": False, "error": "Entra dalla pagina di accesso per cambiare la password."}), 401
     if chi["admin"]:
         return jsonify({"ok": False, "error": "La tua password è quella del Portale: si cambia nel Portale."}), 400
     ip = _ip_chiamante()
-    restante = _blocco_restante(ip)
+    restante, conto = _freno(ip, chi["username"])
     if restante:
         return _risposta_bloccato(restante)
     dati = request.get_json(silent=True) or {}
     attuale = str(dati.get("attuale") or "")[:500]
     nuova = str(dati.get("nuova") or "")
-    u = utenti.trova(chi["username"], utenti.elenco(fresco=True))
-    if u is None:
-        return jsonify({"ok": False, "error": "Utente non più presente."}), 401
-    if not utenti.password_giusta(u, attuale):
-        _nota_fallimento(ip)
-        return jsonify({"ok": False, "error": "Password attuale errata"}), 403
-    _azzera_tentativi(ip)
-    errore = utenti.controlla_nuova_password(nuova, attuale)
-    if errore:
-        return jsonify({"ok": False, "error": errore}), 400
-    nuovo = utenti.cambia_password(chi["username"], nuova)
+    try:
+        u = utenti.trova(chi["username"], utenti.elenco(fresco=True))
+        if u is None:
+            return jsonify({"ok": False, "error": "Utente non più presente."}), 401
+        if not utenti.password_giusta(u, attuale):
+            _nota_fallimento(ip)
+            _nota_fallimento(conto)
+            return jsonify({"ok": False, "error": "Password attuale errata"}), 403
+        _azzera_tentativi(ip)
+        errore = utenti.controlla_nuova_password(nuova, attuale, u)
+        if errore:
+            return jsonify({"ok": False, "error": errore}), 400
+        nuovo = utenti.cambia_password(chi["username"], nuova)
+    except blob_store.CopiaVecchia:
+        # L'elenco degli utenti è stato appena riscritto e lo store dà ancora la copia di prima: cambiare la
+        # password adesso annullerebbe quella modifica. Niente è stato scritto: basta riprovare.
+        return jsonify({"ok": False, "error": "Il server è occupato: riprova tra un minuto."}), 503
     resp = jsonify({"ok": True, "vai": "/"})
     resp.headers["Cache-Control"] = "no-store"
     # Stessa sessione (scadenza e id) con la versione nuova: chi è senza_storico tiene legati i suoi confronti.
@@ -1993,6 +2112,11 @@ def cambia_password():
 def esci():
     """ONLINE: pulsante «Esci» della barra in alto (ui/js/sessione.js). Toglie il cookie di sessione; la pagina
     va poi su /accesso?motivo=uscito. POST e non GET: un link o un'immagine di un altro sito non fanno uscire.
+    Revisione di sicurezza del 14/12/2026: l'uscita vale anche sul server. La versione di sessione dell'account
+    sale (utenti.chiudi_sessioni), quindi una copia del cookie rimasta altrove non vale più (prima valeva fino a
+    8 ore, e per chi ha lo storico si rinnovava a ogni uso). Vale per tutte le sessioni di quell'account; le altre
+    istanze se ne accorgono entro un minuto (5 per l'utente principale: utenti.CACHE_PRINCIPALE_S). Se lo store
+    non risponde si esce lo stesso da questo browser e il cookie di prima scade da solo.
     Per un utente senza_storico qui finisce la sessione: si cancellano subito i confronti fatti in questa sessione
     (storico.togli_effimeri; quelli in corso su questa istanza si fermano), e la risposta dice alla pagina di
     svuotare anche l'elenco Storico del browser (storico_cancellato)."""
@@ -2015,6 +2139,11 @@ def esci():
         for job_id in tolti:
             _PROPRIETARI.pop(job_id, None)
         cancellati = True
+    if chi:
+        try:
+            utenti.chiudi_sessioni(None if chi["admin"] else chi["username"])
+        except Exception as exc:  # noqa: BLE001 - store irraggiungibile, copia vecchia, utente tolto: si esce lo stesso
+            print(f"uscita di {chi['username']}: sessioni non chiuse sul server ({exc})", flush=True)
     _togli_effimeri_scaduti()
     resp = jsonify({"ok": True, "vai": "/accesso?motivo=uscito", "storico_cancellato": cancellati})
     resp.delete_cookie(SESSIONE_COOKIE, path="/", httponly=True, samesite="Lax", secure=_cookie_sicuro())
@@ -2339,6 +2468,28 @@ def compare():
                     headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
 
+# Tetto ai caricamenti di un utente normale (revisione di sicurezza del 14/12/2026): ogni documento caricato è
+# un'operazione a pagamento dello store (2.000 al mese nel piano) e spazio occupato fino alla pulizia. Senza tetto
+# un account (o chi ne ha preso il cookie) poteva consumare da solo la quota di tutti con uno script. 40 documenti
+# l'ora sono 20 confronti: a mano non ci si arriva. Non vale per l'amministratore. I contatori stanno nella RAM
+# dell'istanza, come il freno ai tentativi: è un freno, non un conto esatto.
+CARICAMENTI_MAX_ORA = max(2, int(os.environ.get("CONFRONTO_CARICAMENTI_ORA", "40")))
+_CARICAMENTI: dict[str, list[float]] = {}        # username -> momenti (epoch) dei permessi dati nell'ultima ora
+
+
+def _troppi_caricamenti(username: str, ora: float | None = None) -> bool:
+    """Segna un permesso di caricamento in più per l'utente; True se nell'ultima ora ne ha già avuti
+    CARICAMENTI_MAX_ORA (e allora non lo segna)."""
+    adesso = ora if ora is not None else time.time()
+    with _TENTATIVI_LOCK:
+        recenti = [t for t in _CARICAMENTI.get(username, []) if adesso - t < 3600]
+        pieno = len(recenti) >= CARICAMENTI_MAX_ORA
+        if not pieno:
+            recenti.append(adesso)
+        _CARICAMENTI[username] = recenti
+        return pieno
+
+
 @app.post("/api/blob/token")
 def blob_token():
     """ONLINE: il client di Vercel Blob (upload() in ui/js/vendor, usato da ui/js/carica.js) chiede qui il permesso
@@ -2360,6 +2511,10 @@ def blob_token():
         return jsonify({"error": "Formato non supportato."}), 400
     if not blob_store.attivo():
         return jsonify({"error": "Store dei documenti non configurato (BLOB_READ_WRITE_TOKEN)."}), 503
+    username, admin = _identita()
+    if not admin and _troppi_caricamenti(username):
+        return jsonify({"error": f"Hai caricato {CARICAMENTI_MAX_ORA} documenti nell'ultima ora: è il massimo. "
+                                 "Riprova più tardi."}), 429
     return jsonify({"type": "blob.generate-client-token", "clientToken": blob_store.token_cliente(pathname)})
 
 

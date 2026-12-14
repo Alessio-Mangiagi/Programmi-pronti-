@@ -20,6 +20,11 @@ Uso, dalla cartella confronto-documenti-web:
                glielo lascia per 30 giorni, --senza-cambio tiene la password data.
   reimposta    password dimenticata: password nuova data da chi amministra, da cambiare al primo accesso; le
                sessioni aperte di quell'utente decadono.
+
+Le password passano dalle regole di utenti.controlla_nuova_password (almeno 8 caratteri, non tra le più comuni,
+senza il nome della persona). Prima di ogni modifica l'elenco si rilegge dallo store e deve essere la copia di
+adesso: se lo store dà ancora quella di prima (subito dopo un'altra modifica) il comando si ferma senza scrivere
+niente e dice di riprovare tra un minuto.
   elimina      toglie l'utente; i cookie che ha smettono di valere.
 """
 from __future__ import annotations
@@ -34,6 +39,7 @@ WEB = Path(__file__).resolve().parent.parent          # confronto-documenti-web
 sys.path.insert(0, str(WEB))
 
 import ambiente  # noqa: E402,F401  variabili di confronta_pdf (cartella dei dati) prima di utenti
+import blob_store  # noqa: E402
 import utenti  # noqa: E402
 
 
@@ -83,18 +89,25 @@ def main(argv: list[str] | None = None) -> int:
                             cambio_obbligatorio=not a.senza_cambio)
             print(f"Creato ({dove}): {_descrivi(u)}")
         elif a.comando == "reimposta":
-            u = utenti.cambia_password(a.username, _password())
-            lista = utenti.elenco(fresco=True)
-            for x in lista:
-                if x["username"] == u["username"]:
-                    x["mustChange"] = True
-            utenti.salva(lista)
+            # controllo delle regole con i dati della persona, poi una scrittura sola (impronta nuova, cambio
+            # obbligatorio, versione di sessione +1): niente stato a metà se la seconda scrittura non riuscisse
+            esistente = utenti.trova(a.username, utenti.elenco(fresco=True))
+            if esistente is None:
+                raise KeyError(a.username)
+            nuova = _password()
+            errore = utenti.controlla_nuova_password(nuova, None, esistente)
+            if errore:
+                raise ValueError(errore)
+            utenti.cambia_password(esistente["username"], nuova, deve_cambiare=True)
             print(f"Password reimpostata ({dove}): {a.username} la dovrà cambiare al primo accesso.")
         elif a.comando == "elimina":
             if not utenti.elimina(a.username):
                 raise ValueError(f"{a.username}: utente non trovato.")
             print(f"Eliminato ({dove}): {a.username}")
-    except (ValueError, KeyError) as exc:
+    except KeyError as exc:
+        print(f"Errore: utente non trovato ({exc.args[0]}).", file=sys.stderr)
+        return 1
+    except (ValueError, blob_store.CopiaVecchia) as exc:
         print(f"Errore: {exc}", file=sys.stderr)
         return 1
     return 0

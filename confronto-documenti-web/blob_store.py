@@ -81,6 +81,37 @@ def leggi(pathname: str) -> bytes | None:
         return None
 
 
+class CopiaVecchia(RuntimeError):
+    """Lo store non dà la copia di adesso di un blob appena riscritto (vedi leggi_fresco): chi doveva modificarlo
+    rinuncia e riprova più tardi, invece di riscriverlo partendo dalla copia vecchia."""
+
+
+def leggi_fresco(pathname: str) -> bytes | None:
+    """Come leggi, ma solo se il contenuto è quello di ADESSO; None se il blob non c'è.
+
+    A cosa serve (revisione di sicurezza del 14/12/2026): un blob riscritto può essere servito ancora per un po'
+    nella versione di prima (la rete di Vercel tiene una copia, vedi cache_secondi in metti). Per i file che si
+    leggono, si modificano e si riscrivono interi (utenti/utenti.json) partire dalla copia vecchia annulla la
+    modifica precedente: un utente tolto che ricompare, una password cambiata che torna quella di prima.
+    Come lo si capisce: head_blob chiede i dati del blob direttamente allo store e dice la sua impronta (etag) di
+    adesso; il contenuto scaricato vale solo se ha la stessa impronta. Se non coincide si riprova dall'indirizzo
+    del blob con un parametro casuale (una richiesta mai vista prima non ha copie da cui essere servita); se
+    ancora non coincide, CopiaVecchia. Costa un'operazione semplice in più: usarla solo prima di scrivere."""
+    _token()
+    sdk = _sdk()
+    try:
+        testa = sdk.head_blob(pathname)
+        letto = sdk.get_blob(pathname, access=ACCESSO)
+        if letto.metadata.etag == testa.etag:
+            return letto.body
+        letto = sdk.get_blob(f"{testa.url}?nc={os.urandom(8).hex()}", access=ACCESSO)
+    except sdk.BlobNotFoundError:
+        return None
+    if letto.metadata.etag == testa.etag:
+        return letto.body
+    raise CopiaVecchia(f"{pathname}: lo store sta ancora servendo la copia di prima. Riprovare tra un minuto.")
+
+
 def scarica_in(pathname: str, destinazione: Path) -> None:
     """Scarica un blob su disco a pezzi (i documenti arrivano a 200 MB: niente copia intera in memoria).
     Solleva FileNotFoundError se il blob non c'è."""

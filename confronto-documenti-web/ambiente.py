@@ -18,6 +18,10 @@ decide come girano su Vercel (e nelle prove in locale), con setdefault: una vari
                         enti fiduciari, aggiornata a ogni pubblicazione da strumenti/prepara.py)
   FIRMA_ELENCHI_ORE     720: oltre questa età il motore riscarica gli elenchi in disparte; online un processo in
                         disparte può essere congelato a metà, quindi meglio la copia della pubblicazione
+  FIRMA_SOLO_INTERNET   1: il motore della firma si collega solo a indirizzi pubblici di internet (firma/firma.py,
+                        _solo_internet). Per verificare una firma scarica revoche e certificati dagli indirizzi
+                        scritti DENTRO il documento caricato: senza questo limite un documento preparato ad arte
+                        farebbe chiamare al server indirizzi interni (revisione di sicurezza del 14/12/2026)
 """
 from __future__ import annotations
 
@@ -39,6 +43,7 @@ os.environ.setdefault("PADDLE_APP_DIR", str(QUI))
 os.environ.setdefault("FIRMA_DIR", str(QUI / "firma"))
 os.environ.setdefault("FIRMA_PYTHON", sys.executable)
 os.environ.setdefault("FIRMA_ELENCHI_ORE", "720")
+os.environ.setdefault("FIRMA_SOLO_INTERNET", "1")
 os.environ.setdefault("FIRMA_CACHE_DIR", str(DATI / "firma-cache"))
 _cache_firma = Path(os.environ["FIRMA_CACHE_DIR"])
 if not (_cache_firma / "elenchi.json").is_file() and (QUI / "firma" / "cache" / "elenchi.json").is_file():
