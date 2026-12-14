@@ -5,7 +5,7 @@ import fs from 'fs';
 import path from 'path';
 import os from 'os';
 // "><(((º> sabusabu <º)))><"
-import { randomUUID } from 'crypto';
+import { createHash, randomUUID } from 'crypto';
 import { Request } from 'express';
 import { config } from '../config';
 import { ipReale } from '../utils/richiesta';
@@ -110,6 +110,53 @@ export function uniqueOutputPath(commessaId: string, ext: string = '.xlsx'): str
   return path.join(OUTPUT_FOLDER, `${commessaId}_${stamp}_${process.pid}_${rand}${ext}`);
 }
 
+// ── Nome leggibile di un export del flusso manuale ──────────────────────────
+// Il nome arriva da fuori: il campo "fileName" che Claude riporta nel JSON (il nome del PDF allegato su
+// claude.ai) o il nome del PDF caricato nella pagina. Con più PDF allegati insieme Claude li unisce con
+// " + ": 19 DDT fanno oltre 1.000 caratteri, e Windows non scrive un file il cui nome supera i 255
+// (l'errore è un ENOENT fuorviante). Con quel nome si scrivono la copia JSON dell'archivio
+// (data/<commessa>/json_exports), l'Excel scaricato e i documenti mandati a SkyTower e al Magazzino.
+//
+// 120 e non 255: al nome si aggiungono ".json" e il suffisso del file temporaneo di
+// writeFileAtomicSerial, e il percorso intero deve restare sotto i 260 caratteri per i programmi che
+// non reggono i percorsi lunghi (Esplora file, backup, il Magazzino in Python).
+export const LUNGHEZZA_MAX_NOME_EXPORT = 120;
+
+/**
+ * Nome base (senza estensione) con cui archiviare e far scaricare un export, oppure `undefined` se dal
+ * nome richiesto non resta niente di utilizzabile (il chiamante ripiega sul nome con la data).
+ *
+ * - solo l'ultimo pezzo del percorso (niente path traversal) e niente caratteri vietati da Windows;
+ * - si toglie l'estensione solo se lo è davvero: un punto seguito da 1-5 lettere o cifre con almeno
+ *   una lettera (".pdf", ".xlsx", ".p7m"). I DDT di cantiere hanno i punti nel nome
+ *   ("2026.11.03_Vinci_CS_03.13", "2026.11_FORNITORE (19 file)"): togliere tutto dall'ultimo punto
+ *   li riduceva a "2026", e ogni riepilogo del mese sovrascriveva il precedente in "2026.json";
+ * - oltre LUNGHEZZA_MAX_NOME_EXPORT si accorcia e si chiude con "_" + 8 cifre dell'impronta SHA-1 del
+ *   nome intero: lo stesso lotto di PDF dà sempre lo stesso nome (riesportarlo aggiorna il suo export),
+ *   due lotti che cominciano con gli stessi file no (non si sovrascrivono).
+ *
+ * La usano /claude-to-excel (per scrivere) e /ddt-check-duplicates (per riconoscere l'export che si
+ * sta rifacendo): devono dare lo stesso nome, quindi il calcolo sta solo qui.
+ */
+export function nomeExportSicuro(nomeRichiesto: unknown): string | undefined {
+  if (typeof nomeRichiesto !== 'string') return undefined;
+  const base = path
+    .basename(nomeRichiesto)
+    // eslint-disable-next-line no-control-regex -- i caratteri di controllo sono proprio ciò che va tolto dai nomi file
+    .replace(/[<>:"/\\|?*\x00-\x1f]/g, '_')
+    .replace(/\.(?=[A-Za-z0-9]{1,5}$)(?=[0-9]*[A-Za-z])[A-Za-z0-9]+$/, '')
+    .trim()
+    // Windows scarta punti e spazi in fondo al nome: "DDT." e "DDT" sarebbero lo stesso file
+    .replace(/[. ]+$/, '');
+  if (!base) return undefined;
+  if (base.length <= LUNGHEZZA_MAX_NOME_EXPORT) return base;
+  const impronta = createHash('sha1').update(base).digest('hex').slice(0, 8);
+  const testa = base
+    .slice(0, LUNGHEZZA_MAX_NOME_EXPORT - impronta.length - 1)
+    .replace(/[. ]+$/, '');
+  return `${testa}_${impronta}`;
+}
+
 // ── Pulizia: elimina i file più vecchi di maxAgeMs ──────────────────────────
 // Le cartelle di lavoro in %TEMP% non hanno un tetto di file: senza potatura i
 // PDF caricati e gli Excel già scaricati restano lì per sempre.
@@ -166,19 +213,32 @@ export function writeFileAtomicSerial(filePath: string, content: string): Promis
     .then(async () => {
       // Scrive su file tmp con timestamp e PID per unicità
       const tmp = `${filePath}.${process.pid}.${Date.now()}.tmp`;
-      await fs.promises.writeFile(tmp, content, 'utf8');
-      // Rename atomico: fs.promises.rename è atomico su POSIX e Windows
-      await fs.promises.rename(tmp, filePath);
+      try {
+        await fs.promises.writeFile(tmp, content, 'utf8');
+        // Rename atomico: fs.promises.rename è atomico su POSIX e Windows
+        await fs.promises.rename(tmp, filePath);
+      } catch (e) {
+        // Scrittura riuscita ma rename fallito (file di destinazione aperto da un altro programma,
+        // EPERM): il temporaneo non deve restare accanto agli export. Se non c'è, pazienza.
+        await fs.promises.unlink(tmp).catch(() => {});
+        throw e;
+      }
     });
 
   // Registra nuova promise nella coda
   fileWriteQueues.set(filePath, next);
 
   // Cleanup: rimuovi entry dalla Map quando la coda si completa
-  // Previene memory leak su cartelle con molti file
-  next.finally(() => {
+  // Previene memory leak su cartelle con molti file.
+  // then(pulisci, pulisci) e NON finally(pulisci): finally restituisce una promessa nuova che, se la
+  // scrittura fallisce, viene rifiutata anche lei, e nessuno la ascolta. Era un `unhandledRejection`,
+  // cioè process.exit(1) (utils/errorHandler): un nome di file troppo lungo o un disco pieno
+  // spegnevano il server a metà richiesta («NetworkError» nella pagina). L'errore della scrittura
+  // arriva comunque al chiamante con `next`.
+  const pulisci = (): void => {
     if (fileWriteQueues.get(filePath) === next) fileWriteQueues.delete(filePath);
-  });
+  };
+  next.then(pulisci, pulisci);
 
   return next;
 }

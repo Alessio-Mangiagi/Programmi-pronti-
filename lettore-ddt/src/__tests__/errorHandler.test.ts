@@ -11,10 +11,50 @@
 import express, { NextFunction, Request, Response } from 'express';
 import request from 'supertest';
 import logger from '../utils/logger';
-import { errorHandler } from '../utils/errorHandler';
+import { eccezioneNonGestita, errorHandler, rifiutoNonGestito } from '../utils/errorHandler';
 
 afterEach(() => {
   jest.restoreAllMocks();
+  jest.useRealTimers();
+});
+
+// Errori sfuggiti a tutti (14/12/2026): una promessa rifiutata senza ascoltatori spegneva il server
+// con process.exit(1) immediato, senza nemmeno la riga nel log (winston scrive in modo asincrono).
+describe('errori non gestiti del processo', () => {
+  it('una promessa rifiutata non gestita si registra e NON spegne il server', () => {
+    const righe: string[] = [];
+    jest.spyOn(logger, 'error').mockImplementation(((msg: string) => {
+      righe.push(msg);
+      return logger;
+    }) as never);
+    const uscita = jest.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
+    jest.useFakeTimers();
+
+    rifiutoNonGestito(new Error('ENOENT: nome troppo lungo'));
+    rifiutoNonGestito('rifiutata con una stringa');
+    jest.runAllTimers();
+
+    expect(uscita).not.toHaveBeenCalled();
+    expect(righe).toHaveLength(2);
+    expect(righe[0]).toContain('ENOENT: nome troppo lungo');
+    expect(righe[1]).toContain('rifiutata con una stringa');
+  });
+
+  it('un’eccezione non gestita chiude il server, ma solo dopo il tempo di scrivere il log', () => {
+    const righe: string[] = [];
+    jest.spyOn(logger, 'error').mockImplementation(((msg: string) => {
+      righe.push(msg);
+      return logger;
+    }) as never);
+    const uscita = jest.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
+    jest.useFakeTimers();
+
+    eccezioneNonGestita(new Error('stato rotto'));
+    expect(righe[0]).toContain('stato rotto');
+    expect(uscita).not.toHaveBeenCalled(); // non subito: la riga deve arrivare su error.log
+    jest.runAllTimers();
+    expect(uscita).toHaveBeenCalledWith(1);
+  });
 });
 
 describe('errorHandler', () => {

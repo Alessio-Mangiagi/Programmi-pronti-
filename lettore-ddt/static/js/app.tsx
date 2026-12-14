@@ -488,13 +488,15 @@ export default function App({ user, onLogout }: AppProps = {}) {
 
     const nums = ddtNumbersFromParsed(parsed);
     if (nums.length === 0) return;
-    const jsonName = (typeof parsed.fileName === 'string' && parsed.fileName ? parsed.fileName : '')
-      .replace(/\.[^.]+$/, '.json');
+    // Export da non contare come duplicato di se stesso: si manda il "fileName" così com'è e il server
+    // lo porta al nome con cui lo archivia (nomeExportSicuro, anche quando lo accorcia). Calcolarlo
+    // qui con una regola diversa faceva segnalare come «già estratti» i DDT dello stesso export.
+    const nomeDichiarato = typeof parsed.fileName === 'string' ? parsed.fileName.trim() : '';
     fetch('/ddt-check-duplicates', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'include',
-      body: JSON.stringify({ ddtNumbers: nums, excludeName: jsonName || undefined }),
+      body: JSON.stringify({ ddtNumbers: nums, excludeName: nomeDichiarato || undefined }),
     })
       .then(r => r.json())
       .then(d => {
@@ -568,6 +570,14 @@ export default function App({ user, onLogout }: AppProps = {}) {
       const baseName = jsonFileName || pdfFileName;
       let excelName = baseName ? baseName.replace(/\.[^.]+$/, '.xlsx') : 'claude_export.xlsx';
       if (!/\.xlsx$/i.test(excelName)) excelName += '.xlsx';
+      // Il nome vero lo decide il server (X-Export-Name, src/routes/claude.routes.ts): è quello con
+      // cui ha archiviato l'export, accorciato se Claude ha unito i nomi di molti PDF (oltre i 255
+      // caratteri Windows non scrive il file) e senza scambiare per estensione i punti dei nomi di
+      // cantiere («2026.11_FORNITORE» diventava «2026»). Il calcolo qui sopra resta solo di riserva.
+      try {
+        const dalServer = decodeURIComponent(res.headers.get('X-Export-Name') || '');
+        if (/\.xlsx$/i.test(dalServer)) excelName = dalServer;
+      } catch {}
       a.download = excelName;
       a.click();
       URL.revokeObjectURL(url);

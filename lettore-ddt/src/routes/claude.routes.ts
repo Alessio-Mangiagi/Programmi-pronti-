@@ -22,6 +22,7 @@ import {
   commessaJsonFolder,
   pruneFolder,
   writeFileAtomicSerial,
+  nomeExportSicuro,
   param,
   clientIp,
 } from './helpers';
@@ -299,17 +300,11 @@ router.post(
           ? parsed.fileName.trim()
           : undefined;
       const requestedName = jsonFileName || pdfFileName;
-      // Sanitizzazione: basename (blocca path traversal) + rimozione caratteri illegali Windows.
+      // Nome sicuro e mai troppo lungo (helpers.nomeExportSicuro): niente path traversal, niente
+      // caratteri vietati da Windows, e i 19 nomi di PDF uniti da " + " accorciati con un'impronta.
       let outputFilename: string | undefined;
-      if (requestedName && typeof requestedName === 'string') {
-        const safeBase = path
-          .basename(requestedName)
-          // eslint-disable-next-line no-control-regex -- i caratteri di controllo sono proprio ciò che va tolto dai nomi file
-          .replace(/[<>:"/\\|?*\x00-\x1f]/g, '_')
-          .replace(/\.[^.]+$/, '')
-          .trim();
-        if (safeBase) outputFilename = `${safeBase}.xlsx`;
-      }
+      const safeBase = nomeExportSicuro(requestedName);
+      if (safeBase) outputFilename = `${safeBase}.xlsx`;
       if (!outputFilename) {
         // Fallback: genera timestamp per denominazione file (formato: YYYY-MM-DD_HH-mm-ss)
         const now = new Date();
@@ -432,6 +427,11 @@ router.post(
       if (esito && esito.messaggio) {
         res.setHeader('X-Magazzino', encodeURIComponent(JSON.stringify(esito)));
       }
+      // Nome dell'Excel deciso qui (accorciato se serve), codificato come X-Magazzino perché le
+      // intestazioni HTTP non portano lettere accentate: la pagina (static/js/app.tsx,
+      // handleConfirmDownload) lo usa per il download, per /log-excel-validation e per lo storico, così
+      // il nome è uno solo dappertutto invece di essere ricalcolato dal browser con regole sue.
+      res.setHeader('X-Export-Name', encodeURIComponent(outputFilename));
 
       // Ritorna il file Excel come download con il nome leggibile, poi lo
       // rimuove: l'Excel è rigenerabile dal JSON archiviato.
@@ -527,6 +527,16 @@ router.post(
       return res.json({ duplicates: [] });
     }
     const wanted = new Set(ddtNumbers.map((n: unknown) => String(n).trim()).filter(Boolean));
+    // L'export che si sta rifacendo non conta come duplicato di se stesso. La pagina manda il nome
+    // così com'è nel JSON di Claude ("fileName"): qui lo si porta al nome con cui /claude-to-excel lo
+    // archivia (stessa funzione, anche quando accorcia). Vale anche il nome esatto del file, per chi
+    // manda già "<nome>.json".
+    const esclusi = new Set<string>();
+    if (typeof excludeName === 'string' && excludeName) {
+      esclusi.add(excludeName);
+      const base = nomeExportSicuro(excludeName);
+      if (base) esclusi.add(`${base}.json`);
+    }
     const folder = commessaJsonFolder(req.commessaId!);
     let files: string[] = [];
     try {
@@ -536,7 +546,7 @@ router.post(
     }
     const duplicates: Array<{ ddt: string; file: string; savedAt: string }> = [];
     for (const name of files) {
-      if (excludeName && name === excludeName) continue;
+      if (esclusi.has(name)) continue;
       const full = path.join(folder, name);
       try {
         const st = fs.statSync(full);

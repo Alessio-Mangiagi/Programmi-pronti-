@@ -75,14 +75,45 @@ export const asyncHandler =
   (fn: AsyncRouteHandler) => (req: Request, res: Response, next: NextFunction) =>
     Promise.resolve(fn(req, res, next)).catch(next);
 
-// Handle uncaught exceptions
-process.on('uncaughtException', (err) => {
-  logger.error('Uncaught Exception:', err);
-  process.exit(1);
-});
+// ── Errori sfuggiti a tutti i gestori ────────────────────────────────────────
+// Prima i due casi facevano la stessa cosa: una riga nel log e process.exit(1) subito. Due difetti,
+// visti insieme il 14/12/2026 (un export col nome troppo lungo, vedi routes/helpers.ts):
+// 1. winston scrive i file in modo asincrono: uscendo subito la riga non arrivava mai su error.log, e
+//    il server spariva senza lasciare scritto il perché;
+// 2. il Lettore DDT parte dal Portale senza nessuno che lo riavvii: spegnerlo per un lavoro di contorno
+//    andato male lascia tutti gli utenti con «NetworkError» finché qualcuno non lo rilancia.
 
-// Handle unhandled promise rejections
-process.on('unhandledRejection', (err: unknown) => {
-  logger.error('Unhandled Rejection:', err);
-  process.exit(1);
-});
+/** Messaggio e stack di ciò che è stato lanciato (una promessa si può rifiutare anche con una stringa). */
+function descrivi(err: unknown): { messaggio: string; stack?: string } {
+  if (err instanceof Error) return { messaggio: err.message, stack: err.stack };
+  return { messaggio: String(err) };
+}
+
+/** Attesa prima di uscire dopo un'eccezione non gestita: il tempo di scrivere la riga su error.log. */
+const ATTESA_USCITA_MS = 500;
+
+/**
+ * Eccezione sincrona che nessuno ha preso: lo stato del processo non è più affidabile, si esce (e con
+ * l'evento 'exit' di server.ts si ferma anche il Magazzino). L'uscita aspetta ATTESA_USCITA_MS perché
+ * la causa resti scritta nel log.
+ */
+export function eccezioneNonGestita(err: unknown): void {
+  const { messaggio, stack } = descrivi(err);
+  logger.error(`Eccezione non gestita, il server si chiude: ${messaggio}`, { stack });
+  setTimeout(() => process.exit(1), ATTESA_USCITA_MS);
+}
+
+/**
+ * Promessa rifiutata che nessuno ascolta. In questa app sono i lavori lanciati «in coda» a una
+ * risposta già decisa (copia dell'export in archivio, invio a SkyTower, carico in Magazzino): il loro
+ * fallimento non tocca le richieste degli altri utenti, quindi si registra con lo stack e il server
+ * RESTA ACCESO. Resta un difetto da correggere dove nasce: la riga finisce su error.log e, tramite
+ * shared/avvisi, fra gli avvisi degli admin del Portale.
+ */
+export function rifiutoNonGestito(err: unknown): void {
+  const { messaggio, stack } = descrivi(err);
+  logger.error(`Promessa rifiutata non gestita (il server resta acceso): ${messaggio}`, { stack });
+}
+
+process.on('uncaughtException', eccezioneNonGestita);
+process.on('unhandledRejection', rifiutoNonGestito);
