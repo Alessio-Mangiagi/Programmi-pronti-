@@ -12,7 +12,8 @@
  * 3. griglia delle ore (foglio «Timesheet mensile»): riga PRES con le ore giornaliere da contratto meno le
  *    assenze (fino al 12/12/2026 sera era il cartellino scritto da HR), ore per progetto con la tariffa, totale
  *    progetti, quadratura PRES − progetti, assenze, totale della giornata;
- * 4. griglia degli importi del giorno col progressivo (foglio «Riepilogo pagamento»);
+ * 4. griglia degli importi del giorno col progressivo (foglio «Riepilogo pagamento») e, dal 14/12/2026, la riga
+ *    «% sul totale del mese» (quota di ogni giorno sul pagamento del mese, solo a schermo);
  * 5. peso di ogni progetto sul pagamento;
  * 6. andamento dei 12 mesi dell'anno (foglio «Andamento mensile») e riepilogo per anno («Riepilogo annuale»);
  * 7. tariffe per progetto a periodi (risposta 1b, TariffeProgetto.tsx).
@@ -75,6 +76,7 @@ import {
   incongruenzaOreFerie,
   minutiDaTestoOre,
   PREFISSI_ASSENZA,
+  quotaDelMese,
   RIGHE_ASSENZA,
   rigaConMinuti,
   schemaMeseStorico,
@@ -131,6 +133,8 @@ const ore = (m: number | undefined) => (m ? formattaOre(m) : '');
 const euro = (c: number | null | undefined) => (c ? formattaEuro(Math.round(c)) : '');
 /** Euro senza simbolo per le celle strette della griglia degli importi. */
 const euroBreve = (c: number) => (Math.round(c) ? (Math.round(c) / 100).toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '');
+/** Percentuale (0-100) → "12,5%" con un decimale fisso, per incolonnare; vuoto se null (giorno senza importo). */
+const percentoBreve = (p: number | null) => (p == null ? '' : `${p.toLocaleString('it-IT', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`);
 
 const daRiga = (r: RigaMese): RigaBozza => ({
   chiave: prossimaChiave++,
@@ -917,6 +921,9 @@ export function TimesheetDipendente({ dipendenteId }: { dipendenteId: number }) 
               </Fragment>
             ))}
             <RigaTotale codice="TOTALE" testo="Totale pagamento maturato" m={m} valore={(d) => euroBreve(mv.perGiorno[d]?.importo ?? 0)} totale={ore(mv.totali.generale)} importo={euro(mv.totali.importoTotale)} />
+            {/* 14/12/2026: quota di ogni giorno sul totale del mese (comune/timesheet.ts#quotaDelMese). Usa `mv`, quindi
+                si aggiorna anche mentre si scrivono le ore; in fondo 100% se il mese ha importi. */}
+            <RigaTotale codice="%" testo="% sul totale del mese" m={m} valore={(d) => percentoBreve(quotaDelMese(mv.perGiorno[d]?.importo ?? 0, mv.totali.importoTotale))} totale="" importo={mv.totali.importoTotale > 0 ? '100%' : ''} />
             <RigaTotale codice="PROG." testo="Progressivo cumulato" m={m} valore={(d) => euroBreve(mv.perGiorno[d]?.progressivo ?? 0)} totale="" importo={euro(mv.totali.importoTotale)} />
           </tbody>
         </table>
