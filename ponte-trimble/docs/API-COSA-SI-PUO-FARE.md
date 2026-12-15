@@ -15,7 +15,7 @@ funzione è «pronta» significa quindi «scritta e provata contro un servizio f
 | Prodotto | A cosa serve | Cosa si può leggere | Cosa si può scrivere | Cosa serve per accedere |
 |---|---|---|---|---|
 | Field View | form e controlli di cantiere | progetti, form, contenuto di un form, PDF del form, albero delle posizioni (WBS) | creare un form da un modello esistente | un token (`FIELDVIEW_TOKEN`) |
-| Viewpoint For Projects | archivio documentale di commessa | aziende, sedi, progetti, cartelle, documenti, file di un documento | niente, per ora | utente e password |
+| Viewpoint For Projects | archivio documentale di commessa | aziende, sedi, progetti, cartelle, documenti, file di un documento | creare cartelle e documenti, caricare file e nuove revisioni (previsto dalle API, non ancora scritto nel Ponte) | utente e password |
 | Trimble Connect | modelli BIM e file di progetto | progetti, modelli, versioni, oggetti del modello e loro proprietà | caricare un file in una cartella | accesso OAuth (client id e secret, login utente) |
 
 ## Field View
@@ -74,8 +74,12 @@ e password; il server riceve un permesso temporaneo che tiene solo in memoria.
 
 - **Si vede solo ciò che vede l'utente configurato.** Il server scarica con i permessi del
   proprio utente, non con quelli di chi clicca: conviene un utente tecnico in sola lettura.
-- **Solo lettura.** Caricare documenti o cambiare stati e revisioni non è previsto né
-  nell'SDK né nel Ponte.
+- **La scrittura esiste ma non è ancora usata.** La documentazione pubblica delle API
+  (`https://eu-apiv2.vfp.trimble.com/swagger/docs/latest`, letta il 15/12/2026) prevede:
+  creare una cartella, creare un documento, caricare un file in un documento, creare una
+  nuova revisione, impostare campi personalizzati e parole chiave. L'SDK e il Ponte oggi
+  leggono soltanto: il caricamento va scritto e provato con un utente che abbia i permessi
+  di scrittura sulle cartelle scelte.
 - **I documenti si identificano con un codice lungo** (un UUID). Se la pagina di Viewpoint
   ne mostra uno diverso, lo scarico diretto non parte: è una delle verifiche da fare.
 - **Il Ponte accetta solo PDF** (anche firmati `.p7m`), entro il limite di dimensione
@@ -88,6 +92,9 @@ e password; il server riceve un permesso temporaneo che tiene solo in memoria.
 - Elenco dei documenti di una cartella o di un progetto dentro le nostre app (per esempio
   per scegliere un PCQ da un menu invece che da Viewpoint).
 - Copia periodica di una cartella di Viewpoint verso SkyTower.
+- Far confluire in Viewpoint, nelle cartelle scelte, i documenti di un altro archivio
+  (per esempio il DMS di TeamSystem CPM): serve la parte di caricamento, ancora da scrivere,
+  e un modo per prendere i documenti dall'archivio di partenza.
 
 ## Trimble Connect
 
@@ -144,7 +151,7 @@ del [README](../README.md).
 
 - Creare o modificare un modello di form in Field View.
 - Compilare un form o allegargli un file.
-- Scrivere in Viewpoint For Projects.
+- Scrivere in Viewpoint For Projects dal Ponte: le API lo permettono, il Ponte non lo fa ancora.
 - Usare una qualunque di queste funzioni senza le credenziali del rispettivo prodotto.
 
 ## Cosa serve per passare dalla carta alla prova
