@@ -296,6 +296,47 @@ export async function sfoglia(tipo = 'radice', id = '') {
   };
 }
 
+/**
+ * La cartella che sta a un certo percorso sotto un progetto o un'altra cartella, creando i
+ * pezzi che mancano. Serve a riprodurre in Viewpoint l'albero di un archivio di partenza
+ * ("Strutture/Fondazioni") senza dover preparare le cartelle a mano.
+ *
+ * @param {'progetto'|'cartella'} tipo  da dove si parte
+ * @param {string} id                   UUID del progetto o della cartella di partenza
+ * @param {string} percorso             nomi separati da "/" o "\"; vuoto = la cartella di partenza
+ * @param {{crea?:boolean}} [opzioni]   crea:false = non crea niente e restituisce null se manca un pezzo
+ * @returns {Promise<string|null>} UUID della cartella
+ * @throws {RangeError} partenza non valida, o percorso vuoto partendo da un progetto (un progetto non riceve documenti)
+ */
+export async function cartellaPerPercorso(tipo, id, percorso = '', { crea = true } = {}) {
+  if (tipo !== 'progetto' && tipo !== 'cartella') throw new RangeError('la partenza deve essere un progetto o una cartella');
+  let corrente = String(id || '').trim();
+  if (!UUID.test(corrente)) throw new RangeError('codice di partenza non valido');
+  const nomi = String(percorso || '').split(/[\\/]+/).map((n) => pulisciNome(n)).filter(Boolean);
+  if (!nomi.length && tipo === 'progetto') throw new RangeError('dentro un progetto serve almeno una cartella: i documenti non stanno nella radice');
+
+  let livello = tipo;
+  for (const nome of nomi) {
+    const cerca = async () => (await sfoglia(livello, corrente)).voci.find((v) => v.nome.toLowerCase() === nome.toLowerCase())?.id;
+    let trovata = await cerca();
+    if (!trovata) {
+      if (!crea) return null;
+      try {
+        const { dati } = await chiama('/vfp/api/v5/documentfolders', 'creazione della cartella', { metodo: 'POST', corpo: { Name: nome, ParentId: corrente } });
+        trovata = String(campo(dati, 'Id') || '');
+      } catch (e) {
+        if (e.stato !== 409) throw e;
+        trovata = await cerca();          // creata un attimo fa da un altro caricamento: si rilegge
+      }
+      if (!UUID.test(trovata || '')) throw new ErroreVfp(`creazione della cartella «${nome}»: Viewpoint non ha restituito il codice`);
+      log.info('cartella creata in Viewpoint For Projects', { nome, sotto: corrente });
+    }
+    corrente = trovata;
+    livello = 'cartella';
+  }
+  return corrente;
+}
+
 // ── caricamento ───────────────────────────────────────────────────────────
 // Dallo Swagger pubblico (<apiBase>/swagger/docs/latest), letto il 15/12/2026. In Viewpoint
 // un file non sta mai da solo in una cartella: sta dentro un DOCUMENTO, che ha REVISIONI,

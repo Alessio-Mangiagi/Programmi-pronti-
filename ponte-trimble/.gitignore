@@ -7,3 +7,5 @@ data/*.log
 data/trimble-oauth.json*
 *.local
 FieldView_Viewpoint_Connect_POC/
+# dati generati dalle prove di trasferimento (strumenti-prova/)
+strumenti-prova/dati-*/

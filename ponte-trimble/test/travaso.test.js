@@ -1,0 +1,130 @@
+// "><(((º> sabusabu <º)))><"
+// Travaso di una cartella del disco in Viewpoint (tools/travasa-cartella.mjs) contro il
+// Viewpoint finto di strumenti-prova/: l'albero si riproduce, un secondo giro non ricarica
+// niente, un file cambiato diventa una revisione, un utente in sola lettura da' errori
+// leggibili file per file. Prova anche la rotta POST /api/vfp/documenti con "sottocartella".
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { creaViewpointFinto } from '../strumenti-prova/viewpoint-finto.mjs';
+import { creaEsempi, modificaEsempio } from '../strumenti-prova/esempi.mjs';
+import { travasa, rapportoCsv } from '../tools/travasa-cartella.mjs';
+
+const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'trimble-travaso-'));
+const finto = creaViewpointFinto({ dati: path.join(TMP, 'viewpoint') });
+await new Promise((ok) => finto.server.listen(0, '127.0.0.1', ok));
+const indirizzo = 'http://127.0.0.1:' + finto.server.address().port;
+
+process.env.COSEDIL_SSO = 'off';
+process.env.DATA_DIR = path.join(TMP, 'ponte');
+process.env.VFP_USERNAME = 'prova';
+process.env.VFP_PASSWORD = 'prova';
+process.env.VFP_STS_URL = indirizzo + '/STS';
+process.env.VFP_API_BASE = indirizzo;
+
+const vfp = await import('../src/trimble/vfp.js');
+const { app } = await import('../server.js');
+const server = app.listen(0, '127.0.0.1');
+await new Promise((ok) => server.once('listening', ok));
+const base = 'http://127.0.0.1:' + server.address().port;
+
+test.after(() => {
+  server.close();
+  finto.server.close();
+  fs.rmSync(TMP, { recursive: true, force: true });
+});
+
+const ESEMPI = path.join(TMP, 'dms');
+const progetto = finto.stato.progetti[0];
+const giro = (altro = {}) => travasa({ sorgente: ESEMPI, tipo: 'progetto', id: progetto.Id, sotto: 'Archivio DMS', vfp, ...altro });
+/** Percorso completo di una cartella nel Viewpoint finto, risalendo fino al progetto. */
+function percorsoDi(id) {
+  const c = finto.stato.cartelle.find((x) => x.Id === id);
+  return c ? [...percorsoDi(c.ParentId), c.Name] : [];
+}
+const fileArrivati = () => finto.stato.documenti.flatMap((d) => d.revisioni.flatMap((r) => r.file));
+
+test('primo travaso: l\'albero della cartella si riproduce sotto la destinazione, ogni file e\' un documento', async () => {
+  const file = creaEsempi(ESEMPI);
+  const { conteggi, righe } = await giro();
+  assert.deepEqual(conteggi, { creato: file.length });
+
+  const dove = finto.stato.documenti.map((d) => [...percorsoDi(d.ParentId), d.Name].join('/')).sort((a, b) => a.localeCompare(b, 'it'));
+  assert.deepEqual(dove, file.map((f) => 'Archivio DMS/' + f.replace(/\.[^.]+$/, '')));
+
+  // i byte arrivati sono quelli partiti, anche per il nome con lettere accentate
+  const accentato = fileArrivati().find((f) => f.Name === 'Relazione di calcolo – rev. è.pdf');
+  const partito = fs.readFileSync(path.join(ESEMPI, 'Strutture', 'Relazione di calcolo – rev. è.pdf'));
+  assert.equal(accentato.sha256, crypto.createHash('sha256').update(partito).digest('hex'));
+  assert.match(rapportoCsv(righe), /^﻿file;esito;documento;dettaglio\r\n"Architettonico\/Piante\/PL-001 Pianta piano terra\.pdf";"creato";/);
+});
+
+test('secondo travaso: niente riparte; --prova dice cosa farebbe senza caricare', async () => {
+  const prima = fileArrivati().length;
+  assert.deepEqual((await giro()).conteggi, { uguale: prima });
+
+  modificaEsempio(ESEMPI, 'Strutture/ST-010 Fondazioni.dwg', 'fondazioni, emissione B');
+  const { righe } = await giro({ prova: true });
+  assert.deepEqual(righe.filter((r) => r.esito === 'da_fare').map((r) => [r.file, r.dettaglio]), [['Strutture/ST-010 Fondazioni.dwg', 'cambiato: nuova revisione']]);
+  assert.equal(fileArrivati().length, prima);
+});
+
+test('file cambiato = nuova revisione dello stesso documento; file nuovo = documento nuovo', async () => {
+  fs.writeFileSync(path.join(ESEMPI, 'Contratti', 'Contratto di appalto.pdf'), '%PDF-1.4 contratto');
+  const { conteggi } = await giro();
+  assert.deepEqual([conteggi.revisionato, conteggi.creato], [1, 1]);
+  const fondazioni = finto.stato.documenti.find((d) => d.Name === 'ST-010 Fondazioni');
+  assert.deepEqual(fondazioni.revisioni.map((r) => r.file.length), [1, 1]);
+  assert.notEqual(fondazioni.revisioni[0].file[0].sha256, fondazioni.revisioni[1].file[0].sha256);
+});
+
+test('il registro vale per una destinazione sola: verso un\'altra si rifiuta, non salta file mai arrivati', async () => {
+  await assert.rejects(() => giro({ sotto: 'Altrove' }), /riguarda un'altra destinazione/);
+  await assert.rejects(() => giro({ sorgente: path.join(TMP, 'non-esiste') }), /non esiste/);
+});
+
+test('POST /api/vfp/documenti con sottocartella: le cartelle che mancano vengono create', async () => {
+  const cartella = finto.stato.cartelle.find((c) => c.ParentId === progetto.Id && c.Name === 'Posta in arrivo');
+  const modulo = new FormData();
+  modulo.append('file', new Blob([Buffer.from('ddt')]), 'DDT 0457.pdf');
+  modulo.append('cartella_id', cartella.Id);
+  modulo.append('sottocartella', 'Fornitori/Calcestruzzo');
+  const res = await fetch(base + '/api/vfp/documenti', { method: 'POST', body: modulo });
+  assert.equal(res.status, 201);
+  const { documento } = await res.json();
+  assert.deepEqual(percorsoDi(documento.cartellaId), ['Posta in arrivo', 'Fornitori', 'Calcestruzzo']);
+
+  // seconda volta: le cartelle ci sono gia', non se ne creano di doppie
+  const quante = finto.stato.cartelle.length;
+  const bis = new FormData();
+  bis.append('file', new Blob([Buffer.from('ddt 2')]), 'DDT 0458.pdf');
+  bis.append('cartella_id', cartella.Id);
+  bis.append('sottocartella', 'fornitori\\calcestruzzo');          // maiuscole e barra diverse: stessa cartella
+  assert.equal((await fetch(base + '/api/vfp/documenti', { method: 'POST', body: bis })).status, 201);
+  assert.equal(finto.stato.cartelle.length, quante);
+});
+
+test('utente in sola lettura: ogni file riporta l\'errore, il giro arriva in fondo e niente entra nel registro', async () => {
+  const chiuso = creaViewpointFinto({ dati: path.join(TMP, 'viewpoint-sola-lettura'), solaLettura: true });
+  await new Promise((ok) => chiuso.server.listen(0, '127.0.0.1', ok));
+  const { CONFIG } = await import('../src/config.js');
+  const precedente = { ...CONFIG.vfp };
+  const qui = 'http://127.0.0.1:' + chiuso.server.address().port;
+  Object.assign(CONFIG.vfp, { stsUrl: qui + '/STS', apiBase: qui });
+  vfp._svuotaCacheToken();
+  try {
+    const altra = path.join(TMP, 'dms-2');
+    const file = creaEsempi(altra);
+    const { conteggi, righe } = await travasa({ sorgente: altra, tipo: 'progetto', id: chiuso.stato.progetti[0].Id, sotto: 'Archivio DMS', vfp });
+    assert.deepEqual(conteggi, { errore: file.length });
+    assert.match(righe[0].dettaglio, /non ha il permesso di scrivere/);
+    assert.equal(fs.existsSync(path.join(altra, 'travaso-stato.json')), false);
+  } finally {
+    Object.assign(CONFIG.vfp, precedente);
+    vfp._svuotaCacheToken();
+    chiuso.server.close();
+  }
+});

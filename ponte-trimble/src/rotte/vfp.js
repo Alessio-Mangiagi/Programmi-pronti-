@@ -17,7 +17,7 @@ import { log } from '../log.js';
 import { eBustaFirmata } from '../firma.js';
 import { ErroreRichiesta } from './errori.js';
 import {
-  scaricaDocumento, caricaDocumento, sfoglia, vfpConfigurato, mancanzeVfp, FileTroppoGrande, DocumentoEsistente, UUID,
+  scaricaDocumento, caricaDocumento, cartellaPerPercorso, sfoglia, vfpConfigurato, mancanzeVfp, FileTroppoGrande, DocumentoEsistente, UUID,
 } from '../trimble/vfp.js';
 
 export const rotteVfp = express.Router();
@@ -61,8 +61,9 @@ rotteVfp.get('/vfp/cartelle', async (req, res, next) => {
 // Qui non c'e' filtro sul tipo: in Viewpoint finiscono anche tavole e fogli di calcolo.
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: CONFIG.vfp.maxUploadByte, files: 1 } });
 
-// multipart: campo "file" + cartella_id? (predefinita: VFP_FOLDER_ID), titolo?, descrizione?,
-// revisione?, note?, se_esiste? (revisione | salta | errore).
+// multipart: campo "file" + cartella_id? (predefinita: VFP_FOLDER_ID), sottocartella?, titolo?,
+// descrizione?, revisione?, note?, se_esiste? (revisione | salta | errore).
+// sottocartella = percorso sotto cartella_id ("Strutture/Fondazioni"): i pezzi che mancano vengono creati.
 // 201 documento creato, revisionato o completato · 200 saltato (c'era già) · 409 c'era già e
 // se_esiste=errore · 413 troppo grande · 503 senza credenziali · 502 errore di Viewpoint.
 rotteVfp.post('/vfp/documenti', upload.single('file'), async (req, res, next) => {
@@ -72,8 +73,10 @@ rotteVfp.post('/vfp/documenti', upload.single('file'), async (req, res, next) =>
     const cartellaId = String(req.body.cartella_id || CONFIG.vfp.cartellaId || '').trim();
     if (!cartellaId) throw new ErroreRichiesta('manca cartella_id (e in .env non c\'è VFP_FOLDER_ID)');
 
+    const destinazione = req.body.sottocartella ? await cartellaPerPercorso('cartella', cartellaId, req.body.sottocartella) : cartellaId;
+
     const esito = await caricaDocumento({
-      cartellaId,
+      cartellaId: destinazione,
       // multer legge il nome del file come latin1: i nomi con lettere accentate vanno riportati a UTF-8
       nomeFile: Buffer.from(req.file.originalname, 'latin1').toString('utf8'),
       contenuto: req.file.buffer,

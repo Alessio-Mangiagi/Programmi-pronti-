@@ -9,7 +9,10 @@
     "start": "node server.js",
     "dev": "node --watch server.js",
     "test": "node --test",
-    "verifica-traduttore": "node tools/verifica-traduttore.mjs"
+    "verifica-traduttore": "node tools/verifica-traduttore.mjs",
+    "travasa": "node tools/travasa-cartella.mjs",
+    "viewpoint-finto": "node strumenti-prova/viewpoint-finto.mjs",
+    "prova-trasferimento": "node strumenti-prova/prova-trasferimento.mjs"
   },
   "engines": {
     "node": ">=20"
