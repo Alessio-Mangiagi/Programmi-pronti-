@@ -201,6 +201,15 @@ L'albero della cartella viene riprodotto in Viewpoint, un file per documento. Un
 i file uguali si saltano, quelli cambiati diventano una nuova revisione, e un giro interrotto
 riparte da dove era arrivato. Alla fine scrive `travaso-rapporto.csv`.
 
+**Pagina «Trasferimento»** ([public/trasferimento.html](public/trasferimento.html)): lo stesso
+travaso, per gli utenti. Tre passi — da dove (una cartella dentro `TRAVASO_RADICE`, sul
+server), dove (progetto o cartella di Viewpoint), controlla e avvia — poi l'avanzamento con
+barra, conteggi, «Ferma», «Riprendi» e rapporto da scaricare. Un trasferimento alla volta.
+Segue il design system Cosedil ([public/trasferimento.css](public/trasferimento.css)); i
+caratteri non si scaricano da Google perché la CSP del server lo vieta: valgono quelli del PC.
+Per vederla subito con dati finti: `npm run demo-interfaccia`, poi
+`http://127.0.0.1:3012/trasferimento.html`.
+
 **Cosa prova e cosa no.** Il finto segue lo Swagger pubblico: prova la nostra logica (ordine
 dei passi, revisioni, nomi, ripresa, errori). Non dimostra che Viewpoint vero risponda allo
 stesso modo. Ha già trovato un difetto vero in VFP Transfer (documenti esistenti non
@@ -309,6 +318,7 @@ credenziali Trimble. Senza credenziali l'app converte comunque, e il caricamento
 | `VFP_USERNAME` / `VFP_PASSWORD` | — | utente di Viewpoint For Projects (per caricare deve poter scrivere) |
 | `VFP_FOLDER_ID` | — | cartella di Viewpoint usata se la richiesta non ne indica una |
 | `VFP_MAX_UPLOAD_MB` | `100` | tetto per un file caricato in Viewpoint |
+| `TRAVASO_RADICE` | — | cartella del server che la pagina Trasferimento può sfogliare e travasare; vuota = pagina spenta |
 | `TRIMBLE_CLIENT_ID` / `TRIMBLE_CLIENT_SECRET` | — | applicazione registrata per Connect |
 | `TRIMBLE_REDIRECT_URI` | `http://localhost:3011/api/trimble/ritorno` | indirizzo di ritorno del login, da registrare da Trimble |
 | `TRIMBLE_API_BASE` | `app21.connect.trimble.com/tc/api/2.0` | regione dei progetti (Europa) |
@@ -339,6 +349,9 @@ credenziali Trimble. Senza credenziali l'app converte comunque, e il caricamento
 | `POST` | `/api/lavori/da-vfp` | JSON `{document_id, traduttore?, formato?, opzioni?}`: scarica il file del documento da Viewpoint e crea il lavoro → `202`; `415` non PDF, `413` troppo grande, `503` senza credenziali |
 | `GET` | `/api/vfp/cartelle?tipo=&id=` | un livello dell'archivio di Viewpoint: `{tipo, voci[{id, nome, tipo, destinazione}]}` |
 | `POST` | `/api/vfp/documenti` | multipart `file` + `cartella_id?`, `sottocartella?` (percorso sotto la cartella, creato se manca), `titolo?`, `descrizione?`, `revisione?`, `note?`, `se_esiste?` → `201` `{esito, documento, file}` (`esito`: `creato` · `revisionato` · `completato`), `200` se `saltato`, `409` se c'è già e `se_esiste=errore` |
+| `GET` | `/api/travaso/stato` · `/api/travaso/sorgente?percorso=` | pagina Trasferimento: pronta o no e lavoro in corso; sottocartelle di `TRAVASO_RADICE` con quanti documenti contengono |
+| `POST` | `/api/travaso/anteprima` · `/api/travaso/avvia` · `/api/travaso/ferma` | JSON `{sorgente, tipo: progetto|cartella, id, sotto?}`: cosa partirebbe (nuovi, cambiati, già trasferiti) · avvia (`202`, `409` se ce n'è già uno) · ferma dopo il file in corso |
+| `GET` | `/api/travaso/rapporto.csv` | rapporto dell'ultimo trasferimento |
 | `POST` | `/api/fieldview/form/:id/documenti` · `/api/fieldview/risposte/:id/documenti` | multipart `file`: allega il file al form o alla risposta → `201` |
 | `GET` | `/api/trimble/accesso` · `/api/trimble/ritorno` | login a Trimble Connect dal browser (una volta) |
 | `POST` | `/api/trimble/file` | multipart `file` + `cartella_id?` → `201` `{fileId, versionId, uploadId, stato}` |
@@ -433,7 +446,7 @@ rinomina fallisce se qualcuno tiene il file aperto anche solo in lettura (EPERM)
 ## Test
 
 ```
-npm test                             # node --test: 122 test (6 sui PDF firmati, test/firma.test.js)
+npm test                             # node --test: 123 test (6 sui PDF firmati, test/firma.test.js)
 npm run verifica-traduttore -- <file.js> [pdf]   # collaudo di un traduttore consegnato
 ```
 

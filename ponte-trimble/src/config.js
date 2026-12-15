@@ -79,6 +79,11 @@ export const CONFIG = {
     cartellaId: process.env.VFP_FOLDER_ID || '',
     maxUploadByte: num(process.env.VFP_MAX_UPLOAD_MB, 100) * 1024 * 1024,
   },
+  // Pagina Trasferimento: la cartella del server dove l'archivio di partenza esporta i
+  // documenti. La pagina puo' sfogliare e travasare solo cio' che sta li' dentro.
+  travaso: {
+    radice: process.env.TRAVASO_RADICE || '',
+  },
   trimble: {
     // Trimble Connect vuole il login di una persona (authorization code + refresh token),
     // non accetta client_credentials: vedi l'intestazione di src/trimble/client.js.

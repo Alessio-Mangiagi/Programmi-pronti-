@@ -14,7 +14,7 @@
 // dimostra che Viewpoint vero risponda cosi': quello lo dice solo una prova con le credenziali.
 //
 // Uso:
-//   node strumenti-prova/viewpoint-finto.mjs [--porta 8790] [--dati <cartella>] [--sola-lettura] [--pulisci]
+//   node strumenti-prova/viewpoint-finto.mjs [--porta 8790] [--dati <cartella>] [--sola-lettura] [--pulisci] [--ritardo 300]
 // Poi http://127.0.0.1:8790 mostra l'archivio e cosa e' arrivato.
 // Ascolta solo su 127.0.0.1. Utente e password di prova: prova / prova.
 import crypto from 'node:crypto';
@@ -35,10 +35,12 @@ const stessoNome = (a, b) => String(a || '').trim().toLowerCase() === String(b |
  * @param {object} [o]
  * @param {string} [o.dati]         cartella dove salvare stato e file ricevuti (predefinita: strumenti-prova/dati-viewpoint-finto)
  * @param {boolean} [o.solaLettura] true = l'utente non puo' scrivere: tutte le modifiche rispondono 403
+ * @param {number} [o.ritardoMs]   attesa prima di rispondere a ogni caricamento di file: in locale tutto e' istantaneo,
+ *                                 con un ritardo si vede l'avanzamento e si imita una linea lenta
  * @param {string} [o.utente] @param {string} [o.password]  credenziali accettate dall'STS
  * @returns {{server: http.Server, stato: object, salva: () => void, cartellaDati: string}}
  */
-export function creaViewpointFinto({ dati = path.join(QUI, 'dati-viewpoint-finto'), solaLettura = false, utente = 'prova', password = 'prova' } = {}) {
+export function creaViewpointFinto({ dati = path.join(QUI, 'dati-viewpoint-finto'), solaLettura = false, ritardoMs = 0, utente = 'prova', password = 'prova' } = {}) {
   const fileStato = path.join(dati, 'stato.json');
   const cartellaFile = path.join(dati, 'file');
   fs.mkdirSync(cartellaFile, { recursive: true });
@@ -171,9 +173,11 @@ export function creaViewpointFinto({ dati = path.join(QUI, 'dati-viewpoint-finto
         return res.end();
       }
       caricamenti.delete(temporaneo[2]);
-      registraFile(documento(atteso.documentoId), atteso.nome, corpo);
-      res.writeHead(200);
-      return res.end();
+      return setTimeout(() => {
+        registraFile(documento(atteso.documentoId), atteso.nome, corpo);
+        res.writeHead(200);
+        res.end();
+      }, ritardoMs);
     }
     if (temporaneo && temporaneo[1] === 'scarica' && req.method === 'GET') {
       const file = scarichi.get(temporaneo[2]);
@@ -349,7 +353,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const dati = path.resolve(valore('--dati', path.join(QUI, 'dati-viewpoint-finto')));
   if (argomenti.includes('--pulisci')) fs.rmSync(dati, { recursive: true, force: true });
   const porta = Number(valore('--porta', 8790));
-  const { server } = creaViewpointFinto({ dati, solaLettura: argomenti.includes('--sola-lettura') });
+  const { server } = creaViewpointFinto({ dati, solaLettura: argomenti.includes('--sola-lettura'), ritardoMs: Number(valore('--ritardo', 0)) });
   // Solo 127.0.0.1: accetta chiunque come utente di prova, non deve essere raggiungibile dalla rete.
   server.listen(porta, '127.0.0.1', () => {
     console.log(`Viewpoint FINTO in ascolto su http://127.0.0.1:${porta}  (dati in ${dati})`);

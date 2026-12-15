@@ -14,7 +14,6 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { creaViewpointFinto } from './viewpoint-finto.mjs';
 import { creaEsempi, modificaEsempio } from './esempi.mjs';
-import { travasa, rapportoCsv } from '../tools/travasa-cartella.mjs';
 
 const QUI = path.dirname(fileURLToPath(import.meta.url));
 const argomenti = process.argv.slice(2);
@@ -37,6 +36,7 @@ Object.assign(process.env, {
   DATA_DIR: path.join(dati, 'ponte'),
 });
 const vfp = await import(pathToFileURL(path.join(QUI, '..', 'src', 'trimble', 'vfp.js')).href);
+const { travasa, rapportoCsv } = await import(pathToFileURL(path.join(QUI, '..', 'src', 'travaso.js')).href);
 
 const progetto = stato.progetti[0];
 const file = creaEsempi(esempi);

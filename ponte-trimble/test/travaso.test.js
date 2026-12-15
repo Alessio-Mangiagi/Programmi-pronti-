@@ -11,7 +11,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { creaViewpointFinto } from '../strumenti-prova/viewpoint-finto.mjs';
 import { creaEsempi, modificaEsempio } from '../strumenti-prova/esempi.mjs';
-import { travasa, rapportoCsv } from '../tools/travasa-cartella.mjs';
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'trimble-travaso-'));
 const finto = creaViewpointFinto({ dati: path.join(TMP, 'viewpoint') });
@@ -24,7 +23,11 @@ process.env.VFP_USERNAME = 'prova';
 process.env.VFP_PASSWORD = 'prova';
 process.env.VFP_STS_URL = indirizzo + '/STS';
 process.env.VFP_API_BASE = indirizzo;
+process.env.TRAVASO_RADICE = path.join(TMP, 'archivio');      // la pagina Trasferimento vede solo qui dentro
+fs.mkdirSync(path.join(TMP, 'archivio'));
 
+// Import dopo aver preparato l'ambiente: src/travaso.js carica la configurazione.
+const { travasa, rapportoCsv } = await import('../src/travaso.js');
 const vfp = await import('../src/trimble/vfp.js');
 const { app } = await import('../server.js');
 const server = app.listen(0, '127.0.0.1');
@@ -82,7 +85,7 @@ test('file cambiato = nuova revisione dello stesso documento; file nuovo = docum
 });
 
 test('il registro vale per una destinazione sola: verso un\'altra si rifiuta, non salta file mai arrivati', async () => {
-  await assert.rejects(() => giro({ sotto: 'Altrove' }), /riguarda un'altra destinazione/);
+  await assert.rejects(() => giro({ sotto: 'Altrove' }), /verso un'altra destinazione/);
   await assert.rejects(() => giro({ sorgente: path.join(TMP, 'non-esiste') }), /non esiste/);
 });
 
@@ -105,6 +108,50 @@ test('POST /api/vfp/documenti con sottocartella: le cartelle che mancano vengono
   bis.append('sottocartella', 'fornitori\\calcestruzzo');          // maiuscole e barra diverse: stessa cartella
   assert.equal((await fetch(base + '/api/vfp/documenti', { method: 'POST', body: bis })).status, 201);
   assert.equal(finto.stato.cartelle.length, quante);
+});
+
+test('pagina Trasferimento: sfoglia solo dentro la radice, anteprima, avvio, avanzamento, un lavoro alla volta', async () => {
+  const leggi = async (p) => (await fetch(base + p)).json();
+  const manda = (p, corpo) => fetch(base + p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(corpo) });
+  const quanti = creaEsempi(path.join(TMP, 'archivio', 'Commessa A')).length;
+  fs.writeFileSync(path.join(TMP, 'segreto.txt'), 'fuori dalla radice');
+
+  assert.deepEqual(await leggi('/api/travaso/stato'), { pronto: true, motivo: null, radice: 'archivio', lavoro: null });
+  const radice = await leggi('/api/travaso/sorgente');
+  assert.deepEqual(radice.cartelle.map((c) => [c.nome, c.file]), [['Commessa A', quanti]]);
+  assert.equal((await leggi('/api/travaso/sorgente?percorso=' + encodeURIComponent('Commessa A/Strutture'))).fileDiretti, 2);
+
+  // il percorso arriva dal browser: niente uscite dalla radice, in nessuna forma
+  for (const cattivo of ['..', '../', 'Commessa A/../..', '..\\..', 'C:\\Windows', '/etc']) {
+    const res = await fetch(base + '/api/travaso/sorgente?percorso=' + encodeURIComponent(cattivo));
+    assert.equal(res.status, 400, cattivo);
+  }
+
+  const altro = finto.stato.progetti[1];
+  const corpo = { sorgente: 'Commessa A', tipo: 'progetto', id: altro.Id, sotto: 'Archivio DMS', etichetta: 'prova' };
+  const ante = await (await manda('/api/travaso/anteprima', corpo)).json();
+  assert.deepEqual([ante.totale, ante.nuovi, ante.cambiati, ante.uguali], [quanti, quanti, 0, 0]);
+  assert.equal((await manda('/api/travaso/anteprima', { ...corpo, id: 'non-valido' })).status, 400);
+  assert.equal((await manda('/api/travaso/avvia', { ...corpo, sorgente: '../segreto.txt' })).status, 400);
+
+  const prima = fileArrivati().length;
+  const avvio = await manda('/api/travaso/avvia', corpo);
+  assert.equal(avvio.status, 202);
+  let lavoro = (await avvio.json()).lavoro;
+  assert.equal(lavoro.stato, 'in_corso');
+  for (let i = 0; i < 100 && lavoro.stato === 'in_corso'; i++) {
+    await new Promise((ok) => setTimeout(ok, 50));
+    lavoro = (await leggi('/api/travaso/stato')).lavoro;
+  }
+  assert.deepEqual([lavoro.stato, lavoro.fatti, lavoro.totale, lavoro.conteggi], ['finito', quanti, quanti, { creato: quanti }]);
+  assert.equal(lavoro.byteFatti, lavoro.byteTotali);
+  assert.equal(fileArrivati().length, prima + quanti);
+
+  const csv = await (await fetch(base + '/api/travaso/rapporto.csv')).text();
+  assert.equal(csv.trim().split('\r\n').length, quanti + 1);
+  // dopo il travaso l'anteprima dice che non c'e' piu' niente da portare, e la cartella risulta gia' trasferita
+  assert.equal((await (await manda('/api/travaso/anteprima', corpo)).json()).uguali, quanti);
+  assert.equal((await leggi('/api/travaso/sorgente?percorso=' + encodeURIComponent('Commessa A'))).giaTravasata.file, quanti);
 });
 
 test('utente in sola lettura: ogni file riporta l\'errore, il giro arriva in fondo e niente entra nel registro', async () => {

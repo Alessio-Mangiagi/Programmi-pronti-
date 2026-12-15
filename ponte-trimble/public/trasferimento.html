@@ -1,0 +1,172 @@
+<!doctype html>
+<!-- "><(((º> sabusabu <º)))><" -->
+<!-- Pagina «Trasferimento»: porta una cartella del server (l'esportazione di un archivio)
+     dentro Viewpoint For Projects, in tre passi: da dove, dove, controlla e avvia.
+     Stile: design system Cosedil (trasferimento.css). Logica: trasferimento.js.
+     API: /api/travaso/* (src/rotte/travaso.js) e /api/vfp/cartelle (src/rotte/vfp.js).
+     Niente script né stili in linea: la CSP del server li blocca (server.js). -->
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Trasferimento — Ponte Trimble</title>
+  <link rel="stylesheet" href="trasferimento.css">
+</head>
+<body>
+  <!-- Icone: un solo disegno per tipo, richiamato con <use>. Tratto 1.5, come da design system. -->
+  <svg class="nascosto" aria-hidden="true">
+    <symbol id="i-cartella" viewBox="0 0 24 24"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6h4.2a1.5 1.5 0 0 1 1.1.5l1 1.1a1.5 1.5 0 0 0 1.1.4h7.6A1.5 1.5 0 0 1 21 9.5v8A1.5 1.5 0 0 1 19.5 19h-15A1.5 1.5 0 0 1 3 17.5Z"/></symbol>
+    <symbol id="i-progetto" viewBox="0 0 24 24"><path d="M4 20V9l8-5 8 5v11"/><path d="M9 20v-6h6v6"/><path d="M2.5 20h19"/></symbol>
+    <symbol id="i-azienda" viewBox="0 0 24 24"><path d="M5 20V5.5A1.5 1.5 0 0 1 6.5 4h7A1.5 1.5 0 0 1 15 5.5V20"/><path d="M15 10h3.5A1.5 1.5 0 0 1 20 11.5V20"/><path d="M3 20h18"/><path d="M8.5 8h3M8.5 12h3M8.5 16h3"/></symbol>
+    <symbol id="i-freccia" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
+    <symbol id="i-verso" viewBox="0 0 24 24"><path d="M4 12h16"/><path d="M14 6l6 6-6 6"/></symbol>
+    <symbol id="i-documento" viewBox="0 0 24 24"><path d="M13.5 3H7.5A1.5 1.5 0 0 0 6 4.5v15A1.5 1.5 0 0 0 7.5 21h9a1.5 1.5 0 0 0 1.5-1.5V7.5Z"/><path d="M13.5 3v3a1.5 1.5 0 0 0 1.5 1.5h3"/></symbol>
+    <symbol id="i-avviso" viewBox="0 0 24 24"><path d="M12 4 2.8 19.5h18.4Z"/><path d="M12 10v4.5M12 17v.2"/></symbol>
+    <symbol id="i-fatto" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12.3 2.7 2.7L16 9.5"/></symbol>
+  </svg>
+
+  <header class="testata">
+    <div class="contenitore testata-riga">
+      <a class="marchio" href="index.html">
+        <span class="marchio-segno" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><path d="M2 17h20"/><path d="M4 17V9M20 17V9"/><path d="M4 9c2.5 4 5.5 5 8 5s5.5-1 8-5"/><path d="M9 17v-3.4M15 17v-3.4M12 17v-3"/></svg>
+        </span>
+        <span>
+          <span class="marchio-nome">Ponte Trimble</span>
+          <span class="marchio-sotto">Cosedil S.p.A.</span>
+        </span>
+      </a>
+      <span id="statoViewpoint" class="pillola pillola-neutra"><span class="punto"></span>Viewpoint: verifica…</span>
+    </div>
+    <nav class="schede" aria-label="Sezioni">
+      <div class="contenitore schede-riga">
+        <a href="index.html">Carica documenti</a>
+        <a href="fieldview.html">Scarica da Field View</a>
+        <a href="trasferimento.html" aria-current="page">Trasferimento</a>
+      </div>
+    </nav>
+  </header>
+
+  <main class="contenitore">
+    <section class="apertura">
+      <p class="occhiello">Trasferimento documenti</p>
+      <h1>Porta una cartella in Viewpoint</h1>
+      <p class="intro">Scegli la cartella da trasferire e dove metterla. Le sottocartelle vengono ricreate uguali;
+        ogni file diventa un documento. Puoi rifarlo quando vuoi: i file già portati non ripartono, quelli cambiati
+        diventano una nuova revisione.</p>
+    </section>
+
+    <!-- Compare solo se manca qualcosa (cartella di partenza non indicata, Viewpoint non collegato). -->
+    <div id="nonPronto" class="avviso avviso-errore" role="alert" hidden>
+      <svg class="icona"><use href="#i-avviso"/></svg>
+      <div><strong>Il trasferimento non è ancora disponibile.</strong> <span id="nonProntoMotivo"></span>
+        Serve l'intervento dell'amministratore.</div>
+    </div>
+
+    <!-- ── passi 1 e 2: da dove, dove ─────────────────────────────────── -->
+    <section id="scelte" class="scelte" aria-label="Scelta delle cartelle">
+      <article class="scheda" aria-labelledby="titoloDa">
+        <header class="scheda-testa">
+          <span class="passo">1</span>
+          <div>
+            <h2 id="titoloDa">Da dove</h2>
+            <p class="scheda-sotto">La cartella con i documenti da trasferire</p>
+          </div>
+        </header>
+        <nav id="briciolaDa" class="briciole" aria-label="Percorso della cartella di partenza"></nav>
+        <ul id="elencoDa" class="elenco" aria-live="polite"></ul>
+        <footer id="sceltaDa" class="scelta"></footer>
+      </article>
+
+      <div class="verso" aria-hidden="true"><svg class="icona"><use href="#i-verso"/></svg></div>
+
+      <article class="scheda" aria-labelledby="titoloA">
+        <header class="scheda-testa">
+          <span class="passo">2</span>
+          <div>
+            <h2 id="titoloA">Dove</h2>
+            <p class="scheda-sotto">Il progetto o la cartella di Viewpoint che li riceve</p>
+          </div>
+        </header>
+        <nav id="briciolaA" class="briciole" aria-label="Percorso della destinazione"></nav>
+        <ul id="elencoA" class="elenco" aria-live="polite"></ul>
+        <footer id="sceltaA" class="scelta"></footer>
+        <div id="rigaSotto" class="campo" hidden>
+          <label for="sotto">Metti tutto dentro una cartella nuova <span class="facoltativo" id="sottoNota">(facoltativo)</span></label>
+          <input type="text" id="sotto" autocomplete="off" maxlength="120" placeholder="es. Archivio DMS">
+          <p class="aiuto">Viene creata se non esiste. Utile per tenere separato ciò che arriva dal trasferimento.</p>
+        </div>
+      </article>
+    </section>
+
+    <!-- ── passo 3: controlla e avvia ─────────────────────────────────── -->
+    <section id="controllo" class="scheda scheda-larga" aria-labelledby="titoloControllo">
+      <header class="scheda-testa">
+        <span class="passo">3</span>
+        <div>
+          <h2 id="titoloControllo">Controlla e avvia</h2>
+          <p class="scheda-sotto" id="controlloSotto">Scegli da dove e dove: qui vedrai cosa sta per partire.</p>
+        </div>
+      </header>
+
+      <div id="riepilogo" class="numeri" hidden>
+        <div class="numero"><span class="numero-valore" id="nNuovi">—</span><span class="numero-nome">Documenti nuovi</span></div>
+        <div class="numero"><span class="numero-valore" id="nCambiati">—</span><span class="numero-nome">Nuove revisioni</span></div>
+        <div class="numero"><span class="numero-valore" id="nUguali">—</span><span class="numero-nome">Già trasferiti</span></div>
+        <div class="numero"><span class="numero-valore" id="nPeso">—</span><span class="numero-nome">Da trasferire</span></div>
+      </div>
+      <div id="avvisiControllo"></div>
+
+      <div class="azioni">
+        <button type="button" id="avvia" class="bottone bottone-primario" disabled>Avvia trasferimento</button>
+        <p id="messaggio" class="messaggio" aria-live="polite"></p>
+      </div>
+    </section>
+
+    <!-- ── avanzamento: al posto dei tre passi mentre un trasferimento gira o è appena finito ── -->
+    <section id="avanzamento" class="scheda scheda-larga" aria-labelledby="titoloAvanzamento" hidden>
+      <header class="scheda-testa scheda-testa-larga">
+        <div>
+          <p class="occhiello" id="avanzamentoOcchiello">Trasferimento in corso</p>
+          <h2 id="titoloAvanzamento" class="titolo-grande">—</h2>
+          <p class="scheda-sotto" id="avanzamentoDove"></p>
+        </div>
+        <span id="avanzamentoStato" class="pillola pillola-neutra"><span class="punto"></span>—</span>
+      </header>
+
+      <progress id="barra" max="100" value="0" aria-label="Avanzamento del trasferimento"></progress>
+      <p class="barra-testo"><strong id="barraFatti">0 di 0 documenti</strong><span id="barraResto"></span></p>
+
+      <div class="numeri">
+        <div class="numero"><span class="numero-valore" id="aCreati">0</span><span class="numero-nome">Documenti nuovi</span></div>
+        <div class="numero"><span class="numero-valore" id="aRevisioni">0</span><span class="numero-nome">Nuove revisioni</span></div>
+        <div class="numero"><span class="numero-valore" id="aUguali">0</span><span class="numero-nome">Già presenti</span></div>
+        <div class="numero numero-errori"><span class="numero-valore" id="aErrori">0</span><span class="numero-nome">Non riusciti</span></div>
+      </div>
+
+      <div id="esitoFinale"></div>
+
+      <div class="azioni">
+        <button type="button" id="ferma" class="bottone bottone-secondario">Ferma</button>
+        <button type="button" id="riprova" class="bottone bottone-primario" hidden>Riprova i non riusciti</button>
+        <button type="button" id="nuovo" class="bottone bottone-primario" hidden>Nuovo trasferimento</button>
+        <a id="rapporto" class="bottone bottone-secondario" href="/api/travaso/rapporto.csv" hidden>Scarica il rapporto</a>
+      </div>
+
+      <div class="tabella-avvolta">
+        <table>
+          <caption class="nascosto-vista">Ultimi documenti trasferiti</caption>
+          <thead><tr><th>Documento</th><th>Esito</th><th class="destra">Dimensione</th></tr></thead>
+          <tbody id="righe"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <footer class="piede">
+    <div class="contenitore">Ponte Trimble · Cosedil S.p.A. · I file passano dal server del Ponte a Viewpoint For Projects.</div>
+  </footer>
+
+  <script src="trasferimento.js"></script>
+</body>
+</html>
