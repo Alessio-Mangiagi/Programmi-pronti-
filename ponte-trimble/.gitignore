@@ -3,5 +3,7 @@ data/lavori/
 # "><(((º> sabusabu <º)))><"
 data/*.log
 .env
+# permesso di accesso a Trimble Connect (refresh token): e' una credenziale
+data/trimble-oauth.json*
 *.local
 FieldView_Viewpoint_Connect_POC/

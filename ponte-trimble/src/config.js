@@ -80,20 +80,31 @@ export const CONFIG = {
     maxUploadByte: num(process.env.VFP_MAX_UPLOAD_MB, 100) * 1024 * 1024,
   },
   trimble: {
+    // Trimble Connect vuole il login di una persona (authorization code + refresh token),
+    // non accetta client_credentials: vedi l'intestazione di src/trimble/client.js.
+    authUrl: process.env.TRIMBLE_AUTH_URL || 'https://id.trimble.com/oauth/authorize',
     tokenUrl: process.env.TRIMBLE_TOKEN_URL || 'https://id.trimble.com/oauth/token',
-    apiBase: (process.env.TRIMBLE_API_BASE || 'https://app.connect.trimble.com/tc/api/2.0').replace(/\/+$/, ''),
+    // Regione Europa (app21), la stessa dell'SDK di riferimento. Altre regioni: /regions sul master.
+    apiBase: (process.env.TRIMBLE_API_BASE || 'https://app21.connect.trimble.com/tc/api/2.0').replace(/\/+$/, ''),
     clientId: process.env.TRIMBLE_CLIENT_ID || '',
     clientSecret: process.env.TRIMBLE_CLIENT_SECRET || '',
-    scope: process.env.TRIMBLE_SCOPE || '',
+    scope: process.env.TRIMBLE_SCOPE || 'openid connect',
+    // Dove Trimble rimanda il browser dopo il login: deve essere registrato, identico,
+    // fra gli indirizzi di ritorno dell'applicazione nella console di Trimble.
+    redirectUri: process.env.TRIMBLE_REDIRECT_URI || 'http://localhost:' + num(process.env.PORT, 3011) + '/api/trimble/ritorno',
+    // Facoltativo: refresh token ottenuto altrove. Di norma lo scrive il login in <DATA_DIR>/trimble-oauth.json.
+    refreshToken: process.env.TRIMBLE_REFRESH_TOKEN || '',
     projectId: process.env.TRIMBLE_PROJECT_ID || '',
     folderId: process.env.TRIMBLE_FOLDER_ID || '',
+    // Tetto per file di POST /api/trimble/file (il file passa dalla memoria del Ponte).
+    maxUploadByte: num(process.env.TRIMBLE_MAX_UPLOAD_MB, 100) * 1024 * 1024,
     timeoutMs: num(process.env.TRIMBLE_TIMEOUT_MS, 30000),
   },
 };
 
 export const cartellaLavori = () => path.join(CONFIG.cartellaDati, 'lavori');
 
-/** Trimble e' utilizzabile solo con credenziali complete: senza, l'app resta in sola conversione. */
+/** Credenziali dell'applicazione presenti. Per usare Connect serve anche il login: connectAutorizzato() in src/trimble/client.js. */
 export function trimbleConfigurato() {
   const t = CONFIG.trimble;
   return Boolean(t.clientId && t.clientSecret && t.tokenUrl && t.apiBase);

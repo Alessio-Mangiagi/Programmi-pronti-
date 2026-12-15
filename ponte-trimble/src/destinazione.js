@@ -12,7 +12,7 @@
 //              aggiunge una revisione.
 //   nessuna    solo conversione: il file si scarica dall'app.
 import { CONFIG } from './config.js';
-import { caricaFile, ErroreTrimble } from './trimble/client.js';
+import { caricaFile, connectAutorizzato, ErroreTrimble } from './trimble/client.js';
 import { aggiungiForm, fieldviewConfigurato, mancanzeFieldView, ErroreFieldView } from './trimble/fieldview.js';
 import { trimbleConfigurato } from './config.js';
 import { caricaDocumento, vfpConfigurato, mancanzeVfp } from './trimble/vfp.js';
@@ -35,8 +35,11 @@ export function statoDestinazione() {
   if (nome === 'connect') {
     return {
       nome,
-      configurata: trimbleConfigurato(),
-      motivo: trimbleConfigurato() ? null : 'servono le credenziali TRIMBLE_* in .env',
+      // credenziali dell'applicazione + login fatto una volta dal browser (refresh token salvato)
+      configurata: connectAutorizzato(),
+      motivo: connectAutorizzato() ? null
+        : trimbleConfigurato() ? 'manca il login a Trimble: aprire /api/trimble/accesso dal browser'
+          : 'servono le credenziali TRIMBLE_* in .env',
       apiBase: CONFIG.trimble.apiBase,
     };
   }
@@ -111,9 +114,7 @@ export async function consegna(lavoro, contenuto, opzioni = {}) {
   const esito = await caricaFile({
     nome: lavoro.risultato.nome,
     contenuto,
-    mime: lavoro.risultato.mime,
-    projectId: opzioni.projectId,
-    folderId: opzioni.folderId,
+    folderId: opzioni.folderId || CONFIG.trimble.folderId,
   });
   return {
     tipo: 'connect',
