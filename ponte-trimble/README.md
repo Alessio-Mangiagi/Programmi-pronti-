@@ -108,10 +108,14 @@ oggi restano fuori due cose:
 
 - **creare il template**: nessun endpoint. Il template si costruisce nel Form Designer,
   ed e' li' che serve il formato `fieldview` prodotto dall'app (la spec del template);
-- **portare dentro le risposte e il file**: `AddForm` passa solo gli id
-  (template, organizzazione, persona, progetto, elemento). Se nel WSDL ci sono
-  operazioni per valorizzare i campi o allegare file, mandale e le aggiungo a
-  `OPERAZIONI`: il resto del percorso e' gia' pronto.
+- **portare dentro le risposte**: `AddForm` passa solo gli id (template,
+  organizzazione, persona, progetto, elemento). Il WSDL, che e' pubblico
+  (`<FIELDVIEW_URL>?WSDL`), elenca le operazioni per scrivere le risposte
+  (`Edit...QuestionAnswer`) e cambiare stato (`SetFormStatus`): non sono ancora
+  dichiarate in `OPERAZIONI`.
+
+**Allegare un file si puo'**: `AddFormDocument` (a un form) e `AddFormAnswerDocument`
+(a una risposta) sono dichiarate e hanno una rotta — vedi «Caricare file su Trimble».
 
 ### Scegliere la destinazione
 
@@ -121,13 +125,54 @@ oggi restano fuori due cose:
 | Valore | Cosa fa | Serve |
 |---|---|---|
 | `fieldview` (predefinito) | `AddForm`: crea il form dal template | `FIELDVIEW_TOKEN` (l'URL ha un default) + gli id |
-| `connect` | carica il file su Trimble Connect | credenziali `TRIMBLE_*` |
+| `connect` | carica il file in una cartella di Trimble Connect | credenziali `TRIMBLE_*`, login fatto una volta, `TRIMBLE_FOLDER_ID` o `folderId` |
+| `vfp` | carica il file come documento in una cartella di Viewpoint For Projects | `VFP_USERNAME`/`VFP_PASSWORD`, `VFP_FOLDER_ID` o `folderId` |
 | `nessuna` | solo conversione: il file si scarica dall'app | — |
 
 Gli id di `AddForm` si mettono nel `.env` (`FIELDVIEW_FORM_TEMPLATE_ID`,
 `FIELDVIEW_ORGANISATION_ID`, `FIELDVIEW_PERSON_ID`, `FIELDVIEW_PROJECT_ID`,
 `FIELDVIEW_ELEMENT_ID`) e si possono sovrascrivere nel corpo della richiesta:
 `{"formTemplateId": 12, "projectId": 99}`.
+
+## Caricare file su Trimble
+
+Tre rotte, una per prodotto, per far confluire in Trimble un file qualsiasi (non solo
+quello prodotto dalla conversione). Sono la porta per le altre app e per gli archivi
+esterni, per esempio il DMS di TeamSystem CPM. Tutte multipart con il campo `file`.
+
+| Prodotto | Rotta | Dove finisce il file | Se c'è già |
+|---|---|---|---|
+| Viewpoint For Projects | `POST /api/vfp/documenti` | documento nella cartella `cartella_id` | nuova revisione (`se_esiste`: `revisione` · `salta` · `errore`) |
+| Trimble Connect | `POST /api/trimble/file` | file nella cartella `cartella_id` | nuova versione |
+| Field View | `POST /api/fieldview/form/:id/documenti` | allegato di un form esistente | si aggiunge un altro allegato |
+
+**Scegliere la cartella.** Viewpoint: `GET /api/vfp/cartelle` senza parametri elenca le
+aziende; poi `?tipo=azienda&id=…` le sedi, `?tipo=sede…` i progetti, `?tipo=progetto…` le
+cartelle, `?tipo=cartella…` le sottocartelle. Connect: `GET /api/trimble/progetti` e
+`GET /api/trimble/cartelle?projectId=…` (poi `?parentId=…` per scendere).
+
+**Viewpoint** ([src/trimble/vfp.js](src/trimble/vfp.js)). Un file sta dentro un documento,
+che ha revisioni: il Ponte cerca nella cartella un documento con lo stesso titolo (predefinito:
+il nome del file senza estensione), lo crea o gli aggiunge una revisione, poi carica il file.
+Dopo il caricamento Viewpoint elabora il file per qualche minuto (risulta «Pending»). Se il
+caricamento si interrompe dopo la creazione resta un documento senza file: ripetere la
+richiesta lo completa. L'utente `VFP_USERNAME` deve poter **scrivere** nella cartella.
+
+**Connect** ([src/trimble/client.js](src/trimble/client.js)). Non basta client id e secret:
+Connect vuole il login di una persona. Si fa una volta, aprendo
+`http://localhost:3011/api/trimble/accesso` dal browser; il permesso viene salvato in
+`data/trimble-oauth.json` (fuori da git) e rinnovato da solo. `TRIMBLE_REDIRECT_URI` deve
+essere registrato fra gli indirizzi di ritorno dell'applicazione nella console di Trimble.
+
+**Field View** ([src/trimble/fieldview.js](src/trimble/fieldview.js)). Non ha cartelle: un file
+entra solo come allegato di un form che esiste già (`/form/:id/documenti`) o di una sua
+risposta (`/risposte/:id/documenti`). Il file viaggia in base64 dentro la richiesta: tetto
+`FIELDVIEW_MAX_DOC_MB`.
+
+**Nessuna delle tre è stata provata sui servizi veri.** I contratti vengono dalla
+documentazione pubblica letta il 15/12/2026: Swagger di Viewpoint
+(`<VFP_API_BASE>/swagger/docs/latest`), specifica della Core API di Connect
+(developer.trimble.com), WSDL di Field View.
 
 ## Da Field View alla suite: pagina «Scarica da Field View»
 
@@ -196,9 +241,9 @@ Senza credenziali resta l'avviso «scaricalo e trascinalo qui».
    (`probabile scansione, serve OCR`), ma il ponte verso `ocr-documenti` non è
    fatto: su quei file nessun traduttore, per quanto buono, può estrarre qualcosa.
    È il vero collo di bottiglia.
-2. **Il resto del WSDL di Field View**: oggi e' implementata `AddForm`. Per portare in
-   Field View anche le risposte dei controlli servono le operazioni corrispondenti
-   (se esistono): si aggiungono a `OPERAZIONI` senza toccare altro.
+2. **Le risposte dei controlli in Field View**: oggi sono dichiarate `AddForm` e i due
+   allegati. Le operazioni per scrivere le risposte esistono nel WSDL
+   (`Edit...QuestionAnswer`): vanno aggiunte a `OPERAZIONI` con i loro campi.
 3. **Token e id reali** (`FIELDVIEW_*`), da provare sul tenant: finora nessuna chiamata
    e' uscita verso Trimble — i test girano contro un finto servizio locale.
 
@@ -222,13 +267,21 @@ credenziali Trimble. Senza credenziali l'app converte comunque, e il caricamento
 | `TRADUTTORI_DIR` | — | cartella extra di traduttori, fuori dal repo |
 | `FORMATO_DEFAULT` | `fieldview` | formato usato se la richiesta non lo dice |
 | `CONCORRENZA` | `2` | lavori elaborati insieme |
-| `DESTINAZIONE` | `fieldview` | `fieldview` (SOAP) · `connect` (REST) · `nessuna` |
+| `DESTINAZIONE` | `fieldview` | `fieldview` (SOAP) · `connect` (REST) · `vfp` · `nessuna` |
 | `FIELDVIEW_URL` | `eu.fieldview.trimble.com/…/API_FormsServices.asmx` | endpoint SOAP |
 | `FIELDVIEW_TOKEN` | — | apiToken del servizio |
 | `FIELDVIEW_JSON_URL` | `eu.fieldview.trimble.com/…/WebServices/JSON` | base dei servizi per le letture (elenco form, PDF) |
 | `FIELDVIEW_SOAP` | `1.1` | `1.1` (SOAPAction) o `1.2` |
 | `FIELDVIEW_*_ID` | — | valori predefiniti di AddForm |
-| `TRIMBLE_*` | — | Connect: token URL, base API, client id/secret, progetto, cartella |
+| `FIELDVIEW_MAX_DOC_MB` | `20` | tetto per un file allegato a un form |
+| `VFP_USERNAME` / `VFP_PASSWORD` | — | utente di Viewpoint For Projects (per caricare deve poter scrivere) |
+| `VFP_FOLDER_ID` | — | cartella di Viewpoint usata se la richiesta non ne indica una |
+| `VFP_MAX_UPLOAD_MB` | `100` | tetto per un file caricato in Viewpoint |
+| `TRIMBLE_CLIENT_ID` / `TRIMBLE_CLIENT_SECRET` | — | applicazione registrata per Connect |
+| `TRIMBLE_REDIRECT_URI` | `http://localhost:3011/api/trimble/ritorno` | indirizzo di ritorno del login, da registrare da Trimble |
+| `TRIMBLE_API_BASE` | `app21.connect.trimble.com/tc/api/2.0` | regione dei progetti (Europa) |
+| `TRIMBLE_FOLDER_ID` | — | cartella di Connect usata se la richiesta non ne indica una |
+| `TRIMBLE_MAX_UPLOAD_MB` | `100` | tetto per un file caricato in Connect |
 | `COSEDIL_SSO*` | vedi `shared/sso/README.md` | gate di accesso della suite |
 
 ## API
@@ -252,9 +305,14 @@ credenziali Trimble. Senza credenziali l'app converte comunque, e il caricamento
 | `GET` | `/api/fieldview/form/:id/pdf` | PDF completo del form (azioni, commenti, allegati, storia degli stati) |
 | `GET` | `/api/vfp/stato` | scarico da Viewpoint For Projects configurato o no |
 | `POST` | `/api/lavori/da-vfp` | JSON `{document_id, traduttore?, formato?, opzioni?}`: scarica il file del documento da Viewpoint e crea il lavoro → `202`; `415` non PDF, `413` troppo grande, `503` senza credenziali |
+| `GET` | `/api/vfp/cartelle?tipo=&id=` | un livello dell'archivio di Viewpoint: `{tipo, voci[{id, nome, tipo, destinazione}]}` |
+| `POST` | `/api/vfp/documenti` | multipart `file` + `cartella_id?`, `titolo?`, `descrizione?`, `revisione?`, `note?`, `se_esiste?` → `201` `{esito, documento, file}` (`esito`: `creato` · `revisionato` · `completato`), `200` se `saltato`, `409` se c'è già e `se_esiste=errore` |
+| `POST` | `/api/fieldview/form/:id/documenti` · `/api/fieldview/risposte/:id/documenti` | multipart `file`: allega il file al form o alla risposta → `201` |
+| `GET` | `/api/trimble/accesso` · `/api/trimble/ritorno` | login a Trimble Connect dal browser (una volta) |
+| `POST` | `/api/trimble/file` | multipart `file` + `cartella_id?` → `201` `{fileId, versionId, uploadId, stato}` |
 | `GET` | `/api/collegamenti` | bottoni «Vai a»: `{collegamenti[{id, nome, url}], scartati[]}` da `APP_COLLEGATE` e `APP_COLLEGATE_EXTRA` |
 | `GET` | `/api/trimble/stato` | credenziali Connect valide o no, senza caricare niente |
-| `GET` | `/api/trimble/progetti` · `/api/trimble/cartelle` | destinazioni per la UI |
+| `GET` | `/api/trimble/progetti` · `/api/trimble/cartelle?projectId=&parentId=` | progetti (`id`, `name`, `rootId`) e contenuto di una cartella (`type`: `FOLDER` · `FILE`) |
 | `GET` | `/api/skytower/commesse` | commesse del registro della suite unite a quelle di SkyTower (`skytower: true/false`, `avviso` se SkyTower non risponde) |
 | `GET` | `/api/skytower/documenti?commessa=&q=&area=` | documenti pubblicati della commessa in SkyTower, con `pdf: true/false` e `firmato` (busta `.p7m`, conta come PDF) |
 | `POST` | `/api/lavori/da-skytower` | JSON `{revision_id, traduttore?, formato?, opzioni?, filename?, revision_code?, identifier?}`: scarica il file della revisione da SkyTower e crea il lavoro come con l'upload → `202` |
@@ -327,7 +385,8 @@ src/pipeline/index.js  i tre passi (quattro con "firma" per i .p7m), con lo stat
 src/firma.js           PDF firmati .p7m: ponte verso shared/firma (apre la busta, verifica la firma)
 src/destinazione.js    dove va il file: fieldview | connect | nessuna
 src/trimble/fieldview.js  client SOAP di Field View (operazioni dichiarate)
-src/trimble/client.js  Trimble Connect: OAuth2 + chiamate + upload
+src/trimble/client.js  Trimble Connect: login, rinnovo del permesso, cartelle, caricamento file
+src/trimble/vfp.js     Viewpoint For Projects: scarico, navigazione, caricamento in cartella
 src/rotte/             API HTTP
 public/                UI: trascinamento multiplo, barra per file, stato dei lavori
 ```
@@ -342,7 +401,7 @@ rinomina fallisce se qualcuno tiene il file aperto anche solo in lettura (EPERM)
 ## Test
 
 ```
-npm test                             # node --test: 98 test (6 sui PDF firmati, test/firma.test.js)
+npm test                             # node --test: 116 test (6 sui PDF firmati, test/firma.test.js)
 npm run verifica-traduttore -- <file.js> [pdf]   # collaudo di un traduttore consegnato
 ```
 

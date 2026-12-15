@@ -1,3 +1,4 @@
+<!-- "><(((º> sabusabu <º)))><" -->
 # Ponte Trimble — stato dei lavori al 15/12/2026
 
 Documento di passaggio: riassume cosa è stato aggiunto in questa sessione, cosa è stato
@@ -31,7 +32,7 @@ Variabili nuove in `.env.example`: `FIELDVIEW_JSON_URL`, `FIELDVIEW_JSON_NS`, `A
 
 ## Test
 
-`npm test`: **98 test, 97 passano, 0 falliscono, 1 saltato** (firma digitale: richiede il
+`npm test`: **116 test, 115 passano, 0 falliscono, 1 saltato** (firma digitale: richiede il
 motore `shared/firma`, non installato su questo PC; era così anche prima).
 
 File di test nuovi: `test/fieldview-lettura.test.js`, `test/collegamenti.test.js`,
@@ -57,6 +58,49 @@ Difetti trovati rileggendo il codice, senza credenziali:
   temporanea: spariti gli `ENOENT` dal log dei test.
 - README: conteggio dei test aggiornato.
 
+## Terza sessione (15/12/2026): caricare file su Trimble
+
+Richiesta: far confluire in Trimble, nelle cartelle scelte, i documenti del DMS di
+TeamSystem CPM. Fatta la metà di arrivo, su tutti e tre i prodotti; dettagli nel README,
+sezione «Caricare file su Trimble», e per i non tecnici in
+[API-COSA-SI-PUO-FARE.md](API-COSA-SI-PUO-FARE.md).
+
+| Cosa | Dove | Stato |
+|---|---|---|
+| Viewpoint: scelta della cartella e caricamento (documento, revisione) | `src/trimble/vfp.js`, `src/rotte/vfp.js`, `test/vfp-carica.test.js` | test verdi su Viewpoint finto |
+| Field View: allegato a un form o a una risposta | `src/trimble/fieldview.js`, `src/rotte/fieldview.js` | test verdi su servizio finto |
+| Connect: login dal browser, rinnovo del permesso, cartelle, caricamento | `src/trimble/client.js` (riscritto), `src/rotte/trimble.js`, `test/connect.test.js` | test verdi su Trimble finto |
+| `DESTINAZIONE=vfp` per il file prodotto da un lavoro | `src/destinazione.js` | test verdi |
+
+Rotte nuove: `GET /api/vfp/cartelle`, `POST /api/vfp/documenti`,
+`POST /api/fieldview/form/:id/documenti`, `POST /api/fieldview/risposte/:id/documenti`,
+`GET /api/trimble/accesso`, `GET /api/trimble/ritorno`, `POST /api/trimble/file`.
+
+Variabili nuove: `VFP_FOLDER_ID`, `VFP_MAX_UPLOAD_MB`, `FIELDVIEW_MAX_DOC_MB`,
+`TRIMBLE_AUTH_URL`, `TRIMBLE_REDIRECT_URI`, `TRIMBLE_REFRESH_TOKEN`, `TRIMBLE_MAX_UPLOAD_MB`.
+Cambiati i predefiniti di `TRIMBLE_API_BASE` (ora regione Europa, `app21`) e
+`TRIMBLE_SCOPE` (`openid connect`).
+
+Scoperte utili, tutte da documentazione pubblica letta senza credenziali:
+
+- **Il WSDL di Field View è pubblico** (`<FIELDVIEW_URL>?WSDL`): 59 operazioni, fra cui la
+  scrittura delle risposte (`Edit...QuestionAnswer`) e `SetFormStatus`. Il punto 3 di
+  «Cosa manca» non dipende più da Trimble.
+- **Viewpoint scrive**: lo Swagger prevede documenti, revisioni, file, cartelle. Le
+  modifiche vogliono in `If-Match` l'`ETag` dell'ultima lettura del documento.
+- **Connect non accetta `client_credentials`**: il client di prima non avrebbe mai
+  funzionato. Ora c'è il login di una persona con refresh token salvato in
+  `data/trimble-oauth.json` (in `.gitignore`).
+
+Cosa manca per chiudere la richiesta:
+
+1. **La partenza**: come escono i documenti dal DMS di CPM (API, esportazione su cartella,
+   altro). Da chiedere a TeamSystem. Nel repo c'è già `vfp-transfer-DMS`, che ha un
+   concetto di sorgente DMS (`DMS_TIPO`): da guardare prima di scrivere un lettore nuovo.
+2. **Le regole**: quale documento va in quale cartella, e la memoria di ciò che è già
+   stato travasato.
+3. **Una pagina per gli utenti**: oggi il caricamento si usa solo dalle API.
+
 ## Da verificare con credenziali vere
 
 1. **Field View, letture** (`FIELDVIEW_TOKEN`, un id progetto): elenco form e PDF. Sono il
@@ -73,6 +117,15 @@ Difetti trovati rileggendo il codice, senza credenziali:
 6. **Viewpoint, percorso di scarico**: ricavato dallo Swagger pubblico
    (`https://eu-apiv2.vfp.trimble.com/swagger/docs/latest`), non da una chiamata reale:
    documento → `CurrentRevisionId` → file → `bloburl` → byte.
+8. **Viewpoint, caricamento**: che l'utente possa scrivere nella cartella; che la GET del
+   documento restituisca davvero l'intestazione `ETag` (lo dice solo la descrizione
+   dell'errore 412); come Viewpoint numera la revisione se non si indica la sigla; se il
+   filtro `name` della ricerca in cartella trova il documento appena creato.
+9. **Field View, allegati**: forma del risultato di `AddFormDocument` (nel WSDL è libera)
+   e dimensione massima accettata.
+10. **Connect**: se le credenziali valgono per la Core API 2.0 (`app21…`) o solo per la
+    generazione nuova (`eu.api.trimble.com/connect/v2`); lo `scope` giusto; che
+    `TRIMBLE_REDIRECT_URI` sia registrato; che lo stesso nome crei una nuova versione.
 7. **Estensione**: non ho mai visto la pagina reale di Viewpoint. Cerca i link
    `…/Document/<Qualcosa>/<id>` (formato preso dalla configurazione di `vfp-transfer`).
    Se i pulsanti non compaiono serve l'HTML di una riga dell'elenco per adattare il
@@ -96,19 +149,18 @@ Difetti trovati rileggendo il codice, senza credenziali:
 
 1. Prova sul vero dei punti qui sopra, appena ci sono token e credenziali.
 2. Archiviare in SkyTower i PDF scaricati da Field View (oggi si scaricano solo sul PC).
-3. Scrivere risposte e allegati dentro un form di Field View: servono le operazioni del
-   WSDL, che l'SDK non ha.
+3. Scrivere le risposte dentro un form di Field View: gli allegati sono fatti; per le
+   risposte le operazioni sono nel WSDL pubblico e vanno dichiarate in `OPERAZIONI`.
 4. OCR per i PCQ scansionati (già segnalato nel README: 10 file su 11 del corpus reale).
-5. Allineare l'upload su Trimble Connect a host e login dell'SDK (`app21.connect…`, login
-   utente con refresh): oggi usa valori generici mai collaudati.
+5. ~~Allineare l'upload su Trimble Connect a host e login dell'SDK~~ fatto nella terza sessione.
 
 ## Ambiente di questo PC
 
 - **Node 26.15.0** installato in versione portabile in `%LOCALAPPDATA%\Programs\nodejs`
   (l'installer normale chiede i permessi di amministratore). La cartella è nel PATH
   dell'utente: i terminali aperti prima vanno riaperti.
-- `git` non è nel PATH: niente commit fatti in questa sessione, tutte le modifiche sono
-  file non committati.
+- `git` non è nel PATH di PowerShell ma c'è in Git Bash (`/ucrt64/bin/git`): i commit
+  si fanno da lì. Non ha un'identità configurata: va passata con `-c user.name= -c user.email=`.
 - Non esiste un `.env`: `avvia.bat` lo crea da `.env.example` al primo avvio.
 - Per provare senza il portale acceso: `COSEDIL_SSO=off` solo per quel processo
   (in PowerShell: `$env:COSEDIL_SSO='off'; node server.js`), poi `http://localhost:3011`.
