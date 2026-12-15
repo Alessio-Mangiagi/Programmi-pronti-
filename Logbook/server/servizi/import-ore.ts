@@ -30,7 +30,7 @@ import { aggiungiGiorni, DATA_MINIMA, formattaData, isFineSettimana, MESSAGGIO_D
 import { numeroMatricola } from '../../comune/matricola';
 import { durataMinuti } from '../../comune/orari';
 import { messaggioMassimo, messaggioTettoGiorno, minutiMassimiGiorno, siSovrappongono } from '../../comune/registrazioni';
-import { caricaContestoOre, erroriRegole } from './regole-ore';
+import { caricaContestoOre, chiavePermesso, erroriRegole, messaggioTettoPermesso } from './regole-ore';
 import { caricaLibro, dataCella, orarioCella, stileIntestazione, testoCella } from './excel';
 import { controllaMesiAperti, nomeMese } from './mesi-chiusi';
 
@@ -446,7 +446,12 @@ export async function analizzaFoglio(prisma: ClientDb, foglio: ExcelJS.Worksheet
           restantiOggi.reduce((s, e) => s + durataMinuti(e.oraInizio, e.oraFine), 0) +
           fileOggi.filter((x) => x.riga < r.riga && x.minuti).reduce((s, x) => s + (x.minuti ?? 0), 0) +
           r.minuti;
-        if (totaleGiorno > massimoGiorno) r.errori.push(messaggioTettoGiorno(`${persona.nome} ${persona.cognome}`, totaleGiorno, massimoGiorno));
+        // 15/12/2026: un permesso approvato quel giorno abbassa il tetto (ore + permesso entro le ore da contratto)
+        const permesso = contesto.permessi.get(chiavePermesso(dip, r.data)) ?? 0;
+        if (totaleGiorno + permesso > massimoGiorno) {
+          const nome = `${persona.nome} ${persona.cognome}`;
+          r.errori.push(permesso ? messaggioTettoPermesso(nome, r.data, totaleGiorno, permesso, massimoGiorno) : messaggioTettoGiorno(nome, totaleGiorno, massimoGiorno));
+        }
       }
     }
   }

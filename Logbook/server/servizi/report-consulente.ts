@@ -126,7 +126,7 @@ const COLONNE: { titolo: string; larghezza: number; valore: (r: RigaConsulente) 
 const COL = { matricola: 'A', data: 'E', ore: 'H', oreHmm: 'I', ferie: 'J', malattia: 'K', infortunio: 'L', permesso: 'M', contrattuali: 'O' } as const;
 
 /**
- * Excel: foglio «Presenze» (intestazione bloccata, filtro sulle colonne, data vera, ore h:mm = ore / 24) e
+ * Excel: foglio «Presenze» (intestazione bloccata, filtro sulle colonne, data vera, ore h:mm esatte e ore decimali = h:mm × 24 arrotondate) e
  * foglio «Totali per dipendente» con SOMMA.PIÙ.SE su «Presenze».
  */
 export function creaExcelConsulente(dati: DatiReport): ExcelJS.Workbook {
@@ -139,7 +139,12 @@ export function creaExcelConsulente(dati: DatiReport): ExcelJS.Workbook {
     const riga = foglio.addRow(COLONNE.map((c) => c.valore(r)));
     riga.getCell(COL.data).value = dataExcel(r.data);
     riga.getCell(COL.data).numFmt = FORMATO_DATA;
-    conFormula(riga.getCell(COL.oreHmm), `${COL.ore}${riga.number}/24`, r.minutiLavorati / 1440, FORMATO_ORE);
+    // 15/12/2026: il valore esatto è la durata h:mm (minuti / 1440); le ore decimali sono il suo arrotondamento.
+    // Prima era il contrario (h:mm = ore arrotondate / 24): 3:20 = 3,33 ore tornava 3:19 in Excel, e i totali
+    // perdevano un centesimo di ora per ogni giorno non multiplo di 0,01 h.
+    riga.getCell(COL.oreHmm).value = r.minutiLavorati / 1440;
+    riga.getCell(COL.oreHmm).numFmt = FORMATO_ORE;
+    conFormula(riga.getCell(COL.ore), `ROUND(${COL.oreHmm}${riga.number}*24,2)`, oreDecimali(r.minutiLavorati));
   }
   foglio.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: COLONNE.length } };
 
@@ -156,8 +161,9 @@ export function creaExcelConsulente(dati: DatiReport): ExcelJS.Workbook {
     const riga = totali.addRow([d.matricola, d.cognome, d.nome]);
     const n = riga.number;
     const se = (col: string) => `SUMIFS(${zona(col)},${zona(COL.matricola)},${testoFormula(d.matricola)})`;
-    conFormula(riga.getCell(4), se(COL.ore), somma((r) => oreDecimali(r.minutiLavorati)));
-    conFormula(riga.getCell(5), `D${n}/24`, somma((r) => oreDecimali(r.minutiLavorati)) / 24, FORMATO_ORE);
+    // totale esatto dalle durate h:mm; le ore decimali sono il suo arrotondamento (15/12/2026)
+    conFormula(riga.getCell(4), `ROUND(E${n}*24,2)`, oreDecimali(somma((r) => r.minutiLavorati)));
+    conFormula(riga.getCell(5), se(COL.oreHmm), somma((r) => r.minutiLavorati) / 1440, FORMATO_ORE);
     conFormula(riga.getCell(6), se(COL.ferie), somma((r) => r.ferie));
     conFormula(riga.getCell(7), se(COL.malattia), somma((r) => r.malattia));
     conFormula(riga.getCell(8), se(COL.infortunio), somma((r) => r.infortunio));
@@ -170,8 +176,9 @@ export function creaExcelConsulente(dati: DatiReport): ExcelJS.Workbook {
   for (const [c, lettera] of [[4, 'D'], [5, 'E'], [6, 'F'], [7, 'G'], [8, 'H'], [9, 'I'], [10, 'J']] as const) {
     const risultato = (() => {
       const tutte = (f: (r: RigaConsulente) => number) => righe.reduce((s, r) => s + f(r), 0);
-      if (c === 4) return tutte((r) => oreDecimali(r.minutiLavorati));
-      if (c === 5) return tutte((r) => oreDecimali(r.minutiLavorati)) / 24;
+      // somma delle ore decimali dei dipendenti (ognuna già arrotondata, come la colonna D sopra)
+      if (c === 4) return dipendenti.reduce((s, d) => s + oreDecimali(righe.filter((r) => r.matricola === d.matricola).reduce((t, r) => t + r.minutiLavorati, 0)), 0);
+      if (c === 5) return tutte((r) => r.minutiLavorati) / 1440;
       if (c === 6) return tutte((r) => r.ferie);
       if (c === 7) return tutte((r) => r.malattia);
       if (c === 8) return tutte((r) => r.infortunio);

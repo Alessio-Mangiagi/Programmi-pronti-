@@ -148,7 +148,8 @@ export const schemaAccount = z.object({
     .max(40, 'Nome utente: massimo 40 caratteri')
     .regex(/^[a-z0-9._-]+$/, 'Nome utente: solo lettere minuscole, numeri, punto, trattino'),
   /** Obbligatoria alla creazione; in modifica, vuota = non cambiare. */
-  password: z.string().optional(),
+  // massimo 200 come al login (server/rotte/auth.ts): una password più lunga non si potrebbe mai usare per entrare
+  password: z.string().max(200, 'Password troppo lunga: massimo 200 caratteri').optional(),
   attivo: z.boolean().default(true),
 });
 

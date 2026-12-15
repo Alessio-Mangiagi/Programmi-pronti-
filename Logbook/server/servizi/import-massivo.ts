@@ -29,6 +29,9 @@ import {
   type EsitoMassivo, type EsitoRigaMassiva, type TipoMassivo,
 } from '../../comune/import-massivo';
 import { numeroMatricola, SIGLE_CONTRATTO } from '../../comune/matricola';
+import { durataMinuti, formattaOre } from '../../comune/orari';
+import { minutiMassimiGiorno } from '../../comune/registrazioni';
+import { contaGiorniLavorativi } from '../../comune/riepiloghi';
 import { ETICHETTE_CONTRATTO, schemaDipendente, schemaProgetto, TIPI_CONTRATTO, type DatiDipendente, type DatiProgetto } from '../../comune/schemi';
 import { proprietariDi, type ConfigProprietario } from '../rotte/proprietario';
 import { stileIntestazione, testoCella } from './excel';
@@ -130,7 +133,7 @@ const COLONNE_ORA = new Set(['oraInizio', 'oraFine']);
 function testoDaCella(cella: ExcelJS.Cell, chiave: string): string {
   let v = cella.value as unknown;
   if (v && typeof v === 'object' && !(v instanceof Date) && 'result' in (v as object)) v = (v as { result: unknown }).result;
-  if (typeof v === 'number' && COLONNE_DATA.has(chiave) && v > 20000 && v < 80000) v = new Date(Date.UTC(1899, 11, 30) + Math.round(v) * 86_400_000);
+  if (typeof v === 'number' && COLONNE_DATA.has(chiave) && v > 20000 && v < 80000) v = new Date(Date.UTC(1899, 11, 30) + Math.floor(v) * 86_400_000); // floor: l'ora dopo la virgola non sposta il giorno
   if (typeof v === 'number' && COLONNE_ORA.has(chiave) && v >= 0 && v < 1) {
     const minuti = Math.round(v * 1440);
     return `${due(Math.floor(minuti / 60))}:${due(minuti % 60)}`;
@@ -486,10 +489,12 @@ async function analizzaAssegnazioni(prisma: ClientDb, righe: RigaLetta[]): Promi
 }
 
 async function analizzaAssenze(prisma: ClientDb, righe: RigaLetta[]): Promise<AnalisiMassiva> {
-  const [dipendenti, chiusi] = await Promise.all([
-    prisma.dipendente.findMany({ select: { id: true, matricola: true, cognome: true, nome: true, dataAssunzione: true, dataCessazione: true } }),
+  const [dipendenti, chiusi, feste] = await Promise.all([
+    prisma.dipendente.findMany({ select: { id: true, matricola: true, cognome: true, nome: true, dataAssunzione: true, dataCessazione: true, oreSettimanali: true, oreGiorni: true } }),
     prisma.meseChiuso.findMany({ select: { mese: true } }),
+    prisma.festivita.findMany({ select: { data: true } }),
   ]);
+  const festivi = new Set(feste.map((f) => f.data));
   const meseChiuso = new Set(chiusi.map((m) => m.mese));
   const perIdDip = new Map(dipendenti.map((d) => [d.id, d]));
   const trova = trovaDipendente(dipendenti);
@@ -520,6 +525,8 @@ async function analizzaAssenze(prisma: ClientDb, righe: RigaLetta[]): Promise<An
     if (!letto.success) errori.push(...messaggi(letto.error.issues));
     if (dal < d.dataAssunzione) errori.push(`${d.cognome} ${d.nome} è stato assunto il ${formattaData(d.dataAssunzione)}`);
     if (d.dataCessazione && al > d.dataCessazione) errori.push(`${d.cognome} ${d.nome} è cessato il ${formattaData(d.dataCessazione)}`);
+    // 15/12/2026, come nella pagina Assenze: un'assenza copre almeno un giorno lavorativo
+    if (letto.success && contaGiorniLavorativi(dal, al, festivi) === 0) errori.push('Il periodo non contiene giorni lavorativi (solo sabati, domeniche o festivi)');
     for (let m = meseDi(dal); m <= meseDi(al); m = m.slice(5) === '12' ? `${Number(m.slice(0, 4)) + 1}-01` : `${m.slice(0, 5)}${String(Number(m.slice(5)) + 1).padStart(2, '0')}`) {
       if (meseChiuso.has(m)) errori.push(`Il mese ${m.slice(5)}/${m.slice(0, 4)} è chiuso: HR deve prima riaprirlo`);
     }
@@ -539,6 +546,25 @@ async function analizzaAssenze(prisma: ClientDb, righe: RigaLetta[]): Promise<An
     ]);
     altre.push(...a);
     ore.push(...o);
+  }
+  // 15/12/2026: minuti lavorati nei giorni dei permessi del file, per la regola «ore + permessi entro le ore da
+  // contratto» che la pagina Assenze applica già (prima l'import salvava come approvato un permesso di 4 ore su
+  // una giornata già lavorata per intero).
+  const permessiFile = valide.filter((l) => l.tipo === 'PERMESSO');
+  const lavorati = new Map<string, number>();
+  if (permessiFile.length) {
+    const giorniPermesso = new Set(permessiFile.map((l) => `${l.dipendenteId}|${l.dataInizio}`));
+    const dateP = permessiFile.map((l) => l.dataInizio).sort();
+    for (const blocco of aBlocchi([...new Set(permessiFile.map((l) => l.dipendenteId))], BLOCCO_ID)) {
+      const fasce = await prisma.registrazioneOraria.findMany({
+        where: { dipendenteId: { in: blocco }, data: { gte: dateP[0], lte: dateP[dateP.length - 1] } },
+        select: { dipendenteId: true, data: true, oraInizio: true, oraFine: true },
+      });
+      for (const f of fasce) {
+        const k = `${f.dipendenteId}|${f.data}`;
+        if (giorniPermesso.has(k)) lavorati.set(k, (lavorati.get(k) ?? 0) + durataMinuti(f.oraInizio, f.oraFine));
+      }
+    }
   }
   const intere = (t: string) => t === 'FERIE' || t === 'MALATTIA' || t === 'INFORTUNIO';
   const altrePer = perChiave(altre, (a) => a.dipendenteId);
@@ -567,6 +593,23 @@ async function analizzaAssenze(prisma: ClientDb, righe: RigaLetta[]): Promise<An
       if (intere(l.tipo)) {
         const conOre = (orePer.get(l.dipendenteId) ?? []).filter((o) => o.data >= l.dataInizio && o.data <= l.dataFine).map((o) => formattaData(o.data));
         if (conOre.length) l.errori.push(`Ci sono ore registrate nel periodo (${conOre.slice(0, 5).join(', ')}${conOre.length > 5 ? '…' : ''}): toglile prima`);
+      } else {
+        // permesso: ore lavorate + altri permessi del giorno (già in Copilota o nelle righe precedenti) + questo
+        const delGiorno = (a: { tipo: string; dataInizio: string }) => a.tipo === 'PERMESSO' && a.dataInizio === l.dataInizio;
+        const ore = lavorati.get(`${l.dipendenteId}|${l.dataInizio}`) ?? 0;
+        const altriPermessi =
+          (altrePer.get(l.dipendenteId) ?? []).filter(delGiorno).reduce((s, a) => s + (a.minutiPermesso ?? 0), 0) +
+          (createPer.get(l.dipendenteId) ?? []).filter(delGiorno).reduce((s, a) => s + (a.minutiPermesso ?? 0), 0);
+        const massimo = minutiMassimiGiorno(d, l.dataInizio);
+        const totale = ore + altriPermessi + (l.minutiPermesso ?? 0);
+        if (massimo == null ? ore + altriPermessi > 0 : totale > massimo) {
+          const gia = [ore ? `${formattaOre(ore)} ore lavorate` : '', altriPermessi ? `${formattaOre(altriPermessi)} di altri permessi` : ''].filter(Boolean).join(' e ');
+          l.errori.push(
+            massimo == null
+              ? `Il ${formattaData(l.dataInizio)} ci sono già ${gia}: senza ore da contratto in anagrafica un permesso vale un giorno intero`
+              : `Il ${formattaData(l.dataInizio)} ${gia ? `ci sono già ${gia}: con questo permesso` : 'con questo permesso'} si arriva a ${formattaOre(totale)}, oltre le ore da contratto (${formattaOre(massimo)})`,
+          );
+        }
       }
       if (!l.errori.length) {
         daCreare.push(l);

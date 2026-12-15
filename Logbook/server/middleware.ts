@@ -112,6 +112,8 @@ export function controlloCsrf(req: Request, _res: Response, next: NextFunction) 
 export function idDaParametro(valore: unknown, nome = 'id'): number | undefined {
   if (valore === undefined || valore === '') return undefined;
   const n = Number(valore);
-  if (!Number.isInteger(n) || n <= 0) throw new ErroreHttp(400, `Parametro "${nome}" non valido`);
+  // Tetto a 2^31-1 (15/12/2026): un numero più grande è «intero» per JavaScript ma non entra in una colonna
+  // del database, e la ricerca finiva in un errore interno (500) invece che in un 400.
+  if (!Number.isInteger(n) || n <= 0 || n > 2147483647) throw new ErroreHttp(400, `Parametro "${nome}" non valido`);
   return n;
 }

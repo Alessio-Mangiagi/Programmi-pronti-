@@ -519,6 +519,10 @@ model DocumentoProgetto {
   /// Avanzamento del progetto dichiarato, 0-100; vuoto = non dichiarato.
   percentuale       Int?
   origine           OrigineDocumento @default(PROGETTO)
+  /// Scritta da HR (15/12/2026). Dal Giorno 20 carica solo HR, quindi è sempre vero per i documenti nuovi; falso
+  /// solo per quelli caricati dai dipendenti prima. Chi non è HR vede soltanto i suoi con daHr falso: un
+  /// amministratore tornato dipendente non rivede la documentazione che aveva scritto da HR.
+  daHr              Boolean          @default(true)
   /// Facoltativo: un aggiornamento può essere solo nota e percentuale.
   file              FileCaricato?    @relation(fields: [fileId], references: [id])
   fileId            Int?             @unique

@@ -133,23 +133,35 @@ export function rotteAssenze(prisma: PrismaClient, cartella: string, convalida: 
    * Le rotte lo chiamano per ferie e permessi anche alle richieste, per la malattia solo all'approvazione (può
    * arrivare dopo, col certificato).
    */
-  async function controllaOreNelPeriodo(a: { dipendenteId: number; tipo: string; dataInizio: string; dataFine: string; minutiPermesso?: number | null }) {
+  async function controllaOreNelPeriodo(a: { dipendenteId: number; tipo: string; dataInizio: string; dataFine: string; minutiPermesso?: number | null }, escludiId?: number) {
     if (a.tipo === 'PERMESSO') {
-      const fasce = await prisma.registrazioneOraria.findMany({ where: { dipendenteId: a.dipendenteId, data: a.dataInizio }, select: { oraInizio: true, oraFine: true } });
+      // 15/12/2026: contano anche gli altri permessi non rifiutati dello stesso giorno, e il controllo vale anche
+      // senza ore lavorate. Prima due permessi nello stesso giorno (o uno più lungo della giornata da contratto)
+      // passavano: 20 ore di permesso approvato su una giornata da 8, con saldi e ore attese sbagliati.
+      const [fasce, altri, dip] = await Promise.all([
+        prisma.registrazioneOraria.findMany({ where: { dipendenteId: a.dipendenteId, data: a.dataInizio }, select: { oraInizio: true, oraFine: true } }),
+        prisma.assenza.findMany({
+          where: { dipendenteId: a.dipendenteId, tipo: 'PERMESSO', stato: { not: 'RIFIUTATA' }, dataInizio: a.dataInizio, ...(escludiId ? { NOT: { id: escludiId } } : {}) },
+          select: { minutiPermesso: true },
+        }),
+        prisma.dipendente.findUnique({ where: { id: a.dipendenteId }, select: { oreSettimanali: true, oreGiorni: true } }),
+      ]);
       const ore = fasce.reduce((s, f) => s + durataMinuti(f.oraInizio, f.oraFine), 0);
-      if (!ore) return;
-      const dip = await prisma.dipendente.findUnique({ where: { id: a.dipendenteId }, select: { oreSettimanali: true, oreGiorni: true } });
+      const altriPermessi = altri.reduce((s, x) => s + (x.minutiPermesso ?? 0), 0);
+      const occupato = ore + altriPermessi;
       // ore da contratto del giorno del permesso (ripartizione lunedì → venerdì, 14/12/2026)
       const massimo = minutiMassimiGiorno(dip, a.dataInizio);
       const permesso = a.minutiPermesso ?? 0;
-      if (massimo == null || ore + permesso > massimo) {
-        const resta = massimo == null ? 0 : Math.max(0, massimo - ore);
+      if (massimo == null ? occupato > 0 : occupato + permesso > massimo) {
+        const resta = massimo == null ? 0 : Math.max(0, massimo - occupato);
+        const giaPresente = [ore ? `${formattaOre(ore)} ore lavorate` : '', altriPermessi ? `${formattaOre(altriPermessi)} di altri permessi` : ''].filter(Boolean).join(' e ');
+        const perche = massimo == null ? 'senza ore da contratto in anagrafica un permesso vale un giorno intero' : `con il permesso di ${formattaOre(permesso)} si arriva a ${formattaOre(occupato + permesso)}, oltre le ore da contratto (${formattaOre(massimo)})`;
         throw new ErroreHttp(
           409,
-          `Il ${formattaData(a.dataInizio)} ci sono già ${formattaOre(ore)} ore lavorate: ${
-            massimo == null ? 'senza ore da contratto in anagrafica un permesso vale un giorno intero' : `con il permesso di ${formattaOre(permesso)} si arriva a ${formattaOre(ore + permesso)}, oltre le ore da contratto (${formattaOre(massimo)})`
-          }. ${resta ? `Il permesso arriva al massimo a ${formattaOre(resta)}: accorcialo o togli prima delle ore` : 'Togli prima le ore dal calendario o scegli un altro giorno'}`,
-          { minutiPermesso: resta ? `Al massimo ${formattaOre(resta)} quel giorno` : 'Il giorno ha già le ore da contratto lavorate' },
+          giaPresente
+            ? `Il ${formattaData(a.dataInizio)} ci sono già ${giaPresente}: ${perche}. ${resta ? `Il permesso arriva al massimo a ${formattaOre(resta)}: accorcialo${ore ? ' o togli prima delle ore' : ''}` : ore ? 'Togli prima le ore dal calendario o scegli un altro giorno' : 'Scegli un altro giorno'}`
+            : `Il permesso di ${formattaOre(permesso)} supera le ore da contratto del ${formattaData(a.dataInizio)} (${formattaOre(massimo ?? 0)}): per tutta la giornata si chiedono le ferie`,
+          { minutiPermesso: resta ? `Al massimo ${formattaOre(resta)} quel giorno` : ore ? 'Il giorno ha già le ore da contratto lavorate' : 'Il giorno è già coperto' },
         );
       }
       return;
@@ -166,6 +178,35 @@ export function rotteAssenze(prisma: PrismaClient, cartella: string, convalida: 
         409,
         `Ci sono ore lavorate nel periodo (${giorni}): un giorno di ${a.tipo === 'MALATTIA' ? 'malattia' : a.tipo === 'INFORTUNIO' ? 'infortunio' : 'ferie'} non prende ore lavorate. Togli prima le ore dal calendario o cambia le date`,
         { dataInizio: 'Periodo con ore lavorate' },
+      );
+    }
+  }
+
+  /**
+   * Controlli del 15/12/2026 sul periodo di un'assenza, uguali a quelli delle ore (servizi/regole-ore.ts):
+   * - il dipendente esiste (prima un id inesistente scritto da HR finiva in un errore interno);
+   * - il periodo sta dentro il rapporto di lavoro (non prima dell'assunzione, non dopo la cessazione);
+   * - copre almeno un giorno lavorativo: un permesso di domenica o ferie solo su sabato, domenica e festivi non
+   *   sono assenze, ma consumavano il saldo e abbassavano le ore attese della dashboard.
+   */
+  async function controllaPeriodoDiLavoro(a: { dipendenteId: number; tipo: string; dataInizio: string; dataFine: string }) {
+    const [dip, festivita] = await Promise.all([
+      prisma.dipendente.findUnique({ where: { id: a.dipendenteId }, select: { nome: true, cognome: true, dataAssunzione: true, dataCessazione: true } }),
+      prisma.festivita.findMany({ where: { data: { gte: a.dataInizio, lte: a.dataFine } }, select: { data: true } }),
+    ]);
+    if (!dip) throw richiestaNonValida('Dipendente inesistente', { dipendenteId: 'Dipendente inesistente' });
+    if (a.dataInizio < dip.dataAssunzione) {
+      throw richiestaNonValida(`${dip.nome} ${dip.cognome} è stato assunto il ${formattaData(dip.dataAssunzione)}: l'assenza non può cominciare prima`, { dataInizio: 'Prima dell\'assunzione' });
+    }
+    if (dip.dataCessazione && a.dataFine > dip.dataCessazione) {
+      throw richiestaNonValida(`${dip.nome} ${dip.cognome} è cessato il ${formattaData(dip.dataCessazione)}: l'assenza non può andare oltre`, { dataFine: 'Dopo la cessazione' });
+    }
+    if (contaGiorniLavorativi(a.dataInizio, a.dataFine, new Set(festivita.map((f) => f.data))) === 0) {
+      throw richiestaNonValida(
+        a.dataInizio === a.dataFine
+          ? `Il ${formattaData(a.dataInizio)} non è un giorno lavorativo (sabato, domenica o festivo): non serve un'assenza`
+          : 'Il periodo non contiene giorni lavorativi (solo sabati, domeniche o festivi): non serve un\'assenza',
+        { dataInizio: 'Nessun giorno lavorativo nel periodo' },
       );
     }
   }
@@ -218,6 +259,7 @@ export function rotteAssenze(prisma: PrismaClient, cartella: string, convalida: 
       throw new ErroreHttp(429, `Hai già ${MAX_RICHIESTE_IN_ATTESA} richieste in attesa: aspetta che HR le decida prima di mandarne altre`);
     }
     const completa = { ...dati, dipendenteId };
+    await controllaPeriodoDiLavoro(completa);
     // Giorno 37: un mese chiuso da HR non riceve più assenze, neanche come richiesta.
     await controllaPeriodoAperto(prisma, completa.dataInizio, completa.dataFine);
     await controllaSovrapposizioni(completa);
@@ -242,11 +284,12 @@ export function rotteAssenze(prisma: PrismaClient, cartella: string, convalida: 
     if (!admin && vecchia.stato !== 'RICHIESTA') throw vietato('La richiesta è già stata decisa da HR: per cambiarla rivolgiti a HR');
     const dati = schemaAssenza.parse(req.body);
     const completa = { ...dati, dipendenteId: vecchia.dipendenteId };
+    await controllaPeriodoDiLavoro(completa);
     // Giorno 37: né il periodo di prima né quello nuovo possono toccare un mese chiuso.
     await controllaPeriodoAperto(prisma, vecchia.dataInizio, vecchia.dataFine);
     await controllaPeriodoAperto(prisma, completa.dataInizio, completa.dataFine);
     await controllaSovrapposizioni(completa, vecchia.id);
-    if (vecchia.stato === 'APPROVATA' || !assenzaSanitaria(completa.tipo)) await controllaOreNelPeriodo(completa);
+    if (vecchia.stato === 'APPROVATA' || !assenzaSanitaria(completa.tipo)) await controllaOreNelPeriodo(completa, vecchia.id);
     if (dati.fileId && dati.fileId !== vecchia.fileId) await allegatoAmmesso(dati.fileId, req.utente!.id);
     // Nota di HR facoltativa, stesso limite di 500 caratteri della decisione.
     const { noteHr } = z.object({ noteHr: z.string().trim().max(500, 'Nota di HR: massimo 500 caratteri').optional() }).parse({ noteHr: admin && typeof req.body?.noteHr === 'string' ? req.body.noteHr : undefined });
@@ -276,8 +319,9 @@ export function rotteAssenze(prisma: PrismaClient, cartella: string, convalida: 
     const { stato, noteHr } = schemaDecisione.parse(req.body);
     await controllaPeriodoAperto(prisma, vecchia.dataInizio, vecchia.dataFine);
     if (stato === 'APPROVATA') {
+      await controllaPeriodoDiLavoro(vecchia);
       await controllaSovrapposizioni({ ...vecchia, noteDipendente: null }, vecchia.id);
-      await controllaOreNelPeriodo(vecchia);
+      await controllaOreNelPeriodo(vecchia, vecchia.id);
     }
     // 14/12/2026: approvare malattia o infortunio, o togliere l'approvazione già data, chiede la password di HR.
     // Rifiutare una richiesta ancora in attesa no: non nasce nessuna assenza sanitaria.

@@ -880,7 +880,10 @@ export function creaExcelTimesheet(dip: DipendenteTimesheet, dati: DatiTimesheet
     "Calcolati da Copilota (ore registrate, assenze approvate, ore da contratto, mesi inseriti a mano). La colonna del mese del timesheet è collegata al foglio 'Timesheet Mensile'.",
     {
       indice: indiceMese,
-      presenze: () => rif(F_TS, ts.cTot, ts.rPres),
+      // 15/12/2026: come nei conti di Copilota (comune/timesheet.ts, conDati) le ore da contratto contano solo in
+      // un mese con dati; prima un mese vuoto portava negli archivi e nell'andamento tutte le ore da contratto
+      // come «da allocare» appena Excel ricalcolava. Un mese inserito a mano conta sempre.
+      presenze: () => (m.origine === 'storico' ? rif(F_TS, ts.cTot, ts.rPres) : `IF(${rif(F_TS, ts.cTot, ts.rTot)}>0,${rif(F_TS, ts.cTot, ts.rPres)},0)`),
       voce: (chiave, tipo) => {
         const r = ts.righe.get(chiave);
         return r == null ? null : rif(F_TS, tipo === 'ore' ? ts.cTot : ts.cImp, r);

@@ -83,7 +83,8 @@ describe('file per il consulente paghe', () => {
     const foglio = libro.getWorksheet('Presenze')!;
     expect(foglio.rowCount).toBe(8);
     expect(foglio.getRow(1).getCell(8).value).toBe('Ore lavorate');
-    expect(foglio.getRow(2).getCell(8).value).toBe(7.5);
+    // 15/12/2026: le ore decimali sono l'arrotondamento della durata h:mm esatta (formula, con il risultato già scritto)
+    expect(foglio.getRow(2).getCell(8).value).toMatchObject({ formula: 'ROUND(I2*24,2)', result: 7.5 });
     expect(foglio.getRow(3).getCell(13).value).toBe(1.5);
     expect(foglio.getRow(5).getCell(10).value).toBe(1);
     expect(foglio.getRow(6).getCell(14).value).toBe('Patrono; "festa" locale');

@@ -185,19 +185,22 @@ export function creaApp(prisma: PrismaClient, opzioni: OpzioniApp = {}) {
     }
     res.json(await avvisi.giornaliero(oggi()));
   });
+  // Blocco dei tentativi di accesso. Senza memoria che dura (PostgreSQL = Vercel) sta nel database.
+  // Creato qui e non dentro rotteAuth (15/12/2026) perché serve anche alle rotte dei dipendenti: quando HR dà una
+  // password nuova il blocco dell'account si toglie (limitatoreAccessi.sblocca).
+  const limitatoreAccessi = (opzioni.limitatoreSuDatabase ?? suPostgres()) ? limitatoreSuDatabase(prisma, opzioni.adesso) : limitatoreInMemoria(opzioni.adesso);
   api.use(
     '/auth',
     rotteAuth(prisma, {
       proprietario, inviaEmail, adesso: opzioni.adesso, importMassivo,
-      // Senza memoria che dura (PostgreSQL = Vercel) il blocco dei tentativi sta nel database.
-      limitatore: opzioni.limitatoreSuDatabase ?? suPostgres() ? limitatoreSuDatabase(prisma, opzioni.adesso) : undefined, codiceAccesso: opzioni.codiceAccesso ?? process.env.LOGBOOK_CODICE_ACCESSO?.trim() !== '0' }),
+      limitatore: limitatoreAccessi, codiceAccesso: opzioni.codiceAccesso ?? process.env.LOGBOOK_CODICE_ACCESSO?.trim() !== '0' }),
   );
 
   // Da qui in poi serve il login, e una password non provvisoria (Giorno 24, risposta 1a).
   api.use(richiediLogin);
   api.use(richiediPasswordCambiata);
   // tutti i proprietari (LOGBOOK_PROPRIETARIO può essere un elenco dal 30/11/2026)
-  api.use('/dipendenti', rotteDipendenti(prisma, proprietariDi(proprietario).map((p) => p.username), oggi));
+  api.use('/dipendenti', rotteDipendenti(prisma, proprietariDi(proprietario).map((p) => p.username), oggi, (nome) => limitatoreAccessi.sblocca(nome)));
   api.use('/progetti', rotteProgetti(prisma, avvisi));
   api.use('/registrazioni', rotteRegistrazioni(prisma, oggi));
   api.use('/calendario', rotteCalendario(prisma));

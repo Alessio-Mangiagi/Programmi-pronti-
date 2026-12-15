@@ -19,6 +19,7 @@
 import type { Assenza, Dipendente, Progetto } from '../../generated/prisma/client';
 import type { ClientDb } from './transazioni';
 import { formattaData, isFineSettimana } from '../../comune/date';
+import { formattaOre } from '../../comune/orari';
 import { messaggioTettoGiorno, minutiMassimiGiorno, superamentoTettoGiorno } from '../../comune/registrazioni';
 
 /**
@@ -35,6 +36,12 @@ export type ContestoOre = {
   assenzeIntere: AssenzaIntera[];
   /** Le stesse per dipendente (04/12/2026, test di carico: 20.000 righe × 10.000 assenze era lento). */
   assenzePerDipendente: Map<number, AssenzaIntera[]>;
+  /**
+   * Minuti di PERMESSO approvato per dipendente e giorno, chiave `${dipendenteId}:${data}` (15/12/2026): ore
+   * lavorate + permesso non passano le ore da contratto del giorno, da qualunque parte si scrivano le ore
+   * (prima lo controllava solo la pagina Assenze, e solo se le ore c'erano già).
+   */
+  permessi: Map<string, number>;
   /** Festività del periodo (data → descrizione): giorni senza ore. */
   festivita: Map<string, string>;
   /** Assegnazioni dipendente-progetto, chiave `${dipendenteId}:${progettoId}` (Giorno 17). */
@@ -45,20 +52,21 @@ export type ContestoOre = {
 
 type ErroreRegola = { campo: 'dipendenteId' | 'progettoId' | 'data'; messaggio: string };
 
+/** Chiave di ContestoOre.permessi. */
+export const chiavePermesso = (dipendenteId: number, data: string) => `${dipendenteId}:${data}`;
+
 /** Carica quanto serve per controllare fasce di questi dipendenti fra `da` e `a`. */
 export async function caricaContestoOre(
   prisma: ClientDb,
   opzioni: { dipendenteIds: number[]; da: string; a: string; oggi: string },
 ): Promise<ContestoOre> {
-  const [dipendenti, progetti, assenzeIntere, festivita, assegnazioni] = await Promise.all([
+  const [dipendenti, progetti, assenze, festivita, assegnazioni] = await Promise.all([
     prisma.dipendente.findMany({ where: { id: { in: opzioni.dipendenteIds } } }),
     prisma.progetto.findMany(),
     prisma.assenza.findMany({
       where: {
         dipendenteId: { in: opzioni.dipendenteIds },
         stato: 'APPROVATA',
-        // anche l'infortunio (tipo a sé dal 12/12/2026) toglie il giorno intero come ferie e malattia
-        tipo: { in: ['FERIE', 'MALATTIA', 'INFORTUNIO'] },
         dataInizio: { lte: opzioni.a },
         dataFine: { gte: opzioni.da },
       },
@@ -66,10 +74,19 @@ export async function caricaContestoOre(
     prisma.festivita.findMany({ where: { data: { gte: opzioni.da, lte: opzioni.a } } }),
     prisma.assegnazioneProgetto.findMany({ where: { dipendenteId: { in: opzioni.dipendenteIds } } }),
   ]);
+  // anche l'infortunio (tipo a sé dal 12/12/2026) toglie il giorno intero come ferie e malattia
+  const assenzeIntere = assenze.filter((a) => a.tipo !== 'PERMESSO');
+  const permessi = new Map<string, number>();
+  for (const a of assenze) {
+    if (a.tipo !== 'PERMESSO') continue;
+    const k = chiavePermesso(a.dipendenteId, a.dataInizio);
+    permessi.set(k, (permessi.get(k) ?? 0) + (a.minutiPermesso ?? 0));
+  }
   return {
     dipendenti: new Map(dipendenti.map((d) => [d.id, d])),
     progetti: new Map(progetti.map((p) => [p.id, p])),
     assenzeIntere,
+    permessi,
     assenzePerDipendente: assenzeIntere.reduce((m, a) => m.set(a.dipendenteId, [...(m.get(a.dipendenteId) ?? []), a]), new Map<number, AssenzaIntera[]>()),
     festivita: new Map(festivita.map((f) => [f.data, f.descrizione])),
     assegnazioni: new Set(assegnazioni.map((a) => `${a.dipendenteId}:${a.progettoId}`)),
@@ -111,7 +128,7 @@ export function erroriRegole(
   }
   const assenza = (ctx.assenzePerDipendente.get(riga.dipendenteId) ?? []).find((a) => a.dataInizio <= riga.data && riga.data <= a.dataFine);
   if (assenza) {
-    const tipo = assenza.tipo === 'FERIE' ? 'ferie' : 'malattia';
+    const tipo = assenza.tipo === 'FERIE' ? 'ferie' : assenza.tipo === 'INFORTUNIO' ? 'infortunio' : 'malattia';
     errori.push({ campo: 'data', messaggio: `Il ${formattaData(riga.data)} risulta in ${tipo} approvata: niente ore in quel giorno` });
   }
   const prog = ctx.progetti.get(riga.progettoId);
@@ -143,11 +160,23 @@ export function erroriRegole(
  * ("AAAA-MM-GG"): dal 14/12/2026 il tetto sono le ore da contratto di quel giorno della settimana
  * (ripartizione della scheda, comune/orario-contratto.ts). Restituisce il messaggio d'errore, o null
  * se si sta sotto il tetto (o se il contratto non ha ore settimanali).
+ * Dal 15/12/2026 un permesso approvato quel giorno abbassa il tetto della sua durata (ore + permesso entro le
+ * ore da contratto: la stessa regola che la pagina Assenze applica quando il permesso arriva dopo le ore).
+ * Senza fasce non c'è errore: togliere ore è sempre possibile, anche da un giorno già oltre il tetto.
  */
 export function erroreTettoGiorno(ctx: ContestoOre, dipendenteId: number, data: string, fasceDelGiorno: { oraInizio: string; oraFine: string }[]): string | null {
   const dip = ctx.dipendenti.get(dipendenteId);
-  if (!dip) return null;
-  const massimo = minutiMassimiGiorno(dip, data);
-  const minuti = superamentoTettoGiorno(fasceDelGiorno, massimo);
-  return minuti != null && massimo != null ? messaggioTettoGiorno(`${dip.nome} ${dip.cognome}`, minuti, massimo) : null;
+  if (!dip || !fasceDelGiorno.length) return null;
+  const contratto = minutiMassimiGiorno(dip, data);
+  if (contratto == null) return null;
+  const permesso = ctx.permessi.get(chiavePermesso(dipendenteId, data)) ?? 0;
+  const minuti = superamentoTettoGiorno(fasceDelGiorno, Math.max(0, contratto - permesso));
+  if (minuti == null) return null;
+  const nome = `${dip.nome} ${dip.cognome}`;
+  return permesso ? messaggioTettoPermesso(nome, data, minuti, permesso, contratto) : messaggioTettoGiorno(nome, minuti, contratto);
+}
+
+/** Messaggio del tetto giornaliero quando nel giorno c'è un permesso approvato (anche per l'import Excel). */
+export function messaggioTettoPermesso(nome: string, data: string, minuti: number, permesso: number, contratto: number): string {
+  return `${nome} il ${formattaData(data)} ha un permesso approvato di ${formattaOre(permesso)}: con ${formattaOre(minuti)} ore lavorate si arriva a ${formattaOre(minuti + permesso)}, oltre le ore da contratto (${formattaOre(contratto)})`;
 }

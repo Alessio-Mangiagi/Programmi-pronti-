@@ -34,7 +34,12 @@ import { ErroreHttp } from '../errori';
 import { isAdmin, richiediAdmin } from '../middleware';
 import type { Convalidatore } from '../auth/convalida';
 
-const schemaMese = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Mese non valido (AAAA-MM)');
+// Dal 2020 (prima data ammessa, comune/date.ts) al 2100 (15/12/2026): «0000-01» si chiudeva davvero e il controllo
+// di un mese dell'anno 9999 finiva in un errore interno.
+const schemaMese = z
+  .string()
+  .regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Mese non valido (AAAA-MM)')
+  .refine((m) => m >= '2020-01' && m <= '2100-12', 'Mese non valido: fra gennaio 2020 e dicembre 2100');
 
 /** "2026-11-23" → "2026-11". */
 export const meseDi = (data: string) => data.slice(0, 7);

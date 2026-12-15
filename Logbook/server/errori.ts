@@ -53,6 +53,12 @@ export function gestoreErrori(err: unknown, _req: Request, res: Response, _next:
     res.status(409).json({ errore: 'Esiste già un elemento con questo valore (campo che deve essere unico)' });
     return;
   }
+  // Riferimento a un elemento che non esiste (dipendente, progetto, file…) non controllato prima dalla rotta
+  // (15/12/2026): 400 con un messaggio, non un errore interno.
+  if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2003') {
+    res.status(400).json({ errore: 'La richiesta si riferisce a un elemento che non esiste (o che è ancora usato altrove)' });
+    return;
+  }
   // Corpo JSON malformato (express.json)
   if (err instanceof SyntaxError && 'body' in err) {
     res.status(400).json({ errore: 'Richiesta non leggibile (JSON non valido)' });

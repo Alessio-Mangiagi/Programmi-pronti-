@@ -31,6 +31,7 @@ import { orarioSettimana } from '../../comune/orario-contratto';
 import { messaggioMassimo, siSovrappongono, type ProblemaBlocco } from '../../comune/registrazioni';
 import { ErroreHttp, nonTrovato, richiestaNonValida } from '../errori';
 import { idDaParametro, richiediAdmin } from '../middleware';
+import { controllaMesiAperti } from '../servizi/mesi-chiusi';
 import { calcolaProposte, giorniFraDate, GIORNI_MASSIMI_PROPOSTE } from '../servizi/orari-generali';
 import { caricaContestoOre, erroreTettoGiorno } from '../servizi/regole-ore';
 import { dataDaQuery } from './registrazioni';
@@ -269,7 +270,8 @@ export function rotteOrariGenerali(prisma: PrismaClient, oggi: () => string) {
         problema(messaggioMassimo(o.progetto.codice, minuti, o.progetto.maxMinutiGiorno));
         continue;
       }
-      const tetto = erroreTettoGiorno(ctx, o.dipendenteId, v.data, [...giornata, ...fasce]);
+      // senza fasce da aggiungere («giornata già piena») il tetto non si controlla: non si scrive nessuna ora (15/12/2026)
+      const tetto = fasce.length ? erroreTettoGiorno(ctx, o.dipendenteId, v.data, [...giornata, ...fasce]) : null;
       if (tetto) {
         problema(tetto);
         continue;
@@ -296,14 +298,19 @@ export function rotteOrariGenerali(prisma: PrismaClient, oggi: () => string) {
   /** Scarto: il giorno non si propone più e non nasce nessuna ora. Vale anche per i giorni futuri. */
   router.post('/scarta', richiediAdmin, async (req, res) => {
     const { voci } = schemaScarto.parse(req.body);
-    const orari = new Set((await prisma.orarioGenerale.findMany({ where: { id: { in: [...new Set(voci.map((v) => v.orarioId))] } }, select: { id: true } })).map((o) => o.id));
+    // 15/12/2026: come ogni altra decisione sulle ore, lo scarto non tocca un mese chiuso; e si scartano solo giorni
+    // che l'orario può proporre (da lunedì a venerdì, dal suo primo giorno in poi), non date qualsiasi.
+    await controllaMesiAperti(prisma, voci.map((v) => v.data));
+    const inizio = new Map((await prisma.orarioGenerale.findMany({ where: { id: { in: [...new Set(voci.map((v) => v.orarioId))] } }, select: { id: true, dataInizio: true } })).map((o) => [o.id, o.dataInizio]));
+    const orari = new Set(inizio.keys());
     const giaDecise = new Set(
       (await prisma.convalidaOrario.findMany({ where: { orarioId: { in: [...orari] }, data: { in: [...new Set(voci.map((v) => v.data))] } }, select: { orarioId: true, data: true } })).map((d) => `${d.orarioId}|${d.data}`),
     );
     const nuove = new Map<string, { orarioId: number; data: string; esito: 'SCARTATA'; decisoDa: string }>();
     for (const v of voci) {
       const k = `${v.orarioId}|${v.data}`;
-      if (orari.has(v.orarioId) && !giaDecise.has(k)) nuove.set(k, { orarioId: v.orarioId, data: v.data, esito: 'SCARTATA', decisoDa: req.utente!.username });
+      const proponibile = orari.has(v.orarioId) && v.data >= inizio.get(v.orarioId)! && !isFineSettimana(v.data);
+      if (proponibile && !giaDecise.has(k)) nuove.set(k, { orarioId: v.orarioId, data: v.data, esito: 'SCARTATA', decisoDa: req.utente!.username });
     }
     if (nuove.size) await prisma.convalidaOrario.createMany({ data: [...nuove.values()] });
     res.json({ scartate: nuove.size });

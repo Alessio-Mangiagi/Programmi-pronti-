@@ -64,6 +64,7 @@ export function rotteAttestati(prisma: PrismaClient, cartella: string, oggi: () 
     const prima = await prisma.attestato.findUnique({ where: { id } });
     if (!prima) throw nonTrovato('Attestato');
     const d = schemaAttestato.parse(req.body);
+    await esisteDipendente(d.dipendenteId); // come alla creazione (15/12/2026: un dipendente inesistente dava errore interno)
     if (d.fileId && d.fileId !== prima.fileId) await fileCollegabile(prisma, d.fileId, req.utente!.id);
     const a = await prisma.attestato.update({ where: { id }, data: d, include: conFile });
     // File sostituito o tolto: il vecchio non serve più.

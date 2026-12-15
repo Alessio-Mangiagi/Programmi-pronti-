@@ -55,6 +55,12 @@ export type Limitatore = {
   tentativo(chiave: string, soglia?: number): Promise<void>;
   /** Tentativo riuscito: azzera conto e livello. */
   riuscito(chiave: string): Promise<void>;
+  /**
+   * Toglie ogni blocco di accesso di un nome utente, da qualunque indirizzo: le chiavi del login finiscono
+   * tutte con `|<nome utente>` (rotte/auth.ts). Lo chiama HR quando dà una password nuova (15/12/2026): prima il
+   * dipendente restava chiuso fuori anche con la password nuova, con attese che raddoppiano fino a 24 ore.
+   */
+  sblocca(nomeUtente: string): Promise<void>;
 };
 
 export function limitatoreInMemoria(adesso: () => number = Date.now): Limitatore {
@@ -86,6 +92,9 @@ export function limitatoreInMemoria(adesso: () => number = Date.now): Limitatore
     },
     async riuscito(chiave) {
       blocchi.delete(chiave);
+    },
+    async sblocca(nomeUtente) {
+      for (const k of [...blocchi.keys()]) if (k.endsWith(`|${nomeUtente}`)) blocchi.delete(k);
     },
   };
 }
@@ -131,6 +140,9 @@ export function limitatoreSuDatabase(prisma: PrismaClient, adesso: () => number 
     },
     async riuscito(chiave) {
       await prisma.tentativoAccesso.deleteMany({ where: { chiave } });
+    },
+    async sblocca(nomeUtente) {
+      await prisma.tentativoAccesso.deleteMany({ where: { chiave: { endsWith: `|${nomeUtente}` } } });
     },
   };
 }

@@ -112,9 +112,26 @@ export function rotteRegistrazioni(prisma: PrismaClient, oggi: () => string) {
     const tetto = erroreTettoGiorno(ctx, g.dipendenteId, g.data, g.fasce);
     if (tetto) throw richiestaNonValida(tetto);
     // Sostituzione atomica: o tutte le fasce nuove o nessuna modifica.
+    // 15/12/2026: le fasce rimaste uguali (stesso progetto e orario) non si cancellano e ricreano, come già fa il
+    // caposquadra (rotte/squadra.ts): tengono id, data di creazione e soprattutto l'origine. Prima un salvataggio di
+    // HR senza cambi trasformava in «INTERFACCIA» le ore del caposquadra, che poi non poteva più correggerle, e
+    // cambiava gli «ID Copilota» dell'Excel riscaricato.
+    const liberi = [...esistenti];
+    const daCreare: typeof g.fasce = [];
+    const noteDaCambiare: { id: number; note: string | null }[] = [];
+    for (const f of g.fasce) {
+      const i = liberi.findIndex((e) => e.progettoId === f.progettoId && e.oraInizio === f.oraInizio && e.oraFine === f.oraFine);
+      if (i < 0) {
+        daCreare.push(f);
+        continue;
+      }
+      const [tenuta] = liberi.splice(i, 1);
+      if ((tenuta.note ?? null) !== (f.note ?? null)) noteDaCambiare.push({ id: tenuta.id, note: f.note ?? null });
+    }
     await prisma.$transaction([
-      prisma.registrazioneOraria.deleteMany({ where: { dipendenteId: g.dipendenteId, data: g.data } }),
-      prisma.registrazioneOraria.createMany({ data: g.fasce.map((f) => ({ ...f, dipendenteId: g.dipendenteId, data: g.data })) }),
+      prisma.registrazioneOraria.deleteMany({ where: { id: { in: liberi.map((e) => e.id) } } }),
+      ...noteDaCambiare.map((n) => prisma.registrazioneOraria.update({ where: { id: n.id }, data: { note: n.note } })),
+      prisma.registrazioneOraria.createMany({ data: daCreare.map((f) => ({ ...f, dipendenteId: g.dipendenteId, data: g.data })) }),
     ]);
     const nuove = await fasceDelGiorno(g.dipendenteId, g.data);
     res.json(nuove.map((f) => ({ ...f, minuti: durataMinuti(f.oraInizio, f.oraFine) })));

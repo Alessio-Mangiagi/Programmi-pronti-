@@ -226,9 +226,12 @@ describe('Excel con le formule (30/11/2026)', () => {
     const libro = await scarica('/api/esporta/consulente', PERIODO, true);
     expect(libro.worksheets.map((f) => f.name)).toEqual(['Presenze', 'Totali per dipendente']);
     const presenze = libro.getWorksheet('Presenze')!;
-    expect(formulaDi(presenze.getRow(2).getCell(9))).toBe('H2/24');
+    // 15/12/2026: la durata h:mm è il valore esatto (un numero), le ore decimali il suo arrotondamento
+    expect(presenze.getRow(2).getCell(9).formula).toBeFalsy(); // un valore (ExcelJS lo rilegge come ora), non una formula
+    expect(formulaDi(presenze.getRow(2).getCell(8))).toBe('ROUND(I2*24,2)');
     expect(presenze.getRow(2).getCell(5).value).toBeInstanceOf(Date);
     const totali = libro.getWorksheet('Totali per dipendente')!;
-    expect(formulaDi(totali.getRow(2).getCell(4))).toMatch(/^SUMIFS\(Presenze!\$H\$2:\$H\$\d+,Presenze!\$A\$2:\$A\$\d+,"[A-Z]+-\d+"\)$/);
+    expect(formulaDi(totali.getRow(2).getCell(5))).toMatch(/^SUMIFS\(Presenze!\$I\$2:\$I\$\d+,Presenze!\$A\$2:\$A\$\d+,"[A-Z]+-\d+"\)$/);
+    expect(formulaDi(totali.getRow(2).getCell(4))).toBe('ROUND(E2*24,2)');
   });
 });

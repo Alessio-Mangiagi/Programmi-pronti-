@@ -17,6 +17,7 @@
  */
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import type { PrismaClient } from '../../generated/prisma/client';
+import { isDataValida } from '../../comune/date';
 import { richiediAdmin } from '../middleware';
 import { tieniVivo } from '../vercel';
 
@@ -110,6 +111,8 @@ const ETICHETTE: [string, RegExp, string][] = [
   ['POST', /^importa\/anteprima/, 'Import da Excel: anteprima'],
   ['POST', /^esporta\/stampa-riassuntiva/, 'Stampa riassuntiva scaricata'],
   ['POST', /^esporta/, 'Dati esportati'],
+  ['GET', /(^|\/)maschera$/, 'Timesheet: maschera Excel scaricata'],
+  ['GET', /(^|\/)(excel|pdf)$/, 'Dati scaricati (Excel o PDF)'],
   ['POST', /^file/, 'File caricato'],
   ['POST', /^attestati/, 'Attestato inserito'],
   ['PUT', /^attestati/, 'Attestato modificato'],
@@ -152,14 +155,22 @@ const ETICHETTE: [string, RegExp, string][] = [
 /** Queste rotte scrivono da sole righe più precise (rotte/auth.ts, rotte/proprietario.ts). */
 const GIA_REGISTRATE = /^(auth\/login|auth\/codice|auth\/dimenticata|auth\/reimposta|proprietario\/cancellazione|proprietario\/account)/;
 
+/** GET che fanno uscire dati in un file: Excel, PDF e maschera di timesheet, timesheet dei progetti e metriche. */
+const SCARICA_CON_GET = /(^|\/)(excel|pdf|maschera)$/;
+
 /** Annota a risposta finita le richieste che modificano o esportano dati. Da montare dopo caricaUtente. */
 export function registroRichieste(prisma: PrismaClient) {
   return (req: Request, res: Response, next: NextFunction) => {
-    if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') return next();
+    if (req.method === 'HEAD' || req.method === 'OPTIONS') return next();
     // req.path qui è relativo a /api: lo si legge subito, prima che i router interni lo accorcino.
     const percorso = req.path.replace(/^\/+/, '');
+    // Le letture non si registrano, tranne i file scaricati con una GET (15/12/2026): Excel e PDF di timesheet e
+    // metriche e la maschera uscivano senza lasciare traccia, a differenza delle esportazioni di /esporta.
+    const scarica = req.method === 'GET' && SCARICA_CON_GET.test(percorso);
+    if (req.method === 'GET' && !scarica) return next();
     res.on('finish', () => {
       if (GIA_REGISTRATE.test(percorso)) return;
+      if (scarica && res.statusCode >= 400) return; // di una GET si registra solo il file uscito davvero
       const negato = res.statusCode === 401 || res.statusCode === 403 || res.statusCode === 429;
       if (res.statusCode >= 400 && !negato) return;
       // Chi non è collegato e viene respinto non lascia righe (26/11/2026): bastava uno script
@@ -202,7 +213,8 @@ export function rotteRegistro(prisma: PrismaClient) {
   router.get('/', async (req, res) => {
     const testo = typeof req.query.testo === 'string' ? req.query.testo.trim().slice(0, 60) : '';
     const esito = ['OK', 'NEGATO', 'ERRORE'].includes(String(req.query.esito)) ? String(req.query.esito) : undefined;
-    const giorno = (v: unknown) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined);
+    // data vera, non solo la forma (15/12/2026: «2026-13-45» dava errore interno); una data non valida si ignora
+    const giorno = (v: unknown) => (typeof v === 'string' && isDataValida(v) ? v : undefined);
     const da = giorno(req.query.da);
     const a = giorno(req.query.a);
     const pagina = Math.max(1, Math.min(10_000, Number(req.query.pagina) || 1));

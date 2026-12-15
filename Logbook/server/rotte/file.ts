@@ -159,7 +159,16 @@ export function rotteFile(prisma: PrismaClient, cartella: string) {
   });
 
   router.get('/:id', async (req, res) => {
-    const file = await prisma.fileCaricato.findUnique({ where: { id: idDaParametro(req.params.id)! }, include: { assenza: { select: { dipendenteId: true } }, notaSpesa: { select: { dipendenteId: true } } } });
+    const file = await prisma.fileCaricato.findUnique({
+      where: { id: idDaParametro(req.params.id)! },
+      include: {
+        assenza: { select: { dipendenteId: true } },
+        notaSpesa: { select: { dipendenteId: true } },
+        attestato: { select: { id: true } },
+        documentoDipendente: { select: { id: true } },
+        documentoProgetto: { select: { daHr: true } },
+      },
+    });
     if (!file) throw nonTrovato('File');
     // Lo aprono HR, chi l'ha caricato e (Giorno 22) il dipendente della cui assenza è
     // l'allegato, anche se l'ha caricato HR.
@@ -167,7 +176,16 @@ export function rotteFile(prisma: PrismaClient, cartella: string) {
     const suaAssenza =
       (file.assenza != null && req.utente!.dipendenteId === file.assenza.dipendenteId) ||
       (file.notaSpesa != null && req.utente!.dipendenteId === file.notaSpesa.dipendenteId);
-    if (!isAdmin(req) && file.caricatoDaId !== req.utente!.id && !suaAssenza) throw vietato('Non puoi aprire questo file');
+    // 15/12/2026: «chi l'ha caricato» non basta più da solo. Un amministratore tornato dipendente continuava ad
+    // aprire i file riservati a HR che aveva caricato lui (attestati e documenti di altri, allegati di assenze e
+    // note spese altrui, documentazione di progetti su cui non lavora). Chi non è HR apre un file caricato da lui
+    // solo se non è ancora collegato a niente, o se è documentazione di progetto che aveva caricato da dipendente
+    // (daHr falso: quella scritta da HR resta di HR).
+    let caricatoDaLui = file.caricatoDaId === req.utente!.id;
+    if (caricatoDaLui && !isAdmin(req)) {
+      if (file.attestato || file.documentoDipendente || file.assenza || file.notaSpesa || file.documentoProgetto?.daHr) caricatoDaLui = false;
+    }
+    if (!isAdmin(req) && !caricatoDaLui && !suaAssenza) throw vietato('Non puoi aprire questo file');
     // Giorno 35: il contenuto arriva dall'archivio (cartella dei documenti o, su Vercel, database).
     const dati = await leggiContenuto(prisma, cartella, file.nomeDisco);
     if (!dati) throw new ErroreHttp(404, 'Il file non è più nell\'archivio dei documenti: avvisa l\'amministratore');
