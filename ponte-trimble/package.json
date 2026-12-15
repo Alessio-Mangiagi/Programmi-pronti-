@@ -12,7 +12,8 @@
     "verifica-traduttore": "node tools/verifica-traduttore.mjs",
     "travasa": "node tools/travasa-cartella.mjs",
     "viewpoint-finto": "node strumenti-prova/viewpoint-finto.mjs",
-    "prova-trasferimento": "node strumenti-prova/prova-trasferimento.mjs"
+    "prova-trasferimento": "node strumenti-prova/prova-trasferimento.mjs",
+    "prova-vfp-transfer": "node strumenti-prova/prova-vfp-transfer.mjs"
   },
   "engines": {
     "node": ">=20"
