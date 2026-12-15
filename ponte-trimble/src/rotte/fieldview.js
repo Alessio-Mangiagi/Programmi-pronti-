@@ -1,7 +1,12 @@
+// "><(((º> sabusabu <º)))><"
 // Da Field View verso la suite: elenco dei form di un progetto e PDF del form.
 // Sono le rotte dietro la pagina "Scarica da Field View" (public/fieldview.html)
 // e il punto d'ingresso per le altre app della suite.
+// Nel verso opposto: allegare un file a un form o a una sua risposta.
 import express from 'express';
+import multer from 'multer';
+import { log } from '../log.js';
+import { allegaDocumento, fieldviewConfigurato, mancanzeFieldView } from '../trimble/fieldview.js';
 import { CONFIG } from '../config.js';
 import { ErroreRichiesta } from './errori.js';
 import {
@@ -75,3 +80,32 @@ rotteFieldView.get('/fieldview/form/:id/pdf', async (req, res, next) => {
     next(daRichiesta(e));
   }
 });
+
+// ── allegati: un file dentro un form che esiste gia' ──────────────────────
+// Usano la variante XML del servizio (FIELDVIEW_URL), come AddForm, non quella JSON delle letture.
+const allegato = multer({ storage: multer.memoryStorage(), limits: { fileSize: CONFIG.fieldview.maxDocByte, files: 1 } });
+
+/** Rotta comune ai due allegati: `campo` dice a cosa si attacca il file (formId o formAnswerId). */
+const allega = (campo) => async (req, res, next) => {
+  try {
+    if (!fieldviewConfigurato()) {
+      throw new ErroreRichiesta('Field View non è collegato: manca ' + mancanzeFieldView().join(' e ') + ' in .env', 503);
+    }
+    if (!req.file) throw new ErroreRichiesta('manca il file nel campo "file"');
+    const esito = await allegaDocumento({
+      [campo]: req.params.id,
+      // multer legge il nome del file come latin1: i nomi con lettere accentate vanno riportati a UTF-8
+      nomeFile: Buffer.from(req.file.originalname, 'latin1').toString('utf8'),
+      contenuto: req.file.buffer,
+    });
+    log.info('allegato a Field View', { [campo]: req.params.id, file: esito.file.nome, utente: req.cosedil?.username ?? null });
+    res.status(201).json(esito);
+  } catch (e) {
+    next(daRichiesta(e));
+  }
+};
+
+// multipart, campo "file". 201 allegato · 400 id o file sbagliati · 413 oltre FIELDVIEW_MAX_DOC_MB
+// · 503 senza token · 502 errore di Field View (form inesistente, token rifiutato).
+rotteFieldView.post('/fieldview/form/:id/documenti', allegato.single('file'), allega('formId'));
+rotteFieldView.post('/fieldview/risposte/:id/documenti', allegato.single('file'), allega('formAnswerId'));

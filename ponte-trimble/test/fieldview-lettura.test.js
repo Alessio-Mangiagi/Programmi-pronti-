@@ -1,3 +1,4 @@
+// "><(((º> sabusabu <º)))><"
 // Letture da Field View (variante JSON) e rotte /api/fieldview/*, contro un finto
 // servizio locale: nessuna chiamata esce verso Trimble e non serve un token vero.
 import test from 'node:test';
@@ -36,6 +37,7 @@ process.env.COSEDIL_SSO = 'off';
 process.env.DATA_DIR = CARTELLA;
 process.env.FIELDVIEW_TOKEN = 'token-di-prova';
 process.env.FIELDVIEW_PROJECT_ID = '2464';
+process.env.FIELDVIEW_URL = 'http://127.0.0.1:' + finto.address().port + '/XML/API_FormsServices.asmx';   // per gli allegati
 process.env.FIELDVIEW_JSON_URL = 'http://127.0.0.1:' + finto.address().port + '/JSON/';
 
 const { app } = await import('../server.js');
@@ -169,6 +171,27 @@ test('GET /api/fieldview/progetti: id e nome, qualunque sia l\'involucro', async
   const dati = await (await fetch(base + '/api/fieldview/progetti')).json();
   assert.deepEqual(dati.progetti, [{ id: '2464', nome: 'Ragusa-Catania' }]);
   assert.equal(richieste.at(-1).url, '/JSON/API_ProjectServices.asmx');
+});
+
+test('POST /api/fieldview/form/:id/documenti: il file arriva a Field View come allegato del form', async () => {
+  prossima = { stato: 200, corpo: risposta('AddFormDocument', 'ok').replace(/JSON/g, 'XML') };
+  const modulo = new FormData();
+  modulo.append('file', new Blob([Buffer.from('%PDF-1.7 verbale')]), 'verbale è.pdf');
+  const res = await fetch(base + '/api/fieldview/form/F1.13338/documenti', { method: 'POST', body: modulo });
+  assert.equal(res.status, 201);
+  const dati = await res.json();
+  assert.deepEqual([dati.operazione, dati.formId, dati.file.nome], ['AddFormDocument', 'F1.13338', 'verbale è.pdf']);   // nome con accento intatto
+  assert.equal(richieste.at(-1).url, '/XML/API_FormsServices.asmx');
+  assert.match(richieste.at(-1).corpo, /<formId>F1\.13338<\/formId><documentBytes>[A-Za-z0-9+/=]+<\/documentBytes><fileName>verbale è\.pdf<\/fileName>/);
+
+  richieste.length = 0;
+  assert.equal((await fetch(base + '/api/fieldview/form/F1/documenti', { method: 'POST', body: new FormData() })).status, 400);   // senza file
+  assert.equal(richieste.length, 0);
+
+  prossima = { stato: 200, corpo: FAULT };
+  const no = await fetch(base + '/api/fieldview/risposte/991/documenti', { method: 'POST', body: modulo });
+  assert.equal(no.status, 502);
+  assert.match(richieste.at(-1).corpo, /<AddFormAnswerDocument /);
 });
 
 test('senza token: 503 e nessuna chiamata', async () => {
