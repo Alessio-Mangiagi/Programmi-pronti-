@@ -1,0 +1,37 @@
+/* Stili dei pulsanti aggiunti alle pagine di Viewpoint For Projects.
+   Classi con prefisso e proprieta' esplicite: la pagina ha i suoi stili per "button"
+   e non devono ne' sporcare i nostri ne' essere toccati dai nostri. */
+.cosedil-ponte-btn,
+.cosedil-ponte-flottante {
+  all: initial;
+  font: 500 12px/1.2 "Segoe UI", system-ui, sans-serif;
+  color: #fff;
+  background: #0c4577;
+  border-radius: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.cosedil-ponte-btn {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 3px 9px;
+  vertical-align: middle;
+}
+
+.cosedil-ponte-flottante {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 2147483000;
+  padding: 10px 16px;
+  font-size: 13.5px;
+  border-radius: 20px;
+  box-shadow: 0 4px 14px rgba(12, 69, 119, .35);
+}
+
+.cosedil-ponte-btn:hover,
+.cosedil-ponte-flottante:hover { background: #08324f; }
+
+.cosedil-ponte-btn:focus-visible,
+.cosedil-ponte-flottante:focus-visible { outline: 2px solid #65bc7b; outline-offset: 2px; }

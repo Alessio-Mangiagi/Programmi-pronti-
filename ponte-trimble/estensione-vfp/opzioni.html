@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ponte Trimble per Viewpoint For Projects — Opzioni</title>
+  <link rel="stylesheet" href="opzioni.css">
+</head>
+<body>
+  <main>
+    <h1>Ponte Trimble per Viewpoint For Projects</h1>
+    <p class="nota">Il pulsante compare accanto a ogni documento dell'elenco. Qui si decide dove porta.</p>
+
+    <form id="modulo">
+      <label for="nomeApp">Nome sul pulsante</label>
+      <input type="text" id="nomeApp" maxlength="30" required>
+
+      <label for="modello">Indirizzo dell'app da aprire</label>
+      <input type="text" id="modello" required spellcheck="false">
+      <p class="nota">
+        Segnaposto: <code>{id}</code> codice del documento, <code>{nome}</code> nome,
+        <code>{url}</code> link al documento, <code>{pagina}</code> pagina di Viewpoint aperta.
+        Se l'app è su un altro PC, al posto di <code>localhost</code> va il nome o l'indirizzo di quel PC.
+      </p>
+
+      <label class="spunta"><input type="checkbox" id="flottante"> Mostra anche il pulsante fisso in basso a destra</label>
+
+      <details>
+        <summary>Avanzate: come riconoscere i documenti</summary>
+        <label for="selettoreLink">Selettore CSS dei link ai documenti</label>
+        <input type="text" id="selettoreLink" required spellcheck="false">
+        <p class="nota">
+          Da cambiare solo se i pulsanti non compaiono: il suggerimento del pulsante fisso
+          dice quanti documenti sono stati riconosciuti nella pagina.
+        </p>
+      </details>
+
+      <div class="azioni">
+        <button type="submit">Salva</button>
+        <button type="button" id="ripristina" class="piatto">Ripristina i valori iniziali</button>
+        <span id="esito" aria-live="polite"></span>
+      </div>
+    </form>
+  </main>
+  <script src="opzioni.js"></script>
+</body>
+</html>

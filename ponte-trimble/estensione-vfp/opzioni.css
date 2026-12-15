@@ -1,0 +1,20 @@
+body { margin: 0; font: 15px/1.5 "Segoe UI", system-ui, sans-serif; color: #1c2733; background: #f4f6f8; }
+main { max-width: 640px; margin: 28px auto; padding: 22px 24px; background: #fff; border: 1px solid #e2e7ec; border-radius: 10px; }
+h1 { margin: 0 0 4px; font-size: 19px; color: #0c4577; }
+form { display: grid; gap: 6px; margin-top: 18px; }
+label { font-weight: 500; margin-top: 12px; }
+input[type=text] { font: inherit; padding: 9px 11px; border: 1px solid #c6d2dd; border-radius: 7px; width: 100%; box-sizing: border-box; }
+input:focus-visible, button:focus-visible, summary:focus-visible { outline: 2px solid #0c4577; outline-offset: 2px; }
+.nota { margin: 2px 0 0; font-size: 13px; color: #667281; }
+code { background: #eaf1f7; padding: 1px 5px; border-radius: 4px; font-size: 12.5px; }
+.spunta { display: flex; align-items: center; gap: 8px; font-weight: 400; }
+details { margin-top: 14px; border: 1px solid #e2e7ec; border-radius: 8px; padding: 8px 12px; }
+details label { display: block; }
+summary { cursor: pointer; font-weight: 500; }
+.azioni { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 18px; }
+button { font: inherit; padding: 9px 20px; border: 0; border-radius: 7px; background: #0c4577; color: #fff; cursor: pointer; }
+button:hover { background: #08324f; }
+button.piatto { background: transparent; color: #667281; padding: 9px 10px; }
+button.piatto:hover { background: #e2e7ec; color: #1c2733; }
+#esito { font-size: 13.5px; color: #3f9758; }
+#esito.errore { color: #c0392b; }

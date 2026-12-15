@@ -129,6 +129,66 @@ Gli id di `AddForm` si mettono nel `.env` (`FIELDVIEW_FORM_TEMPLATE_ID`,
 `FIELDVIEW_ELEMENT_ID`) e si possono sovrascrivere nel corpo della richiesta:
 `{"formTemplateId": 12, "projectId": 99}`.
 
+## Da Field View alla suite: pagina «Scarica da Field View»
+
+Il percorso inverso: [public/fieldview.html](public/fieldview.html) è la pagina per gli
+utenti. Tre scelte — progetto, periodo, quali form (solo controlli qualità, solo aperti) —
+un bottone, e l'elenco dei form con **Scarica PDF** su ogni riga.
+
+Dietro c'è [src/trimble/fieldview-lettura.js](src/trimble/fieldview-lettura.js), porting in
+Node del client dell'SDK di riferimento (`FieldView_Viewpoint_Connect_POC/sdk`): stessi
+servizi ASMX ma nella **variante JSON** (`FIELDVIEW_JSON_URL`), con lo stesso
+`FIELDVIEW_TOKEN`. Operazioni: `GetProjectFormsList`, `GetFormPdf`, `GetProjectDetails`.
+
+- Field View vuole un intervallo di date completo e di **tre mesi al massimo**: il controllo
+  è fatto prima di chiamare (400 con un messaggio leggibile).
+- Un errore dell'API non diventa mai «nessun form»: `Success: false`, fault e risposte in
+  una forma non riconosciuta sono 502.
+- Il progetto è un menu se `GetProjectDetails` elenca i progetti del token; se la chiamata
+  non riesce resta il campo dove scrivere il codice (predefinito: `FIELDVIEW_PROJECT_ID`).
+  La forma di quella risposta non è documentata nell'SDK: va verificata sul tenant.
+
+Le stesse rotte servono alle altre app della suite (vedi tabella API).
+
+### Bottoni «Vai a» verso le altre app
+
+A destra nella barra delle pagine compaiono i collegamenti alle altre app, aperti in una
+nuova scheda. Si decidono nel `.env`, senza toccare il codice
+([src/rotte/collegamenti.js](src/rotte/collegamenti.js)):
+
+- `APP_COLLEGATE=skytower,portale` — app della suite, per id: nome e indirizzo arrivano da
+  `shared/suite` (`urlPubblico`, quindi sottodomini, porte e host della richiesta sono già giusti);
+- `APP_COLLEGATE_EXTRA=Nome|http://indirizzo; Altro|https://…` — app fuori dal registro,
+  come quelle sviluppate ad hoc. Solo indirizzi `http`/`https`.
+
+Le voci scritte male non bloccano le altre: finiscono in `scartati` di `GET /api/collegamenti`.
+
+### Pulsante dentro Viewpoint For Projects
+
+[estensione-vfp/](estensione-vfp/) è un'estensione per Edge/Chrome che aggiunge un pulsante
+accanto a ogni documento dell'elenco di Viewpoint For Projects e apre il Ponte (o un'altra
+app, dalle opzioni) con `?vfp_id=&vfp_nome=&vfp_url=`. La pagina iniziale del Ponte mostra
+il documento con cui si arriva. Installazione e limiti: [estensione-vfp/README.md](estensione-vfp/README.md).
+
+### Scarico diretto da Viewpoint For Projects
+
+Con `VFP_USERNAME` e `VFP_PASSWORD` nel `.env`, chi arriva dal pulsante trova **Scarica ed
+elabora**: il server prende il file da Viewpoint e lo mette nella pipeline, come un PDF
+caricato a mano ([src/trimble/vfp.js](src/trimble/vfp.js), [src/rotte/vfp.js](src/rotte/vfp.js)).
+Senza credenziali resta l'avviso «scaricalo e trascinalo qui».
+
+- **Accesso**: STS con utente e password, come nell'SDK di riferimento; token solo in memoria.
+  Conviene un utente tecnico in sola lettura: il server scarica con i *suoi* permessi, non con
+  quelli di chi clicca.
+- **Percorso** (dallo Swagger pubblico, `<VFP_API_BASE>/swagger/docs/latest`): documento →
+  revisione corrente → file principale (o il primo PDF) → indirizzo temporaneo → byte.
+  Il token non viene mandato all'indirizzo temporaneo, che deve essere `https`.
+- **Limiti**: solo PDF e `.p7m`, entro `MAX_PDF_MB`; il codice del documento deve essere
+  quello delle API (un UUID). Lo scarico parte solo dal clic, mai dal solo indirizzo.
+- **Non provato su Viewpoint vero**: i test girano contro un servizio finto. Da verificare
+  alla prima prova: che l'STS accetti l'utente scelto e che il codice nell'indirizzo della
+  pagina di Viewpoint sia lo stesso UUID delle API.
+
 ## Da fare prima della produzione
 
 1. **PDF scansionati.** Sul corpus reale (`Desktop/Cosedil/trimble/pcq/`) **10 file su 11
@@ -165,6 +225,7 @@ credenziali Trimble. Senza credenziali l'app converte comunque, e il caricamento
 | `DESTINAZIONE` | `fieldview` | `fieldview` (SOAP) · `connect` (REST) · `nessuna` |
 | `FIELDVIEW_URL` | `eu.fieldview.trimble.com/…/API_FormsServices.asmx` | endpoint SOAP |
 | `FIELDVIEW_TOKEN` | — | apiToken del servizio |
+| `FIELDVIEW_JSON_URL` | `eu.fieldview.trimble.com/…/WebServices/JSON` | base dei servizi per le letture (elenco form, PDF) |
 | `FIELDVIEW_SOAP` | `1.1` | `1.1` (SOAPAction) o `1.2` |
 | `FIELDVIEW_*_ID` | — | valori predefiniti di AddForm |
 | `TRIMBLE_*` | — | Connect: token URL, base API, client id/secret, progetto, cartella |
@@ -185,6 +246,13 @@ credenziali Trimble. Senza credenziali l'app converte comunque, e il caricamento
 | `POST` | `/api/lavori/:id/carica` | consegna alla destinazione attiva; body `{formTemplateId?, projectId?, folderId?, forza?}` |
 | `GET` | `/api/destinazione` | destinazione attiva e se e' configurata |
 | `GET` | `/api/fieldview/operazioni` | operazioni SOAP note di Field View |
+| `GET` | `/api/fieldview/stato` | letture da Field View configurate o no, progetto predefinito |
+| `GET` | `/api/fieldview/progetti` | progetti visibili al token (`id`, `nome`) |
+| `GET` | `/api/fieldview/form?progetto=&dal=&al=&criterio=&soloNc=&soloAperti=` | form del progetto nel periodo (date `AAAA-MM-GG`, max 3 mesi; `criterio`: `creato` · `stato` · `modificato`) → `{totale, form[]}` con `id`, `tipo`, `stato`, `dataStato`, `posizione`, `wbs[]`, `nonConformita`, `aperto` |
+| `GET` | `/api/fieldview/form/:id/pdf` | PDF completo del form (azioni, commenti, allegati, storia degli stati) |
+| `GET` | `/api/vfp/stato` | scarico da Viewpoint For Projects configurato o no |
+| `POST` | `/api/lavori/da-vfp` | JSON `{document_id, traduttore?, formato?, opzioni?}`: scarica il file del documento da Viewpoint e crea il lavoro → `202`; `415` non PDF, `413` troppo grande, `503` senza credenziali |
+| `GET` | `/api/collegamenti` | bottoni «Vai a»: `{collegamenti[{id, nome, url}], scartati[]}` da `APP_COLLEGATE` e `APP_COLLEGATE_EXTRA` |
 | `GET` | `/api/trimble/stato` | credenziali Connect valide o no, senza caricare niente |
 | `GET` | `/api/trimble/progetti` · `/api/trimble/cartelle` | destinazioni per la UI |
 | `GET` | `/api/skytower/commesse` | commesse del registro della suite unite a quelle di SkyTower (`skytower: true/false`, `avviso` se SkyTower non risponde) |
@@ -274,7 +342,7 @@ rinomina fallisce se qualcuno tiene il file aperto anche solo in lettura (EPERM)
 ## Test
 
 ```
-npm test                             # node --test: 73 test (6 sui PDF firmati, test/firma.test.js)
+npm test                             # node --test: 98 test (6 sui PDF firmati, test/firma.test.js)
 npm run verifica-traduttore -- <file.js> [pdf]   # collaudo di un traduttore consegnato
 ```
 

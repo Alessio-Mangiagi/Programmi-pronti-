@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Scarica da Field View — Ponte Trimble</title>
+  <link rel="stylesheet" href="stile.css">
+</head>
+<body>
+  <header>
+    <div class="marchio">
+      <span class="pittogramma" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M13 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9Z"/>
+          <path d="M13 3v5a1 1 0 0 0 1 1h5"/><path d="M12 12v6"/><path d="m9.5 15.5 2.5 2.5 2.5-2.5"/>
+        </svg>
+      </span>
+      <div>
+        <h1>Ponte Trimble</h1>
+        <p class="sottotitolo">Form e controlli qualità da Trimble Field View</p>
+      </div>
+    </div>
+    <span id="statoFieldView" class="badge badge-neutro">Field View: —</span>
+  </header>
+
+  <nav class="schede" aria-label="Sezioni">
+    <a href="index.html">Carica documenti</a>
+    <a href="fieldview.html" aria-current="page">Scarica da Field View</a>
+    <!-- Bottoni verso le altre app: li riempie collegamenti.js da /api/collegamenti -->
+    <div id="collegamenti" class="collegamenti" hidden></div>
+  </nav>
+
+  <main>
+    <section class="riquadro">
+      <div class="riquadro-testa">
+        <h2>Cosa vuoi scaricare</h2>
+      </div>
+
+      <form id="ricerca" class="passi-guidati" novalidate>
+        <div class="passo">
+          <span class="passo-numero" aria-hidden="true">1</span>
+          <div class="passo-corpo">
+            <label class="etichetta" for="progetto">Progetto</label>
+            <!-- Menu se Field View elenca i progetti, altrimenti si scrive il codice a mano. -->
+            <select id="progettoScelta" hidden aria-label="Progetto"></select>
+            <input type="text" id="progetto" inputmode="numeric" autocomplete="off" placeholder="Codice del progetto, es. 2464">
+          </div>
+        </div>
+
+        <div class="passo">
+          <span class="passo-numero" aria-hidden="true">2</span>
+          <div class="passo-corpo">
+            <span class="etichetta" id="etichettaPeriodo">Periodo di creazione dei form</span>
+            <div class="rapidi" role="group" aria-labelledby="etichettaPeriodo">
+              <button type="button" class="pillola" data-periodo="7g">Ultimi 7 giorni</button>
+              <button type="button" class="pillola" data-periodo="1m">Ultimo mese</button>
+              <button type="button" class="pillola" data-periodo="3m">Ultimi 3 mesi</button>
+            </div>
+            <div class="date">
+              <label>dal <input type="date" id="dal" required></label>
+              <label>al <input type="date" id="al" required></label>
+              <span class="sottile">al massimo tre mesi per ricerca</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="passo">
+          <span class="passo-numero" aria-hidden="true">3</span>
+          <div class="passo-corpo">
+            <span class="etichetta">Quali form</span>
+            <label class="spunta"><input type="checkbox" id="soloNc"> solo controlli qualità (non conformità)</label>
+            <label class="spunta"><input type="checkbox" id="soloAperti"> solo ancora aperti</label>
+          </div>
+        </div>
+
+        <div class="passo-azione">
+          <button type="submit" id="cercaForm" class="grande">Cerca i form</button>
+          <p id="messaggio" class="messaggio" aria-live="polite"></p>
+        </div>
+      </form>
+    </section>
+
+    <section class="riquadro" id="risultati" hidden>
+      <div class="riquadro-testa">
+        <h2>Form trovati <span id="conteggio" class="sottile"></span></h2>
+        <div class="filtri">
+          <input type="search" id="filtro" placeholder="Cerca per codice, tipo o posizione" aria-label="Cerca tra i form trovati">
+        </div>
+      </div>
+
+      <div class="tabella-scorrevole">
+        <table>
+          <thead>
+            <tr><th>Form</th><th>Posizione</th><th>Stato</th><th>Data</th><th></th></tr>
+          </thead>
+          <tbody id="tabellaForm"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script src="fieldview.js"></script>
+  <script src="collegamenti.js"></script>
+</body>
+</html>

@@ -1,0 +1,25 @@
+{
+  "manifest_version": 3,
+  "name": "Ponte Trimble per Viewpoint For Projects",
+  "version": "0.1.0",
+  "description": "Aggiunge un pulsante accanto ai documenti di Viewpoint For Projects per aprirli in un'app Cosedil.",
+  "permissions": ["storage"],
+  "content_scripts": [
+    {
+      "matches": [
+        "https://*.4projects.com/*",
+        "https://*.vfp.viewpoint.com/*",
+        "https://*.team.viewpoint.com/*",
+        "https://*.vfp.trimble.com/*"
+      ],
+      "js": ["contenuto.js"],
+      "css": ["contenuto.css"],
+      "run_at": "document_idle",
+      "all_frames": true
+    }
+  ],
+  "options_ui": {
+    "page": "opzioni.html",
+    "open_in_tab": true
+  }
+}

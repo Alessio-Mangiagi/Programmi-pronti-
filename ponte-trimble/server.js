@@ -13,6 +13,9 @@ import { caricaTraduttori } from './src/pipeline/traduci.js';
 import { rotteLavori, ErroreRichiesta } from './src/rotte/lavori.js';
 import { rotteTrimble } from './src/rotte/trimble.js';
 import { rotteSkyTower } from './src/rotte/skytower.js';
+import { rotteFieldView } from './src/rotte/fieldview.js';
+import { rotteCollegamenti } from './src/rotte/collegamenti.js';
+import { rotteVfp } from './src/rotte/vfp.js';
 import { ErroreTrimble } from './src/trimble/client.js';
 import { ErroreFieldView } from './src/trimble/fieldview.js';
 import { statoDestinazione } from './src/destinazione.js';
@@ -52,6 +55,10 @@ app.get('/api/salute', (req, res) => {
 app.use('/api', rotteLavori);
 app.use('/api', rotteTrimble);
 app.use('/api', rotteSkyTower);     // documenti presi da SkyTower (shared/suite)
+
+app.use('/api', rotteFieldView);    // da Field View: elenco form e PDF (pagina fieldview.html)
+app.use('/api', rotteCollegamenti); // bottoni "Vai a" verso le altre app
+app.use('/api', rotteVfp);          // documenti scaricati da Viewpoint For Projects (estensione-vfp/)
 
 app.use('/api', (req, res) => res.status(404).json({ errore: 'rotta inesistente: ' + req.method + ' ' + req.originalUrl }));
 

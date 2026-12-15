@@ -37,6 +37,10 @@ export const CONFIG = {
   // file consegnato da chi scrive il parser, senza toccare il codice dell'app.
   traduttoriDir: process.env.TRADUTTORI_DIR || '',
   concorrenza: num(process.env.CONCORRENZA, 2),
+  // Bottoni "Vai a" della barra in alto: app della suite per id, e app esterne "Nome|indirizzo; ...".
+  // APP_COLLEGATE vuota = nessun bottone della suite (?? e non ||: il vuoto e' una scelta).
+  appCollegate: process.env.APP_COLLEGATE ?? 'skytower,portale',
+  appCollegateExtra: process.env.APP_COLLEGATE_EXTRA || '',
   // Destinazione del file prodotto: fieldview (SOAP), connect (REST) o nessuna.
   destinazione: process.env.DESTINAZIONE || 'fieldview',
   fieldview: {
@@ -44,6 +48,10 @@ export const CONFIG = {
     // Namespace preso dalla documentazione del servizio: e' cosi' anche se sembra
     // un residuo di sviluppo (localhost.priority1.uk.net). Non va "corretto".
     namespace: process.env.FIELDVIEW_NS || 'https://localhost.priority1.uk.net/Priority1WebServices/XML',
+    // Letture (elenco form, PDF del form): stessi servizi ASMX ma nella variante JSON,
+    // quella collaudata dall'SDK di riferimento. E' la base, senza il nome del servizio.
+    baseJson: (process.env.FIELDVIEW_JSON_URL || 'https://eu.fieldview.trimble.com/FieldViewWebServices/WebServices/JSON').replace(/\/+$/, ''),
+    namespaceJson: process.env.FIELDVIEW_JSON_NS || 'https://localhost.priority1.uk.net/Priority1WebServices/JSON',
     token: process.env.FIELDVIEW_TOKEN || '',
     soap: process.env.FIELDVIEW_SOAP || '1.1',
     formTemplateId: process.env.FIELDVIEW_FORM_TEMPLATE_ID || '',
@@ -52,6 +60,16 @@ export const CONFIG = {
     projectId: process.env.FIELDVIEW_PROJECT_ID || '',
     elementId: process.env.FIELDVIEW_ELEMENT_ID || '',
     timeoutMs: num(process.env.FIELDVIEW_TIMEOUT_MS, 30000),
+  },
+  // Viewpoint For Projects: scarico diretto di un documento (pulsante dell'estensione).
+  // Accesso con utente e password via STS, come nell'SDK di riferimento; percorsi dallo Swagger pubblico.
+  vfp: {
+    stsUrl: (process.env.VFP_STS_URL || 'https://eu-api.vfp.trimble.com/STS').replace(/\/+$/, ''),
+    apiBase: (process.env.VFP_API_BASE || 'https://eu-apiv2.vfp.trimble.com').replace(/\/+$/, ''),
+    username: process.env.VFP_USERNAME || '',
+    password: process.env.VFP_PASSWORD || '',
+    applicationId: process.env.VFP_APPLICATION_ID || 'CB4D600B-7363-496F-9DB7-2D0EE3FFDAF8',
+    timeoutMs: num(process.env.VFP_TIMEOUT_MS, 30000),
   },
   trimble: {
     tokenUrl: process.env.TRIMBLE_TOKEN_URL || 'https://id.trimble.com/oauth/token',

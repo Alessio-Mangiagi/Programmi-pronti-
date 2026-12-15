@@ -626,3 +626,78 @@ $('#daSkyTower').addEventListener('toggle', () => { if ($('#daSkyTower').open) c
 $('#skyAggiorna').addEventListener('click', cercaDocumentiSky);
 skyCommessa.addEventListener('change', cercaDocumentiSky);
 $('#skyCerca').addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); cercaDocumentiSky(); } });
+
+
+// ── arrivo da Viewpoint For Projects ──────────────────────────────────────
+// Il pulsante dell'estensione (estensione-vfp/) apre questa pagina con il documento
+// nell'indirizzo: ?vfp_id=&vfp_nome=&vfp_url=. Se il server e' collegato a Viewpoint,
+// «Scarica ed elabora» lo prende da li' e lo mette in coda; altrimenti si dice all'utente
+// quale documento portare a mano. Lo scarico parte solo dal clic, mai dal solo indirizzo:
+// un link ricevuto per posta non deve far lavorare il server da solo.
+(async () => {
+  const parametri = new URLSearchParams(location.search);
+  const id = (parametri.get('vfp_id') || '').slice(0, 100);
+  const nome = (parametri.get('vfp_nome') || '').slice(0, 200);
+  if (!id && !nome) return;
+
+  const riquadro = $('#daVfp');
+  const forte = document.createElement('strong');
+  forte.textContent = nome || id;
+  riquadro.append('Arrivi da Viewpoint For Projects con il documento ', forte, '. ');
+  riquadro.hidden = false;
+
+  const eCodice = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
+  const stato = eCodice ? await api('/api/vfp/stato').catch(() => ({ configurato: false })) : { configurato: false };
+
+  if (stato.configurato) {
+    const bottone = document.createElement('button');
+    bottone.type = 'button';
+    bottone.className = 'secondario';
+    bottone.textContent = 'Scarica ed elabora';
+    const esito = document.createElement('span');
+    esito.className = 'esito-riga';
+    esito.setAttribute('aria-live', 'polite');
+    bottone.addEventListener('click', async () => {
+      bottone.disabled = true;
+      bottone.textContent = 'Scarico da Viewpoint…';
+      esito.textContent = '';
+      esito.className = 'esito-riga';
+      try {
+        await api('/api/lavori/da-vfp', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ document_id: id, traduttore: $('#selTraduttore').value, formato: $('#selFormato').value }),
+        });
+        bottone.textContent = 'Accodato';
+        esito.textContent = 'lo trovi qui sotto, fra i lavori';
+        esito.classList.add('ok');
+        // l'indirizzo perde i parametri: ricaricando la pagina non si ripropone lo stesso documento
+        history.replaceState(null, '', location.pathname);
+        aggiornaLavori();
+        riprendiPolling();
+      } catch (e) {
+        bottone.disabled = false;
+        bottone.textContent = 'Scarica ed elabora';
+        esito.textContent = e.message;
+        esito.classList.add('ko');
+      }
+    });
+    riquadro.append(bottone, ' ', esito);
+  } else {
+    riquadro.append('Scaricalo da Viewpoint e trascinalo qui sotto per elaborarlo' +
+      (eCodice && stato.motivo ? ' (lo scarico diretto non è attivo: ' + stato.motivo + ').' : '.'));
+  }
+
+  // Il link torna cliccabile solo se porta davvero a Viewpoint: l'indirizzo arriva dalla barra del browser.
+  try {
+    const u = new URL(parametri.get('vfp_url') || '');
+    if (u.protocol === 'https:' && /(^|\.)(4projects\.com|viewpoint\.com|vfp\.trimble\.com)$/i.test(u.hostname)) {
+      const link = document.createElement('a');
+      link.href = u.href;
+      link.target = '_blank';
+      link.rel = 'noopener';
+      link.textContent = 'Apri il documento in Viewpoint ↗';
+      riquadro.append(' ', link);
+    }
+  } catch { /* niente link: resta il nome */ }
+})();

@@ -322,3 +322,94 @@ table.anteprima td { max-width: 340px; }
 .sky-riga select, .sky-riga input { min-width: 12rem; }
 .sky-lista { list-style: none; margin: .5rem 0 0; padding: 0; }
 .sky-lista li { display: flex; justify-content: space-between; gap: .5rem; align-items: center; padding: .3rem 0; border-top: 1px solid var(--bordo, #e5e7eb); }
+
+/* ── schede fra le pagine ─────────────────────────────────────────────── */
+.schede { display: flex; gap: 4px; padding: 0 24px; background: #fff; border-bottom: 1px solid var(--bordo); overflow-x: auto; }
+.schede a {
+  padding: 11px 14px 9px;
+  font-size: 14px;
+  color: var(--grigio);
+  text-decoration: none;
+  white-space: nowrap;
+  border-bottom: 3px solid transparent;
+}
+.schede a:hover { color: var(--blu); }
+.schede a[aria-current=page] { color: var(--blu); font-weight: 500; border-bottom-color: var(--verde); }
+.schede a:focus-visible { outline: 2px solid var(--blu); outline-offset: -2px; }
+
+/* bottoni "Vai a" verso le altre app: a destra nella barra delle schede */
+.collegamenti { margin-left: auto; display: flex; align-items: center; gap: 8px; padding: 6px 0 6px 16px; white-space: nowrap; }
+.schede a.vai-a {
+  padding: 5px 12px;
+  font-size: 13.5px;
+  color: var(--blu);
+  border: 1px solid #c6d2dd;
+  border-radius: 16px;
+}
+.schede a.vai-a:hover { background: var(--blu-tenue); border-color: var(--blu); }
+.schede a.vai-a:focus-visible { outline-offset: 2px; }
+
+/* ── pagina "Scarica da Field View": tre passi e un bottone ───────────── */
+.passi-guidati { display: grid; gap: 18px; max-width: 720px; }
+.passo { display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 12px; align-items: start; }
+.passo-numero {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--blu-tenue);
+  color: var(--blu);
+  font-weight: 600;
+  font-size: 14px;
+}
+.passo-corpo { display: grid; gap: 8px; justify-items: start; }
+.etichetta { font-size: 15px; font-weight: 500; color: var(--testo); }
+
+input[type=text], input[type=date] {
+  font: inherit;
+  font-size: 15px;
+  color: var(--testo);
+  padding: 9px 11px;
+  border: 1px solid #c6d2dd;
+  border-radius: 7px;
+  background: #fff;
+}
+.passo-corpo select { font-size: 15px; padding: 9px 11px; border-color: #c6d2dd; max-width: 100%; }
+.passo-corpo input[type=text], .passo-corpo select { width: min(420px, 100%); }
+input:focus-visible { outline: 2px solid var(--blu); outline-offset: 2px; }
+
+.rapidi { display: flex; flex-wrap: wrap; gap: 8px; }
+button.pillola {
+  background: #fff;
+  color: var(--blu);
+  border: 1px solid #c6d2dd;
+  border-radius: 18px;
+  padding: 7px 14px;
+}
+button.pillola:hover:not([disabled]) { background: var(--blu-tenue); }
+button.pillola[aria-pressed=true] { background: var(--blu); border-color: var(--blu); color: #fff; }
+.date { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; }
+.date label { font-size: 14px; }
+.passo-corpo .spunta { font-size: 14.5px; color: var(--testo); gap: 8px; }
+.passo-corpo .spunta input { width: 17px; height: 17px; accent-color: var(--blu); }
+
+.passo-azione { padding-left: 42px; }
+button.grande { font-size: 16px; padding: 12px 28px; background: var(--verde-scuro); }
+button.grande:hover:not([disabled]) { background: #35814a; }
+.passo-azione .messaggio { font-size: 14px; }
+
+.esito-riga { font-size: 12.5px; color: var(--grigio); align-self: center; }
+.esito-riga.ok { color: var(--verde-scuro); }
+.esito-riga.ko { color: var(--rosso); }
+
+@media (max-width: 640px) {
+  .schede { padding: 0 8px; }
+  .passo-azione { padding-left: 0; }
+  button.grande { width: 100%; }
+}
+
+/* arrivo dal pulsante dell'estensione in Viewpoint For Projects */
+.da-vfp { margin: 0; padding: 12px 16px; background: var(--blu-tenue); border: 1px solid #c9dbea; border-radius: var(--raggio); font-size: 14px; }
+.da-vfp a { color: var(--blu); white-space: nowrap; }
+.da-vfp button { margin: 0 4px; }

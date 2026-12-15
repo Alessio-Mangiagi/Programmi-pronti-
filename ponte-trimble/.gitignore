@@ -4,3 +4,4 @@ data/lavori/
 data/*.log
 .env
 *.local
+FieldView_Viewpoint_Connect_POC/
