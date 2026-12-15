@@ -32,7 +32,7 @@ Variabili nuove in `.env.example`: `FIELDVIEW_JSON_URL`, `FIELDVIEW_JSON_NS`, `A
 
 ## Test
 
-`npm test`: **116 test, 115 passano, 0 falliscono, 1 saltato** (firma digitale: richiede il
+`npm test`: **122 test, 121 passano, 0 falliscono, 1 saltato** (firma digitale: richiede il
 motore `shared/firma`, non installato su questo PC; era così anche prima).
 
 File di test nuovi: `test/fieldview-lettura.test.js`, `test/collegamenti.test.js`,
@@ -101,6 +101,39 @@ Cosa manca per chiudere la richiesta:
    stato travasato.
 3. **Una pagina per gli utenti**: oggi il caricamento si usa solo dalle API.
 
+## Quarta sessione (15/12/2026): server di prova per il trasferimento
+
+Come provarlo: README, sezione «Provare il trasferimento senza credenziali».
+
+- **Viewpoint finto** (`strumenti-prova/viewpoint-finto.mjs`): server locale che imita le API
+  di Viewpoint e mostra in una pagina cosa riceve. Vale per il Ponte (accesso STS) e per
+  VFP Transfer (accesso OAuth).
+- **Travaso di una cartella** (`tools/travasa-cartella.mjs`, `npm run travasa`): riproduce in
+  Viewpoint l'albero di una cartella del disco, con registro delle impronte per non
+  ricaricare e per fare le revisioni. `cartellaPerPercorso()` in `src/trimble/vfp.js` crea le
+  cartelle che mancano; `POST /api/vfp/documenti` accetta `sottocartella`.
+- **Prova completa**: `npm run prova-trasferimento` — riuscita.
+- **VFP Transfer contro il finto**: `npm run prova-vfp-transfer` — riuscita, dopo aver
+  corretto in `vfp-transfer/vfp_transfer.py` un difetto vero: i documenti già presenti non
+  venivano riconosciuti (l'elenco arriva sotto `Documents`), quindi ogni revisione dava 409.
+
+Cose emerse:
+
+- **Nel repo c'è già VFP Transfer** (`../vfp-transfer-DMS/vfp-transfer`), che fa DMS →
+  Viewpoint in Python: caricamento a pezzi sopra i 100 MB, sorgenti SeedDMS / SkyTower /
+  vista SQL, ponte CPM e Alyante in sola lettura, proposta di regole documento → cartella
+  (`COLLEGAMENTO_CARTELLE_TRIMBLE.md`). Il caricamento in Viewpoint del Ponte ne è in parte
+  un doppione: **va deciso quale dei due fa il travaso**.
+- **I due programmi entrano in Viewpoint in modo diverso**: VFP Transfer con login OAuth sugli
+  indirizzi UK (`api-uk.vfp.viewpoint.com`), il Ponte con utente e password sugli indirizzi EU
+  dell'SDK (`eu-apiv2.vfp.trimble.com`). Solo una prova vera dice quale vale per il tenant.
+- **Due modi di ricordare i file**: VFP Transfer per percorso (migrazione una volta sola, le
+  revisioni passano dal manifest); il travaso del Ponte per contenuto (rilanciabile, un file
+  cambiato diventa una revisione).
+- **SkyTower riceve già documenti** con `POST /suite/commesse/{codice}/documenti`, ma in una
+  cartella fissa («Suite Cosedil») e senza nuove revisioni. Non è stato avviato su questo PC:
+  serve Python 3.12 con il suo ambiente e il database incorporato.
+
 ## Da verificare con credenziali vere
 
 1. **Field View, letture** (`FIELDVIEW_TOKEN`, un id progetto): elenco form e PDF. Sono il
@@ -156,6 +189,11 @@ Cosa manca per chiudere la richiesta:
 
 ## Ambiente di questo PC
 
+- **Python 3.14.11** in versione portabile (pacchetto «embeddable» di python.org, senza
+  installazione) in `%LOCALAPPDATA%\Programs\python-portabile`, con `pip`, `requests` e
+  `pypdf`. Non è nel PATH: lo trova da solo `npm run prova-vfp-transfer`. Il file
+  `python314._pth` è stato rinominato in `.originale` per far funzionare `pip` e i test.
+  Con questo girano i 239 test di VFP Transfer. Per toglierlo basta cancellare la cartella.
 - **Node 26.15.0** installato in versione portabile in `%LOCALAPPDATA%\Programs\nodejs`
   (l'installer normale chiede i permessi di amministratore). La cartella è nel PATH
   dell'utente: i terminali aperti prima vanno riaperti.

@@ -174,6 +174,38 @@ documentazione pubblica letta il 15/12/2026: Swagger di Viewpoint
 (`<VFP_API_BASE>/swagger/docs/latest`), specifica della Core API di Connect
 (developer.trimble.com), WSDL di Field View.
 
+## Provare il trasferimento senza credenziali
+
+In [strumenti-prova/](strumenti-prova/) c'è un **Viewpoint For Projects finto**: un server
+locale che risponde come le API di Viewpoint (accesso, cartelle, documenti, revisioni,
+caricamento, scarico), salva su disco i file che riceve e li mostra in una pagina.
+
+| Comando | Cosa fa |
+|---|---|
+| `npm run prova-trasferimento` (o doppio clic su `strumenti-prova\prova-trasferimento.bat`) | prova completa: avvia il finto, crea documenti di esempio, li travasa tre volte (tutto nuovo · niente · una revisione e un documento nuovo), controlla il risultato e lascia la pagina aperta su `http://127.0.0.1:8790` |
+| `npm run viewpoint-finto` | solo il server finto, per provarci a mano il Ponte o un altro programma. `--sola-lettura` imita un utente senza permesso di scrittura, `--pulisci` riparte da un archivio vuoto |
+| `npm run prova-vfp-transfer` | fa girare contro il finto **VFP Transfer** (il programma Python della suite, `../vfp-transfer-DMS`). Serve Python con `requests` e `pypdf` |
+
+Per puntare il Ponte al finto: `VFP_STS_URL=http://127.0.0.1:8790/STS`,
+`VFP_API_BASE=http://127.0.0.1:8790`, `VFP_USERNAME=prova`, `VFP_PASSWORD=prova`.
+
+**Travasare una cartella vera** ([tools/travasa-cartella.mjs](tools/travasa-cartella.mjs)):
+
+```
+npm run travasa -- --sorgente "D:\export_dms" --progetto <UUID> --sotto "Archivio DMS"
+npm run travasa -- --sorgente "D:\export_dms" --cartella <UUID> --prova      # dice cosa farebbe
+```
+
+L'albero della cartella viene riprodotto in Viewpoint, un file per documento. Un registro
+(`travaso-stato.json` nella cartella di partenza) ricorda l'impronta di ogni file: rilanciando,
+i file uguali si saltano, quelli cambiati diventano una nuova revisione, e un giro interrotto
+riparte da dove era arrivato. Alla fine scrive `travaso-rapporto.csv`.
+
+**Cosa prova e cosa no.** Il finto segue lo Swagger pubblico: prova la nostra logica (ordine
+dei passi, revisioni, nomi, ripresa, errori). Non dimostra che Viewpoint vero risponda allo
+stesso modo. Ha già trovato un difetto vero in VFP Transfer (documenti esistenti non
+riconosciuti), corretto il 15/12/2026.
+
 ## Da Field View alla suite: pagina «Scarica da Field View»
 
 Il percorso inverso: [public/fieldview.html](public/fieldview.html) è la pagina per gli
@@ -306,7 +338,7 @@ credenziali Trimble. Senza credenziali l'app converte comunque, e il caricamento
 | `GET` | `/api/vfp/stato` | scarico da Viewpoint For Projects configurato o no |
 | `POST` | `/api/lavori/da-vfp` | JSON `{document_id, traduttore?, formato?, opzioni?}`: scarica il file del documento da Viewpoint e crea il lavoro → `202`; `415` non PDF, `413` troppo grande, `503` senza credenziali |
 | `GET` | `/api/vfp/cartelle?tipo=&id=` | un livello dell'archivio di Viewpoint: `{tipo, voci[{id, nome, tipo, destinazione}]}` |
-| `POST` | `/api/vfp/documenti` | multipart `file` + `cartella_id?`, `titolo?`, `descrizione?`, `revisione?`, `note?`, `se_esiste?` → `201` `{esito, documento, file}` (`esito`: `creato` · `revisionato` · `completato`), `200` se `saltato`, `409` se c'è già e `se_esiste=errore` |
+| `POST` | `/api/vfp/documenti` | multipart `file` + `cartella_id?`, `sottocartella?` (percorso sotto la cartella, creato se manca), `titolo?`, `descrizione?`, `revisione?`, `note?`, `se_esiste?` → `201` `{esito, documento, file}` (`esito`: `creato` · `revisionato` · `completato`), `200` se `saltato`, `409` se c'è già e `se_esiste=errore` |
 | `POST` | `/api/fieldview/form/:id/documenti` · `/api/fieldview/risposte/:id/documenti` | multipart `file`: allega il file al form o alla risposta → `201` |
 | `GET` | `/api/trimble/accesso` · `/api/trimble/ritorno` | login a Trimble Connect dal browser (una volta) |
 | `POST` | `/api/trimble/file` | multipart `file` + `cartella_id?` → `201` `{fileId, versionId, uploadId, stato}` |
@@ -401,7 +433,7 @@ rinomina fallisce se qualcuno tiene il file aperto anche solo in lettura (EPERM)
 ## Test
 
 ```
-npm test                             # node --test: 116 test (6 sui PDF firmati, test/firma.test.js)
+npm test                             # node --test: 122 test (6 sui PDF firmati, test/firma.test.js)
 npm run verifica-traduttore -- <file.js> [pdf]   # collaudo di un traduttore consegnato
 ```
 
