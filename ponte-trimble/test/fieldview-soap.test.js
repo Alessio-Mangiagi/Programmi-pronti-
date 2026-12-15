@@ -127,7 +127,7 @@ test('letture di supporto: fault e risultato', () => {
 });
 
 test('destinazione: stato coerente con la configurazione', () => {
-  assert.deepEqual(DESTINAZIONI, ['fieldview', 'connect', 'nessuna']);
+  assert.deepEqual(DESTINAZIONI, ['fieldview', 'connect', 'vfp', 'nessuna']);
 
   CONFIG.destinazione = 'fieldview';
   assert.equal(fieldviewConfigurato(), true);

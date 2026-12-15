@@ -222,6 +222,7 @@ rotteLavori.post('/lavori/:id/carica', async (req, res, next) => {
       throw e;
     }
   } catch (e) {
-    next(e);
+    // RangeError = parametro sbagliato (es. cartella di Viewpoint mancante o non valida): 400, non 500
+    next(e instanceof RangeError ? new ErroreRichiesta(e.message) : e);
   }
 });

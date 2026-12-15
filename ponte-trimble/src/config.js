@@ -70,6 +70,12 @@ export const CONFIG = {
     password: process.env.VFP_PASSWORD || '',
     applicationId: process.env.VFP_APPLICATION_ID || 'CB4D600B-7363-496F-9DB7-2D0EE3FFDAF8',
     timeoutMs: num(process.env.VFP_TIMEOUT_MS, 30000),
+    // Caricamento verso Viewpoint (POST /api/vfp/documenti e DESTINAZIONE=vfp).
+    // VFP_FOLDER_ID: cartella usata quando la richiesta non ne indica una.
+    // VFP_MAX_UPLOAD_MB: tetto per file; separato da MAX_PDF_MB perche' qui passano anche
+    // file che non sono PDF (tavole, fogli di calcolo) e non entrano nella pipeline.
+    cartellaId: process.env.VFP_FOLDER_ID || '',
+    maxUploadByte: num(process.env.VFP_MAX_UPLOAD_MB, 100) * 1024 * 1024,
   },
   trimble: {
     tokenUrl: process.env.TRIMBLE_TOKEN_URL || 'https://id.trimble.com/oauth/token',

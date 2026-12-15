@@ -1,7 +1,13 @@
-// Documenti da Viewpoint For Projects: il pulsante dell'estensione (estensione-vfp/)
-// porta qui il codice del documento; il server lo scarica e lo mette nella stessa
-// pipeline dell'upload, come fa "Da SkyTower".
+// "><(((º> sabusabu <º)))><"
+// Viewpoint For Projects, nei due sensi.
+// In entrata: il pulsante dell'estensione (estensione-vfp/) porta qui il codice del
+// documento; il server lo scarica e lo mette nella stessa pipeline dell'upload, come fa
+// "Da SkyTower" (POST /api/lavori/da-vfp).
+// In uscita: GET /api/vfp/cartelle fa scegliere la cartella e POST /api/vfp/documenti ci
+// carica un file qualsiasi. E' la porta per le altre app e per gli archivi esterni (per
+// esempio il DMS di TeamSystem CPM) che devono far confluire documenti in Viewpoint.
 import express from 'express';
+import multer from 'multer';
 import * as archivio from '../archivio.js';
 import { accoda, statoCoda } from '../coda.js';
 import { prendiTraduttore } from '../pipeline/traduci.js';
@@ -10,15 +16,78 @@ import { CONFIG } from '../config.js';
 import { log } from '../log.js';
 import { eBustaFirmata } from '../firma.js';
 import { ErroreRichiesta } from './errori.js';
-import { scaricaDocumento, vfpConfigurato, mancanzeVfp, FileTroppoGrande, UUID } from '../trimble/vfp.js';
+import {
+  scaricaDocumento, caricaDocumento, sfoglia, vfpConfigurato, mancanzeVfp, FileTroppoGrande, DocumentoEsistente, UUID,
+} from '../trimble/vfp.js';
 
 export const rotteVfp = express.Router();
+
+/** Senza utente e password la richiesta non parte nemmeno: 503, non un 502 "di Viewpoint". */
+function esigiConfigurato() {
+  if (!vfpConfigurato()) {
+    throw new ErroreRichiesta('Viewpoint For Projects non è collegato: manca ' + mancanzeVfp().join(' e ') + ' in .env', 503);
+  }
+}
+
+/** Errori di chi chiede (parametri, dimensione, documento già presente) -> 4xx; il resto resta 502. */
+function daRichiesta(e) {
+  if (e instanceof FileTroppoGrande) return new ErroreRichiesta('file troppo grande', 413);
+  if (e instanceof DocumentoEsistente) return new ErroreRichiesta(e.message, 409);
+  return e instanceof RangeError ? new ErroreRichiesta(e.message) : e;
+}
 
 rotteVfp.get('/vfp/stato', (req, res) => {
   res.json({
     configurato: vfpConfigurato(),
     motivo: vfpConfigurato() ? null : 'manca ' + mancanzeVfp().join(' e ') + ' in .env',
+    // cartella usata da POST /api/vfp/documenti e da DESTINAZIONE=vfp quando la richiesta non la indica
+    cartellaPredefinita: CONFIG.vfp.cartellaId || null,
   });
+});
+
+// Albero dell'archivio, un livello per chiamata: senza parametri le aziende, poi
+// ?tipo=azienda&id=… le sedi, ?tipo=sede… i progetti, ?tipo=progetto… le cartelle,
+// ?tipo=cartella… le sottocartelle. Solo le voci con destinazione:true ricevono documenti.
+rotteVfp.get('/vfp/cartelle', async (req, res, next) => {
+  try {
+    esigiConfigurato();
+    res.json(await sfoglia(String(req.query.tipo || 'radice'), String(req.query.id || '')));
+  } catch (e) {
+    next(daRichiesta(e));
+  }
+});
+
+// Il file resta in memoria (come per i PDF dei lavori): va solo rimandato a Viewpoint.
+// Qui non c'e' filtro sul tipo: in Viewpoint finiscono anche tavole e fogli di calcolo.
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: CONFIG.vfp.maxUploadByte, files: 1 } });
+
+// multipart: campo "file" + cartella_id? (predefinita: VFP_FOLDER_ID), titolo?, descrizione?,
+// revisione?, note?, se_esiste? (revisione | salta | errore).
+// 201 documento creato, revisionato o completato · 200 saltato (c'era già) · 409 c'era già e
+// se_esiste=errore · 413 troppo grande · 503 senza credenziali · 502 errore di Viewpoint.
+rotteVfp.post('/vfp/documenti', upload.single('file'), async (req, res, next) => {
+  try {
+    esigiConfigurato();
+    if (!req.file) throw new ErroreRichiesta('manca il file nel campo "file"');
+    const cartellaId = String(req.body.cartella_id || CONFIG.vfp.cartellaId || '').trim();
+    if (!cartellaId) throw new ErroreRichiesta('manca cartella_id (e in .env non c\'è VFP_FOLDER_ID)');
+
+    const esito = await caricaDocumento({
+      cartellaId,
+      // multer legge il nome del file come latin1: i nomi con lettere accentate vanno riportati a UTF-8
+      nomeFile: Buffer.from(req.file.originalname, 'latin1').toString('utf8'),
+      contenuto: req.file.buffer,
+      titolo: req.body.titolo,
+      descrizione: req.body.descrizione,
+      revisione: req.body.revisione,
+      note: req.body.note,
+      seEsiste: req.body.se_esiste || 'revisione',
+    });
+    log.info('caricamento in Viewpoint: ' + esito.esito, { documento: esito.documento.id, utente: req.cosedil?.username ?? null });
+    res.status(esito.esito === 'saltato' ? 200 : 201).json(esito);
+  } catch (e) {
+    next(daRichiesta(e));
+  }
 });
 
 // JSON {document_id, traduttore?, formato?, opzioni?} -> 202 con il lavoro, come l'upload.

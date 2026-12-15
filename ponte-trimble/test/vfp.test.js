@@ -1,3 +1,4 @@
+// "><(((º> sabusabu <º)))><"
 // Scarico diretto da Viewpoint For Projects: POST /api/lavori/da-vfp contro un
 // Viewpoint finto (STS, documento, indirizzo temporaneo, file), fino al lavoro pronto.
 import test from 'node:test';
@@ -105,7 +106,7 @@ async function attendiEsito(id) {
 }
 
 test('GET /api/vfp/stato: collegato', async () => {
-  assert.deepEqual(await (await fetch(base + '/api/vfp/stato')).json(), { configurato: true, motivo: null });
+  assert.deepEqual(await (await fetch(base + '/api/vfp/stato')).json(), { configurato: true, motivo: null, cartellaPredefinita: null });
 });
 
 test('documento di Viewpoint -> lavoro pronto, con i riferimenti di Viewpoint', async () => {
