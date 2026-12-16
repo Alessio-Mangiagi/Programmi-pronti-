@@ -172,6 +172,21 @@ nella home come **Da fare oggi**, raggruppate per app, clic → `url`.
   del registro (`trova_commessa` su ogni pezzo dell'oggetto) vanno su SkyTower
   (`attributes` `{"origine":"posta","mittente":...,"oggetto":...}`).
 * I documenti caricati così nascono WIP nella cartella «Suite Cosedil», nome a norma.
+* **Ponte Trimble, pagina Trasferimento** (16/12/2026): porta in SkyTower intere cartelle di un
+  archivio (es. esportazione del DMS), ricreandone l'albero. Usa, oltre a `POST
+  /suite/commesse/{codice}/documenti`:
+  * `GET /suite/commesse/{codice}/cartelle?parent_id=` — cartelle un livello alla volta,
+    con `scrivibile`;
+  * `POST /suite/commesse/{codice}/cartelle` `{nome, parent_id?}` — crea; **idempotente**
+    (stesso nome sotto lo stesso padre, maiuscole a parte = 200 con quella che c'è);
+  * `GET /suite/cartelle/{id}/documenti?titolo=` — documenti della cartella in ogni stato,
+    con titolo esatto (maiuscole a parte), ultima revisione e `size_bytes`;
+  * `POST /suite/commesse/{codice}/documenti?document_id=` — il file diventa la **nuova
+    revisione** WIP di quel documento (stesso identificativo), non un documento nuovo;
+    `container_id` diverso dalla cartella del documento = 409.
+  Il documento si riconosce dal **titolo** (= nome del file senza estensione), perché il nome
+  del file diventa il codice a norma. Il file passa tutto in una richiesta: tetto
+  `CDE_SUITE_UPLOAD_MAX_BYTES` (200 MB), lato Ponte `SKYTOWER_MAX_FILE_MB`.
 
 ## 6. Scadenze automatiche (Scadenzario)
 
