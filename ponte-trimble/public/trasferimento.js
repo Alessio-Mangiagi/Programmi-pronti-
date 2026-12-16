@@ -1,7 +1,9 @@
 // "><(((º> sabusabu <º)))><"
 // Pagina «Trasferimento» (trasferimento.html): tre passi e l'avanzamento.
 //   1. Da dove  -> GET /api/travaso/sorgente   (cartelle dentro TRAVASO_RADICE, sul server)
-//   2. Dove     -> GET /api/vfp/cartelle       (azienda > sede > progetto > cartelle di Viewpoint)
+//   2. Dove     -> GET /api/travaso/cartelle   (Viewpoint: azienda > sede > progetto > cartelle;
+//                                               SkyTower: commessa > cartelle). La destinazione si sceglie
+//                                               con l'interruttore in cima alla scheda (GET /api/travaso/stato).
 //   3. Controlla e avvia -> POST /api/travaso/anteprima, poi POST /api/travaso/avvia
 //   Avanzamento -> GET /api/travaso/stato ogni secondo, POST /api/travaso/ferma
 // In tutti e due gli elenchi vale la stessa regola: la cartella scelta e' quella in cui ci
@@ -61,7 +63,7 @@ async function apriSorgente(percorso) {
   const elenco = $('#elencoDa');
   elenco.innerHTML = scheletro();
   try {
-    sorgente = await api('/api/travaso/sorgente?percorso=' + encodeURIComponent(percorso));
+    sorgente = await api('/api/travaso/sorgente?percorso=' + encodeURIComponent(percorso) + '&sistema=' + encodeURIComponent(sistema));
   } catch (e) {
     sorgente = null;
     elenco.innerHTML = vuoto('Non riesco a leggere la cartella', e.message);
@@ -93,13 +95,22 @@ function disegnaSceltaDa() {
   piede.innerHTML = icona(ok ? 'fatto' : 'cartella') + `<span><span class="scelta-nome">${ok ? 'Si trasferisce «' + esc(sorgente.nome) + '»' : 'Qui non ci sono documenti'}</span>
     <span class="scelta-dati">${ok
     ? (t.oltre ? 'più di ' : '') + numero(t.file) + (t.file === 1 ? ' documento' : ' documenti') + ', ' + peso(t.byte) + ', con tutte le sottocartelle'
-      + (sorgente.giaTravasata ? ' · già trasferita in parte: ' + numero(sorgente.giaTravasata.file) + ' documenti' : '')
+      + (sorgente.giaTravasata ? ' · già trasferita in ' + esc(nomeSistema()) + ': ' + numero(sorgente.giaTravasata.file) + ' documenti' : '')
     : 'Entra in una cartella che ne contiene.'}</span></span>`;
 }
 
 // ── 2. Dove ───────────────────────────────────────────────────────────────
-// percorsoA = dove ci si trova in Viewpoint: [{tipo, id, nome}], dalla radice in giu'.
-// Solo un progetto o una cartella possono ricevere documenti.
+// sistemi = le destinazioni (da /api/travaso/stato): [{id, nome, breve, pronto, motivo, prova, host}]
+// sistema = quella scelta ('vfp' | 'skytower'), ricordata fra una visita e l'altra.
+// percorsoA = dove ci si trova nella destinazione: [{tipo, id, nome}], dalla radice in giu'.
+// Solo un progetto (in SkyTower: una commessa) o una cartella possono ricevere documenti.
+const PREF_SISTEMA = 'ponte-trimble:trasferimento:sistema';
+let sistemi = [];
+let sistema = 'vfp';
+const statoSistema = () => sistemi.find((x) => x.id === sistema) || {};
+const nomeSistema = () => statoSistema().breve || 'Viewpoint';
+/** Come si chiama il progetto nella destinazione scelta: in SkyTower e' la commessa. */
+const progettoSi = () => (sistema === 'skytower' ? 'commessa' : 'progetto');
 const NOMI = { azienda: 'azienda', sede: 'sede', progetto: 'progetto', cartella: 'cartella' };
 const ICONE = { azienda: 'azienda', sede: 'azienda', progetto: 'progetto', cartella: 'cartella' };
 let percorsoA = [];
@@ -113,10 +124,12 @@ async function apriDestinazione(nuovoPercorso, discesa = true) {
   percorsoA = nuovoPercorso;
   const elenco = $('#elencoA');
   elenco.innerHTML = scheletro();
-  briciole($('#briciolaA'), [{ nome: 'Viewpoint' }, ...percorsoA], (i) => apriDestinazione(percorsoA.slice(0, i), false));
+  briciole($('#briciolaA'), [{ nome: nomeSistema() }, ...percorsoA], (i) => apriDestinazione(percorsoA.slice(0, i), false));
   const qui = percorsoA.at(-1);
   try {
-    const dati = await api('/api/vfp/cartelle' + (qui ? '?tipo=' + qui.tipo + '&id=' + encodeURIComponent(qui.id) : ''));
+    const scelto = sistema;
+    const dati = await api('/api/travaso/cartelle?sistema=' + scelto + (qui ? '&tipo=' + qui.tipo + '&id=' + encodeURIComponent(qui.id) : ''));
+    if (scelto !== sistema) return;            // nel frattempo si e' cambiata destinazione: risposta vecchia
     // Una sola azienda, o una sola sede: non c'e' niente da scegliere, si scende da soli.
     // Solo scendendo (discesa:true): tornando indietro dalle briciole si resta dove si e' cliccato.
     if (discesa && dati.voci.length === 1 && (dati.tipo === 'azienda' || dati.tipo === 'sede')) {
@@ -127,16 +140,18 @@ async function apriDestinazione(nuovoPercorso, discesa = true) {
       ? dati.voci.map((v, i) => `<li><button type="button" class="voce" data-i="${i}">
           ${icona(ICONE[v.tipo] || 'cartella')}
           <span class="voce-testo"><span class="voce-nome">${esc(v.nome || '(senza nome)')}</span>
-            <span class="voce-dati">${esc(NOMI[v.tipo] || v.tipo)}</span></span>
+            <span class="voce-dati">${esc(v.tipo === 'progetto' ? progettoSi() : NOMI[v.tipo] || v.tipo)}</span></span>
           ${icona('freccia', 'icona entra')}</button></li>`).join('')
       : vuoto(qui?.tipo === 'cartella' ? 'Nessuna sottocartella' : 'Niente qui dentro',
-        destinazione() ? 'I documenti andranno direttamente qui.' : 'Torna indietro e scegli un\'altra voce.');
+        destinazione() ? 'I documenti andranno direttamente qui.'
+          : sistema === 'skytower' && !qui ? 'Nessuna commessa collegata: in SkyTower il codice commessa si mette nella scheda Suite del progetto.'
+            : 'Torna indietro e scegli un\'altra voce.');
     elenco.querySelectorAll('.voce').forEach((b) => b.addEventListener('click', () => {
       const v = dati.voci[Number(b.dataset.i)];
       apriDestinazione([...percorsoA, { tipo: v.tipo, id: v.id, nome: v.nome }]);
     }));
   } catch (e) {
-    elenco.innerHTML = vuoto('Viewpoint non risponde', e.message);
+    elenco.innerHTML = vuoto(nomeSistema() + ' non risponde', e.message);
   }
   disegnaSceltaA();
   aggiornaControllo();
@@ -148,13 +163,15 @@ function disegnaSceltaA() {
   piede.classList.toggle('fatta', Boolean(dove));
   // In un progetto i documenti non possono stare nella radice: lì la cartella nuova è obbligatoria.
   $('#rigaSotto').hidden = !dove;
-  $('#sottoNota').textContent = dove?.tipo === 'progetto' ? '(serve: in un progetto i documenti stanno dentro una cartella)' : '(facoltativo)';
+  $('#sottoNota').textContent = dove?.tipo !== 'progetto' ? '(facoltativo)'
+    : sistema === 'skytower' ? '(serve: in una commessa i documenti stanno dentro una cartella)' : '(serve: in un progetto i documenti stanno dentro una cartella)';
   if (dove?.tipo === 'progetto' && !$('#sotto').value.trim()) $('#sotto').value = 'Archivio DMS';
   piede.innerHTML = dove
     ? icona('fatto') + `<span><span class="scelta-nome">Arrivano in «${esc(dove.nome)}»</span>
         <span class="scelta-dati">${esc(percorsoA.map((p) => p.nome).join(' › '))}</span></span>`
-    : icona('progetto') + `<span><span class="scelta-nome">Scegli un progetto o una cartella</span>
-        <span class="scelta-dati">${percorsoA.length ? 'Ancora un passo: entra in un progetto.' : 'Parti dall\'azienda e scendi fino al progetto.'}</span></span>`;
+    : icona('progetto') + `<span><span class="scelta-nome">Scegli ${sistema === 'skytower' ? 'una commessa' : 'un progetto'} o una cartella</span>
+        <span class="scelta-dati">${sistema === 'skytower' ? 'Entra in una commessa, ed eventualmente in una sua cartella.'
+          : percorsoA.length ? 'Ancora un passo: entra in un progetto.' : 'Parti dall\'azienda e scendi fino al progetto.'}</span></span>`;
 }
 
 // ── 3. Controlla e avvia ──────────────────────────────────────────────────
@@ -168,8 +185,8 @@ function richiesta() {
   const sotto = $('#sotto').value.trim();
   if (dove.tipo === 'progetto' && !sotto) return null;
   return {
-    sorgente: sorgente.percorso, tipo: dove.tipo, id: dove.id, sotto,
-    etichetta: [...percorsoA.map((p) => p.nome), sotto].filter(Boolean).join(' › '),
+    sistema, sorgente: sorgente.percorso, tipo: dove.tipo, id: dove.id, sotto,
+    etichetta: [nomeSistema(), ...percorsoA.map((p) => p.nome), sotto].filter(Boolean).join(' › '),
   };
 }
 
@@ -188,7 +205,7 @@ async function aggiornaControllo() {
   $('#sotto').classList.toggle('sbagliato', destinazione()?.tipo === 'progetto' && !$('#sotto').value.trim());
   if (!dati) {
     $('#controlloSotto').textContent = !sorgente?.totale.file ? 'Scegli da dove e dove: qui vedrai cosa sta per partire.'
-      : !destinazione() ? 'Manca la destinazione: scegli un progetto o una cartella di Viewpoint.'
+      : !destinazione() ? `Manca la destinazione: scegli ${sistema === 'skytower' ? 'una commessa' : 'un progetto'} o una cartella di ${nomeSistema()}.`
         : 'Indica il nome della cartella nuova dentro il progetto.';
     return messaggio('');
   }
@@ -210,7 +227,7 @@ async function aggiornaControllo() {
       : 'È già tutto trasferito: non c\'è niente di nuovo da portare.';
     const avvisi = [];
     if (esito.troppoGrandi.length) {
-      avvisi.push(`<div class="avviso avviso-attenzione">${icona('avviso')}<div><strong>${numero(esito.troppoGrandi.length)} file superano il limite di dimensione</strong> e non verranno caricati:
+      avvisi.push(`<div class="avviso avviso-attenzione">${icona('avviso')}<div><strong>${numero(esito.troppoGrandi.length)} file superano i ${numero(esito.maxFileMB)} MB</strong> che ${esc(nomeSistema())} accetta, e non verranno caricati:
         <ul>${esito.troppoGrandi.slice(0, 5).map((f) => '<li>' + esc(f) + '</li>').join('')}</ul></div></div>`);
     }
     if (esito.illeggibili.length) {
@@ -269,7 +286,7 @@ function mostraLavoro(lavoro) {
   const inCorso = lavoro.stato === 'in_corso';
   $('#avanzamentoOcchiello').textContent = occhiello;
   $('#titoloAvanzamento').textContent = lavoro.sorgente;
-  $('#avanzamentoDove').textContent = 'verso ' + (lavoro.destinazione.etichetta || 'Viewpoint');
+  $('#avanzamentoDove').textContent = 'verso ' + (lavoro.destinazione.etichetta || nomeSistema());
   $('#avanzamentoStato').className = 'pillola ' + classe;
   $('#avanzamentoStato').innerHTML = '<span class="punto"></span>' + parola;
 
@@ -316,7 +333,9 @@ function mostraLavoro(lavoro) {
       Gli altri sono a posto. «Riprova i non riusciti» ritenta solo quelli.</div></div>`);
   } else if (lavoro.stato === 'finito') {
     fine.push(`<div class="avviso avviso-bene">${icona('fatto')}<div><strong>Tutto trasferito.</strong>
-      In Viewpoint i file appena arrivati restano «in elaborazione» per qualche minuto: è normale.</div></div>`);
+      ${lavoro.destinazione.sistema === 'skytower'
+        ? 'In SkyTower i documenti arrivano in lavorazione (WIP): da lì si condividono e si pubblicano.'
+        : 'In Viewpoint i file appena arrivati restano «in elaborazione» per qualche minuto: è normale.'}</div></div>`);
   }
   $('#esitoFinale').innerHTML = fine.join('');
 
@@ -378,6 +397,50 @@ $('#sotto').addEventListener('input', () => {
   attesaSotto = setTimeout(aggiornaControllo, 400);     // non un controllo a ogni tasto
 });
 
+/**
+ * Pillola in alto e avviso di prova, per la destinazione scelta. «Collegato» vuol dire che ci
+ * sono le credenziali (Viewpoint) o che risponde (SkyTower): il primo elenco delle cartelle
+ * dice se funziona davvero. Se il server parla con un servizio finto di prova va detto in
+ * chiaro: quei file non arrivano davvero.
+ */
+function disegnaPillola() {
+  const pillola = $('#statoViewpoint');
+  const s = statoSistema();
+  pillola.title = s.host || '';
+  if (s.prova) {
+    pillola.className = 'pillola pillola-attenzione';
+    pillola.innerHTML = '<span class="punto"></span>' + esc(s.breve) + ' di prova';
+    $('#inProvaTesto').textContent = `Questa pagina è collegata a un ${s.breve} finto su questo PC: i file trasferiti da qui non arrivano ${s.id === 'vfp' ? 'a Trimble' : 'al vero SkyTower'}.`;
+  } else {
+    pillola.className = 'pillola pillola-bene';
+    pillola.innerHTML = '<span class="punto"></span>' + esc(s.breve || 'Destinazione') + ' collegato';
+  }
+  $('#inProva').hidden = !s.prova;
+}
+
+/** L'interruttore Viewpoint / SkyTower. Una destinazione non pronta si vede, spenta, con il motivo. */
+function disegnaSistemi() {
+  const scatola = $('#sistemi');
+  scatola.innerHTML = sistemi.map((s) => `<button type="button" role="radio" aria-checked="${s.id === sistema}" data-sistema="${esc(s.id)}"
+      ${s.pronto ? '' : 'disabled'} title="${esc(s.pronto ? s.nome : s.nome + ': ' + s.motivo)}">${esc(s.breve)}</button>`).join('');
+  scatola.hidden = sistemi.length < 2;
+  scatola.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => scegliSistema(b.dataset.sistema)));
+  const spenti = sistemi.filter((s) => !s.pronto);
+  $('#sistemiNota').textContent = spenti.map((s) => s.breve + ': ' + s.motivo).join(' · ');
+  $('#sistemiNota').hidden = !spenti.length;
+  disegnaPillola();
+}
+
+function scegliSistema(id) {
+  if (id === sistema) return;
+  sistema = id;
+  try { localStorage.setItem(PREF_SISTEMA, id); } catch { /* modalita' privata */ }
+  $('#sotto').value = '';
+  disegnaSistemi();
+  apriDestinazione([]);
+  apriSorgente(sorgente?.percorso || '');          // «gia' trasferita» vale per destinazione
+}
+
 (async () => {
   const pillola = $('#statoViewpoint');
   let stato;
@@ -402,19 +465,13 @@ $('#sotto').addEventListener('input', () => {
     $('#controllo').hidden = true;
     return;
   }
-  // «Collegato» vuol dire solo che ci sono utente e password: il primo elenco delle cartelle
-  // dice se Viewpoint risponde davvero. E se il server parla con il Viewpoint finto di prova
-  // va detto in chiaro: quei file non arrivano a Trimble.
-  if (stato.viewpoint?.prova) {
-    pillola.className = 'pillola pillola-attenzione';
-    pillola.innerHTML = '<span class="punto"></span>Viewpoint di prova';
-    $('#inProva').hidden = false;
-  } else {
-    pillola.className = 'pillola pillola-bene';
-    pillola.innerHTML = '<span class="punto"></span>Viewpoint collegato';
-    pillola.title = stato.viewpoint?.host || '';
-  }
-
+  sistemi = stato.sistemi || [];
+  // ?sistema=skytower nell'indirizzo (un link da un'altra app) vince sulla scelta dell'ultima volta
+  let preferito = new URLSearchParams(location.search).get('sistema');
+  if (!preferito) { try { preferito = localStorage.getItem(PREF_SISTEMA); } catch { /* modalita' privata */ } }
+  // la destinazione dell'ultima volta, se si puo' usare; altrimenti la prima pronta
+  sistema = (sistemi.find((x) => x.id === preferito && x.pronto) || sistemi.find((x) => x.pronto) || { id: 'vfp' }).id;
+  disegnaSistemi();
   apriSorgente('');
   apriDestinazione([]);
   // Un trasferimento gia' in corso (avviato da un'altra scheda, o prima di ricaricare): lo si mostra subito.

@@ -1,9 +1,9 @@
 <!doctype html>
 <!-- "><(((º> sabusabu <º)))><" -->
 <!-- Pagina «Trasferimento»: porta una cartella del server (l'esportazione di un archivio)
-     dentro Viewpoint For Projects, in tre passi: da dove, dove, controlla e avvia.
+     dentro Viewpoint For Projects o SkyTower, in tre passi: da dove, dove, controlla e avvia.
      Stile: design system Cosedil (trasferimento.css). Logica: trasferimento.js.
-     API: /api/travaso/* (src/rotte/travaso.js) e /api/vfp/cartelle (src/rotte/vfp.js).
+     API: /api/travaso/* (src/rotte/travaso.js); destinazioni in src/destinazioni/.
      Niente script né stili in linea: la CSP del server li blocca (server.js). -->
 <html lang="it">
 <head>
@@ -36,7 +36,7 @@
           <span class="marchio-sotto">Cosedil S.p.A.</span>
         </span>
       </a>
-      <span id="statoViewpoint" class="pillola pillola-neutra"><span class="punto"></span>Viewpoint: verifica…</span>
+      <span id="statoViewpoint" class="pillola pillola-neutra"><span class="punto"></span>Verifica…</span>
     </div>
     <nav class="schede" aria-label="Sezioni">
       <div class="contenitore schede-riga">
@@ -50,24 +50,23 @@
   <main class="contenitore">
     <section class="apertura">
       <p class="occhiello">Trasferimento documenti</p>
-      <h1>Porta una cartella in Viewpoint</h1>
+      <h1>Porta una cartella in Viewpoint o SkyTower</h1>
       <p class="intro">Scegli la cartella da trasferire e dove metterla. Le sottocartelle vengono ricreate uguali;
         ogni file diventa un documento. Puoi rifarlo quando vuoi: i file già portati non ripartono, quelli cambiati
         diventano una nuova revisione.</p>
     </section>
 
-    <!-- Compare solo se manca qualcosa (cartella di partenza non indicata, Viewpoint non collegato). -->
+    <!-- Compare solo se manca qualcosa (cartella di partenza non indicata, nessuna destinazione collegata). -->
     <div id="nonPronto" class="avviso avviso-errore" role="alert" hidden>
       <svg class="icona"><use href="#i-avviso"/></svg>
       <div><strong>Il trasferimento non è ancora disponibile.</strong> <span id="nonProntoMotivo"></span>
         Serve l'intervento dell'amministratore.</div>
     </div>
 
-    <!-- Compare quando il server parla con il Viewpoint finto (strumenti-prova/): niente arriva a Trimble. -->
+    <!-- Compare quando la destinazione scelta e' un servizio finto (strumenti-prova/): niente arriva davvero. -->
     <div id="inProva" class="avviso avviso-attenzione" role="status" hidden>
       <svg class="icona"><use href="#i-avviso"/></svg>
-      <div><strong>Ambiente di prova.</strong> Questa pagina è collegata a un Viewpoint finto su questo PC:
-        i file trasferiti da qui non arrivano a Trimble.</div>
+      <div><strong>Ambiente di prova.</strong> <span id="inProvaTesto"></span></div>
     </div>
 
     <!-- ── passi 1 e 2: da dove, dove ─────────────────────────────────── -->
@@ -92,9 +91,14 @@
           <span class="passo">2</span>
           <div>
             <h2 id="titoloA">Dove</h2>
-            <p class="scheda-sotto">Il progetto o la cartella di Viewpoint che li riceve</p>
+            <p class="scheda-sotto">Dove arrivano: un progetto o una cartella</p>
           </div>
         </header>
+        <!-- Viewpoint For Projects o SkyTower: lo riempie trasferimento.js da /api/travaso/stato -->
+        <div class="interruttore-riga">
+          <div id="sistemi" class="interruttore" role="radiogroup" aria-label="Destinazione" hidden></div>
+          <p id="sistemiNota" class="aiuto" hidden></p>
+        </div>
         <nav id="briciolaA" class="briciole" aria-label="Percorso della destinazione"></nav>
         <ul id="elencoA" class="elenco" aria-live="polite"></ul>
         <footer id="sceltaA" class="scelta"></footer>
@@ -171,7 +175,7 @@
   </main>
 
   <footer class="piede">
-    <div class="contenitore">Ponte Trimble · Cosedil S.p.A. · I file passano dal server del Ponte a Viewpoint For Projects.</div>
+    <div class="contenitore">Ponte Trimble · Cosedil S.p.A. · I file passano dal server del Ponte a Viewpoint For Projects o a SkyTower.</div>
   </footer>
 
   <script src="trasferimento.js"></script>

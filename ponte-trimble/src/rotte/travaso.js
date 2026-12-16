@@ -1,14 +1,17 @@
 // "><(((º> sabusabu <º)))><"
 // API della pagina Trasferimento (public/trasferimento.html): scegliere una cartella di
-// partenza dentro TRAVASO_RADICE, vedere cosa partirebbe, avviare il travaso verso una
-// cartella o un progetto di Viewpoint For Projects e seguirne l'avanzamento.
-// Il motore e il lavoro in corso stanno in src/travaso.js; la destinazione si sceglie con
-// GET /api/vfp/cartelle (src/rotte/vfp.js).
+// partenza dentro TRAVASO_RADICE, scegliere la destinazione (Viewpoint For Projects o
+// SkyTower), vedere cosa partirebbe, avviare il travaso e seguirne l'avanzamento.
+// Il motore e il lavoro in corso stanno in src/travaso.js; le destinazioni in
+// src/destinazioni/ (index.js le elenca, una per sistema).
+//
+// Ogni richiesta che riguarda la destinazione porta "sistema": 'vfp' (predefinito, come prima
+// che ci fosse SkyTower) oppure 'skytower'.
 import express from 'express';
 import path from 'node:path';
 import { CONFIG } from '../config.js';
 import { ErroreRichiesta } from './errori.js';
-import * as vfp from '../trimble/vfp.js';
+import { SISTEMI, sistema as prendiSistema, statoSistemi } from '../destinazioni/index.js';
 import {
   travasa, rapportoCsv, travasoConfigurato, sfogliaSorgente, cartellaSorgente,
   avviaLavoro, fermaLavoro, statoLavoro, righeLavoro,
@@ -19,68 +22,92 @@ export const rotteTravaso = express.Router();
 /** I controlli sui parametri lanciano RangeError: e' un 400, non un guasto. */
 const daRichiesta = (e) => (e instanceof RangeError ? new ErroreRichiesta(e.message) : e);
 
-/** Cosa manca per usare la pagina, in parole per l'utente; null se e' tutto pronto. */
-function mancanze() {
+/** Chi e' l'utente del portale: SkyTower lo usa per fare le cose a nome suo. */
+const chiE = (req) => ({ utente: req.cosedil?.username, nome: req.cosedil?.nome, email: req.cosedil?.email });
+
+/** Cosa manca alla cartella di partenza, in parole per l'utente; null se c'e'. */
+function mancaRadice() {
   if (!CONFIG.travaso.radice) return 'non è stata indicata la cartella di partenza (TRAVASO_RADICE in .env)';
   if (!travasoConfigurato()) return 'la cartella di partenza non si trova: ' + CONFIG.travaso.radice;
-  if (!vfp.vfpConfigurato()) return 'Viewpoint For Projects non è collegato: manca ' + vfp.mancanzeVfp().join(' e ') + ' in .env';
   return null;
 }
-function esigiPronto() {
-  const motivo = mancanze();
-  if (motivo) throw new ErroreRichiesta('Trasferimento non disponibile: ' + motivo, 503);
+
+/** La destinazione scelta, pronta all'uso; 503 se manca qualcosa per usarla. */
+function sistemaPronto(nome) {
+  const radice = mancaRadice();
+  if (radice) throw new ErroreRichiesta('Trasferimento non disponibile: ' + radice, 503);
+  let s;
+  try { s = prendiSistema(nome || 'vfp'); } catch (e) { throw new ErroreRichiesta(e.message); }
+  const motivo = s.motivo();
+  if (motivo) throw new ErroreRichiesta(`${s.nome} non è collegato: ${motivo}`, 503);
+  return s;
 }
 
-/** Destinazione dal corpo della richiesta: {tipo: progetto|cartella, id, sotto?}. */
-function destinazione(corpo) {
+/** Destinazione dal corpo della richiesta: {sistema?, tipo: progetto|cartella, id, sotto?}. */
+function destinazione(corpo, s) {
   const tipo = String(corpo?.tipo || '');
   const id = String(corpo?.id || '').trim();
-  if (tipo !== 'progetto' && tipo !== 'cartella') throw new ErroreRichiesta('scegliere un progetto o una cartella di Viewpoint');
-  if (!vfp.UUID.test(id)) throw new ErroreRichiesta('destinazione non valida');
-  return { tipo, id, sotto: String(corpo?.sotto || '').trim().slice(0, 300) };
+  if (tipo !== 'progetto' && tipo !== 'cartella') throw new ErroreRichiesta(`scegliere un progetto o una cartella di ${s.breve}`);
+  if (!s.valida(tipo, id)) throw new ErroreRichiesta('destinazione non valida');
+  return { sistema: corpo?.sistema || 'vfp', tipo, id, sotto: String(corpo?.sotto || '').trim().slice(0, 300) };
 }
 
-// Stato della pagina: pronta o no, e il lavoro in corso (o l'ultimo finito).
-rotteTravaso.get('/travaso/stato', (req, res) => {
-  const motivo = mancanze();
-  res.json({
-    pronto: !motivo, motivo,
-    // solo il nome dell'ultima cartella: il percorso completo del server non serve al browser
-    radice: CONFIG.travaso.radice ? path.basename(path.resolve(CONFIG.travaso.radice)) : null,
-    lavoro: statoLavoro(),
-    // A quale Viewpoint si sta parlando. "collegato" da solo inganna: con VFP_API_BASE su
-    // 127.0.0.1 (strumenti-prova/viewpoint-finto.mjs) i file NON arrivano a Trimble, e la
-    // pagina deve dirlo in chiaro. Solo il nome dell'host, mai credenziali.
-    viewpoint: (() => {
-      try {
-        const host = new URL(CONFIG.vfp.apiBase).hostname;
-        return { host, prova: ['127.0.0.1', 'localhost', '::1'].includes(host) };
-      } catch {
-        return { host: null, prova: false };
-      }
-    })(),
-  });
+// Stato della pagina: la cartella di partenza, le destinazioni (pronte o no, e se sono finte),
+// il lavoro in corso o l'ultimo finito.
+rotteTravaso.get('/travaso/stato', async (req, res, next) => {
+  try {
+    const radice = mancaRadice();
+    const sistemi = await statoSistemi();
+    const pronti = sistemi.filter((s) => s.pronto);
+    const vfp = sistemi.find((s) => s.id === 'vfp');
+    res.json({
+      pronto: !radice && pronti.length > 0,
+      motivo: radice || (pronti.length ? null : 'nessuna destinazione è collegata: ' + sistemi.map((s) => s.nome + ' — ' + s.motivo).join('; ')),
+      // solo il nome dell'ultima cartella: il percorso completo del server non serve al browser
+      radice: CONFIG.travaso.radice ? path.basename(path.resolve(CONFIG.travaso.radice)) : null,
+      sistemi,
+      lavoro: statoLavoro(),
+      // come prima di SkyTower, per chi legge solo questo: a quale Viewpoint si parla e se e' quello finto
+      viewpoint: { host: vfp.host, prova: vfp.prova },
+    });
+  } catch (e) {
+    next(e);
+  }
 });
 
-// ?percorso= relativo a TRAVASO_RADICE. Sottocartelle con quanti documenti contengono.
+// ?percorso= relativo a TRAVASO_RADICE (&sistema= per sapere se e' gia' stata portata li').
 rotteTravaso.get('/travaso/sorgente', (req, res, next) => {
   try {
-    if (!travasoConfigurato()) throw new ErroreRichiesta('Trasferimento non disponibile: ' + mancanze(), 503);
-    res.json(sfogliaSorgente(String(req.query.percorso || '')));
+    const radice = mancaRadice();
+    if (radice) throw new ErroreRichiesta('Trasferimento non disponibile: ' + radice, 503);
+    const nome = String(req.query.sistema || 'vfp');
+    if (!SISTEMI[nome]) throw new ErroreRichiesta('destinazione sconosciuta: ' + nome);
+    res.json(sfogliaSorgente(String(req.query.percorso || ''), nome));
   } catch (e) {
     next(daRichiesta(e));
   }
 });
 
-// {sorgente, tipo, id, sotto?} -> cosa partirebbe, senza caricare niente: quanti documenti
-// nuovi, quanti cambiati (nuova revisione), quanti gia' portati.
+// ?sistema=&tipo=&id= -> un livello dell'archivio della destinazione, per sceglierla.
+// Senza tipo: il primo livello (aziende di Viewpoint, commesse di SkyTower).
+rotteTravaso.get('/travaso/cartelle', async (req, res, next) => {
+  try {
+    const s = sistemaPronto(String(req.query.sistema || 'vfp'));
+    res.json(await s.per(chiE(req)).sfoglia(String(req.query.tipo || 'radice'), String(req.query.id || '')));
+  } catch (e) {
+    next(daRichiesta(e));
+  }
+});
+
+// {sistema?, sorgente, tipo, id, sotto?} -> cosa partirebbe, senza caricare niente: quanti
+// documenti nuovi, quanti cambiati (nuova revisione), quanti gia' portati.
 rotteTravaso.post('/travaso/anteprima', async (req, res, next) => {
   try {
-    esigiPronto();
-    const dove = destinazione(req.body);
+    const s = sistemaPronto(req.body?.sistema);
+    const dove = destinazione(req.body, s);
     const { assoluto } = cartellaSorgente(req.body?.sorgente);
     let pesi = { totale: 0, byte: 0 };
-    const { righe } = await travasa({ sorgente: assoluto, ...dove, prova: true, vfp, inizio: (i) => { pesi = i; } });
+    const { righe } = await travasa({ sorgente: assoluto, ...dove, prova: true, destinazione: s.per(chiE(req)), inizio: (i) => { pesi = i; } });
     const conta = (filtro) => righe.filter(filtro);
     const nuovi = conta((r) => r.esito === 'da_fare' && r.dettaglio === 'nuovo');
     const cambiati = conta((r) => r.esito === 'da_fare' && r.dettaglio !== 'nuovo');
@@ -90,22 +117,26 @@ rotteTravaso.post('/travaso/anteprima', async (req, res, next) => {
       vuoti: conta((r) => r.esito === 'ignorato').length,
       illeggibili: conta((r) => r.esito === 'errore').map((r) => ({ file: r.file, dettaglio: r.dettaglio })).slice(0, 50),
       byteDaPortare: [...nuovi, ...cambiati].reduce((n, r) => n + r.byte, 0),
-      // il file piu' grande: se supera il limite di caricamento lo si scopre prima di partire
-      troppoGrandi: righe.filter((r) => r.byte > CONFIG.vfp.maxFileByte).map((r) => r.file).slice(0, 50),
+      // oltre il peso che la destinazione accetta: lo si scopre prima di partire
+      troppoGrandi: righe.filter((r) => r.byte > s.maxFileByte()).map((r) => r.file).slice(0, 50),
+      maxFileMB: Math.round(s.maxFileByte() / 1024 / 1024),
     });
   } catch (e) {
     next(daRichiesta(e));
   }
 });
 
-// {sorgente, tipo, id, sotto?, etichetta?} -> 202 con il lavoro. Uno alla volta: 409 se ce n'e' gia' uno.
+// {sistema?, sorgente, tipo, id, sotto?, etichetta?} -> 202 con il lavoro. Uno alla volta: 409 se ce n'e' gia' uno.
 rotteTravaso.post('/travaso/avvia', (req, res, next) => {
   try {
-    esigiPronto();
-    const dove = destinazione(req.body);
+    const s = sistemaPronto(req.body?.sistema);
+    const dove = destinazione(req.body, s);
     if (statoLavoro()?.stato === 'in_corso') throw new ErroreRichiesta('c\'è già un trasferimento in corso', 409);
     res.status(202).json({
-      lavoro: avviaLavoro({ sorgente: req.body?.sorgente, ...dove, etichetta: req.body?.etichetta, utente: req.cosedil?.username ?? null, vfp }),
+      lavoro: avviaLavoro({
+        sorgente: req.body?.sorgente, ...dove, etichetta: req.body?.etichetta,
+        utente: req.cosedil?.username ?? null, destinazione: s.per(chiE(req)),
+      }),
     });
   } catch (e) {
     next(daRichiesta(e));

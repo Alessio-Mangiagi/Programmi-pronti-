@@ -24,6 +24,7 @@ process.env.VFP_USERNAME = 'prova';
 process.env.VFP_PASSWORD = 'prova';
 process.env.VFP_STS_URL = indirizzo + '/STS';
 process.env.VFP_API_BASE = indirizzo;
+process.env.SUITE_URL_SKYTOWER = 'http://127.0.0.1:9';   // SkyTower qui non c'e': una porta chiusa, non quella vera se fosse accesa
 process.env.TRAVASO_RADICE = path.join(TMP, 'archivio');      // la pagina Trasferimento vede solo qui dentro
 fs.mkdirSync(path.join(TMP, 'archivio'));
 
@@ -117,7 +118,11 @@ test('pagina Trasferimento: sfoglia solo dentro la radice, anteprima, avvio, ava
   const quanti = creaEsempi(path.join(TMP, 'archivio', 'Commessa A')).length;
   fs.writeFileSync(path.join(TMP, 'segreto.txt'), 'fuori dalla radice');
 
-  assert.deepEqual(await leggi('/api/travaso/stato'), { pronto: true, motivo: null, radice: 'archivio', lavoro: null, viewpoint: { host: '127.0.0.1', prova: true } });
+  const stato = await leggi('/api/travaso/stato');
+  assert.deepEqual([stato.pronto, stato.motivo, stato.radice, stato.lavoro, stato.viewpoint.prova], [true, null, 'archivio', null, true]);
+  // Viewpoint (il finto) pronto; SkyTower qui non c'e': la pagina sa dire perche'
+  assert.deepEqual(stato.sistemi.map((x) => [x.id, x.pronto]), [['vfp', true], ['skytower', false]]);
+  assert.match(stato.sistemi[1].motivo, /non risponde/);
   const radice = await leggi('/api/travaso/sorgente');
   assert.deepEqual(radice.cartelle.map((c) => [c.nome, c.file]), [['Commessa A', quanti]]);
   assert.equal((await leggi('/api/travaso/sorgente?percorso=' + encodeURIComponent('Commessa A/Strutture'))).fileDiretti, 2);

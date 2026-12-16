@@ -1,5 +1,5 @@
 // "><(((º> sabusabu <º)))><"
-// Travaso di una cartella del disco dentro Viewpoint For Projects.
+// Travaso di una cartella del disco dentro Viewpoint For Projects o SkyTower.
 //
 // Due parti:
 //  - travasa(): il motore. Riproduce in Viewpoint l'albero di una cartella, un file per
@@ -25,7 +25,7 @@ const DA_SALTARE = new Set([REGISTRO.toLowerCase(), RAPPORTO.toLowerCase(), 'thu
 // Anche le copie del registro (travaso-stato.json.tmp, .rovinato): sono file nostri, non documenti.
 const eDocumento = (nome) => {
   const minuscolo = nome.toLowerCase();
-  return !DA_SALTARE.has(minuscolo) && !minuscolo.startsWith(REGISTRO.toLowerCase()) && !minuscolo.startsWith(RAPPORTO.toLowerCase())
+  return !DA_SALTARE.has(minuscolo) && !minuscolo.startsWith(REGISTRO.toLowerCase().replace('.json', '')) && !minuscolo.startsWith(RAPPORTO.toLowerCase())
     && !nome.startsWith('~$') && !minuscolo.endsWith('.tmp');
 };
 
@@ -139,7 +139,11 @@ function assegnaTitoli(file, registro, limite) {
  * @param {string} [p.sotto]         percorso da creare sotto la destinazione, prima dell'albero di partenza
  * @param {string} [p.fileStato]     registro di cio' che e' gia' stato portato
  * @param {boolean} [p.prova]        true = non carica niente, dice solo cosa farebbe
- * @param {object} p.vfp             il modulo src/trimble/vfp.js (passato da fuori: i test lo puntano a un Viewpoint finto)
+ * @param {object} p.destinazione    il client della destinazione: src/trimble/vfp.js, o quello di SkyTower
+ *                                   (src/destinazioni/skytower.js). Passato da fuori: i test lo puntano a un servizio finto.
+ *                                   `vfp` e' il vecchio nome dello stesso parametro, accettato ancora.
+ * @param {string} [p.sistema]       'vfp' (predefinito) o 'skytower': entra nella chiave del registro, cosi' la stessa
+ *                                   cartella si puo' portare in tutte e due senza che un registro inganni l'altro
  * @param {number} [p.paralleli]     quanti file insieme; predefinito TRAVASO_PARALLELI
  * @param {(riga:object) => void} [p.avanzamento]  chiamata dopo ogni file; la riga ha anche `byte`
  * @param {(i:{totale:number, byte:number}) => void} [p.inizio]  chiamata una volta, prima del primo file
@@ -149,12 +153,15 @@ function assegnaTitoli(file, registro, limite) {
  *                 | ignorato (file vuoto) | errore | da_fare (solo in prova)
  */
 export async function travasa({
-  sorgente, tipo, id, sotto = '', fileStato, prova = false, vfp, paralleli = CONFIG.travaso.paralleli,
+  sorgente, tipo, id, sotto = '', fileStato, prova = false, destinazione, vfp, sistema = 'vfp', paralleli = CONFIG.travaso.paralleli,
   avanzamento = () => {}, inizio = () => {}, fermati = () => false,
 }) {
+  const dest = destinazione ?? vfp;
+  if (!dest) throw new RangeError('manca la destinazione');
   const radice = path.resolve(sorgente);
   if (!fs.existsSync(radice) || !fs.statSync(radice).isDirectory()) throw new RangeError('la cartella di partenza non esiste: ' + radice);
-  const registro = fileStato || path.join(radice, REGISTRO);
+  // Un registro per destinazione: Viewpoint tiene il nome di sempre, SkyTower ne ha uno suo.
+  const registro = fileStato || path.join(radice, sistema === 'vfp' ? REGISTRO : REGISTRO.replace('.json', '-' + sistema + '.json'));
   let stato = {};
   try {
     stato = JSON.parse(fs.readFileSync(registro, 'utf8'));
@@ -167,7 +174,7 @@ export async function travasa({
     }
   }
   // Il registro vale per UNA destinazione: riusarlo verso un'altra salterebbe file mai arrivati li'.
-  const chiaveDestinazione = tipo + ':' + id + ':' + sotto;
+  const chiaveDestinazione = (sistema === 'vfp' ? '' : sistema + ':') + tipo + ':' + id + ':' + sotto;
   if (stato.destinazione && stato.destinazione !== chiaveDestinazione) {
     throw new RangeError('questa cartella è già stata travasata verso un\'altra destinazione (registro ' + registro + '): scegliere la stessa destinazione, o indicare un altro registro');
   }
@@ -175,7 +182,7 @@ export async function travasa({
 
   const file = await censisci(radice);
   inizio({ totale: file.length, byte: file.reduce((n, f) => n + f.byte, 0) });
-  const titoli = assegnaTitoli(file, stato.file, vfp.LIMITI?.nome ?? 100);
+  const titoli = assegnaTitoli(file, stato.file, dest.LIMITI?.nome ?? 100);
 
   // ── registro: scritto al piu' ogni due secondi ──
   // Riscriverlo a ogni file costa sempre di piu' man mano che cresce (con 50.000 file sono
@@ -199,11 +206,11 @@ export async function travasa({
   const cartellaDi = (dove) => {
     if (cartelle.has(dove)) return cartelle.get(dove);
     const promessa = (async () => {
-      if (!dove) return vfp.cartellaPerPercorso(tipo, id, sotto);
+      if (!dove) return dest.cartellaPerPercorso(tipo, id, sotto);
       const sopra = path.posix.dirname(dove) === '.' ? '' : path.posix.dirname(dove);
       // Dalla radice di un progetto senza cartella intermedia si parte dal progetto stesso.
-      if (!sopra && !sotto) return vfp.cartellaPerPercorso(tipo, id, dove);
-      return vfp.cartellaPerPercorso('cartella', await cartellaDi(sopra), path.posix.basename(dove));
+      if (!sopra && !sotto) return dest.cartellaPerPercorso(tipo, id, dove);
+      return dest.cartellaPerPercorso('cartella', await cartellaDi(sopra), path.posix.basename(dove));
     })();
     cartelle.set(dove, promessa);
     promessa.catch(() => cartelle.delete(dove));          // un errore passeggero non deve condannare tutta la cartella
@@ -234,7 +241,7 @@ export async function travasa({
       if (prova) return Object.assign(riga, { esito: 'da_fare', dettaglio: gia ? 'cambiato: nuova revisione' : 'nuovo' });
 
       const dove = path.posix.dirname(f.relativo) === '.' ? '' : path.posix.dirname(f.relativo);
-      const esito = await vfp.caricaDocumento({
+      const esito = await dest.caricaDocumento({
         cartellaId: await cartellaDi(dove),
         nomeFile: path.posix.basename(f.relativo),
         titolo: titoli.get(f.relativo),
@@ -327,11 +334,13 @@ function pesa(cartella, tetto = 20000) {
  * Il contenuto di una cartella di partenza, per la pagina: le sottocartelle (con quanti
  * documenti contengono in tutto) e quanti documenti ci sono direttamente dentro.
  */
-export function sfogliaSorgente(relativo = '') {
+export function sfogliaSorgente(relativo = '', sistema = 'vfp') {
   const { assoluto, relativo: qui } = cartellaSorgente(relativo);
   const voci = fs.readdirSync(assoluto, { withFileTypes: true });
   const registro = (() => {
-    try { return JSON.parse(fs.readFileSync(path.join(assoluto, REGISTRO), 'utf8')); } catch { return null; }
+    // il registro della destinazione scelta: ognuna ha il suo (vedi travasa)
+    const nome = sistema === 'vfp' ? REGISTRO : REGISTRO.replace('.json', '-' + sistema + '.json');
+    try { return JSON.parse(fs.readFileSync(path.join(assoluto, nome), 'utf8')); } catch { return null; }
   })();
   return {
     percorso: qui,
@@ -363,17 +372,18 @@ export const lavoroInCorso = () => lavoro?.stato === 'in_corso';
 
 /**
  * Avvia un travaso in sottofondo. Ritorna subito: l'avanzamento si legge con statoLavoro().
- * @param {object} p  sorgente (relativa a TRAVASO_RADICE), tipo, id, sotto, etichetta (destinazione in parole, per la pagina), utente, vfp
+ * @param {object} p  sorgente (relativa a TRAVASO_RADICE), sistema ('vfp' | 'skytower'), tipo, id, sotto,
+ *                    etichetta (destinazione in parole, per la pagina), utente, destinazione (il client)
  * @throws {RangeError} se ce n'e' gia' uno in corso o i parametri sono sbagliati
  */
-export function avviaLavoro({ sorgente, tipo, id, sotto = '', etichetta = '', utente = null, vfp }) {
+export function avviaLavoro({ sorgente, sistema = 'vfp', tipo, id, sotto = '', etichetta = '', utente = null, destinazione, vfp }) {
   if (lavoroInCorso()) throw new RangeError('c\'è già un trasferimento in corso: aspettare che finisca, o fermarlo');
   const { assoluto, relativo } = cartellaSorgente(sorgente);
   const mio = {
     id: Date.now().toString(36), stato: 'in_corso',
     // sorgente = nome da mostrare; sorgentePercorso = quello da rimandare per riprendere ('' = la radice)
     sorgente: relativo || path.basename(assoluto), sorgentePercorso: relativo,
-    destinazione: { tipo, id, sotto, etichetta: String(etichetta).slice(0, 300) }, utente,
+    destinazione: { sistema, tipo, id, sotto, etichetta: String(etichetta).slice(0, 300) }, utente,
     totale: 0, fatti: 0, byteTotali: 0, byteFatti: 0, conteggi: {}, righe: [],
     iniziato: new Date().toISOString(), finito: null, errore: null, fermati: false,
   };
@@ -381,7 +391,7 @@ export function avviaLavoro({ sorgente, tipo, id, sotto = '', etichetta = '', ut
   log.info('travaso avviato', { sorgente: mio.sorgente, tipo, id, sotto, utente });
 
   travasa({
-    sorgente: assoluto, tipo, id, sotto, vfp,
+    sorgente: assoluto, sistema, tipo, id, sotto, destinazione: destinazione ?? vfp,
     inizio: ({ totale, byte }) => { mio.totale = totale; mio.byteTotali = byte; },
     avanzamento: (riga) => {
       mio.fatti++;

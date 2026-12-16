@@ -15,7 +15,8 @@
     "prova-trasferimento": "node strumenti-prova/prova-trasferimento.mjs",
     "prova-vfp-transfer": "node strumenti-prova/prova-vfp-transfer.mjs",
     "demo-interfaccia": "node strumenti-prova/demo-interfaccia.mjs",
-    "prova-carico": "node strumenti-prova/prova-carico.mjs"
+    "prova-carico": "node strumenti-prova/prova-carico.mjs",
+    "skytower-finto": "node strumenti-prova/skytower-finto.mjs"
   },
   "engines": {
     "node": ">=20"

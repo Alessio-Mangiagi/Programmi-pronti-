@@ -97,6 +97,15 @@ export const CONFIG = {
     // 429 (troppe richieste): 4 e' un valore prudente, da tarare alla prima prova vera.
     paralleli: Math.max(1, num(process.env.TRAVASO_PARALLELI, 4)),
   },
+  // SkyTower come destinazione dei trasferimenti (src/destinazioni/skytower.js). Indirizzo e
+  // token sono quelli della suite (SUITE_URL_SKYTOWER, SUITE_TOKEN o shared/suite/.token).
+  skytower: {
+    // SkyTower legge ogni file dalla suite tutto in una volta: stesso tetto del suo
+    // CDE_SUITE_UPLOAD_MAX_BYTES (200 MB). Alzarlo qui serve solo se lo si alza anche la'.
+    maxFileByte: num(process.env.SKYTOWER_MAX_FILE_MB, 200) * 1024 * 1024,
+    // 1 = si sta parlando con lo SkyTower finto di strumenti-prova/: la pagina lo dice.
+    prova: ['1', 'true', 'si', 'on'].includes(String(process.env.SKYTOWER_PROVA || '').toLowerCase()),
+  },
   trimble: {
     // Trimble Connect vuole il login di una persona (authorization code + refresh token),
     // non accetta client_credentials: vedi l'intestazione di src/trimble/client.js.

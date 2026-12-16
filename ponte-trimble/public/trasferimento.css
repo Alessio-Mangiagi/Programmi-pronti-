@@ -107,6 +107,21 @@ h1 { margin: 0; font: 400 clamp(2rem, 4vw, 3.25rem)/1.12 var(--font-display); le
 .verso { display: grid; place-items: center; color: var(--cosedil-blue); }
 .verso .icona { width: 2rem; height: 2rem; }
 
+/* ── interruttore Viewpoint / SkyTower ────────────────────────────────── */
+.interruttore-riga { padding: 0 1.5rem 1rem; }
+.interruttore { display: inline-flex; border: 1px solid var(--cosedil-blue); border-radius: var(--radius-btn); overflow: hidden; }
+.interruttore button {
+  border: 0; padding: 0.5rem 1.25rem; cursor: pointer; background: var(--cosedil-surface); color: var(--cosedil-blue);
+  font: 500 0.85rem/1.2 var(--font-display); text-transform: uppercase; letter-spacing: 0.05em;
+  transition: background-color 0.3s var(--ease-out), color 0.3s var(--ease-out);
+}
+.interruttore button + button { border-left: 1px solid var(--cosedil-blue); }
+.interruttore button[aria-checked="true"] { background: var(--cosedil-blue); color: #fff; }
+.interruttore button:hover:not(:disabled):not([aria-checked="true"]) { background: var(--cosedil-ice); }
+.interruttore button:focus-visible { outline: 2px solid var(--cosedil-blue-light); outline-offset: -2px; }
+.interruttore button:disabled { cursor: not-allowed; color: #8b9099; background: var(--cosedil-bg-alt); }
+.interruttore-riga .aiuto { margin-top: 0.45rem; }
+
 /* ── briciole ─────────────────────────────────────────────────────────── */
 .briciole { display: flex; flex-wrap: wrap; align-items: center; gap: 0.15rem; padding: 0.55rem 1.5rem; background: var(--cosedil-bg-alt); border-block: 1px solid var(--cosedil-border); min-height: 2.75rem; }
 .briciole button {
