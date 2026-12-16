@@ -163,6 +163,15 @@ Difetti emersi aggiungendo i file in parallelo, trovati dalle prove prima di arr
 - **il numero di file**: con 8 file per volta e 100 ms per chiamata, circa 15 al secondo, quindi
   50.000 file in circa un'ora.
 
+## Anche verso SkyTower
+
+Dal 16/12/2026 la stessa pagina porta le cartelle anche in **SkyTower**. Le stesse prove di
+guasto girano contro uno SkyTower finto (`test/travaso-skytower.test.js`): errori passeggeri,
+risposta persa dopo un salvataggio riuscito (né documenti né revisioni doppie), registro
+perso, limite di peso, commessa inesistente. Differenza che conta per i volumi: verso SkyTower
+un file passa tutto in una richiesta, quindi **al massimo 200 MB** per file; i file più grandi
+vanno caricati da SkyTower.
+
 ## Cosa non è provato
 
 - **Viewpoint vero**: soglia delle «troppe richieste», tempi di risposta, elaborazione e antivirus

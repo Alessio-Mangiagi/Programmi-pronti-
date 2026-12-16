@@ -202,13 +202,27 @@ i file uguali si saltano, quelli cambiati diventano una nuova revisione, e un gi
 riparte da dove era arrivato. Alla fine scrive `travaso-rapporto.csv`.
 
 **Pagina «Trasferimento»** ([public/trasferimento.html](public/trasferimento.html)): lo stesso
-travaso, per gli utenti. Tre passi — da dove (una cartella dentro `TRAVASO_RADICE`, sul
+travaso, per gli utenti, verso **Viewpoint For Projects o SkyTower** (interruttore al passo 2;
+`?sistema=skytower` nell'indirizzo la apre già su SkyTower). Tre passi — da dove (una cartella dentro `TRAVASO_RADICE`, sul
 server), dove (progetto o cartella di Viewpoint), controlla e avvia — poi l'avanzamento con
 barra, conteggi, «Ferma», «Riprendi» e rapporto da scaricare. Un trasferimento alla volta.
 Segue il design system Cosedil ([public/trasferimento.css](public/trasferimento.css)); i
 caratteri non si scaricano da Google perché la CSP del server lo vieta: valgono quelli del PC.
 Per vederla subito con dati finti: `npm run demo-interfaccia`, poi
 `http://127.0.0.1:3012/trasferimento.html`.
+
+**Verso SkyTower** ([src/destinazioni/skytower.js](src/destinazioni/skytower.js)). Stessa pagina e
+stesso motore: le destinazioni sono intercambiabili ([src/destinazioni/index.js](src/destinazioni/index.js)).
+In SkyTower si parte dalla **commessa** (il progetto con quel codice nella scheda Suite), le
+cartelle si creano dentro, il documento già portato si riconosce dal **titolo** e un file
+cambiato diventa la revisione successiva. Usa il token della suite (`SUITE_TOKEN` o
+`shared/suite/.token`, indirizzo `SUITE_URL_SKYTOWER`) e porta l'utente che ha avviato il
+trasferimento: SkyTower lavora con i suoi permessi. Le rotte di SkyTower usate sono in
+`shared/suite/CONTRATTI.md` §5. Limiti: un file passa tutto in una richiesta, fino a 200 MB
+(`SKYTOWER_MAX_FILE_MB`); i documenti arrivano in WIP. Ogni destinazione ha il suo registro
+nella cartella di partenza (`travaso-stato.json` per Viewpoint, `travaso-stato-skytower.json`).
+Per provarlo c'è anche uno SkyTower finto: `npm run skytower-finto`; `npm run
+demo-interfaccia` accende tutti e due.
 
 **Guasti e carico.** Il finto sa far andare storte le cose a comando (`--guasti`: errori
 del servizio, «troppe richieste», token scaduto, connessioni che cadono…) e simulare la
@@ -324,6 +338,7 @@ credenziali Trimble. Senza credenziali l'app converte comunque, e il caricamento
 | `VFP_USERNAME` / `VFP_PASSWORD` | — | utente di Viewpoint For Projects (per caricare deve poter scrivere) |
 | `VFP_FOLDER_ID` | — | cartella di Viewpoint usata se la richiesta non ne indica una |
 | `VFP_MAX_UPLOAD_MB` | `100` | tetto per un file caricato in Viewpoint |
+| `SKYTOWER_MAX_FILE_MB` | `200` | peso massimo di un file trasferito in SkyTower (uguale al limite di SkyTower per la suite) |
 | `TRAVASO_PARALLELI` | `4` | quanti file il trasferimento porta insieme (1-16) |
 | `VFP_MAX_FILE_MB` / `VFP_MULTIPART_MB` / `VFP_PARTE_MB` | `5000` / `100` / `32` | trasferimento: peso massimo di un file, soglia del caricamento a pezzi, peso di un pezzo |
 | `VFP_TENTATIVI` / `VFP_ATTESA_MS` | `4` / `500` | guasti passeggeri di Viewpoint: tentativi in tutto e prima attesa (raddoppia) |
@@ -358,8 +373,9 @@ credenziali Trimble. Senza credenziali l'app converte comunque, e il caricamento
 | `POST` | `/api/lavori/da-vfp` | JSON `{document_id, traduttore?, formato?, opzioni?}`: scarica il file del documento da Viewpoint e crea il lavoro → `202`; `415` non PDF, `413` troppo grande, `503` senza credenziali |
 | `GET` | `/api/vfp/cartelle?tipo=&id=` | un livello dell'archivio di Viewpoint: `{tipo, voci[{id, nome, tipo, destinazione}]}` |
 | `POST` | `/api/vfp/documenti` | multipart `file` + `cartella_id?`, `sottocartella?` (percorso sotto la cartella, creato se manca), `titolo?`, `descrizione?`, `revisione?`, `note?`, `se_esiste?` → `201` `{esito, documento, file}` (`esito`: `creato` · `revisionato` · `completato`), `200` se `saltato`, `409` se c'è già e `se_esiste=errore` |
-| `GET` | `/api/travaso/stato` · `/api/travaso/sorgente?percorso=` | pagina Trasferimento: pronta o no e lavoro in corso; sottocartelle di `TRAVASO_RADICE` con quanti documenti contengono |
-| `POST` | `/api/travaso/anteprima` · `/api/travaso/avvia` · `/api/travaso/ferma` | JSON `{sorgente, tipo: progetto|cartella, id, sotto?}`: cosa partirebbe (nuovi, cambiati, già trasferiti) · avvia (`202`, `409` se ce n'è già uno) · ferma dopo il file in corso |
+| `GET` | `/api/travaso/stato` · `/api/travaso/sorgente?percorso=&sistema=` | pagina Trasferimento: pronta o no, destinazioni (`sistemi[]`: pronta, motivo, finta) e lavoro in corso; sottocartelle di `TRAVASO_RADICE` con quanti documenti contengono |
+| `GET` | `/api/travaso/cartelle?sistema=&tipo=&id=` | un livello della destinazione, per sceglierla (Viewpoint: aziende > sedi > progetti > cartelle; SkyTower: commesse > cartelle) |
+| `POST` | `/api/travaso/anteprima` · `/api/travaso/avvia` · `/api/travaso/ferma` | JSON `{sistema?: vfp|skytower, sorgente, tipo: progetto|cartella, id, sotto?}`: cosa partirebbe (nuovi, cambiati, già trasferiti) · avvia (`202`, `409` se ce n'è già uno) · ferma dopo il file in corso |
 | `GET` | `/api/travaso/rapporto.csv` | rapporto dell'ultimo trasferimento |
 | `POST` | `/api/fieldview/form/:id/documenti` · `/api/fieldview/risposte/:id/documenti` | multipart `file`: allega il file al form o alla risposta → `201` |
 | `GET` | `/api/trimble/accesso` · `/api/trimble/ritorno` | login a Trimble Connect dal browser (una volta) |
@@ -455,7 +471,7 @@ rinomina fallisce se qualcuno tiene il file aperto anche solo in lettura (EPERM)
 ## Test
 
 ```
-npm test                             # node --test: 138 test (6 sui PDF firmati, test/firma.test.js)
+npm test                             # node --test: 146 test (6 sui PDF firmati, test/firma.test.js)
 npm run verifica-traduttore -- <file.js> [pdf]   # collaudo di un traduttore consegnato
 ```
 

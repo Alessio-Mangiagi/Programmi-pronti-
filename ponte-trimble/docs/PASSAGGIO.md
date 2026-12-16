@@ -32,7 +32,7 @@ Variabili nuove in `.env.example`: `FIELDVIEW_JSON_URL`, `FIELDVIEW_JSON_NS`, `A
 
 ## Test
 
-`npm test`: **138 test, 137 passano, 0 falliscono, 1 saltato** (firma digitale: richiede il
+`npm test`: **146 test, 145 passano, 0 falliscono, 1 saltato** (firma digitale: richiede il
 motore `shared/firma`, non installato su questo PC; era così anche prima).
 
 File di test nuovi: `test/fieldview-lettura.test.js`, `test/collegamenti.test.js`,
@@ -150,6 +150,29 @@ In sintesi:
 - Il Viewpoint finto ha `--guasti`, `--latenza`, `--leggero` e i limiti dei campi; `npm run
   prova-carico` misura; `test/guasti.test.js` ha 15 test di guasto.
 - La pagina dice «Viewpoint di prova» quando parla con il finto (prima diceva «collegato»).
+
+## Settima sessione (16/12/2026): il trasferimento anche verso SkyTower
+
+- **Ponte**: le destinazioni del trasferimento sono intercambiabili (`src/destinazioni/`):
+  Viewpoint (`src/trimble/vfp.js`) e SkyTower (`src/destinazioni/skytower.js`). Pagina con
+  interruttore al passo 2; rotte `/api/travaso/*` con `sistema`; registro separato per
+  destinazione. SkyTower finto in `strumenti-prova/skytower-finto.mjs` (con guasti, compresa
+  la risposta persa dopo un salvataggio riuscito); 8 test in `test/travaso-skytower.test.js`.
+- **SkyTower** (`skytower/apps/api/cde_api/modules/suite.py`): rotte /suite nuove per cartelle
+  (elenco, creazione idempotente), documenti di una cartella per titolo, e `document_id` sul
+  caricamento per fare la nuova revisione. 2 test nuovi in `tests/test_api_suite.py`.
+  Contratto in `shared/suite/CONTRATTI.md` §5.
+- **Provati davvero i test di SkyTower** su questo PC per la prima volta: 69 test (suite,
+  documenti, naming) passano. Servono Python portabile con le dipendenze di SkyTower e un
+  Postgres 16 portabile (`%LOCALAPPDATA%\Programs\postgres-portabile`, avviato a mano sulla
+  porta 55432, solo 127.0.0.1): `CDE_TEST_SUPERUSER_URI=postgresql://postgres@127.0.0.1:55432/postgres`
+  e `PYTHONPATH=packages/iso19650/src;apps/api`. `pgserver` (il Postgres incorporato dei test)
+  non esiste per Python 3.14.
+- **Una prova di guasto di Viewpoint era instabile** (circa 1 volta su 4 nella suite completa):
+  con guasti fittissimi e 4 file in parallelo un file a volte esauriva i tentativi. Il
+  programma si comportava bene (file «non riuscito», completato al giro dopo); la prova ora
+  gira un file alla volta. 0 fallimenti su 13 giri completi.
+- Non provato: SkyTower vero acceso con il Ponte (solo il finto, e le rotte con i test di SkyTower).
 
 ## Da verificare con credenziali vere
 
