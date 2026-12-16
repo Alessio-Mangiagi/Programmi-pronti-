@@ -364,3 +364,78 @@ def test_da_fare_chiarimenti_e_modifiche(client, as_user, progetto_collegato):
     rimanda(client, dl, g["id"], "b", "a", "Rifare la verifica con la C30/37")
     v = voce("com_im", f"Modifiche richieste: {titolo}")
     assert "Verifica tecnica" in v["testo"] and "Parere DL" in v["testo"] and "«Rifare la verifica con la C30/37»" in v["testo"]
+
+
+# ---------------------------------------------------------------------
+# Cartelle, ricerca per titolo e nuova revisione: le rotte del trasferimento di archivi
+# (pagina Trasferimento del Ponte Trimble, ponte-trimble/src/destinazioni/skytower.js).
+# ---------------------------------------------------------------------
+def test_cartelle_create_e_sfogliate_un_livello_alla_volta(client, progetto_collegato, as_user):
+    w = progetto_collegato
+    radice = f"Archivio DMS {uuid.uuid4().hex[:6]}"
+    r = client.post(f"/suite/commesse/{COMMESSA}/cartelle", headers=come(w), json={"nome": radice})
+    assert r.status_code == 201, r.text
+    a = r.json()
+    assert a["name"] == radice and a["parent_id"] is None and a["scrivibile"]
+
+    # stesso nome, maiuscole diverse: la stessa cartella, con 200 (un trasferimento che riparte non crea doppioni)
+    r = client.post(f"/suite/commesse/{COMMESSA}/cartelle", headers=come(w), json={"nome": radice.upper()})
+    assert r.status_code == 200 and r.json()["id"] == a["id"]
+
+    r = client.post(f"/suite/commesse/{COMMESSA}/cartelle", headers=come(w), json={"nome": "Strutture", "parent_id": str(a["id"])})
+    assert r.status_code == 201, r.text
+    sotto = r.json()
+
+    radici = client.get(f"/suite/commesse/{COMMESSA}/cartelle", headers=come(w)).json()["cartelle"]
+    assert a["id"] in [c["id"] for c in radici] and sotto["id"] not in [c["id"] for c in radici]
+    figli = client.get(f"/suite/commesse/{COMMESSA}/cartelle", headers=come(w), params={"parent_id": a["id"]}).json()["cartelle"]
+    assert [c["name"] for c in figli] == ["Strutture"]
+
+    # nomi non ammessi e padri di altre commesse
+    for nome in ["", "a/b", "..", "x\\y"]:
+        assert client.post(f"/suite/commesse/{COMMESSA}/cartelle", headers=come(w), json={"nome": nome}).status_code == 422
+    assert client.get(f"/suite/commesse/{COMMESSA}/cartelle", headers=come(w),
+                      params={"parent_id": str(uuid.uuid4())}).status_code == 404
+
+
+def test_carica_in_una_cartella_scelta_cerca_per_titolo_e_nuova_revisione(client, progetto_collegato, as_user):
+    w = progetto_collegato
+    cartella = client.post(f"/suite/commesse/{COMMESSA}/cartelle", headers=come(w),
+                           json={"nome": f"Trasferimento {uuid.uuid4().hex[:6]}"}).json()
+    titolo = "PL-001 Pianta piano terra"
+
+    def carica(contenuto: bytes, **params):
+        return client.post(f"/suite/commesse/{COMMESSA}/documenti", content=contenuto,
+                           headers={**come(w), "Content-Type": "application/pdf", "X-Suite-Nome-File": "PL-001%20Pianta.pdf"},
+                           params={"container_id": cartella["id"], **params})
+
+    r = carica(PDF, title=titolo)
+    assert r.status_code == 201, r.text
+    primo = r.json()
+    assert primo["container_id"] == cartella["id"]
+
+    # la ricerca per titolo (maiuscole a parte) lo trova, con il peso del file: così chi trasferisce sa che c'è già
+    trovati = client.get(f"/suite/cartelle/{cartella['id']}/documenti", headers=come(w), params={"titolo": titolo.upper()}).json()["items"]
+    assert [d["id"] for d in trovati] == [primo["document_id"]]
+    assert trovati[0]["size_bytes"] == len(PDF) and trovati[0]["revision_code"] == primo["revision_code"]
+    assert client.get(f"/suite/cartelle/{cartella['id']}/documenti", headers=come(w), params={"titolo": "altro"}).json()["items"] == []
+
+    # con document_id lo stesso documento riceve la revisione successiva, invece di un doppione
+    v2 = PDF.replace(b"%suite", b"%suite v2")
+    r = carica(v2, document_id=primo["document_id"])
+    assert r.status_code == 201, r.text
+    secondo = r.json()
+    assert secondo["document_id"] == primo["document_id"] and secondo["identifier"] == primo["identifier"]
+    assert secondo["revision_code"] != primo["revision_code"]
+    doc = client.get(f"/documents/{primo['document_id']}", headers=as_user("com_admin")).json()
+    assert len(doc["revisions"]) == 2
+    assert len(client.get(f"/suite/cartelle/{cartella['id']}/documenti", headers=come(w)).json()["items"]) == 1
+
+    # senza titolo un documento nuovo non si crea; un documento di un'altra cartella o inesistente si rifiuta
+    assert carica(PDF).status_code == 422
+    assert carica(PDF, document_id=str(uuid.uuid4())).status_code == 404
+    altra = client.post(f"/suite/commesse/{COMMESSA}/cartelle", headers=come(w), json={"nome": f"Altra {uuid.uuid4().hex[:6]}"}).json()
+    r = client.post(f"/suite/commesse/{COMMESSA}/documenti", content=PDF,
+                    headers={**come(w), "Content-Type": "application/pdf"},
+                    params={"container_id": altra["id"], "document_id": primo["document_id"]})
+    assert r.status_code == 409

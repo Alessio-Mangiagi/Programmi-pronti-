@@ -21,7 +21,12 @@ Offerto:
   * GET  /suite/revisioni/{id}/file              i byte di una revisione (InCampo → planimetria); per una busta
                                                  firmata .p7m il documento contenuto (?originale=true: la busta)
   * POST /suite/commesse/{codice}/documenti      carica un file come nuovo documento WIP
-    (report giacenze del Magazzino, PDF dei moduli e delle NC di InCampo)
+    (report giacenze del Magazzino, PDF dei moduli e delle NC di InCampo), o con ?document_id= come
+    nuova revisione di un documento esistente
+  * GET  /suite/commesse/{codice}/cartelle       cartelle della commessa, un livello alla volta (?parent_id=)
+  * POST /suite/commesse/{codice}/cartelle       crea una cartella (idempotente per nome)
+  * GET  /suite/cartelle/{id}/documenti          documenti di una cartella (?titolo= per cercarne uno)
+    Le ultime tre e ?document_id= servono alla pagina Trasferimento del Ponte Trimble (archivi verso SkyTower).
   * GET  /suite/da-fare                          cosa aspetta l'utente del portale (notifiche, approvazioni)
 Per il web di SkyTower (JWT):
   * GET  /suite/registro                         registro unico delle commesse (shared/suite/commesse.json)
@@ -44,7 +49,7 @@ from pathlib import Path
 from typing import Literal
 from urllib.parse import quote, unquote
 
-from fastapi import APIRouter, Depends, Header, Query, Request
+from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from fastapi.responses import StreamingResponse
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field
@@ -288,14 +293,106 @@ def _nome_manuale(conn, project: dict, filename: str, tipo: str, container_id: u
     raise ApiError(409, "numbering_exhausted", "Progressivi esauriti")
 
 
+def _voce_cartella(r: dict) -> dict:
+    return {"id": r["id"], "name": r["name"], "parent_id": r["parent_id"], "scrivibile": "WRITE" in (r["my_actions"] or [])}
+
+
+CARTELLE_SQL = """SELECT c.id, c.name, c.parent_id, cde.my_container_actions(c.id)::text[] AS my_actions
+                  FROM cde.containers c WHERE c.project_id = %s AND c.parent_id IS NOT DISTINCT FROM %s"""
+
+
+def _cartella_del_progetto(conn, project: dict, container_id: uuid.UUID, azione: str = "READ") -> dict:
+    """La cartella, purché sia di questo progetto: un id di un'altra commessa vale come inesistente (404)."""
+    cont = require_container(conn, container_id, azione)
+    if cont["project_id"] != project["id"]:
+        raise ApiError(404, "not_found", "Cartella non trovata in questo progetto")
+    return cont
+
+
+@router.get("/commesse/{codice}/cartelle")
+def suite_cartelle(codice: str, parent_id: uuid.UUID | None = Query(default=None), c: Ctx = Depends(ctx_suite)):
+    """Le cartelle della commessa, un livello alla volta: senza ``parent_id`` quelle in radice, altrimenti le
+    sottocartelle. Serve alla pagina Trasferimento del Ponte Trimble per scegliere dove far arrivare i documenti.
+    ``scrivibile`` dice se l'utente può caricarci (le altre si vedono, per poter scendere, ma non si scelgono)."""
+    with c.tx() as conn:
+        project = progetto_per_commessa(conn, codice, c.user.org_id)
+        if parent_id:
+            _cartella_del_progetto(conn, project, parent_id)
+        rows = conn.execute(CARTELLE_SQL + " ORDER BY lower(c.name)", [project["id"], parent_id]).fetchall()
+    return {"commessa": codice_commessa(project) or project["code"], "project": _voce_progetto(c, project),
+            "cartelle": [_voce_cartella(r) for r in rows]}
+
+
+class CartellaIn(BaseModel):
+    nome: str = Field(min_length=1, max_length=200)
+    parent_id: uuid.UUID | None = None
+
+
+@router.post("/commesse/{codice}/cartelle", status_code=201)
+def suite_crea_cartella(codice: str, body: CartellaIn, response: Response, c: Ctx = Depends(ctx_suite)):
+    """Crea una cartella (in radice o dentro ``parent_id``), come POST /projects/{id}/containers.
+    Idempotente: se sotto lo stesso padre c'è già una cartella con quel nome (maiuscole a parte) la restituisce
+    con 200. Un trasferimento che riparte, o due file della stessa cartella nuova caricati insieme, non creano doppioni."""
+    nome = body.nome.strip()
+    if not nome or nome in (".", "..") or any(ch in nome for ch in '/\\'):
+        raise ApiError(422, "nome", "Nome di cartella non valido")
+    with c.tx() as conn:
+        project = progetto_per_commessa(conn, codice, c.user.org_id)
+        if body.parent_id:
+            _cartella_del_progetto(conn, project, body.parent_id, "WRITE")
+        else:
+            require_project(conn, project["id"], "WRITE", None)
+        uguale = conn.execute(CARTELLE_SQL + " AND lower(c.name) = lower(%s) ORDER BY c.created_at LIMIT 1",
+                              [project["id"], body.parent_id, nome]).fetchone()
+        if uguale:
+            response.status_code = 200
+            return _voce_cartella(uguale)
+        cid = uuid.uuid4()   # niente RETURNING: la policy SELECT non vede la riga nello stesso comando
+        conn.execute("""INSERT INTO cde.containers (id, project_id, parent_id, owner_organization_id, name, inherit_permissions,
+                                                    is_private, created_by)
+                        VALUES (%s, %s, %s, cde.current_app_org(), %s, true, false, cde.current_app_user())""",
+                     [cid, project["id"], body.parent_id, nome])
+        security_event(conn, "CONTAINER_CREATED", user_id=c.user_id, project_id=project["id"], ip=c.ip,
+                       container=cid, name=nome, suite=True)
+        return _voce_cartella(conn.execute(CARTELLE_SQL + " AND c.id = %s", [project["id"], body.parent_id, cid]).fetchone())
+
+
+@router.get("/cartelle/{container_id}/documenti")
+def suite_documenti_cartella(container_id: uuid.UUID, titolo: str | None = Query(default=None, max_length=300),
+                             c: Ctx = Depends(ctx_suite)):
+    """I documenti (non archiviati) di una cartella, in qualunque stato, con l'ultima revisione e il suo file.
+    ``titolo``: solo quelli con questo titolo esatto (maiuscole a parte). Serve a chi trasferisce un archivio
+    per sapere se un documento c'è già, e quindi se caricare una nuova revisione invece di un doppione."""
+    where, params = ["d.container_id = %(c)s", "d.archived_at IS NULL"], {"c": container_id}
+    if titolo is not None:
+        where.append("lower(d.title) = lower(%(t)s)")
+        params["t"] = titolo.strip()
+    with c.tx() as conn:
+        require_container(conn, container_id)
+        rows = conn.execute(docs.DOCUMENT_SQL + " WHERE " + " AND ".join(where) + " ORDER BY lower(d.title) LIMIT 1000",
+                            params).fetchall()
+        ids = [r["current_revision_id"] for r in rows if r["current_revision_id"]]
+        nomi = {r["id"]: r["original_filename"] for r in conn.execute(
+            "SELECT id, original_filename FROM cde.document_revisions WHERE id = ANY(%s)", [ids]).fetchall()} if ids else {}
+    return {"items": [{"id": r["id"], "identifier": r["identifier"], "title": r["title"], "revision_id": r["current_revision_id"],
+                       "revision_code": r["current_revision"], "state": r["current_state"],
+                       "filename": nomi.get(r["current_revision_id"]), "size_bytes": r["current_size"],
+                       "url": _url_documento(c, r["id"])} for r in rows]}
+
+
 @router.post("/commesse/{codice}/documenti", status_code=201)
-async def suite_carica(codice: str, request: Request, title: str = Query(..., min_length=1, max_length=300),
+async def suite_carica(codice: str, request: Request, title: str | None = Query(default=None, min_length=1, max_length=300),
                        description: str | None = Query(default=None, max_length=4000), tipo: str = Query(default="RP", max_length=2),
                        attributes: str | None = Query(default=None), cartella: str = Query(default=CARTELLA_SUITE, max_length=120),
                        container_id: uuid.UUID | None = Query(default=None), filename: str | None = Query(default=None, max_length=255),
+                       document_id: uuid.UUID | None = Query(default=None),
                        x_suite_nome_file: str | None = Header(default=None), c: Ctx = Depends(ctx_suite)):
     """Un file dalla suite diventa un documento WIP del progetto: nome a norma (rinomina automatica se attiva,
-    altrimenti primo progressivo libero), cartella "Suite Cosedil" dell'organizzazione di chi carica.
+    altrimenti primo progressivo libero), cartella "Suite Cosedil" dell'organizzazione di chi carica, o la
+    cartella ``container_id``.
+    Con ``document_id`` il file diventa invece la NUOVA REVISIONE (WIP) di quel documento, nella sua cartella:
+    stesso identificativo, revisione successiva. È così che un trasferimento ripetuto aggiorna un documento
+    invece di crearne un doppione. ``title`` serve solo per un documento nuovo.
     Il file è il corpo della richiesta (Content-Type = tipo del file), il nome nell'header X-Suite-Nome-File
     o in ?filename=; i metadati nella query. Niente multipart: nessuna dipendenza in più."""
     limite = c.svc.settings.suite_upload_max_bytes
@@ -327,21 +424,42 @@ async def suite_carica(codice: str, request: Request, title: str = Query(..., mi
     tipo = (tipo or "RP").strip().upper()[:2]
     sha = hashlib.sha256(dati).hexdigest()
 
+    if document_id is None and not title:
+        raise ApiError(422, "title_required", "Titolo obbligatorio per un nuovo documento")
+
     with c.tx() as conn:
         project = progetto_per_commessa(conn, codice, c.user.org_id)
-        cont = _cartella(conn, c, project, container_id, (cartella or CARTELLA_SUITE).strip()[:120])
-    base = {"container_id": cont["id"], "size_bytes": len(dati), "sha256": sha, "content_type": ctype, "title": title,
-            "description": description, "attributes": attr, "comment": "Caricato dalla suite Cosedil"}
-    try:
-        avvio = docs.initiate_upload(docs.UploadInitIn(filename=nome_file, auto_name=docs.AutoNameIn(fields={**CAMPI_DEFAULT, "type": tipo}),
-                                                       **base), c)
-    except ApiError as e:
-        if e.code != "auto_number_off":
-            raise
-        with c.tx() as conn:
-            project = progetto_per_commessa(conn, codice, c.user.org_id)
-            nome = _nome_manuale(conn, project, nome_file, tipo, cont["id"])
-        avvio = docs.initiate_upload(docs.UploadInitIn(filename=nome, **base), c)
+        doc = None
+        if document_id:
+            # RLS: un documento che l'utente non vede è come se non esistesse
+            doc = conn.execute("SELECT id, project_id, container_id, identifier, archived_at FROM cde.documents WHERE id = %s",
+                               [document_id]).fetchone()
+            if doc is None or doc["project_id"] != project["id"]:
+                raise ApiError(404, "not_found", "Documento non trovato in questa commessa")
+            if container_id and container_id != doc["container_id"]:
+                raise ApiError(409, "wrong_container", "Il documento sta in un'altra cartella")
+            cont = _cartella_del_progetto(conn, project, doc["container_id"], "WRITE")
+        else:
+            cont = _cartella(conn, c, project, container_id, (cartella or CARTELLA_SUITE).strip()[:120])
+    base = {"container_id": cont["id"], "size_bytes": len(dati), "sha256": sha, "content_type": ctype,
+            "title": None if doc else title, "description": None if doc else description, "attributes": attr,
+            "comment": f"Caricato dalla suite Cosedil ({nome_file})"[:2000]}
+    if doc:
+        # Stesso identificativo + estensione del file nuovo: initiate_upload trova il documento e prepara la
+        # revisione successiva (archiviato 409, in revisione 423, come da SkyTower).
+        ext = docs._extension(nome_file)
+        avvio = docs.initiate_upload(docs.UploadInitIn(filename=doc["identifier"] + (f".{ext}" if ext else ""), **base), c)
+    else:
+        try:
+            avvio = docs.initiate_upload(docs.UploadInitIn(filename=nome_file, auto_name=docs.AutoNameIn(fields={**CAMPI_DEFAULT, "type": tipo}),
+                                                           **base), c)
+        except ApiError as e:
+            if e.code != "auto_number_off":
+                raise
+            with c.tx() as conn:
+                project = progetto_per_commessa(conn, codice, c.user.org_id)
+                nome = _nome_manuale(conn, project, nome_file, tipo, cont["id"])
+            avvio = docs.initiate_upload(docs.UploadInitIn(filename=nome, **base), c)
 
     # Le parti vanno su S3 direttamente dal server (niente URL firmati: siamo già qui).
     with c.tx() as conn:
