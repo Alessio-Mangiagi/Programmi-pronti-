@@ -15,6 +15,9 @@
 //
 // Uso:
 //   node strumenti-prova/viewpoint-finto.mjs [--porta 8790] [--dati <cartella>] [--sola-lettura] [--pulisci] [--ritardo 300]
+//        [--leggero] [--guasti ogni500=7,putRotti=5,...]
+// --leggero: non scrive su disco i file ricevuti e non ne calcola l'impronta (prove di carico).
+// --guasti:  fa andare storte le cose a comando, in modo ripetibile (vedi GUASTI qui sotto).
 // Poi http://127.0.0.1:8790 mostra l'archivio e cosa e' arrivato.
 // Ascolta solo su 127.0.0.1. Utente e password di prova: prova / prova.
 import crypto from 'node:crypto';
@@ -28,6 +31,20 @@ const uuid = () => crypto.randomUUID();
 /** "Ticks" come nello Swagger: e' solo un numero che cresce a ogni modifica, usato come ETag. */
 let ticks = 638000000000000000n;
 const nuovoEtag = () => '"' + (++ticks) + '"';
+/**
+ * Guasti che il finto sa provocare. Ogni voce e' "uno ogni N": con N = 7 la settima, la
+ * quattordicesima... richiesta di quel tipo va storta. Contatori, non caso: una prova che
+ * fallisce si ripete identica.
+ *   ogni500     una chiamata alle API risponde 500 (errore passeggero del servizio)
+ *   ogni429     una chiamata alle API risponde 429 con Retry-After: 1 (troppe richieste)
+ *   scadeToken  una chiamata trova il token scaduto: 401, e tutti i token smettono di valere
+ *   ogni412     una modifica a un documento risponde 412 come se qualcun altro lo avesse cambiato
+ *   putRotti    un caricamento di file risponde 500 (l'indirizzo temporaneo resta valido)
+ *   putCaduti   un caricamento di file viene troncato: la connessione cade a meta'
+ *   ogniLento   una chiamata alle API resta in attesa `lentoMs` millisecondi prima di rispondere
+ */
+export const GUASTI = ['ogni500', 'ogni429', 'scadeToken', 'ogni412', 'putRotti', 'putCaduti', 'ogniLento'];
+
 const stessoNome = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
 
 /**
@@ -37,10 +54,26 @@ const stessoNome = (a, b) => String(a || '').trim().toLowerCase() === String(b |
  * @param {boolean} [o.solaLettura] true = l'utente non puo' scrivere: tutte le modifiche rispondono 403
  * @param {number} [o.ritardoMs]   attesa prima di rispondere a ogni caricamento di file: in locale tutto e' istantaneo,
  *                                 con un ritardo si vede l'avanzamento e si imita una linea lenta
+ * @param {number} [o.latenzaMs]   attesa prima di rispondere a OGNI chiamata alle API: imita la distanza dal servizio vero
+ *                                 (in locale una chiamata dura un millisecondo, verso Trimble decine o centinaia)
+ * @param {boolean} [o.leggero]    true = i file ricevuti non si scrivono su disco e non se ne calcola l'impronta
+ * @param {Record<string, number>} [o.guasti]  guasti da provocare (vedi GUASTI); l'oggetto restituito si puo' cambiare a prova in corso
  * @param {string} [o.utente] @param {string} [o.password]  credenziali accettate dall'STS
- * @returns {{server: http.Server, stato: object, salva: () => void, cartellaDati: string}}
+ * @returns {{server: http.Server, stato: object, salva: () => void, cartellaDati: string, guasti: object, provocati: Record<string, number>}}
  */
-export function creaViewpointFinto({ dati = path.join(QUI, 'dati-viewpoint-finto'), solaLettura = false, ritardoMs = 0, utente = 'prova', password = 'prova' } = {}) {
+export function creaViewpointFinto({ dati = path.join(QUI, 'dati-viewpoint-finto'), solaLettura = false, ritardoMs = 0, latenzaMs = 0, leggero = false, guasti = {}, utente = 'prova', password = 'prova' } = {}) {
+  // Contatori dei guasti: quante richieste di quel tipo sono passate, e quante sono state fatte fallire.
+  const passate = {};
+  const provocati = {};
+  /** Tocca a questa richiesta andare storta? */
+  const guasto = (nome) => {
+    const ogni = Number(guasti[nome]);
+    if (!(ogni >= 1)) return false;
+    passate[nome] = (passate[nome] || 0) + 1;
+    if (passate[nome] % ogni !== 0) return false;
+    provocati[nome] = (provocati[nome] || 0) + 1;
+    return true;
+  };
   const fileStato = path.join(dati, 'stato.json');
   const cartellaFile = path.join(dati, 'file');
   fs.mkdirSync(cartellaFile, { recursive: true });
@@ -62,11 +95,19 @@ export function creaViewpointFinto({ dati = path.join(QUI, 'dati-viewpoint-finto
       }
     }
   }
-  const salva = () => {
+  const scrivi = () => {
     fs.writeFileSync(fileStato + '.tmp', JSON.stringify(stato, null, 2));
     fs.renameSync(fileStato + '.tmp', fileStato);
   };
-  salva();
+  // Lo stato si scrive al piu' una volta ogni mezzo secondo: riscriverlo a ogni documento
+  // costa sempre di piu' man mano che l'archivio cresce, e nelle prove di carico falserebbe le misure.
+  let daScrivere = null;
+  const salva = () => {
+    if (daScrivere) return;
+    daScrivere = setTimeout(() => { daScrivere = null; try { scrivi(); } catch { /* cartella dati rimossa a prova finita */ } }, 500);
+    daScrivere.unref();
+  };
+  scrivi();
 
   const tokenValidi = new Set();
   const caricamenti = new Map();            // chiave dell'indirizzo temporaneo -> {documentoId, nome, parte?}
@@ -94,11 +135,15 @@ export function creaViewpointFinto({ dati = path.join(QUI, 'dati-viewpoint-finto
   function registraFile(doc, nome, contenuto) {
     const rev = corrente(doc);
     const id = uuid();
-    const dove = path.join(cartellaFile, doc.Id, rev.Id);
-    fs.mkdirSync(dove, { recursive: true });
     const sicuro = nome.replace(/[\\/:*?"<>|]+/g, '_');
-    fs.writeFileSync(path.join(dove, sicuro), contenuto);
-    rev.file.push({ Id: id, Name: nome, Size: contenuto.length, sha256: crypto.createHash('sha256').update(contenuto).digest('hex'), percorso: path.join(doc.Id, rev.Id, sicuro) });
+    if (leggero) {
+      rev.file.push({ Id: id, Name: nome, Size: contenuto.length, sha256: null, percorso: null });
+    } else {
+      const dove = path.join(cartellaFile, doc.Id, rev.Id);
+      fs.mkdirSync(dove, { recursive: true });
+      fs.writeFileSync(path.join(dove, sicuro), contenuto);
+      rev.file.push({ Id: id, Name: nome, Size: contenuto.length, sha256: crypto.createHash('sha256').update(contenuto).digest('hex'), percorso: path.join(doc.Id, rev.Id, sicuro) });
+    }
     doc.etag = nuovoEtag();
     doc.aggiornato = new Date().toISOString();
     salva();
@@ -123,7 +168,7 @@ export function creaViewpointFinto({ dati = path.join(QUI, 'dati-viewpoint-finto
       try {
         gestisci(req, res, Buffer.concat(pezzi));
       } catch (e) {
-        errore(res, e instanceof SyntaxError ? 400 : 500, e.message);
+        errore(res, e.codice || (e instanceof SyntaxError ? 400 : 500), e.message);
       }
     });
   });
@@ -167,6 +212,8 @@ export function creaViewpointFinto({ dati = path.join(QUI, 'dati-viewpoint-finto
     if (temporaneo && temporaneo[1] === 'carica' && req.method === 'PUT') {
       const atteso = caricamenti.get(temporaneo[2]);
       if (!atteso) return errore(res, 403, 'indirizzo di caricamento sconosciuto o gia\' usato');
+      if (guasto('putCaduti')) return req.socket.destroy();          // la connessione cade: il client vede un errore di rete
+      if (guasto('putRotti')) return errore(res, 500, 'guasto provocato: caricamento non riuscito');
       if (atteso.upload) {                                   // una parte di un caricamento a pezzi
         atteso.upload.parti.set(atteso.parte, corpo);
         res.writeHead(200, { ETag: '"parte-' + atteso.parte + '"' });
@@ -187,7 +234,31 @@ export function creaViewpointFinto({ dati = path.join(QUI, 'dati-viewpoint-finto
     }
 
     // ── da qui serve il token ──
+    if (guasto('scadeToken')) tokenValidi.clear();                  // il token "scade": la richiesta qui sotto prende 401
     if (!tokenValidi.has(String(req.headers.authorization || '').replace(/^Bearer /, ''))) return json(res, 401, {});
+    if (guasto('ogni429')) return json(res, 429, { Message: 'guasto provocato: troppe richieste' }, { 'Retry-After': '1' });
+    if (guasto('ogni500')) return errore(res, 500, 'guasto provocato: errore interno');
+    if (guasto('ogniLento')) return setTimeout(() => servi(req, res, corpo, url, percorso, base), Number(guasti.lentoMs) || 5000);
+    if (latenzaMs > 0) return setTimeout(() => servi(req, res, corpo, url, percorso, base), latenzaMs);
+    return servi(req, res, corpo, url, percorso, base);
+  }
+
+  // Lunghezze massime dei campi, dallo Swagger (Document_Create, DocumentFolder_Create, FileUpload).
+  // Il servizio vero rifiuta la richiesta intera: il finto fa lo stesso, cosi' un campo troppo
+  // lungo si scopre qui e non al primo trasferimento vero.
+  const MASSIMI = { Name: 100, Description: 200, Notes: 50, RevisionReference: 50, FileName: 256 };
+  /** Il primo campo fuori misura, o null. */
+  const troppoLungo = (dati) => Object.entries(MASSIMI).find(([campo, massimo]) => typeof dati[campo] === 'string' && dati[campo].length > massimo)?.[0] ?? null;
+
+  /** Le API vere e proprie, dopo accesso e guasti. */
+  function servi(req, res, corpo, url, percorso, base) {
+    const leggiCorpo = () => (corpo.length ? JSON.parse(corpo.toString('utf8')) : {});
+    const leggiJson = () => {
+      const dati = leggiCorpo();
+      const lungo = troppoLungo(dati);
+      if (lungo) throw Object.assign(new RangeError(lungo + ' supera i ' + MASSIMI[lungo] + ' caratteri'), { codice: 400 });
+      return dati;
+    };
     const api = /^\/vfp\/api\/v\d+\/(.+)$/.exec(percorso);
     if (!api) return errore(res, 404, 'rotta sconosciuta');
     const p = api[1].split('/');
@@ -269,6 +340,10 @@ export function creaViewpointFinto({ dati = path.join(QUI, 'dati-viewpoint-finto
     // tutte le modifiche a un documento: If-Match con l'ETag dell'ultima lettura
     if (req.method !== 'POST') return errore(res, 404, 'rotta sconosciuta');
     if (req.headers['if-match'] !== doc.etag) return errore(res, 412, 'If-Match diverso dall\'ETag del documento: rileggerlo');
+    if (guasto('ogni412')) {                                         // qualcun altro ha appena toccato il documento
+      doc.etag = nuovoEtag();
+      return errore(res, 412, 'guasto provocato: documento modificato da altri');
+    }
     const dati = leggiJson();
 
     if (p[2] === 'revisions' && p.length === 3) {
@@ -343,7 +418,7 @@ ${stato.aziende.map((a) => `<h2>🏢 ${esc(a.Name)}</h2>` + stato.sedi.filter((s
 </html>`);
   }
 
-  return { server, stato, salva, cartellaDati: dati };
+  return { server, stato, salva, cartellaDati: dati, guasti, provocati };
 }
 
 // ── avvio da riga di comando ──────────────────────────────────────────────
@@ -353,7 +428,11 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const dati = path.resolve(valore('--dati', path.join(QUI, 'dati-viewpoint-finto')));
   if (argomenti.includes('--pulisci')) fs.rmSync(dati, { recursive: true, force: true });
   const porta = Number(valore('--porta', 8790));
-  const { server } = creaViewpointFinto({ dati, solaLettura: argomenti.includes('--sola-lettura'), ritardoMs: Number(valore('--ritardo', 0)) });
+  const { server } = creaViewpointFinto({
+    dati, solaLettura: argomenti.includes('--sola-lettura'), ritardoMs: Number(valore('--ritardo', 0)), leggero: argomenti.includes('--leggero'), latenzaMs: Number(valore('--latenza', 0)),
+    // --guasti ogni500=7,putRotti=5  ->  { ogni500: 7, putRotti: 5 }
+    guasti: Object.fromEntries(String(valore('--guasti', '')).split(',').filter(Boolean).map((v) => v.split('=')).map(([k, n]) => [k, Number(n)])),
+  });
   // Solo 127.0.0.1: accetta chiunque come utente di prova, non deve essere raggiungibile dalla rete.
   server.listen(porta, '127.0.0.1', () => {
     console.log(`Viewpoint FINTO in ascolto su http://127.0.0.1:${porta}  (dati in ${dati})`);

@@ -14,7 +14,8 @@
     "viewpoint-finto": "node strumenti-prova/viewpoint-finto.mjs",
     "prova-trasferimento": "node strumenti-prova/prova-trasferimento.mjs",
     "prova-vfp-transfer": "node strumenti-prova/prova-vfp-transfer.mjs",
-    "demo-interfaccia": "node strumenti-prova/demo-interfaccia.mjs"
+    "demo-interfaccia": "node strumenti-prova/demo-interfaccia.mjs",
+    "prova-carico": "node strumenti-prova/prova-carico.mjs"
   },
   "engines": {
     "node": ">=20"
