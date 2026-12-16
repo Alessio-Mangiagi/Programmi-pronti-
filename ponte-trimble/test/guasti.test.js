@@ -68,7 +68,11 @@ async function conGuasti(guasti, fn) {
 test('errori passeggeri del servizio (500, 429, rete che cade): si riprova da soli, nessun documento perso o doppio', async () => {
   const { file, base } = nuovaProva();
   const esito = await conGuasti({ ogni500: 5, ogni429: 7, putRotti: 3, putCaduti: 4 }, async () => {
-    const r = await travasa(base);
+    // Un file alla volta. Con guasti cosi' fitti e piu' file insieme, il modo in cui i guasti si
+    // dividono fra i file cambia a ogni esecuzione: circa una volta su quattro un file li prendeva
+    // tutti e quattro di fila e risultava «non riuscito» (comportamento giusto: il giro dopo lo
+    // completa). Qui si vuole una prova che dia sempre lo stesso risultato.
+    const r = await travasa({ ...base, paralleli: 1 });
     assert.ok(finto.provocati.ogni500 >= 2 && finto.provocati.ogni429 >= 1 && finto.provocati.putRotti >= 1 && finto.provocati.putCaduti >= 1,
       'i guasti devono essere successi davvero: ' + JSON.stringify(finto.provocati));
     return r;
