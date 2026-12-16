@@ -217,6 +217,9 @@ async function aggiornaControllo() {
       avvisi.push(`<div class="avviso avviso-attenzione">${icona('avviso')}<div><strong>${numero(esito.illeggibili.length)} file non si riescono a leggere</strong>:
         <ul>${esito.illeggibili.slice(0, 5).map((f) => '<li>' + esc(f.file) + '</li>').join('')}</ul></div></div>`);
     }
+    if (esito.vuoti) {
+      avvisi.push(`<div class="avviso avviso-attenzione">${icona('avviso')}<div><strong>${numero(esito.vuoti)} file sono vuoti</strong> (0 byte) e verranno saltati.</div></div>`);
+    }
     $('#avvisiControllo').innerHTML = avvisi.join('');
     $('#avvia').disabled = !daFare;
   } catch (e) {
@@ -244,7 +247,8 @@ async function avvia() {
 // ── avanzamento ───────────────────────────────────────────────────────────
 const ESITI = {
   creato: ['Nuovo', 'pillola-bene'], revisionato: ['Nuova revisione', 'pillola-corso'], completato: ['Completato', 'pillola-bene'],
-  uguale: ['Già presente', 'pillola-neutra'], errore: ['Non riuscito', 'pillola-errore'],
+  uguale: ['Già presente', 'pillola-neutra'], identico: ['Già presente', 'pillola-neutra'],
+  ignorato: ['Vuoto, saltato', 'pillola-attenzione'], errore: ['Non riuscito', 'pillola-errore'],
 };
 const STATI = {
   in_corso: ['Trasferimento in corso', 'In corso', 'pillola-corso'],
@@ -288,7 +292,7 @@ function mostraLavoro(lavoro) {
   const c = lavoro.conteggi;
   $('#aCreati').textContent = numero((c.creato || 0) + (c.completato || 0));
   $('#aRevisioni').textContent = numero(c.revisionato);
-  $('#aUguali').textContent = numero(c.uguale);
+  $('#aUguali').textContent = numero((c.uguale || 0) + (c.identico || 0));
   $('#aErrori').textContent = numero(c.errore);
   $('#aErrori').parentElement.classList.toggle('accesa', Boolean(c.errore));
 

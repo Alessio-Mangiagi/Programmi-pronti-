@@ -13,6 +13,7 @@
 // l'archivio di partenza (per esempio il DMS di TeamSystem CPM) esporta i documenti.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { CONFIG } from './config.js';
 import { log } from './log.js';
@@ -21,7 +22,12 @@ const REGISTRO = 'travaso-stato.json';
 const RAPPORTO = 'travaso-rapporto.csv';
 /** File che non sono documenti: il registro stesso, il rapporto, e la spazzatura di Windows/macOS. */
 const DA_SALTARE = new Set([REGISTRO.toLowerCase(), RAPPORTO.toLowerCase(), 'thumbs.db', 'desktop.ini', '.ds_store']);
-const eDocumento = (nome) => !DA_SALTARE.has(nome.toLowerCase()) && !nome.startsWith('~$') && !nome.endsWith('.tmp');
+// Anche le copie del registro (travaso-stato.json.tmp, .rovinato): sono file nostri, non documenti.
+const eDocumento = (nome) => {
+  const minuscolo = nome.toLowerCase();
+  return !DA_SALTARE.has(minuscolo) && !minuscolo.startsWith(REGISTRO.toLowerCase()) && !minuscolo.startsWith(RAPPORTO.toLowerCase())
+    && !nome.startsWith('~$') && !minuscolo.endsWith('.tmp');
+};
 
 /** Tutti i file sotto una cartella, come percorsi relativi con "/" (in ordine, per un rapporto leggibile). */
 export function elencaFile(radice, relativo = '') {
@@ -39,11 +45,92 @@ const cella = (v) => '"' + String(v ?? '').replace(/^([=+\-@])/, "'$1").replace(
 
 /** Rapporto CSV (separatore ";" e BOM, cosi' Excel in italiano lo apre senza passaggi). */
 export function rapportoCsv(righe) {
-  return '﻿' + ['file;esito;documento;dettaglio', ...righe.map((r) => [r.file, r.esito, r.documento, r.dettaglio].map(cella).join(';'))].join('\r\n') + '\r\n';
+  // In ordine di percorso: i file si portano a gruppi e finiscono in ordine sparso, ma chi
+  // legge il rapporto cerca per cartella.
+  const ordinate = [...righe].sort((x, y) => x.file.localeCompare(y.file, 'it'));
+  return '\ufeff' + ['file;esito;documento;dettaglio', ...ordinate.map((r) => [r.file, r.esito, r.documento, r.dettaglio].map(cella).join(';'))].join('\r\n') + '\r\n';
+}
+
+/** Impronta SHA-256 di un file, letto a flusso: il server resta libero e la memoria non dipende dal peso del file. */
+function impronta(file) {
+  return new Promise((ok, no) => {
+    const calcolo = crypto.createHash('sha256');
+    fs.createReadStream(file).on('data', (pezzo) => calcolo.update(pezzo)).on('error', no).on('end', () => ok(calcolo.digest('hex')));
+  });
+}
+
+/** Tutti i documenti sotto una cartella, con peso e data di modifica. Asincrono: su centomila file non blocca il server. */
+async function censisci(radice, relativo = '', trovati = []) {
+  const voci = await fsp.readdir(path.join(radice, relativo), { withFileTypes: true });
+  for (const voce of voci.sort((a, b) => a.name.localeCompare(b.name, 'it'))) {
+    const qui = relativo ? relativo + '/' + voce.name : voce.name;
+    if (voce.isDirectory()) await censisci(radice, qui, trovati);
+    else if (voce.isFile() && eDocumento(voce.name)) {
+      const { size, mtimeMs } = await fsp.stat(path.join(radice, qui));
+      trovati.push({ relativo: qui, byte: size, mtimeMs });
+    }
+  }
+  return trovati;
+}
+
+/** Perche' un file non si e' potuto leggere, in parole per chi guarda il rapporto. */
+function motivoLettura(e) {
+  if (e.code === 'ENOENT') return 'il file non c\'è più (spostato o cancellato durante il trasferimento)';
+  if (['EBUSY', 'EPERM', 'EACCES'].includes(e.code)) return 'il file non si può leggere: è aperto da un altro programma, o mancano i permessi';
+  return e.message;
+}
+
+/**
+ * Il titolo che ogni file nuovo avra' come documento in Viewpoint.
+ *
+ * Di norma e' il nome del file senza estensione. Ma due file della stessa cartella che
+ * differiscono solo per l'estensione ("Tavola.pdf" e "Tavola.dwg") avrebbero lo stesso titolo,
+ * e il secondo finirebbe come REVISIONE del primo: per quelli si tiene il nome completo.
+ * Stessa cosa se il titolo, tagliato ai 100 caratteri che Viewpoint accetta, coincide con un
+ * altro. I titoli gia' assegnati (nel registro) non cambiano mai: un documento gia' portato
+ * resta lo stesso anche se piu' tardi nella cartella compare un suo omonimo.
+ */
+function assegnaTitoli(file, registro, limite) {
+  const taglia = (t) => t.slice(0, limite).trim();
+  const perCartella = new Map();            // cartella -> titoli gia' presi (minuscoli)
+  const presi = (dove) => perCartella.get(dove) ?? perCartella.set(dove, new Set()).get(dove);
+  const cartellaDi = (relativo) => (path.posix.dirname(relativo) === '.' ? '' : path.posix.dirname(relativo));
+  for (const [relativo, voce] of Object.entries(registro)) if (voce.titolo) presi(cartellaDi(relativo)).add(voce.titolo.toLowerCase());
+
+  const titoli = new Map();
+  const nuovi = file.filter((f) => !registro[f.relativo]?.titolo);
+  const quanti = new Map();                 // cartella + titolo breve -> quanti file nuovi lo vorrebbero
+  const breve = (f) => taglia(path.posix.basename(f.relativo).replace(/\.[^.]+$/, '') || path.posix.basename(f.relativo));
+  for (const f of nuovi) quanti.set(cartellaDi(f.relativo) + '\n' + breve(f).toLowerCase(), (quanti.get(cartellaDi(f.relativo) + '\n' + breve(f).toLowerCase()) || 0) + 1);
+  for (const f of nuovi) {
+    const dove = cartellaDi(f.relativo);
+    let titolo = breve(f);
+    if (quanti.get(dove + '\n' + titolo.toLowerCase()) > 1 || presi(dove).has(titolo.toLowerCase())) titolo = taglia(path.posix.basename(f.relativo));
+    // ancora uguale a un altro (nomi lunghi tagliati nello stesso punto): una sigla ricavata dal percorso lo distingue
+    if (presi(dove).has(titolo.toLowerCase())) {
+      const sigla = ' ~' + crypto.createHash('sha1').update(f.relativo).digest('hex').slice(0, 6);
+      titolo = taglia(titolo.slice(0, limite - sigla.length)) + sigla;
+    }
+    presi(dove).add(titolo.toLowerCase());
+    titoli.set(f.relativo, titolo);
+  }
+  for (const f of file) if (!titoli.has(f.relativo)) titoli.set(f.relativo, registro[f.relativo].titolo);
+  return titoli;
 }
 
 /**
  * Porta in Viewpoint tutti i file di una cartella del disco.
+ *
+ * Come decide cosa fare di ogni file:
+ *  - nel registro, con lo stesso peso e la stessa data di modifica -> gia' portato, non lo si
+ *    rilegge nemmeno (e' cio' che rende veloce il secondo giro su un archivio grande);
+ *  - nel registro ma peso o data diversi -> se ne calcola l'impronta: uguale = gia' portato,
+ *    diversa = nuova revisione;
+ *  - non nel registro -> documento nuovo; se pero' in Viewpoint c'e' gia' lo stesso file
+ *    (stesso nome e peso: un giro precedente di cui si e' perso il registro) lo si riconosce
+ *    e non lo si raddoppia.
+ * I file si portano a gruppi di `paralleli` insieme. Il registro si scrive ogni due secondi
+ * e alla fine, non a ogni file.
  *
  * @param {object} p
  * @param {string} p.sorgente        cartella di partenza
@@ -53,18 +140,32 @@ export function rapportoCsv(righe) {
  * @param {string} [p.fileStato]     registro di cio' che e' gia' stato portato
  * @param {boolean} [p.prova]        true = non carica niente, dice solo cosa farebbe
  * @param {object} p.vfp             il modulo src/trimble/vfp.js (passato da fuori: i test lo puntano a un Viewpoint finto)
+ * @param {number} [p.paralleli]     quanti file insieme; predefinito TRAVASO_PARALLELI
  * @param {(riga:object) => void} [p.avanzamento]  chiamata dopo ogni file; la riga ha anche `byte`
  * @param {(i:{totale:number, byte:number}) => void} [p.inizio]  chiamata una volta, prima del primo file
- * @param {() => boolean} [p.fermati]  interrogata prima di ogni file: true = ci si ferma li' (il registro resta valido)
+ * @param {() => boolean} [p.fermati]  interrogata prima di ogni file: true = ci si ferma (il registro resta valido)
  * @returns {Promise<{righe:Array<{file:string, esito:string, documento:string|null, dettaglio:string, byte:number}>, conteggi:Record<string, number>, fermato:boolean}>}
- *          esito: creato | revisionato | completato | uguale (gia' portato, non toccato) | errore | da_fare (solo in prova)
+ *          esito: creato | revisionato | completato | identico (era gia' in Viewpoint) | uguale (gia' portato, non toccato)
+ *                 | ignorato (file vuoto) | errore | da_fare (solo in prova)
  */
-export async function travasa({ sorgente, tipo, id, sotto = '', fileStato, prova = false, vfp, avanzamento = () => {}, inizio = () => {}, fermati = () => false }) {
+export async function travasa({
+  sorgente, tipo, id, sotto = '', fileStato, prova = false, vfp, paralleli = CONFIG.travaso.paralleli,
+  avanzamento = () => {}, inizio = () => {}, fermati = () => false,
+}) {
   const radice = path.resolve(sorgente);
   if (!fs.existsSync(radice) || !fs.statSync(radice).isDirectory()) throw new RangeError('la cartella di partenza non esiste: ' + radice);
   const registro = fileStato || path.join(radice, REGISTRO);
   let stato = {};
-  try { stato = JSON.parse(fs.readFileSync(registro, 'utf8')); } catch { /* primo giro: registro vuoto */ }
+  try {
+    stato = JSON.parse(fs.readFileSync(registro, 'utf8'));
+  } catch (e) {
+    // Registro assente = primo giro. Registro rovinato (PC spento mentre lo si scriveva, disco pieno):
+    // si mette da parte e si riparte da vuoto; i file gia' in Viewpoint verranno riconosciuti uno per uno.
+    if (e.code !== 'ENOENT') {
+      try { fs.renameSync(registro, registro + '.rovinato'); } catch { /* si riparte comunque da vuoto */ }
+      log.avviso('travaso: registro illeggibile, messo da parte', { registro, motivo: e.message });
+    }
+  }
   // Il registro vale per UNA destinazione: riusarlo verso un'altra salterebbe file mai arrivati li'.
   const chiaveDestinazione = tipo + ':' + id + ':' + sotto;
   if (stato.destinazione && stato.destinazione !== chiaveDestinazione) {
@@ -72,46 +173,112 @@ export async function travasa({ sorgente, tipo, id, sotto = '', fileStato, prova
   }
   stato = { destinazione: chiaveDestinazione, file: {}, ...stato };
 
-  const file = elencaFile(radice);
-  const pesi = new Map(file.map((f) => [f, fs.statSync(path.join(radice, f)).size]));
-  inizio({ totale: file.length, byte: [...pesi.values()].reduce((a, b) => a + b, 0) });
+  const file = await censisci(radice);
+  inizio({ totale: file.length, byte: file.reduce((n, f) => n + f.byte, 0) });
+  const titoli = assegnaTitoli(file, stato.file, vfp.LIMITI?.nome ?? 100);
 
-  const cartelle = new Map();               // percorso relativo della cartella -> UUID in Viewpoint (per non richiederlo a ogni file)
-  const righe = [];
-  let fermato = false;
-  for (const relativo of file) {
-    if (fermati()) { fermato = true; break; }
-    const riga = { file: relativo, esito: 'errore', documento: null, dettaglio: '', byte: pesi.get(relativo) };
+  // ── registro: scritto al piu' ogni due secondi ──
+  // Riscriverlo a ogni file costa sempre di piu' man mano che cresce (con 50.000 file sono
+  // megabyte a ogni scrittura). Se il server cade si perdono al massimo due secondi di registro:
+  // quei file al giro dopo vengono ritrovati in Viewpoint e riconosciuti, non raddoppiati.
+  let cambiato = false;
+  let ultimaScrittura = Date.now();
+  const scriviRegistro = (subito = false) => {
+    if (!cambiato || (!subito && Date.now() - ultimaScrittura < 2000)) return;
+    fs.writeFileSync(registro + '.tmp', JSON.stringify(stato));
+    fs.renameSync(registro + '.tmp', registro);
+    cambiato = false;
+    ultimaScrittura = Date.now();
+  };
+
+  // ── cartelle di destinazione: ognuna richiesta (e creata) una volta sola ──
+  // Promesse, non valori: quattro file della stessa cartella nuova partono insieme, e senza
+  // questo la creerebbero in quattro. Si risale cartella per cartella, cosi' vale anche per
+  // "A/B" e "A/C" che scoprono insieme di dover creare "A".
+  const cartelle = new Map();
+  const cartellaDi = (dove) => {
+    if (cartelle.has(dove)) return cartelle.get(dove);
+    const promessa = (async () => {
+      if (!dove) return vfp.cartellaPerPercorso(tipo, id, sotto);
+      const sopra = path.posix.dirname(dove) === '.' ? '' : path.posix.dirname(dove);
+      // Dalla radice di un progetto senza cartella intermedia si parte dal progetto stesso.
+      if (!sopra && !sotto) return vfp.cartellaPerPercorso(tipo, id, dove);
+      return vfp.cartellaPerPercorso('cartella', await cartellaDi(sopra), path.posix.basename(dove));
+    })();
+    cartelle.set(dove, promessa);
+    promessa.catch(() => cartelle.delete(dove));          // un errore passeggero non deve condannare tutta la cartella
+    return promessa;
+  };
+
+  /** Un file, dall'inizio alla fine. Non lancia mai: un file che fallisce non ferma gli altri. */
+  async function porta(f) {
+    const riga = { file: f.relativo, esito: 'errore', documento: null, dettaglio: '', byte: f.byte };
+    const assoluto = path.join(radice, f.relativo);
+    const gia = stato.file[f.relativo];
     try {
-      const contenuto = fs.readFileSync(path.join(radice, relativo));
-      const impronta = crypto.createHash('sha256').update(contenuto).digest('hex');
-      const gia = stato.file[relativo];
-      if (gia?.sha256 === impronta) {
-        Object.assign(riga, { esito: 'uguale', documento: gia.documento, dettaglio: 'già portato il ' + gia.quando });
-      } else if (prova) {
-        Object.assign(riga, { esito: 'da_fare', dettaglio: gia ? 'cambiato: nuova revisione' : 'nuovo' });
+      if (!f.byte) return Object.assign(riga, { esito: 'ignorato', dettaglio: 'file vuoto (0 byte)' });
+      if (gia && gia.byte === f.byte && gia.mtimeMs === f.mtimeMs) {
+        return Object.assign(riga, { esito: 'uguale', documento: gia.documento, dettaglio: 'già portato il ' + gia.quando });
+      }
+      // Solo ora serve leggere il file. In prova un file mai visto e' "nuovo" senza bisogno di leggerlo.
+      let sha = null;
+      if (gia || !prova) {
+        try { sha = await impronta(assoluto); } catch (e) { return Object.assign(riga, { dettaglio: motivoLettura(e) }); }
+      }
+      if (gia && gia.sha256 === sha) {
+        // stesso contenuto, solo la data e' cambiata (file ricopiato): si aggiorna il registro e basta
+        Object.assign(gia, { byte: f.byte, mtimeMs: f.mtimeMs });
+        cambiato = true;
+        return Object.assign(riga, { esito: 'uguale', documento: gia.documento, dettaglio: 'già portato il ' + gia.quando });
+      }
+      if (prova) return Object.assign(riga, { esito: 'da_fare', dettaglio: gia ? 'cambiato: nuova revisione' : 'nuovo' });
+
+      const dove = path.posix.dirname(f.relativo) === '.' ? '' : path.posix.dirname(f.relativo);
+      const esito = await vfp.caricaDocumento({
+        cartellaId: await cartellaDi(dove),
+        nomeFile: path.posix.basename(f.relativo),
+        titolo: titoli.get(f.relativo),
+        percorso: assoluto,
+        note: 'Trasferito dal Ponte Trimble',       // Viewpoint accetta 50 caratteri di note: niente percorso
+        seEsiste: 'revisione',
+        // Mai visto prima: se in Viewpoint c'e' gia' lo stesso file lo si riconosce. Se invece il
+        // registro dice che e' cambiato, deve diventare una revisione anche a parita' di peso.
+        seIdentico: !gia,
+      });
+      Object.assign(riga, { esito: esito.esito, documento: esito.documento.id });
+
+      // Il file e' cambiato mentre lo si portava? Allora non lo si segna come fatto: al prossimo
+      // giro verra' riconfrontato, invece di restare per sempre con un contenuto a meta'.
+      const dopo = await fsp.stat(assoluto).catch(() => null);
+      if (!dopo || dopo.size !== f.byte || dopo.mtimeMs !== f.mtimeMs) {
+        riga.dettaglio = 'modificato durante il trasferimento: sarà ricontrollato al prossimo giro';
       } else {
-        const dove = path.posix.dirname(relativo) === '.' ? '' : path.posix.dirname(relativo);
-        if (!cartelle.has(dove)) cartelle.set(dove, await vfp.cartellaPerPercorso(tipo, id, [sotto, dove].filter(Boolean).join('/')));
-        const esito = await vfp.caricaDocumento({
-          cartellaId: cartelle.get(dove),
-          nomeFile: path.posix.basename(relativo),
-          contenuto,
-          note: 'Travasato da ' + relativo,
-          // Il registro dice che questo file e' cambiato o nuovo: se in Viewpoint il documento c'e' gia', e' una revisione.
-          seEsiste: 'revisione',
-        });
-        Object.assign(riga, { esito: esito.esito, documento: esito.documento.id });
-        stato.file[relativo] = { sha256: impronta, documento: esito.documento.id, quando: new Date().toISOString() };
-        // Scritto dopo ogni file: se il giro si interrompe, il prossimo riparte da qui.
-        fs.writeFileSync(registro + '.tmp', JSON.stringify(stato, null, 2));
-        fs.renameSync(registro + '.tmp', registro);
+        stato.file[f.relativo] = { sha256: sha, documento: esito.documento.id, titolo: titoli.get(f.relativo), byte: f.byte, mtimeMs: f.mtimeMs, quando: new Date().toISOString() };
+        cambiato = true;
       }
     } catch (e) {
-      riga.dettaglio = e.message;           // un file che fallisce non ferma gli altri
+      riga.dettaglio = e.code ? motivoLettura(e) : e.message;
     }
-    righe.push(riga);
-    avanzamento(riga);
+    return riga;
+  }
+
+  // ── i file, a gruppi ──
+  const righe = [];
+  let prossimo = 0;
+  let fermato = false;
+  const operaio = async () => {
+    while (prossimo < file.length) {
+      if (fermati()) { fermato = true; return; }
+      const riga = await porta(file[prossimo++]);
+      righe.push(riga);
+      avanzamento(riga);
+      if (!prova) scriviRegistro();
+    }
+  };
+  try {
+    await Promise.all(Array.from({ length: Math.max(1, Math.min(Number(paralleli) || 1, 16)) }, operaio));
+  } finally {
+    if (!prova) scriviRegistro(true);
   }
 
   const conteggi = {};

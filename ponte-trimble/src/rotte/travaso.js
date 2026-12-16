@@ -87,10 +87,11 @@ rotteTravaso.post('/travaso/anteprima', async (req, res, next) => {
     res.json({
       totale: pesi.totale, byte: pesi.byte,
       nuovi: nuovi.length, cambiati: cambiati.length, uguali: conta((r) => r.esito === 'uguale').length,
+      vuoti: conta((r) => r.esito === 'ignorato').length,
       illeggibili: conta((r) => r.esito === 'errore').map((r) => ({ file: r.file, dettaglio: r.dettaglio })).slice(0, 50),
       byteDaPortare: [...nuovi, ...cambiati].reduce((n, r) => n + r.byte, 0),
       // il file piu' grande: se supera il limite di caricamento lo si scopre prima di partire
-      troppoGrandi: righe.filter((r) => r.byte > CONFIG.vfp.maxUploadByte).map((r) => r.file).slice(0, 50),
+      troppoGrandi: righe.filter((r) => r.byte > CONFIG.vfp.maxFileByte).map((r) => r.file).slice(0, 50),
     });
   } catch (e) {
     next(daRichiesta(e));
