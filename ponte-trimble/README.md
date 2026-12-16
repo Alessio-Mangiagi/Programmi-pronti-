@@ -210,6 +210,12 @@ caratteri non si scaricano da Google perché la CSP del server lo vieta: valgono
 Per vederla subito con dati finti: `npm run demo-interfaccia`, poi
 `http://127.0.0.1:3012/trasferimento.html`.
 
+**Guasti e carico.** Il finto sa far andare storte le cose a comando (`--guasti`: errori
+del servizio, «troppe richieste», token scaduto, connessioni che cadono…) e simulare la
+distanza dalla rete (`--latenza`); `npm run prova-carico` misura tempi, memoria e reattività
+del server su migliaia di file e su file da 1 GB. Risultati, problemi trovati, come organizzare
+il trasferimento massivo e lista per la prova reale: [docs/PROVE-GUASTI-E-CARICO.md](docs/PROVE-GUASTI-E-CARICO.md).
+
 **Cosa prova e cosa no.** Il finto segue lo Swagger pubblico: prova la nostra logica (ordine
 dei passi, revisioni, nomi, ripresa, errori). Non dimostra che Viewpoint vero risponda allo
 stesso modo. Ha già trovato un difetto vero in VFP Transfer (documenti esistenti non
@@ -318,6 +324,9 @@ credenziali Trimble. Senza credenziali l'app converte comunque, e il caricamento
 | `VFP_USERNAME` / `VFP_PASSWORD` | — | utente di Viewpoint For Projects (per caricare deve poter scrivere) |
 | `VFP_FOLDER_ID` | — | cartella di Viewpoint usata se la richiesta non ne indica una |
 | `VFP_MAX_UPLOAD_MB` | `100` | tetto per un file caricato in Viewpoint |
+| `TRAVASO_PARALLELI` | `4` | quanti file il trasferimento porta insieme (1-16) |
+| `VFP_MAX_FILE_MB` / `VFP_MULTIPART_MB` / `VFP_PARTE_MB` | `5000` / `100` / `32` | trasferimento: peso massimo di un file, soglia del caricamento a pezzi, peso di un pezzo |
+| `VFP_TENTATIVI` / `VFP_ATTESA_MS` | `4` / `500` | guasti passeggeri di Viewpoint: tentativi in tutto e prima attesa (raddoppia) |
 | `TRAVASO_RADICE` | — | cartella del server che la pagina Trasferimento può sfogliare e travasare; vuota = pagina spenta |
 | `TRIMBLE_CLIENT_ID` / `TRIMBLE_CLIENT_SECRET` | — | applicazione registrata per Connect |
 | `TRIMBLE_REDIRECT_URI` | `http://localhost:3011/api/trimble/ritorno` | indirizzo di ritorno del login, da registrare da Trimble |
@@ -446,7 +455,7 @@ rinomina fallisce se qualcuno tiene il file aperto anche solo in lettura (EPERM)
 ## Test
 
 ```
-npm test                             # node --test: 123 test (6 sui PDF firmati, test/firma.test.js)
+npm test                             # node --test: 138 test (6 sui PDF firmati, test/firma.test.js)
 npm run verifica-traduttore -- <file.js> [pdf]   # collaudo di un traduttore consegnato
 ```
 

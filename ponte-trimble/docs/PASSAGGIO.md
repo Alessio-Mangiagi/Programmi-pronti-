@@ -32,7 +32,7 @@ Variabili nuove in `.env.example`: `FIELDVIEW_JSON_URL`, `FIELDVIEW_JSON_NS`, `A
 
 ## Test
 
-`npm test`: **122 test, 121 passano, 0 falliscono, 1 saltato** (firma digitale: richiede il
+`npm test`: **138 test, 137 passano, 0 falliscono, 1 saltato** (firma digitale: richiede il
 motore `shared/firma`, non installato su questo PC; era così anche prima).
 
 File di test nuovi: `test/fieldview-lettura.test.js`, `test/collegamenti.test.js`,
@@ -133,6 +133,23 @@ Cose emerse:
 - **SkyTower riceve già documenti** con `POST /suite/commesse/{codice}/documenti`, ma in una
   cartella fissa («Suite Cosedil») e senza nuove revisioni. Non è stato avviato su questo PC:
   serve Python 3.12 con il suo ambiente e il database incorporato.
+
+## Sesta sessione (16/12/2026): prove di guasto e di carico
+
+Tutto in [PROVE-GUASTI-E-CARICO.md](PROVE-GUASTI-E-CARICO.md): misure prima e dopo, i 16
+problemi trovati e corretti, come organizzare il trasferimento massivo, **lista per la prova
+reale** (l'utente è amministratore di Viewpoint).
+
+In sintesi:
+
+- `src/trimble/vfp.js` ritenta da solo i guasti passeggeri, fa un solo accesso alla volta,
+  carica a pezzi i file sopra i 100 MB leggendoli dal disco, accorcia i campi ai limiti dello
+  Swagger e manda i byte con `node:http(s)` (con `fetch` la memoria cresceva).
+- `src/travaso.js` porta 4 file insieme, non rilegge i file invariati, scrive il registro ogni
+  2 secondi, riconosce i documenti già in Viewpoint se il registro manca, distingue gli omonimi.
+- Il Viewpoint finto ha `--guasti`, `--latenza`, `--leggero` e i limiti dei campi; `npm run
+  prova-carico` misura; `test/guasti.test.js` ha 15 test di guasto.
+- La pagina dice «Viewpoint di prova» quando parla con il finto (prima diceva «collegato»).
 
 ## Da verificare con credenziali vere
 
