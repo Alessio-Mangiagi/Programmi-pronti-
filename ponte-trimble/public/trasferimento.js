@@ -398,8 +398,18 @@ $('#sotto').addEventListener('input', () => {
     $('#controllo').hidden = true;
     return;
   }
-  pillola.className = 'pillola pillola-bene';
-  pillola.innerHTML = '<span class="punto"></span>Viewpoint collegato';
+  // «Collegato» vuol dire solo che ci sono utente e password: il primo elenco delle cartelle
+  // dice se Viewpoint risponde davvero. E se il server parla con il Viewpoint finto di prova
+  // va detto in chiaro: quei file non arrivano a Trimble.
+  if (stato.viewpoint?.prova) {
+    pillola.className = 'pillola pillola-attenzione';
+    pillola.innerHTML = '<span class="punto"></span>Viewpoint di prova';
+    $('#inProva').hidden = false;
+  } else {
+    pillola.className = 'pillola pillola-bene';
+    pillola.innerHTML = '<span class="punto"></span>Viewpoint collegato';
+    pillola.title = stato.viewpoint?.host || '';
+  }
 
   apriSorgente('');
   apriDestinazione([]);

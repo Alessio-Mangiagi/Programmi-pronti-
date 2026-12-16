@@ -48,6 +48,17 @@ rotteTravaso.get('/travaso/stato', (req, res) => {
     // solo il nome dell'ultima cartella: il percorso completo del server non serve al browser
     radice: CONFIG.travaso.radice ? path.basename(path.resolve(CONFIG.travaso.radice)) : null,
     lavoro: statoLavoro(),
+    // A quale Viewpoint si sta parlando. "collegato" da solo inganna: con VFP_API_BASE su
+    // 127.0.0.1 (strumenti-prova/viewpoint-finto.mjs) i file NON arrivano a Trimble, e la
+    // pagina deve dirlo in chiaro. Solo il nome dell'host, mai credenziali.
+    viewpoint: (() => {
+      try {
+        const host = new URL(CONFIG.vfp.apiBase).hostname;
+        return { host, prova: ['127.0.0.1', 'localhost', '::1'].includes(host) };
+      } catch {
+        return { host: null, prova: false };
+      }
+    })(),
   });
 });
 

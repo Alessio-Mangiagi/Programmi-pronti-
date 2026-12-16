@@ -116,7 +116,7 @@ test('pagina Trasferimento: sfoglia solo dentro la radice, anteprima, avvio, ava
   const quanti = creaEsempi(path.join(TMP, 'archivio', 'Commessa A')).length;
   fs.writeFileSync(path.join(TMP, 'segreto.txt'), 'fuori dalla radice');
 
-  assert.deepEqual(await leggi('/api/travaso/stato'), { pronto: true, motivo: null, radice: 'archivio', lavoro: null });
+  assert.deepEqual(await leggi('/api/travaso/stato'), { pronto: true, motivo: null, radice: 'archivio', lavoro: null, viewpoint: { host: '127.0.0.1', prova: true } });
   const radice = await leggi('/api/travaso/sorgente');
   assert.deepEqual(radice.cartelle.map((c) => [c.nome, c.file]), [['Commessa A', quanti]]);
   assert.equal((await leggi('/api/travaso/sorgente?percorso=' + encodeURIComponent('Commessa A/Strutture'))).fileDiretti, 2);
