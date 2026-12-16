@@ -59,6 +59,7 @@ await new Promise((ok) => finto.listen(0, '127.0.0.1', ok));
 
 const CARTELLA = fs.mkdtempSync(path.join(os.tmpdir(), 'trimble-vfp-test-'));
 process.env.COSEDIL_SSO = 'off';
+process.env.VFP_ATTESA_MS = '1';            // ritentativi senza attese vere: i test non devono durare minuti
 process.env.DATA_DIR = CARTELLA;
 process.env.VFP_USERNAME = 'utente.tecnico';
 process.env.VFP_PASSWORD = 'segreta';

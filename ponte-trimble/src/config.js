@@ -76,6 +76,16 @@ export const CONFIG = {
     // VFP_FOLDER_ID: cartella usata quando la richiesta non ne indica una.
     // VFP_MAX_UPLOAD_MB: tetto per file; separato da MAX_PDF_MB perche' qui passano anche
     // file che non sono PDF (tavole, fogli di calcolo) e non entrano nella pipeline.
+    // Guasti passeggeri (rete, 429, 5xx): quante volte si prova in tutto e da quanto parte
+    // l'attesa fra un tentativo e l'altro (raddoppia ogni volta, fino al massimo).
+    tentativi: Math.max(1, num(process.env.VFP_TENTATIVI, 4)),
+    attesaMs: num(process.env.VFP_ATTESA_MS, 500),
+    attesaMaxMs: num(process.env.VFP_ATTESA_MAX_MS, 30000),
+    // Travaso dal disco: peso massimo di un file, soglia oltre la quale si carica a pezzi
+    // (Viewpoint lo chiede per i file grandi) e peso di un pezzo (minimo 5 MB, e' un limite di S3).
+    maxFileByte: num(process.env.VFP_MAX_FILE_MB, 5000) * 1024 * 1024,
+    multipartByte: num(process.env.VFP_MULTIPART_MB, 100) * 1024 * 1024,
+    parteByte: Math.max(5, num(process.env.VFP_PARTE_MB, 32)) * 1024 * 1024,
     cartellaId: process.env.VFP_FOLDER_ID || '',
     maxUploadByte: num(process.env.VFP_MAX_UPLOAD_MB, 100) * 1024 * 1024,
   },
@@ -83,6 +93,9 @@ export const CONFIG = {
   // documenti. La pagina puo' sfogliare e travasare solo cio' che sta li' dentro.
   travaso: {
     radice: process.env.TRAVASO_RADICE || '',
+    // Quanti file si portano insieme. Piu' sono, prima si finisce, ma Viewpoint puo' rispondere
+    // 429 (troppe richieste): 4 e' un valore prudente, da tarare alla prima prova vera.
+    paralleli: Math.max(1, num(process.env.TRAVASO_PARALLELI, 4)),
   },
   trimble: {
     // Trimble Connect vuole il login di una persona (authorization code + refresh token),

@@ -10,6 +10,9 @@
 //   GET /vfp/api/v1/documents/{id}/revisions/{rev}/files            -> elenco file, se serve
 //   GET /vfp/api/v1/documents/{id}/revisions/{rev}/files/{f}/bloburl -> indirizzo temporaneo
 //   GET <indirizzo temporaneo>                                       -> i byte (senza il nostro token)
+import fsp from 'node:fs/promises';
+import http from 'node:http';
+import https from 'node:https';
 import { CONFIG } from '../config.js';
 import { log } from '../log.js';
 import { ErroreTrimble } from './client.js';
@@ -48,14 +51,41 @@ async function richiesta(url, opzioni, operazione, timeoutMs = CONFIG.vfp.timeou
     return await fetch(url, { ...opzioni, signal: AbortSignal.timeout(timeoutMs) });
   } catch (e) {
     const motivo = e.name === 'TimeoutError' ? 'nessuna risposta entro ' + Math.round(timeoutMs / 1000) + ' s' : e.message;
-    throw new ErroreVfp(`${operazione}: Viewpoint non raggiungibile (${motivo})`);
+    // riprovabile: la rete che cade o non risponde e' un guasto passeggero, a differenza di un 400
+    throw Object.assign(new ErroreVfp(`${operazione}: Viewpoint non raggiungibile (${motivo})`), { riprovabile: true });
   }
+}
+
+// ── ritentativi ───────────────────────────────────────────────────────────
+// In un trasferimento di migliaia di file qualche richiesta va storta per forza: la rete
+// cade un attimo, il servizio risponde 503, o 429 perche' gli si chiede troppo. Sono guasti
+// che passano da soli, quindi si riprova (VFP_TENTATIVI volte in tutto) aspettando ogni
+// volta il doppio (da VFP_ATTESA_MS), o quanto dice il servizio in Retry-After.
+const PASSEGGERI = new Set([429, 500, 502, 503, 504]);
+
+/** Aspetta prima del prossimo tentativo. `tentativo` parte da 1; `res` e' la risposta appena ricevuta, se c'e'. */
+function pausa(tentativo, res) {
+  const detto = Number(res?.headers.get('retry-after'));
+  const ms = Number.isFinite(detto) && detto > 0 ? detto * 1000 : CONFIG.vfp.attesaMs * 2 ** (tentativo - 1);
+  return new Promise((ok) => setTimeout(ok, Math.min(ms, CONFIG.vfp.attesaMaxMs)));
 }
 
 // ── token ─────────────────────────────────────────────────────────────────
 let tokenCache = { valore: null, scadenza: 0 };
+let accessoInCorso = null;
 
-export async function token({ forza = false } = {}) {
+/**
+ * Token di accesso. Con piu' file caricati insieme, alla scadenza arrivano qui piu' richieste
+ * nello stesso istante: fanno tutte UN solo accesso all'STS e ne aspettano l'esito, invece di
+ * presentarsi in quattro con utente e password.
+ */
+export function token({ forza = false } = {}) {
+  if (!forza && tokenCache.valore && Date.now() < tokenCache.scadenza) return Promise.resolve(tokenCache.valore);
+  accessoInCorso ??= accedi({ forza }).finally(() => { accessoInCorso = null; });
+  return accessoInCorso;
+}
+
+async function accedi({ forza = false } = {}) {
   if (!vfpConfigurato()) throw new ErroreVfp(`Viewpoint non configurato: manca ${mancanzeVfp().join(' e ')} in .env`);
   if (!forza && tokenCache.valore && Date.now() < tokenCache.scadenza) return tokenCache.valore;
 
@@ -96,17 +126,38 @@ export async function token({ forza = false } = {}) {
  * @returns {Promise<{dati:any, etag:string|null}>}  dati = JSON della risposta, null se vuota
  * @throws {ErroreVfp} con `stato` = codice HTTP, cosi' chi chiama distingue 409 e 412
  */
-async function chiama(percorso, operazione, { metodo = 'GET', corpo, ifMatch, riprovato = false } = {}) {
-  const intestazioni = { accept: 'application/json', authorization: `Bearer ${await token()}` };
-  if (corpo !== undefined) intestazioni['content-type'] = 'application/json';
-  if (ifMatch) intestazioni['if-match'] = ifMatch;
-
-  const res = await richiesta(CONFIG.vfp.apiBase + percorso, {
-    method: metodo, headers: intestazioni, body: corpo === undefined ? undefined : JSON.stringify(corpo),
-  }, operazione);
-  if (res.status === 401 && !riprovato) {
-    await token({ forza: true });
-    return chiama(percorso, operazione, { metodo, corpo, ifMatch, riprovato: true });
+async function chiama(percorso, operazione, { metodo = 'GET', corpo, ifMatch } = {}) {
+  let res;
+  let rinnovato = false;
+  for (let tentativo = 1; ; tentativo++) {
+    const intestazioni = { accept: 'application/json', authorization: `Bearer ${await token()}` };
+    if (corpo !== undefined) intestazioni['content-type'] = 'application/json';
+    if (ifMatch) intestazioni['if-match'] = ifMatch;
+    try {
+      res = await richiesta(CONFIG.vfp.apiBase + percorso, {
+        method: metodo, headers: intestazioni, body: corpo === undefined ? undefined : JSON.stringify(corpo),
+      }, operazione);
+    } catch (e) {
+      if (tentativo >= CONFIG.vfp.tentativi) throw e;
+      log.avviso(`${operazione}: rete non disponibile, riprovo (${tentativo}/${CONFIG.vfp.tentativi})`);
+      await pausa(tentativo);
+      continue;
+    }
+    // 401: token scaduto. Si rinnova una volta sola, e non conta come tentativo.
+    if (res.status === 401 && !rinnovato) {
+      rinnovato = true;
+      await res.arrayBuffer().catch(() => {});
+      await token({ forza: true });
+      tentativo--;
+      continue;
+    }
+    if (PASSEGGERI.has(res.status) && tentativo < CONFIG.vfp.tentativi) {
+      await res.arrayBuffer().catch(() => {});             // corpo letto: la connessione torna libera
+      log.avviso(`${operazione} -> HTTP ${res.status}, riprovo (${tentativo}/${CONFIG.vfp.tentativi})`);
+      await pausa(tentativo, res);
+      continue;
+    }
+    break;
   }
   const testo = await res.text();
   if (res.status === 404) throw new ErroreVfp(`${operazione}: non trovato in Viewpoint (o non visibile all'utente configurato)`, { stato: 404 });
@@ -356,8 +407,12 @@ export const SE_ESISTE = ['revisione', 'salta', 'errore'];
 /** Nella cartella c'e' gia' un documento con quel nome e si e' chiesto di non toccarlo: 409 per chi chiama. */
 export class DocumentoEsistente extends Error {}
 
-/** Nome di un documento o di un file: senza caratteri che Windows e Viewpoint rifiutano, non piu' di 200. */
-const pulisciNome = (nome) => String(nome || '').replace(/[\\/:*?"<>|\r\n\t]+/g, '_').trim().slice(0, 200);
+// Lunghezze massime dichiarate dallo Swagger (Document_Create, DocumentFolder_Create, FileUpload).
+// Un valore piu' lungo fa rifiutare tutta la richiesta: meglio accorciare qui che perdere il documento.
+export const LIMITI = { nome: 100, descrizione: 200, note: 50, revisione: 50, file: 256 };
+
+/** Nome di un documento o di una cartella: senza caratteri che Windows e Viewpoint rifiutano, non piu' di 100. */
+const pulisciNome = (nome, massimo = LIMITI.nome) => String(nome || '').replace(/[\\/:*?"<>|\r\n\t]+/g, '_').trim().slice(0, massimo).trim();
 
 /** Un documento con dentro l'ETag della sua ultima lettura, da usare in If-Match. */
 async function leggiDocumento(id) {
@@ -378,79 +433,249 @@ async function cercaDocumento(cartellaId, titolo) {
 }
 
 /**
+ * PUT dei byte con node:http(s), non con fetch. Misurato il 16/12/2026: con fetch, 64 PUT da
+ * 32 MB (2 GB) portano il processo a 412 MB, perche' ogni corpo resta trattenuto finche' la
+ * memoria non viene ripulita; con la richiesta diretta resta a 167 MB. Per un file da 5 GB fa
+ * la differenza fra un server che regge e uno che si ferma.
+ * Restituisce un oggetto con la stessa forma che serve qui di una risposta di fetch.
+ */
+function putDiretto(url, corpo, timeoutMs) {
+  return new Promise((ok, no) => {
+    const modulo = url.protocol === 'https:' ? https : http;
+    // content-length esplicito: S3 (dove puntano gli indirizzi firmati) rifiuta i caricamenti "a flusso" senza lunghezza
+    const q = modulo.request(url, { method: 'PUT', headers: { 'content-length': corpo.length } }, (r) => {
+      const pezzi = [];
+      r.on('data', (c) => { if (pezzi.length < 16) pezzi.push(c); });   // la risposta e' corta: un messaggio d'errore al massimo
+      r.on('error', no);
+      r.on('end', () => ok({
+        ok: r.statusCode >= 200 && r.statusCode < 300,
+        status: r.statusCode,
+        headers: { get: (nome) => { const v = r.headers[nome.toLowerCase()]; return (Array.isArray(v) ? v[0] : v) ?? null; } },
+        arrayBuffer: async () => Buffer.concat(pezzi),
+      }));
+    });
+    q.setTimeout(timeoutMs, () => q.destroy(Object.assign(new Error('timeout'), { name: 'TimeoutError' })));
+    q.on('error', no);
+    q.end(corpo);
+  });
+}
+
+/** PUT a un indirizzo temporaneo, senza il nostro token: l'indirizzo e' gia' firmato e punta a un altro servizio. */
+async function metti(url, corpo, operazione) {
+  const timeoutMs = Math.max(CONFIG.vfp.timeoutMs, 300000);
+  let res;
+  try {
+    res = await putDiretto(url, corpo, timeoutMs);
+  } catch (e) {
+    const motivo = e.name === 'TimeoutError' ? 'nessuna risposta entro ' + Math.round(timeoutMs / 1000) + ' s' : e.message;
+    throw Object.assign(new ErroreVfp(`${operazione}: connessione interrotta (${motivo})`), { riprovabile: true });
+  }
+  if (!res.ok) {
+    await res.arrayBuffer().catch(() => {});
+    throw Object.assign(new ErroreVfp(`${operazione} -> HTTP ${res.status}`, { stato: res.status }), { riprovabile: PASSEGGERI.has(res.status) });
+  }
+  return res;
+}
+
+/**
+ * Una scrittura su un documento che vuole If-Match: rilegge il documento, prova, e se nel
+ * frattempo qualcun altro lo ha modificato (412) rilegge e riprova, fino a VFP_TENTATIVI volte.
+ * @param {string} id  UUID del documento
+ * @param {(etag:string) => Promise<any>} scrivi  la scrittura, con l'ETag appena letto
+ * @param {{dati:object, etag:string}} [giaLetto]  il documento, se chi chiama lo ha appena letto: risparmia una richiesta
+ */
+async function conEtag(id, scrivi, giaLetto) {
+  for (let tentativo = 1; ; tentativo++) {
+    const documento = (tentativo === 1 && giaLetto) || await leggiDocumento(id);
+    try {
+      return { esito: await scrivi(documento.etag), documento };
+    } catch (e) {
+      if (e.stato !== 412 || tentativo >= CONFIG.vfp.tentativi) throw e;
+    }
+  }
+}
+
+/**
+ * Manda i byte di un file dentro la revisione corrente di un documento.
+ * Fino a VFP_MULTIPART_MB in un colpo solo; oltre, a pezzi (un pezzo alla volta in memoria),
+ * come chiede Viewpoint per i file grandi. Un pezzo che non passa si riprova da solo.
+ * @param {string} id        UUID del documento
+ * @param {string} file      nome del file
+ * @param {{contenuto?:Buffer, percorso?:string, byte:number}} da  i byte in memoria, oppure il file sul disco
+ * @returns {Promise<object>} il documento com'era all'ultima lettura (per revisione e codici da restituire)
+ */
+async function mandaFile(id, file, { contenuto, percorso, byte }) {
+  if (byte <= CONFIG.vfp.multipartByte) {
+    const dati = contenuto ?? await fsp.readFile(percorso);
+    for (let tentativo = 1; ; tentativo++) {
+      try {
+        // A ogni tentativo un indirizzo nuovo: quello vecchio potrebbe aver gia' ricevuto meta' file.
+        const { esito: indirizzo, documento } = await conEtag(id, (etag) => chiama(`/vfp/api/v1/documents/${id}/files`, 'richiesta di caricamento', {
+          metodo: 'POST', ifMatch: etag, corpo: { FileName: file },
+        }));
+        await metti(indirizzoTemporaneo(campo(indirizzo.dati, 'Url'), 'richiesta di caricamento'), dati, 'caricamento del file');
+        return documento.dati;
+      } catch (e) {
+        if (!e.riprovabile || tentativo >= CONFIG.vfp.tentativi) throw e;
+        log.avviso(`caricamento di «${file}» non riuscito, riprovo (${tentativo}/${CONFIG.vfp.tentativi}): ${e.message}`);
+        await pausa(tentativo);
+      }
+    }
+  }
+
+  // ── a pezzi ──
+  //   POST /vfp/api/v1/documents/{id}/files/multipart              {FileName, PartCount} -> {Key, UploadId, PartUrls[]}
+  //   PUT  <PartUrls[n]>                                            -> ETag del pezzo
+  //   POST /vfp/api/v1/documents/{id}/files/completemultipartupload {Key, UploadId, Parts:[{PartNumber, ETag}]}
+  const pezzo = CONFIG.vfp.parteByte;
+  const quanti = Math.ceil(byte / pezzo);
+  const { esito: avvio, documento } = await conEtag(id, (etag) => chiama(`/vfp/api/v1/documents/${id}/files/multipart`, 'avvio del caricamento a pezzi', {
+    metodo: 'POST', ifMatch: etag, corpo: { FileName: file, PartCount: quanti },
+  }));
+  const indirizzi = campo(avvio.dati, 'PartUrls');
+  const chiave = campo(avvio.dati, 'Key');
+  const caricamento = campo(avvio.dati, 'UploadId');
+  if (!Array.isArray(indirizzi) || indirizzi.length !== quanti || !chiave || !caricamento) {
+    throw new ErroreVfp('avvio del caricamento a pezzi: risposta incompleta', { corpo: JSON.stringify(avvio.dati ?? null).slice(0, 500) });
+  }
+
+  const parti = [];
+  const mano = contenuto ? null : await fsp.open(percorso, 'r');
+  // Un solo blocco di memoria per tutti i pezzi, riusato: con un blocco nuovo a ogni pezzo un
+  // file da 2 GB ne lascerebbe in giro decine prima che la memoria venga ripulita.
+  const blocco = contenuto ? null : Buffer.allocUnsafe(Math.min(pezzo, byte));
+  try {
+    for (let n = 0; n < quanti; n++) {
+      const lungo = Math.min(pezzo, byte - n * pezzo);
+      let dati;
+      if (contenuto) {
+        dati = contenuto.subarray(n * pezzo, n * pezzo + lungo);
+      } else {
+        dati = blocco.subarray(0, lungo);
+        const { bytesRead } = await mano.read(dati, 0, lungo, n * pezzo);
+        // il file e' stato accorciato mentre lo si caricava: meglio fermarsi che mandare un file monco
+        if (bytesRead !== lungo) throw new ErroreVfp(`caricamento a pezzi: «${file}» è cambiato durante il caricamento`);
+      }
+      const url = indirizzoTemporaneo(indirizzi[n], 'avvio del caricamento a pezzi');
+      for (let tentativo = 1; ; tentativo++) {
+        try {
+          const res = await metti(url, dati, `caricamento del pezzo ${n + 1} di ${quanti}`);
+          const etag = res.headers.get('etag');
+          if (!etag) throw new ErroreVfp(`caricamento del pezzo ${n + 1} di ${quanti}: manca l'ETag del pezzo`);
+          parti.push({ PartNumber: n + 1, ETag: etag });
+          break;
+        } catch (e) {
+          if (!e.riprovabile || tentativo >= CONFIG.vfp.tentativi) throw e;
+          log.avviso(`${e.message}, riprovo (${tentativo}/${CONFIG.vfp.tentativi})`);
+          await pausa(tentativo);
+        }
+      }
+    }
+  } finally {
+    await mano?.close();
+  }
+  await conEtag(id, (etag) => chiama(`/vfp/api/v1/documents/${id}/files/completemultipartupload`, 'chiusura del caricamento a pezzi', {
+    metodo: 'POST', ifMatch: etag, corpo: { Key: chiave, UploadId: caricamento, Parts: parti },
+  }));
+  return documento.dati;
+}
+
+/**
  * Carica un file in una cartella di Viewpoint For Projects.
  *
  * Se nella cartella non c'e' un documento con quel titolo lo crea; se c'e', decide `seEsiste`:
  * 'revisione' (predefinito) aggiunge una revisione nuova con il file, 'salta' non fa niente,
- * 'errore' lancia DocumentoEsistente. Caso a parte: un documento rimasto senza file (un
- * caricamento precedente interrotto dopo la creazione) viene completato, senza una revisione
- * in piu' — cosi' ripetere una richiesta fallita non lascia revisioni vuote.
+ * 'errore' lancia DocumentoEsistente. Due casi a parte:
+ *  - un documento rimasto senza file (un caricamento precedente interrotto dopo la creazione)
+ *    viene completato, senza una revisione in piu';
+ *  - con `seIdentico`, un documento che ha gia' un file con lo stesso nome e lo stesso peso
+ *    viene lasciato com'e' (esito 'identico'): serve a chi ripete un travaso senza piu' il
+ *    registro, per non raddoppiare ogni documento con una revisione uguale alla precedente.
+ *
+ * Il file arriva in memoria (`contenuto`, dalle rotte) oppure dal disco (`percorso`, dal
+ * travaso): dal disco non si tiene mai in memoria piu' di un pezzo, qualunque sia il peso.
  *
  * @param {object} p
  * @param {string} p.cartellaId    UUID della cartella di destinazione
  * @param {string} p.nomeFile      nome del file, con l'estensione
- * @param {Buffer} p.contenuto     i byte del file
+ * @param {Buffer} [p.contenuto]   i byte del file, oppure
+ * @param {string} [p.percorso]    il file sul disco del server
  * @param {string} [p.titolo]      nome del documento in Viewpoint; predefinito: il nome del file senza estensione
  * @param {string} [p.descrizione] descrizione del documento (solo alla creazione)
  * @param {string} [p.revisione]   sigla della revisione (es. "C01"); se manca decide Viewpoint
- * @param {string} [p.note]        note della revisione
+ * @param {string} [p.note]        note della revisione (Viewpoint ne accetta 50 caratteri: il resto si taglia)
  * @param {'revisione'|'salta'|'errore'} [p.seEsiste]
- * @param {number} [p.maxByte]     limite di dimensione; predefinito VFP_MAX_UPLOAD_MB
- * @returns {Promise<{esito:'creato'|'revisionato'|'completato'|'saltato', documento:{id:string, titolo:string, cartellaId:string, revisionId:string|null, revisione:string|null}, file:{nome:string, byte:number}|null}>}
+ * @param {boolean} [p.seIdentico] true = non toccare un documento che ha gia' questo file (stesso nome e peso)
+ * @param {number} [p.maxByte]     limite di dimensione; predefinito VFP_MAX_UPLOAD_MB per i file in memoria, VFP_MAX_FILE_MB per quelli sul disco
+ * @returns {Promise<{esito:'creato'|'revisionato'|'completato'|'saltato'|'identico', documento:{id:string, titolo:string, cartellaId:string, revisionId:string|null, revisione:string|null}, file:{nome:string, byte:number}|null}>}
  * @throws {RangeError} parametri sbagliati · {FileTroppoGrande} · {DocumentoEsistente} · {ErroreVfp} errore di Viewpoint
  */
 export async function caricaDocumento({
-  cartellaId, nomeFile, contenuto, titolo, descrizione, revisione, note, seEsiste = 'revisione', maxByte = CONFIG.vfp.maxUploadByte,
+  cartellaId, nomeFile, contenuto, percorso, titolo, descrizione, revisione, note, seEsiste = 'revisione', seIdentico = false, maxByte,
 }) {
   const cartella = String(cartellaId || '').trim();
   if (!UUID.test(cartella)) throw new RangeError('cartella di destinazione non valida: serve il codice della cartella di Viewpoint');
-  const file = pulisciNome(nomeFile);
+  const file = pulisciNome(nomeFile, LIMITI.file);
   if (!file) throw new RangeError('manca il nome del file');
-  if (!Buffer.isBuffer(contenuto) || !contenuto.length) throw new RangeError('il file è vuoto');
-  if (contenuto.length > maxByte) throw new FileTroppoGrande('il file supera il limite di caricamento verso Viewpoint');
+  if (contenuto !== undefined && !Buffer.isBuffer(contenuto)) throw new RangeError('il file è vuoto');
+  if (contenuto === undefined && !percorso) throw new RangeError('il file è vuoto');
+  const byte = contenuto ? contenuto.length : (await fsp.stat(percorso)).size;
+  if (!byte) throw new RangeError('il file è vuoto');
+  if (byte > (maxByte ?? (contenuto ? CONFIG.vfp.maxUploadByte : CONFIG.vfp.maxFileByte))) throw new FileTroppoGrande('il file supera il limite di caricamento verso Viewpoint');
   if (!SE_ESISTE.includes(seEsiste)) throw new RangeError(`se_esiste sconosciuto: ${seEsiste} (validi: ${SE_ESISTE.join(', ')})`);
-  const nomeDocumento = pulisciNome(titolo) || file.replace(/\.[^.]+$/, '') || file;
+  const nomeDocumento = pulisciNome(titolo) || pulisciNome(file.replace(/\.[^.]+$/, '')) || pulisciNome(file);
 
-  // Campi facoltativi: si mandano solo se valorizzati, per non sovrascrivere i predefiniti della cartella.
-  const facoltativi = (voci) => Object.fromEntries(Object.entries(voci).filter(([, v]) => String(v ?? '').trim()).map(([k, v]) => [k, String(v).trim()]));
+  // Campi facoltativi: si mandano solo se valorizzati (per non sovrascrivere i predefiniti della
+  // cartella) e accorciati alla lunghezza che Viewpoint accetta.
+  const facoltativi = (voci) => Object.fromEntries(Object.entries(voci)
+    .map(([k, [v, massimo]]) => [k, String(v ?? '').trim().slice(0, massimo).trim()]).filter(([, v]) => v));
+  const dellaRevisione = { RevisionReference: [revisione, LIMITI.revisione], Notes: [note, LIMITI.note] };
+  const riferimenti = (dati) => ({ id, titolo: nomeDocumento, cartellaId: cartella, revisionId: campo(dati, 'CurrentRevisionId') ?? null, revisione: campo(dati, 'RevisionReference') ?? null });
 
   let esito;
   let id = await cercaDocumento(cartella, nomeDocumento);
   if (id && !UUID.test(id)) throw new ErroreVfp('ricerca del documento: codice del documento non valido');
 
   if (!id) {
-    let creato;
     try {
-      ({ dati: creato } = await chiama('/vfp/api/v3/documents', 'creazione del documento', {
+      const { dati: creato } = await chiama('/vfp/api/v3/documents', 'creazione del documento', {
         metodo: 'POST',
-        corpo: { ParentId: cartella, Name: nomeDocumento, ...facoltativi({ Description: descrizione, RevisionReference: revisione, Notes: note }) },
-      }));
+        corpo: { ParentId: cartella, Name: nomeDocumento, ...facoltativi({ Description: [descrizione, LIMITI.descrizione], ...dellaRevisione }) },
+      });
+      id = String(campo(creato, 'Id') || '');
+      if (!UUID.test(id)) throw new ErroreVfp('creazione del documento: Viewpoint non ha restituito il codice del documento');
+      esito = 'creato';
     } catch (e) {
-      // 409: il documento esiste ma la ricerca non l'ha visto (permessi, o creato un attimo fa da altri).
-      if (e.stato === 409) throw new ErroreVfp(`creazione del documento: in Viewpoint esiste già un documento «${nomeDocumento}» in questa cartella`, { stato: 409, corpo: e.corpo });
-      throw e;
+      if (e.stato !== 409) throw e;
+      // 409: il documento c'e'. O la ricerca non l'ha visto, o l'abbiamo creato noi un attimo fa
+      // con una richiesta la cui risposta si e' persa (e che e' stata riprovata). Si ricerca:
+      // se si trova, si prosegue come per un documento esistente.
+      id = await cercaDocumento(cartella, nomeDocumento);
+      if (!id || !UUID.test(id)) throw new ErroreVfp(`creazione del documento: in Viewpoint esiste già un documento «${nomeDocumento}» in questa cartella`, { stato: 409, corpo: e.corpo });
     }
-    id = String(campo(creato, 'Id') || '');
-    if (!UUID.test(id)) throw new ErroreVfp('creazione del documento: Viewpoint non ha restituito il codice del documento');
-    esito = 'creato';
-  } else {
+  }
+
+  if (!esito) {
     const esistente = await leggiDocumento(id);
-    const haFile = Array.isArray(campo(esistente.dati, 'Files')) && campo(esistente.dati, 'Files').length > 0;
-    if (!haFile) {
+    const suoi = Array.isArray(campo(esistente.dati, 'Files')) ? campo(esistente.dati, 'Files') : [];
+    // Stesso nome e stesso peso. Un file appena caricato risulta «Pending» a zero byte finche'
+    // Viewpoint lo elabora: anche quello vale come "c'e' gia'".
+    const identico = seIdentico && suoi.some((f) => String(campo(f, 'Name') || '').toLowerCase() === file.toLowerCase() &&
+      (Number(campo(f, 'Size')) === byte || Number(campo(f, 'Size')) === 0 || /pending/i.test(String(campo(f, 'Status') || ''))));
+    if (!suoi.length) {
       esito = 'completato';
+    } else if (identico) {
+      return { esito: 'identico', file: null, documento: riferimenti(esistente.dati) };
     } else if (seEsiste === 'salta') {
       log.info('Viewpoint: documento già presente, non toccato', { documento: id, cartella });
-      return {
-        esito: 'saltato', file: null,
-        documento: { id, titolo: nomeDocumento, cartellaId: cartella, revisionId: campo(esistente.dati, 'CurrentRevisionId') ?? null, revisione: campo(esistente.dati, 'RevisionReference') ?? null },
-      };
+      return { esito: 'saltato', file: null, documento: riferimenti(esistente.dati) };
     } else if (seEsiste === 'errore') {
       throw new DocumentoEsistente(`nella cartella c'è già un documento «${nomeDocumento}»`);
     } else {
       try {
-        await chiama(`/vfp/api/v4/documents/${id}/revisions`, 'nuova revisione', {
-          metodo: 'POST', ifMatch: esistente.etag, corpo: facoltativi({ RevisionReference: revisione, Notes: note }),
-        });
+        await conEtag(id, (etag) => chiama(`/vfp/api/v4/documents/${id}/revisions`, 'nuova revisione', {
+          metodo: 'POST', ifMatch: etag, corpo: facoltativi(dellaRevisione),
+        }), esistente);
       } catch (e) {
         if (e.stato === 409) throw new ErroreVfp(`nuova revisione: il documento «${nomeDocumento}» ha già una revisione con questa sigla`, { stato: 409, corpo: e.corpo });
         throw e;
@@ -461,42 +686,20 @@ export async function caricaDocumento({
 
   // Da qui il documento (o la revisione) esiste gia': se il file non arriva, il messaggio deve
   // dirlo, perche' in Viewpoint resta un documento senza file. Ripetere la richiesta lo completa.
-  let documento;
+  let dati;
   try {
-    let indirizzo;
-    for (let tentativo = 0; ; tentativo++) {
-      documento = await leggiDocumento(id);     // riletto ogni volta: creazione e revisione cambiano l'ETag
-      try {
-        ({ dati: indirizzo } = await chiama(`/vfp/api/v1/documents/${id}/files`, 'richiesta di caricamento', {
-          metodo: 'POST', ifMatch: documento.etag, corpo: { FileName: file },
-        }));
-        break;
-      } catch (e) {
-        // 412: qualcuno ha modificato il documento fra la lettura e la scrittura. Si rilegge una volta.
-        if (e.stato !== 412 || tentativo > 0) throw e;
-      }
-    }
-    const url = indirizzoTemporaneo(campo(indirizzo, 'Url'), 'richiesta di caricamento');
-    // Niente Authorization: l'indirizzo temporaneo e' gia' firmato e punta a un altro servizio.
-    const res = await richiesta(url, { method: 'PUT', body: contenuto }, 'caricamento del file', Math.max(CONFIG.vfp.timeoutMs, 300000));
-    if (!res.ok) throw new ErroreVfp(`caricamento del file -> HTTP ${res.status}`, { stato: res.status });
+    dati = await mandaFile(id, file, { contenuto, percorso, byte });
   } catch (e) {
     if (!(e instanceof ErroreVfp)) throw e;
     throw new ErroreVfp(`${e.message}. In Viewpoint il documento «${nomeDocumento}» è rimasto senza file: ripetere il caricamento lo completa`, { stato: e.stato, corpo: e.corpo });
   }
 
-  log.info('file caricato in Viewpoint For Projects', { documento: id, cartella, esito, byte: contenuto.length });
-  return {
-    esito,
-    file: { nome: file, byte: contenuto.length },
-    documento: {
-      id, titolo: nomeDocumento, cartellaId: cartella,
-      revisionId: campo(documento.dati, 'CurrentRevisionId') ?? null, revisione: campo(documento.dati, 'RevisionReference') ?? null,
-    },
-  };
+  log.info('file caricato in Viewpoint For Projects', { documento: id, cartella, esito, byte });
+  return { esito, file: { nome: file, byte }, documento: riferimenti(dati) };
 }
 
 /** Solo per i test: azzera la cache del token. */
 export function _svuotaCacheToken() {
   tokenCache = { valore: null, scadenza: 0 };
+  accessoInCorso = null;
 }
