@@ -35,7 +35,9 @@ set "PY=%~dp0.venv\Scripts\python.exe"
 
 echo [2/3] Dipendenze Python ^(API + iso19650^) ...
 "%PY%" -m pip install --upgrade pip
-"%PY%" -m pip install -r apps\api\requirements.lock -e packages\iso19650 -e apps\api
+REM [dev]: Postgres incorporato (pgserver) e S3 emulato (moto) servono a "cde dev", cioe' ad avvia.bat.
+REM Senza, l'installazione finisce "completata" ma SkyTower non parte (No module named 'pgserver').
+"%PY%" -m pip install -r apps\api\requirements.lock -e packages\iso19650 -e "apps\api[dev]"
 if errorlevel 1 goto errore
 
 echo [3/3] Frontend web ^(apps\web\dist^) ...
