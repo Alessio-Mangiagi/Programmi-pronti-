@@ -143,12 +143,17 @@ MSG_SOLO_PROPRIETARIO = "Solo il proprietario della suite gestisce gli amministr
 
 
 def _ruolo_predefinito_portale() -> UserRole:
-    """Ruolo di chi arriva dal portale senza essere admin (INCAMPO_RUOLO_PORTALE, default manager; mai admin)."""
+    """Ruolo di chi arriva dal portale senza essere admin (INCAMPO_RUOLO_PORTALE, default field; mai admin).
+
+    Dal 17/12/2026 il predefinito è ``field`` (scelta dell'utente sulla revisione di sicurezza del 13/11):
+    con ``manager`` un utente qualunque del portale poteva creare cantieri. Chi deve fare l'ufficio lo
+    promuove un admin di InCampo, oppure si rimette ``INCAMPO_RUOLO_PORTALE=manager`` nel ``.env``.
+    Valore sconosciuto o ``admin`` → ``field``: nel dubbio il ruolo più basso."""
     try:
-        ruolo = UserRole((os.environ.get("INCAMPO_RUOLO_PORTALE") or "manager").strip().lower())
+        ruolo = UserRole((os.environ.get("INCAMPO_RUOLO_PORTALE") or "field").strip().lower())
     except ValueError:
-        return UserRole.manager
-    return UserRole.manager if ruolo == UserRole.admin else ruolo
+        return UserRole.field
+    return UserRole.field if ruolo == UserRole.admin else ruolo
 
 
 def _utente_esistente_dal_portale(db: Session, dati: dict) -> Optional[models.User]:
@@ -430,7 +435,7 @@ def login_dal_portale(request: Request, db: Session = Depends(get_db)):
 
     L'utente InCampo è quello collegato allo username del portale (la prima volta: stessa email o
     username prima della @); se manca viene creato: ruolo admin nel portale → admin, altrimenti
-    ``INCAMPO_RUOLO_PORTALE`` (default manager). Nome, email e amministratore seguono il portale a ogni
+    ``INCAMPO_RUOLO_PORTALE`` (default field). Nome, email e amministratore seguono il portale a ogni
     ingresso (allinea_profilo_dal_portale). Disattivato o InCampo non abilitato nel portale: /api/verify
     risponde 401/403 e qui 401. 401 anche se il portale non risponde, non si è loggati o lo SSO è spento.
     """

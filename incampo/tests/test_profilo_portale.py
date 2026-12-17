@@ -110,7 +110,7 @@ def test_nato_admin_dal_portale_torna_al_ruolo_predefinito(client, portale_finto
 def test_regola_ip_non_basta_neanche_alla_creazione(client, portale_finto):
     portale_finto["risposta"] = {"ok": True, "username": "ip.solo", "nome": "Ip", "ruolo": "utente", "admin": True,
                                  "email": "ip.solo@cosedilspa.com"}
-    assert _entra(client)["role"] == "manager"
+    assert _entra(client)["role"] == "field"
 
 
 def test_account_solo_incampo_non_toccati(client, portale_finto):
@@ -130,7 +130,7 @@ def test_auth_me_toglie_l_admin_alla_stessa_persona(client, portale_finto):
     assert client.get("/auth/me", headers=h).json()["role"] == "admin"
     portale_finto["risposta"].update(ruolo="utente", admin=False)
     assert client.get("/auth/me", headers=h).json()["role"] == "admin"            # senza cookie: com'era
-    assert client.get("/auth/me", headers={**h, "Cookie": "sid=c"}).json()["role"] == "manager"
+    assert client.get("/auth/me", headers={**h, "Cookie": "sid=c"}).json()["role"] == "field"
 
 
 # --------------------------------------------------------------------------- login con la password di InCampo (2b, 3b)
@@ -184,7 +184,8 @@ def test_login_con_password_del_portale_toglie_l_admin(client, password_portale)
         u.portale_username = "mario.rossi"
         s.commit()
     r = client.post("/auth/login", json={"email": "mario.rossi@cosedilspa.com", "password": "Portale-2026!"})
-    assert r.status_code == 200 and r.json()["user"]["role"] == "manager"
+    # nato admin senza ruolo di prima: riprende il predefinito del portale (field dal 17/12/2026)
+    assert r.status_code == 200 and r.json()["user"]["role"] == "field"
 
 
 # --------------------------------------------------------------------------- solo il proprietario gestisce gli admin
