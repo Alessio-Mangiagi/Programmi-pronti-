@@ -64,6 +64,12 @@ chiusa in via preventiva, e qualche dipendenza da aggiornare. Il resto regge.
 
 ## Rimandato, e perché
 
+> **Aggiornamento del 17/12/2026.** Auguri: un nuovo `npm audit` ne contava 20 (1 critica, `cross-spawn`);
+> `npm audit fix` senza salti di versione le porta a 14, senza critiche (aggiornati `cross-spawn`, `ws`,
+> `engine.io`, `socket.io-adapter`, `semver`, `rimraf`; 14/14 test). Le 13 rimaste passano tutte da
+> `whatsapp-web.js`: anche la 1.34.8 resta su puppeteer 24.38.0, quindi vale ancora quanto scritto qui sotto.
+> La quattordicesima è ExcelJS, per cui npm propone solo un ritorno alla 1.x: non applicabile.
+
 - **Auguri: restano 7 vulnerabilità alte** (`extract-zip`, `zod` 3 dentro `chromium-bidi`,
   `@puppeteer/browsers`, `proxy-agent`). `whatsapp-web.js` 1.34.8 fissa `puppeteer` a 24.38.0 esatto; la
   correzione sta in puppeteer 25.12.1 o più, che whatsapp-web.js non ha ancora adottato. Forzare la

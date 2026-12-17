@@ -38,7 +38,7 @@ Ogni correzione ha i suoi test; i commit sono sul branch `feat/estrazione-dms`.
 | Confronto documenti | db361b1 | proprietario dei confronti, coda per utente, avvio in rete senza login | — |
 | VFP Transfer | 82111c3 | mittenti della posta obbligatori, archivi e Office binari, query del ponte | — |
 | Lettore DDT | 70b6f4a | accesso solo dal portale, backup senza chiavi, corpi grandi | — |
-| Verifica requisiti | 1b258c3 | token su cinque rotte, regex delle checklist, stato e metriche | timeout per singola regola |
+| Verifica requisiti | 1b258c3 | token su cinque rotte, regex delle checklist, stato e metriche | timeout per singola regola: fatto il 17/12/2026 (`REQUISITI_REGEX_TIMEOUT_MS`) |
 | Ponte Trimble | 5992116 | revisioni fuori commessa, CSV con formule, header | — |
 | Auguri | f11537d | socket ricontrollati, cartelle confinate, CSP | aggiornamenti di puppeteer e whatsapp-web.js (7 vulnerabilità alte) |
 | Analista Dati | 5b93018 | server di sviluppo in rete, database a percorso libero, sessioni condivise, istruzioni nascoste nei documenti, CORS | — |
