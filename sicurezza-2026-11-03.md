@@ -33,7 +33,7 @@ Ogni correzione ha i suoi test; i commit sono sul branch `feat/estrazione-dms`.
 | Caddy | 2287428 | HSTS e nosniff | — |
 | InCampo | aac0bac | sync sui cantieri altrui, login dal portale, IP non falsificabile, elenco utenti, credenziali nel repository, password della demo | ruolo predefinito dal portale (`manager`) |
 | SkyTower | 6255b19, 104a6dd, 96cb534 | login dal portale e token ristretti, iscrizione automatica, OnlyOffice e filigrana, link nei metadati, limiti di dimensione, DXF e regex che bloccavano il server, log delle email, backup e API in Docker; dal 04/11 anche enumerazione delle organizzazioni e degli inviti, verifica del registro fatta dal worker, tetto sui metadati, ticket monouso o legati all'IP, sessione breve in HTTP, domini SSO verificati, massimo 5 stream di notifiche per utente | nessuna verifica DNS dei domini SSO; tetti degli stream per singolo processo |
-| Magazzino | b786402 | etichette senza login, importazioni e percorsi solo admin, foto enormi | ruolo di sola lettura |
+| Magazzino | b786402 | etichette senza login, importazioni e percorsi solo admin, foto enormi | ruolo di sola lettura (fatto il 17/12/2026: `MAGAZZINO_SOLA_LETTURA`) |
 | Scadenzario | 199358a | export dell'anagrafica solo admin, estensioni degli allegati | — |
 | Confronto documenti | db361b1 | proprietario dei confronti, coda per utente, avvio in rete senza login | — |
 | VFP Transfer | 82111c3 | mittenti della posta obbligatori, archivi e Office binari, query del ponte | — |
