@@ -92,6 +92,7 @@ chiusa in via preventiva, e qualche dipendenza da aggiornare. Il resto regge.
   un'app compromessa potrebbe fare lo stesso. Decisione aperta: secondo cookie o identità firmata per app.
 - **InCampo: ruolo predefinito `manager`** per chi entra dal portale la prima volta
   (`INCAMPO_RUOLO_PORTALE`): un utente qualunque del portale può creare cantieri. Valutare `field`.
+  **Fatto il 17/12/2026:** default `field`, scelta dell'utente.
 - **Magazzino dietro Caddy.** `prefisso.py` si fida di `X-Forwarded-Host`/`-Prefix` da loopback; Caddy
   riscrive `X-Forwarded-Host`, quindi dal browser non si falsifica; vale solo per processi locali, che
   possono già tutto. Nessuna azione.

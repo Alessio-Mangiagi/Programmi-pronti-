@@ -30,7 +30,7 @@ stesso host o stesso `SUITE_DOMINIO`) e lo verifica con
 * utente trovato (punto 1) → emette la sessione dell'app come dopo un login normale;
 * utente assente → lo **crea** attivo, senza password usabile, con nome ed email
   del portale e ruolo dal ruolo del portale:
-  * InCampo: `admin` → `admin`, altrimenti `INCAMPO_RUOLO_PORTALE` (default `manager`);
+  * InCampo: `admin` → `admin`, altrimenti `INCAMPO_RUOLO_PORTALE` (default `field` dal 17/12/2026);
   * SkyTower: organizzazione della suite `CDE_SUITE_ORG_ID` (altrimenti quella
     dell'utente tecnico `CDE_SUITE_USER_EMAIL`, altrimenti quella del primo platform
     admin), `admin` del portale → `is_org_admin`; membro dei **progetti di proprietà
