@@ -4,7 +4,7 @@
  * della suite. Idempotente: rieseguirlo aggiorna la password dell'account.
  *
  * Uso: lanciare installa-credenziali.bat (legge username/password e li passa
- * qui via env CRED_USER / CRED_PASS / CRED_NAME — mai su argv, così la
+ * qui via env CRED_USER / CRED_PASS / CRED_NAME / CRED_EMAIL — mai su argv, così la
  * password non compare nella command line dei processi).
  *
  * Store toccati (gli unici con utenti propri):
@@ -26,6 +26,13 @@ const ROOT = __dirname;
 const username = (process.env.CRED_USER || '').toLowerCase().trim();
 const password = process.env.CRED_PASS || '';
 const displayName = (process.env.CRED_NAME || '').trim() || username;
+// Email della persona (17/12/2026, facoltativa): va nel campo email del portale, quello con cui
+// SkyTower e InCampo riconoscono l'utente del portale (shared/suite/CONTRATTI.md § 1).
+const email = (process.env.CRED_EMAIL || '').trim().toLowerCase();
+if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+  console.error(`[ERR]  Email non valida: "${email}"`);
+  process.exit(1);
+}
 
 // Vincoli più stretti della suite (agente): valgono per tutti gli store.
 if (!/^[a-z0-9._-]{3,32}$/.test(username)) {
@@ -77,12 +84,14 @@ step('portale (data/utenti.json)', () => {
     esistente.hash = hash;
     esistente.ruolo = 'admin';
     esistente.mustChange = false;
+    if (email) esistente.email = email;
     // bump della session-version: invalida i cookie emessi con la vecchia password
     esistente.sv = (esistente.sv || 1) + 1;
     msg = 'aggiornato (password + ruolo admin, vecchie sessioni invalidate)';
   } else {
     list.push({
       username, nome: displayName, ruolo: 'admin',
+      ...(email ? { email } : {}),
       salt, hash,
       mustChange: false, creato: new Date().toISOString(), sv: 1,
     });
