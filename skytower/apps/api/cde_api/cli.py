@@ -133,6 +133,11 @@ def cmd_dev_user(args) -> None:
 
     La password arriva solo da CDE_NUOVA_PWD: non compare su file, nella riga di comando né nei log
     (in .devdata/account-personali.json finisce solo la sua impronta argon2, come nel database).
+
+    Con --solo-organizzazione (17/12/2026) l'account è amministratore dell'organizzazione e Project Admin
+    dei suoi progetti, ma non della piattaforma: così può entrare dal portale senza password (/auth/portale
+    e le rotte /suite rifiutano i platform admin, ADR-47). La scelta resta nel file degli account personali
+    e vale anche dopo i reset.
     """
     import psycopg
     from argon2 import PasswordHasher
@@ -158,7 +163,8 @@ def cmd_dev_user(args) -> None:
         org = conn.execute("SELECT id FROM cde.organizations WHERE code = %s", [args.org]).fetchone()
         if org is None:
             sys.exit(f"Organizzazione {args.org} non trovata")
-        created = personal_accounts.upsert(conn, org[0], email, args.nome, args.cognome, pwd_hash)
+        created = personal_accounts.upsert(conn, org[0], email, args.nome, args.cognome, pwd_hash,
+                                           platform_admin=not args.solo_organizzazione)
     personal_accounts.export(urls.owner, args.data_dir / personal_accounts.FILENAME)
     print(f"Account {email} pronto ({'creato' if created else 'password aggiornata'}), anche dopo i reset")
 
@@ -319,6 +325,8 @@ def main(argv: list[str] | None = None) -> None:
     user.add_argument("--org", default="COM", help="codice dell'organizzazione")
     user.add_argument("--data-dir", type=Path, default=DEV_DIR)
     user.add_argument("--solo-verifica", action="store_true", help="controlla solo la policy della password")
+    user.add_argument("--solo-organizzazione", action="store_true",
+                      help="admin dell'organizzazione ma non della piattaforma: entra dal portale (ADR-47)")
     user.set_defaults(func=cmd_dev_user)
     tecnico = sub.add_parser("utente-tecnico", help="utente tecnico delle app della suite (CDE_SUITE_USER_EMAIL), su un progetto")
     tecnico.add_argument("--email", required=True)
