@@ -16,12 +16,50 @@
  * Il 'dubbio' non è pigrizia: su una scansione storta un 'ko' automatico
  * manderebbe indietro un fornitore in regola.
  */
+import vm from 'vm';
 import { Documento, Esito, Regola, Requisito, Riscontro, RisultatoRequisito, SetRequisiti, Verifica } from '../tipi';
 import { estrattoAttorno, normalizza, trovaOccorrenze } from './indice';
 import { nuovoId } from '../models/store';
 
 /** Sotto questa confidenza media l'OCR è troppo incerto per un 'ko' secco. */
 const CONFIDENZA_MINIMA = 0.6;
+
+/**
+ * Tempo massimo di una espressione regolare su un documento (17/12/2026, revisione di sicurezza del
+ * 03/11: "timeout per singola regola"). motivoPatternRifiutato (requisiti.routes.ts) scarta già i pattern
+ * pericolosi noti, ma un pattern che passa quel filtro, o arriva da un import, potrebbe comunque andare in
+ * backtracking catastrofico su un testo OCR lungo e fermare il processo per tutti. Qui l'esecuzione gira
+ * in un contesto vm con timeout: oltre il limite V8 la interrompe e la regola risulta "scritta male"
+ * (non-applicabile) invece di bloccare il server. REQUISITI_REGEX_TIMEOUT_MS cambia il limite (default 2 s).
+ */
+const REGEX_TIMEOUT_MS = Number(process.env.REQUISITI_REGEX_TIMEOUT_MS) || 2000;
+const contestoRegex = vm.createContext({});
+
+/** re.exec(testo) dall'inizio, con il tempo massimo; 'tempo' se è stata interrotta. */
+export function eseguiRegex(re: RegExp, testo: string, timeoutMs = REGEX_TIMEOUT_MS): RegExpExecArray | null | 'tempo' {
+  contestoRegex.re = re;
+  contestoRegex.testo = testo;
+  try {
+    return vm.runInContext('re.lastIndex = 0, re.exec(testo)', contestoRegex, { timeout: timeoutMs }) as RegExpExecArray | null;
+  } catch (e) {
+    if ((e as { code?: string }).code === 'ERR_SCRIPT_EXECUTION_TIMEOUT') return 'tempo';
+    throw e;
+  } finally {
+    // niente riferimenti al testo del documento nel contesto condiviso
+    contestoRegex.re = undefined;
+    contestoRegex.testo = undefined;
+  }
+}
+
+/** Esito di una regola interrotta per tempo: colpa della checklist, non del documento. */
+function regexTroppoLenta(): EsitoGrezzo {
+  return {
+    soddisfatto: null,
+    causaNullo: 'regola',
+    motivo: `Espressione regolare troppo lenta (oltre ${REGEX_TIMEOUT_MS / 1000} s su questo documento): va riscritta nella checklist.`,
+    riscontri: [],
+  };
+}
 
 interface TestoDocumento {
   /** Pagine normalizzate + originali, per cercare e per citare. */
@@ -208,7 +246,8 @@ function applicaRegola(regola: Regola, t: TestoDocumento, doc?: Documento): Esit
     case 'regex': {
       const re = compilaRegex(regola);
       if (!re) return { soddisfatto: null, causaNullo: 'regola', motivo: 'Espressione regolare non valida.', riscontri: [] };
-      const m = re.exec(t.norm);
+      const m = eseguiRegex(re, t.norm);
+      if (m === 'tempo') return regexTroppoLenta();
       if (!m) return { soddisfatto: false, motivo: 'Nessuna corrispondenza nel documento.', riscontri: [] };
       const valore = m[regola.gruppo ?? 1] ?? m[0];
       return {
@@ -222,7 +261,8 @@ function applicaRegola(regola: Regola, t: TestoDocumento, doc?: Documento): Esit
     case 'scadenza': {
       const re = compilaRegex(regola);
       if (!re) return { soddisfatto: null, causaNullo: 'regola', motivo: 'Espressione regolare non valida.', riscontri: [] };
-      const m = re.exec(t.norm);
+      const m = eseguiRegex(re, t.norm);
+      if (m === 'tempo') return regexTroppoLenta();
       if (!m) return { soddisfatto: false, motivo: 'Data di scadenza non trovata nel documento.', riscontri: [] };
 
       const grezza = m[regola.gruppo ?? 1] ?? m[0];
@@ -260,7 +300,8 @@ function applicaRegola(regola: Regola, t: TestoDocumento, doc?: Documento): Esit
     case 'numero': {
       const re = compilaRegex(regola);
       if (!re) return { soddisfatto: null, causaNullo: 'regola', motivo: 'Espressione regolare non valida.', riscontri: [] };
-      const m = re.exec(t.norm);
+      const m = eseguiRegex(re, t.norm);
+      if (m === 'tempo') return regexTroppoLenta();
       if (!m) return { soddisfatto: false, motivo: 'Valore numerico non trovato nel documento.', riscontri: [] };
 
       const grezzo = (m[regola.gruppo ?? 1] ?? m[0]).replace(/\./g, '').replace(',', '.');

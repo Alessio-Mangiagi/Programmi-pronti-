@@ -121,11 +121,24 @@ data/requisiti.json   checklist
 data/verifiche.json   storico esiti
 ```
 
+## OCR e sicurezza delle regole (17/12/2026)
+
+- **Confidenza per pagina.** Tesseract scrive anche il TSV parola per parola: la media delle parole
+  lette diventa la confidenza della pagina (0-1). Sotto `CONFIDENZA_MINIMA` (0,6, in `regole.ts`) un
+  requisito obbligatorio non trovato in una scansione diventa "dubbio" invece di "ko".
+- **Dove sta Tesseract.** `TESSERACT_EXE`, altrimenti Programmi, poi l'installazione per il solo
+  utente (`%LOCALAPPDATA%\Programs\Tesseract-OCR`, quella di winget senza diritti di amministratore),
+  poi il PATH. Servono le lingue `ita` e `eng` nella cartella `tessdata`, e `pdftoppm` (poppler) nel
+  PATH o in `PDFTOPPM_EXE`.
+- **Tempo massimo delle espressioni regolari.** Ogni regola regex, scadenza o numero gira con un limite
+  (`REQUISITI_REGEX_TIMEOUT_MS`, default 2000): oltre, la regola risulta "non applicabile" con il motivo
+  "troppo lenta" invece di bloccare il server per tutti. È la rete di sicurezza dietro il filtro dei
+  pattern pericolosi del form (revisione di sicurezza del 03/11/2026).
+
 ## Da fare (lo scheletro si ferma qui)
 
 - collegare PaddleOCR e/o Claude vision (i due adattatori segnaposto);
-- confidenza per pagina: Tesseract la sa dare (`tsv`), ora non viene letta e la soglia
-  `CONFIDENZA_MINIMA` in `regole.ts` lavora quindi solo sui motori che la forniranno;
 - editor a campi per le checklist (oggi si modifica il JSON);
 - test di integrazione delle rotte (ci sono quelli del motore regole, della ricerca e
-  dell'import da Claude: `npm test`, 43 casi).
+  dell'import da Claude, del tempo massimo delle regex e della confidenza di Tesseract:
+  `npm test`, 61 casi).

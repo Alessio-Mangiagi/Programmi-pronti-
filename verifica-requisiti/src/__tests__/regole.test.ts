@@ -3,7 +3,8 @@
  * o no, quindi ogni tipo di regola ha almeno un caso a favore e uno contro.
  */
 import { Documento, Requisito } from '../tipi';
-import { esitoComplessivo, leggiData, valutaRequisito } from '../services/regole';
+import { eseguiRegex, esitoComplessivo, leggiData, valutaRequisito } from '../services/regole';
+import { confidenzaDaTsv } from '../services/ocr/tesseract';
 
 function documento(testo: string, extra: Partial<Documento> = {}): Documento {
   return {
@@ -145,5 +146,55 @@ describe('esitoComplessivo', () => {
 
   it('tutto ok è ok', () => {
     expect(esitoComplessivo([r('ok'), r('ok')])).toBe('ok');
+  });
+});
+
+// Tempo massimo delle espressioni regolari (17/12/2026, revisione di sicurezza del 03/11).
+describe('regex con tempo massimo', () => {
+  // backtracking catastrofico: passa solo da un import, il form lo rifiuterebbe
+  const lenta = '(a+)+b';
+  const testoLungo = 'a'.repeat(40);
+
+  it('eseguiRegex interrompe un pattern catastrofico entro il limite', () => {
+    const inizio = Date.now();
+    expect(eseguiRegex(new RegExp(lenta, 'gi'), testoLungo, 200)).toBe('tempo');
+    expect(Date.now() - inizio).toBeLessThan(2000);
+  });
+
+  it('eseguiRegex si comporta come exec, sempre dall\'inizio del testo', () => {
+    const re = /n\. (\d+)/gi;
+    const m1 = eseguiRegex(re, 'posizione n. 42');
+    const m2 = eseguiRegex(re, 'posizione n. 42');
+    expect(m1 && m1 !== 'tempo' ? m1[1] : null).toBe('42');
+    expect(m2 && m2 !== 'tempo' ? m2[1] : null).toBe('42');
+    expect(eseguiRegex(re, 'niente numeri')).toBeNull();
+  });
+
+  it('una regola troppo lenta diventa non-applicabile, non blocca il server', () => {
+    for (const tipo of ['regex', 'scadenza', 'numero'] as const) {
+      const esito = valutaRequisito(requisito({ tipo, pattern: lenta }), documento(testoLungo));
+      expect(esito.esito).toBe('non-applicabile');
+      expect(esito.motivo).toMatch(/troppo lenta/);
+    }
+  }, 30000);
+});
+
+// Confidenza per pagina dal TSV di Tesseract (17/12/2026).
+describe('confidenzaDaTsv', () => {
+  const intestazione = 'level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext';
+  const parola = (conf: number, testo: string) => `5\t1\t1\t1\t1\t1\t0\t0\t10\t10\t${conf}\t${testo}`;
+
+  it('media delle parole, in 0-1', () => {
+    const tsv = [intestazione, '1\t1\t0\t0\t0\t0\t0\t0\t100\t100\t-1\t', parola(90, 'DURC'), parola(70, 'valido')].join('\n');
+    expect(confidenzaDaTsv(tsv)).toBe(0.8);
+  });
+
+  it('ignora righe di struttura, parole vuote e confidenze negative', () => {
+    const tsv = [intestazione, parola(-1, 'x'), parola(50, '  '), parola(96.5, 'Cosedil')].join('\r\n');
+    expect(confidenzaDaTsv(tsv)).toBe(0.965);
+  });
+
+  it('pagina senza parole: nessun giudizio', () => {
+    expect(confidenzaDaTsv(intestazione + '\n')).toBeUndefined();
   });
 });
