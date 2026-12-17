@@ -123,10 +123,34 @@ def e_admin():
     return not config.ADMIN_UTENTI or (u.get("username") or "").lower() in config.ADMIN_UTENTI
 
 
+def e_sola_lettura():
+    """True se l'utente collegato è in sola lettura (config.SOLA_LETTURA_UTENTI, env MAGAZZINO_SOLA_LETTURA).
+
+    Mai per gli admin del Magazzino (e_admin) né con SSO spento (sviluppo). "*" nell'elenco vale per
+    tutti i non admin; altrimenti conta lo username del portale, senza maiuscole."""
+    if not cosedil_sso.ENABLED or not config.SOLA_LETTURA_UTENTI or e_admin():
+        return False
+    if "*" in config.SOLA_LETTURA_UTENTI:
+        return True
+    return (nome_utente() or "").lower() in config.SOLA_LETTURA_UTENTI
+
+
+# Richieste che non scrivono nulla: le uniche ammesse a chi è in sola lettura. /api/presenza è il battito
+# della pagina (solo memoria, nessun dato del magazzino); /api/suite/ sono le rotte delle altre app col
+# token di servizio, dove l'utente è quello dell'altra app e non va confuso con chi è collegato qui.
+METODI_LETTURA = ("GET", "HEAD", "OPTIONS")
+PERCORSI_SEMPRE_AMMESSI = ("/api/presenza",)
+
+
 @app.before_request
 def gate_admin():
     if not request.path.startswith("/api"):
         return None
+    # sola lettura: prima del controllo admin, così il messaggio dice il motivo vero del rifiuto
+    if (request.method not in METODI_LETTURA and request.path not in PERCORSI_SEMPRE_AMMESSI
+            and not request.path.startswith("/api/suite/") and e_sola_lettura()):
+        return jsonify({"errore": "Accesso al magazzino in sola lettura: puoi consultare ma non modificare",
+                        "sola_lettura": True}), 403
     # l'upload di un JSON di importazione riscrive giacenze e anagrafiche: solo l'amministratore
     riservata = (request.method == "DELETE" or request.path.startswith("/api/admin")
                  or request.path == "/api/importazioni/upload")
@@ -292,7 +316,7 @@ def info_pagina():
 def api_me():
     u = utente_corrente() or {}
     return jsonify({"username": u.get("username"), "nome": u.get("nome"), "admin": e_admin(),
-                    "qr": codici.segno is not None, **info_pagina()})
+                    "sola_lettura": e_sola_lettura(), "qr": codici.segno is not None, **info_pagina()})
 
 
 @app.get("/api/dashboard")

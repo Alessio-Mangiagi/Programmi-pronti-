@@ -22,7 +22,7 @@
     if (isNaN(d)) return iso;
     return iso.length > 10 ? d.toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' }) : d.toLocaleDateString('it-IT');
   };
-  let me = { admin: false, qr: false };
+  let me = { admin: false, sola_lettura: false, qr: false };
   let ubicazioniCache = null;
 
   async function api(url, opt) {
@@ -32,6 +32,14 @@
     if (o.body && !(o.body instanceof FormData)) {
       o.headers['Content-Type'] = 'application/json';
       o.body = JSON.stringify(o.body);
+    }
+    // sola lettura (MAGAZZINO_SOLA_LETTURA): niente scritture, neanche tentate. Il blocco vero lo fa il
+    // server (gate_admin, 403); qui si evita solo il giro a vuoto. Il battito /api/presenza resta.
+    const metodo = (o.method || 'GET').toUpperCase();
+    if (me.sola_lettura && !['GET', 'HEAD'].includes(metodo) && !url.endsWith('/api/presenza')) {
+      const e = new Error('Accesso al magazzino in sola lettura: puoi consultare ma non modificare');
+      e.status = 403;
+      throw e;
     }
     const r = await fetch(url, o);
     let dati = null;
@@ -1622,7 +1630,9 @@
       me = await api('/api/me');
       const nomeUtente = me.nome || me.username || '';
       const iniziali = nomeUtente.split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0].toUpperCase()).join('') || '?';
-      $('#testata-utente').innerHTML = `<span class="avatar">${h(iniziali)}</span><span>${h(nomeUtente)}${me.admin ? ' · admin' : ''}</span>`;
+      $('#testata-utente').innerHTML = `<span class="avatar">${h(iniziali)}</span><span>${h(nomeUtente)}${me.admin ? ' · admin' : ''}${me.sola_lettura ? ' · <span class="badge badge-blu">sola lettura</span>' : ''}</span>`;
+      // la classe nasconde i pulsanti che modificano (style.css, sezione "sola lettura")
+      document.body.classList.toggle('sola-lettura', !!me.sola_lettura);
     } catch (_) { /* senza identità si lavora lo stesso */ }
     naviga();
     battito();
