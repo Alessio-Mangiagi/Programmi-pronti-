@@ -72,6 +72,10 @@ restano valide come riserva.
   * la sessione ricorda chi l'ha aperta nel portale: se nel portale entra un'altra persona
     sullo stesso browser, la sessione dell'app si chiude. Un login a mano su un altro
     account dell'app, col portale aperto, resta valido finché c'è la stessa persona.
+* **Copilota (Logbook)**, dal 17/12/2026: stesso meccanismo, ma senza `shared/` (Copilota gira
+  anche fuori dalla suite): `server/auth/password-portale.ts` chiama la rotta qui sotto con
+  `app: "logbook"` e accetta solo se il portale riconosce lo stesso username dell'account di
+  Copilota. Ruoli e permessi restano quelli di Copilota. Senza token della suite è spenta.
 * **SkyTower, InCampo (anche l'app per telefono), VFP Transfer**: il loro login accetta
   anche la password del portale. Quando la loro password non coincide, il **backend**
   chiama `cosedil_sso.verifica_password(login, password, app_id, ip)`, cioè:
