@@ -1000,6 +1000,35 @@ test('verifica-password: password sbagliata o utente inesistente → 401, stesso
   clearLoginFails(loginKey('lbianchi', '10.9.9.1')); clearLoginFails(loginKey('nessuno', '10.9.9.1')); clearLoginFails(loginKey('*', '10.9.9.1'));
 }));
 
+// Tetto per programma chiamante (17/12/2026): chi ha il token può cambiare "ip" a ogni chiamata e aggirare
+// i contatori per utente+IP; oltre VERIFICA_MAX_ERRORI_APP errori in 15 minuti il programma è sospeso.
+test('verifica-password: troppi errori dallo stesso programma (IP sempre diversi) → verifica sospesa solo lì', () => conUtentiPassword(() => {
+  const { erroriVerificaApp, VERIFICA_MAX_ERRORI_APP } = require('./server.js');
+  const t0 = Date.parse('2026-12-17T10:00:00Z');
+  try {
+    // Al penultimo errore della finestra: il prossimo, da un IP mai visto, fa scattare la sospensione.
+    erroriVerificaApp.set('incampo', { n: VERIFICA_MAX_ERRORI_APP - 1, dal: t0, until: 0 });
+    const ultimo = verificaPasswordApp({ login: 'lbianchi', password: 'sbagliata', app: 'incampo', ip: '10.77.0.1' }, '127.0.0.1', t0 + 1000);
+    assert.equal(ultimo.status, 401, 'l\'errore che fa scattare il tetto è ancora un 401 normale');
+    const giusta = verificaPasswordApp({ login: 'lbianchi', password: 'Cantiere-2026!', app: 'incampo', ip: '10.77.0.2' }, '127.0.0.1', t0 + 2000);
+    assert.equal(giusta.status, 429, 'sospesa anche con la password giusta');
+    assert.equal(giusta.body.motivo, 'verifica-sospesa');
+    assert.ok(Number(giusta.headers['Retry-After']) > 0);
+    const altra = verificaPasswordApp({ login: 'capo', password: 'Gru-a-torre-9', app: 'skytower', ip: '10.77.0.2' }, '127.0.0.1', t0 + 2000);
+    assert.equal(altra.status, 200, 'gli altri programmi non sono toccati');
+    const dopo = verificaPasswordApp({ login: 'lbianchi', password: 'Cantiere-2026!', app: 'incampo', ip: '10.77.0.2' }, '127.0.0.1', t0 + 16 * 60 * 1000);
+    assert.equal(dopo.status, 200, 'dopo 15 minuti la verifica riparte');
+    // Finestra scaduta senza sospensione: il conto riparte da zero invece di accumularsi.
+    erroriVerificaApp.set('incampo', { n: VERIFICA_MAX_ERRORI_APP - 1, dal: t0, until: 0 });
+    const tardi = verificaPasswordApp({ login: 'lbianchi', password: 'sbagliata', app: 'incampo', ip: '10.77.0.3' }, '127.0.0.1', t0 + 20 * 60 * 1000);
+    assert.equal(tardi.status, 401);
+    assert.equal(erroriVerificaApp.get('incampo').n, 1);
+  } finally {
+    erroriVerificaApp.clear();
+    for (const ip of ['10.77.0.1', '10.77.0.2', '10.77.0.3']) { for (const u of ['lbianchi', 'capo', '*']) clearLoginFails(loginKey(u, ip)); }
+  }
+}));
+
 test('verifica-password: stessi blocchi del login del portale, sull\'IP della persona', () => conUtentiPassword(() => {
   const ip = '10.7.7.7';
   for (let i = 0; i < LOGIN_MAX_FAIL; i++) chiedi('lbianchi@cosedilspa.com', 'sbagliata', 'incampo', ip);

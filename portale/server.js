@@ -1436,6 +1436,31 @@ function applicaSblocco(user, chiavi) {
 // verifica la password senza essere un programma del portale: qui non si controlla l'abilitazione.
 const APP_FUORI_PORTALE = {};
 
+// Tetto di errori per programma chiamante (17/12/2026, sicurezza-2026-11-13.md): l'IP della persona lo
+// dichiara il programma che chiama, quindi chi ha il token della suite potrebbe aggirare i contatori per
+// utente+IP e per IP cambiando "ip" a ogni chiamata. Rete di sicurezza che non cambia le regole: oltre
+// VERIFICA_MAX_ERRORI_APP password sbagliate dallo stesso programma in 15 minuti, la verifica per quel
+// programma si sospende per 15 minuti (429). Nel programma resta valida la sua password propria.
+// In memoria e non su disco: è un tetto grossolano, un riavvio del portale lo azzera.
+const VERIFICA_MAX_ERRORI_APP = Number(process.env.PORTALE_VERIFICA_MAX_ERRORI_APP) || 500;
+const erroriVerificaApp = new Map();   // appId -> { n, dal, until }
+
+/** Millisecondi di sospensione residui della verifica per il programma appId (0 = attiva). */
+function bloccoVerificaApp(appId, now = Date.now()) {
+  const e = erroriVerificaApp.get(appId);
+  return e && e.until > now ? e.until - now : 0;
+}
+/** Conta una password sbagliata arrivata dal programma appId; true se ha appena fatto scattare la sospensione. */
+function erroreVerificaApp(appId, now = Date.now()) {
+  let e = erroriVerificaApp.get(appId);
+  if (!e || now - e.dal >= LOGIN_LOCK_MS) e = { n: 0, dal: now, until: 0 };   // finestra nuova di 15 minuti
+  e.n++;
+  erroriVerificaApp.set(appId, e);
+  if (e.n < VERIFICA_MAX_ERRORI_APP) return false;
+  erroriVerificaApp.set(appId, { n: 0, dal: now + LOGIN_LOCK_MS, until: now + LOGIN_LOCK_MS });
+  return true;
+}
+
 // L'utente del portale per quello che la persona ha scritto nel login dell'altro
 // programma: lo username, oppure l'email (quella impostata dall'admin o quella
 // dedotta username@dominio, la stessa che /api/verify manda a SkyTower e InCampo).
@@ -1486,6 +1511,16 @@ function verificaPasswordApp(corpo, ipChiamante, now = Date.now()) {
   // fanno lo stesso budget di tentativi), altrimenti su quello che ha scritto.
   const key = loginKey(user ? user.username : login, ip);
   const keyIp = loginKey('*', ip);
+  // Verifica sospesa per tutto il programma (troppi errori in 15 minuti): prima di ogni altro conto.
+  const sospesaMs = bloccoVerificaApp(appId, now);
+  if (sospesaMs > 0) {
+    const min = Math.ceil(sospesaMs / 60000);
+    return {
+      status: 429,
+      body: { ok: false, motivo: 'verifica-sospesa', error: `Troppe password sbagliate da ${nomeApp}: la password del Portale qui è sospesa per ${min} ${min === 1 ? 'minuto' : 'minuti'}. Vale la password del programma.` },
+      headers: { 'Retry-After': String(Math.ceil(sospesaMs / 1000)) },
+    };
+  }
   applicaSblocco(user, [key, keyIp]);
   const bloccoMs = Math.max(loginBlockedMs(key, now), loginBlockedMs(keyIp, now));
   if (bloccoMs > 0) {
@@ -1502,6 +1537,12 @@ function verificaPasswordApp(corpo, ipChiamante, now = Date.now()) {
   if (!pwOk) {
     noteLoginFail(key, now);
     noteLoginFail(keyIp, now, LOGIN_MAX_FAIL_IP);
+    if (erroreVerificaApp(appId, now)) {
+      // Una riga sola nel registro, quando la sospensione parte: gli admin la vedono nel registro accessi.
+      logAccesso({ ts: new Date(now).toISOString(), username: '*', nome: null, appId, appNome: nomeApp, azione: 'verifica-sospesa', ip,
+        dettaglio: `${VERIFICA_MAX_ERRORI_APP} password sbagliate in 15 minuti: sospesa per 15 minuti` });
+      console.log(`  [SICUREZZA] ${VERIFICA_MAX_ERRORI_APP} password sbagliate da ${nomeApp} in 15 minuti: password del portale sospesa lì per 15 minuti.`);
+    }
     return { status: 401, body: { ok: false, error: 'Credenziali non valide' } };
   }
   clearLoginFails(key);
@@ -3404,6 +3445,7 @@ module.exports = {
   portalHostname, appUrl, isSuiteOrigin, daFarePerHost,   // URL/CORS in LAN, link del "da fare" con l'host giusto
   loginKey, loginBlockedMs, noteLoginFail, clearLoginFails, LOGIN_MAX_FAIL, LOGIN_MAX_FAIL_IP,   // freno al brute force
   verificaPasswordApp, trovaUtentePerLogin, ipValido,   // password del portale negli altri programmi
+  erroriVerificaApp, VERIFICA_MAX_ERRORI_APP,           // tetto di errori per programma chiamante (test)
   fileDocumentazione,                              // guida e README per /doc
   descriviAbilitazioni, descriviUtente, descriviImport,   // dettaglio di abilitazioni e utenti nel registro
   parseNetstatPid,                                 // spegnimento app

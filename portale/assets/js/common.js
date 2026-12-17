@@ -99,6 +99,7 @@ const AZIONI_PORTALE = {
   ferma: 'Arresto', chiudi: 'Chiusura', evento: 'Azione nel programma',
   'login-app': 'Accesso con la password del Portale', 'login-bloccato': 'Accesso bloccato (troppi tentativi)',
   'login-disattivato': 'Accesso rifiutato (account disattivato)',
+  'verifica-sospesa': 'Password del Portale sospesa nel programma (troppi errori)',
   'richiesta-aiuto': 'Richiesta di aiuto', 'richiesta-gestita': 'Richiesta gestita',
   'reset-password': 'Password reimpostata', disattiva: 'Disattivazione', riattiva: 'Riattivazione',
   abilita: 'Abilitazioni', 'email-utente': 'Cambio email', commesse: 'Registro commesse',

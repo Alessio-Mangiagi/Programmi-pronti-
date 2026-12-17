@@ -44,6 +44,7 @@ Persa prima di cambiarla: fermare il portale, cancellare `data/utenti.json` e ri
 - `DATA_DIR` — cartella dei dati (default `./data`).
 - `ADMIN_USER` — nome dell'amministratore creato al primo avvio (default `admin`); nasce **proprietario della suite**.
 - `PORTALE_PROPRIETARIO` — username del **proprietario della suite** (vince sul campo `proprietario` di `data/utenti.json`; deve essere un admin attivo). Vedi *Proprietario della suite e profilo valido ovunque*.
+- `PORTALE_VERIFICA_MAX_ERRORI_APP` — password sbagliate ammesse in 15 minuti da uno stesso programma su `/api/verifica-password` (default 500). Oltre, la password del portale in quel programma si sospende per 15 minuti (riga "verifica-sospesa" nel registro): rete di sicurezza perché l'IP della persona lo dichiara il programma chiamante.
 - `SUITE_DOMINIO` — dominio del server (es. `esempio.lan`): app su `https://<cartella>.<dominio>`, portale su `https://portale.<dominio>`, cookie di sessione per tutto il dominio. `SUITE_SCHEMA=http` solo se il proxy non fa TLS.
 - `WARM_APPS` — app da **avviare a caldo** e tenere accese, separate da virgola (es. `ocr,agente`), oppure `all`. In alternativa si usa `data/warm.json`.
 - `TRUST_PROXY` — impostare a `1` se il portale è dietro un reverse proxy (nginx/IIS): legge l'IP client da `X-Forwarded-For`.

@@ -78,6 +78,9 @@ chiusa in via preventiva, e qualche dipendenza da aggiornare. Il resto regge.
   della suite può aggirare i blocchi per tentativi cambiando `ip` a ogni chiamata. È la conseguenza del
   token unico per tutta la suite (decisione aperta dal 3 novembre: un token per app). Rete di sicurezza
   possibile senza cambiare le regole: un tetto per programma chiamante, per esempio 500 errori in 15 minuti.
+  **Fatto il 17/12/2026**: `VERIFICA_MAX_ERRORI_APP` in `portale/server.js` (default 500, variabile
+  `PORTALE_VERIFICA_MAX_ERRORI_APP`): oltre il tetto la verifica per quel programma si sospende 15 minuti (429,
+  riga "verifica-sospesa" nel registro accessi); il token per app resta una decisione aperta.
 - **Cookie del portale nelle app** (area admin): invariato dal 3 novembre. Lo Scadenzario amministra gli
   utenti del portale inoltrando il cookie dell'amministratore; funziona perché il portale ricontrolla, ma
   un'app compromessa potrebbe fare lo stesso. Decisione aperta: secondo cookie o identità firmata per app.
