@@ -19,6 +19,7 @@ import { oggiItalia } from '../comune/date';
 import { gestoreErrori } from './errori';
 import { caricaUtente, controlloCsrf, richiediLogin, richiediPasswordCambiata } from './middleware';
 import { rotteAuth } from './rotte/auth';
+import { verificaPortalePredefinita, type VerificaPortale } from './auth/password-portale';
 import { rotteAssenze } from './rotte/assenze';
 import { rotteCalendario } from './rotte/calendario';
 import { rotteDashboard } from './rotte/dashboard';
@@ -84,6 +85,11 @@ export type OpzioniApp = {
   percorso?: string;
   /** Nomi utente ammessi all'import massivo (default: servizi/import-massivo.ts#autorizzatiImportMassivo). */
   importMassivo?: string[];
+  /**
+   * Verifica della password del Portale della suite (auth/password-portale.ts). Default: accesa se c'è
+   * il token della suite, spenta nei test (VITEST) perché non chiamino un Portale vero; null = spenta.
+   */
+  verificaPortale?: VerificaPortale | null;
 };
 
 export function creaApp(prisma: PrismaClient, opzioni: OpzioniApp = {}) {
@@ -193,7 +199,8 @@ export function creaApp(prisma: PrismaClient, opzioni: OpzioniApp = {}) {
     '/auth',
     rotteAuth(prisma, {
       proprietario, inviaEmail, adesso: opzioni.adesso, importMassivo,
-      limitatore: limitatoreAccessi, codiceAccesso: opzioni.codiceAccesso ?? process.env.LOGBOOK_CODICE_ACCESSO?.trim() !== '0' }),
+      limitatore: limitatoreAccessi, codiceAccesso: opzioni.codiceAccesso ?? process.env.LOGBOOK_CODICE_ACCESSO?.trim() !== '0',
+      verificaPortale: opzioni.verificaPortale !== undefined ? opzioni.verificaPortale : (process.env.VITEST ? null : verificaPortalePredefinita()) }),
   );
 
   // Da qui in poi serve il login, e una password non provvisoria (Giorno 24, risposta 1a).

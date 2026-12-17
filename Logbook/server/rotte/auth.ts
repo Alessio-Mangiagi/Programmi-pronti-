@@ -2,7 +2,9 @@
 /**
  * Rotte di accesso: /api/auth/login, /codice, /logout, /io, /password.
  *
- * Login con username e password propri di Copilota (scelta 1c).
+ * Login con username e password propri di Copilota (scelta 1c). Dentro la suite vale anche la
+ * password del Portale (17/12/2026, auth/password-portale.ts): se quella di Copilota non coincide,
+ * si chiede al Portale; l'account e i suoi permessi restano quelli di Copilota.
  *
  * Blocco progressivo dei tentativi (Giorno 34, 25/11/2026: "dopo 10 tentativi fai aspettare
  * 5 minuti e dopo sali a 10 e così via"): per la stessa coppia indirizzo+utente, dopo 10
@@ -35,6 +37,7 @@ import { Router, type Request } from 'express';
 import { z } from 'zod';
 import type { PrismaClient } from '../../generated/prisma/client';
 import { controllaPasswordNuova, creaImpronta, verificaPassword } from '../auth/password';
+import type { VerificaPortale } from '../auth/password-portale';
 import { apriSessione, chiudiSessione, COOKIE_PC_FIDATO, fidatiDelPc, improntaToken, leggiCookie, nuovoToken, pcFidato, scriviCookie } from '../auth/sessioni';
 import { ErroreHttp, richiestaNonValida } from '../errori';
 import { richiediLogin } from '../middleware';
@@ -81,6 +84,8 @@ type OpzioniAuth = {
   importMassivo?: string[];
   /** Blocco progressivo dei tentativi: in memoria (default) o sul database (Vercel, app.ts). */
   limitatore?: Limitatore;
+  /** Verifica della password del Portale (auth/password-portale.ts); null o assente = spenta. */
+  verificaPortale?: VerificaPortale | null;
 };
 
 export function rotteAuth(prisma: PrismaClient, opzioni: OpzioniAuth = {}) {
@@ -174,7 +179,16 @@ export function rotteAuth(prisma: PrismaClient, opzioni: OpzioniAuth = {}) {
     const utente = await prisma.utente.findUnique({ where: { username: nome }, include: { dipendente: { select: { email: true } } } });
     // Stesso messaggio (e stesso tempo, con l'impronta finta) per utente inesistente e
     // password sbagliata: non si rivela quali nomi utente esistono.
-    const ok = utente?.attivo ? await verificaPassword(password, utente.passwordHash) : (await verificaPassword(password, await improntaFinta), false);
+    let ok = utente?.attivo ? await verificaPassword(password, utente.passwordHash) : (await verificaPassword(password, await improntaFinta), false);
+    // Password del Portale (17/12/2026): se quella di Copilota non coincide si chiede al Portale, anche per
+    // un nome che qui non esiste (stesso comportamento, non si rivela chi ha un account). Vale solo se il
+    // Portale riconosce la stessa persona: il suo username deve essere quello dell'account di Copilota.
+    let conPortale = false;
+    if (!ok && opzioni.verificaPortale) {
+      const esito = await opzioni.verificaPortale(nome, password, ip(req));
+      conPortale = !!(esito && utente?.attivo && esito.username === nome);
+      ok = conPortale;
+    }
     if (!ok || !utente) {
       void registra(prisma, { utenteId: utente?.id, username: nome, azione: 'Accesso fallito', esito: 'NEGATO', ip: req.ip });
       throw new ErroreHttp(401, 'Nome utente o password non corretti');
@@ -215,7 +229,7 @@ export function rotteAuth(prisma: PrismaClient, opzioni: OpzioniAuth = {}) {
     }
 
     await apriSessione(prisma, res, utente.id);
-    void registra(prisma, { utenteId: utente.id, username: nome, azione: 'Accesso riuscito', ip: req.ip });
+    void registra(prisma, { utenteId: utente.id, username: nome, azione: conPortale ? 'Accesso riuscito con la password del Portale' : 'Accesso riuscito', ip: req.ip });
     res.json({ ok: true });
   });
 

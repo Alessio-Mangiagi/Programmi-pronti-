@@ -34,8 +34,10 @@ launcher usato dal Portale della suite).
 
 ### Dentro e fuori dalla suite (dal 25/11/2026)
 
-Copilota non usa niente della suite (né `shared/` né il login del Portale): la stessa
-cartella parte nei due modi, con lo stesso database e lo stesso `.env`.
+Copilota non usa niente della suite (né `shared/` né il gate del Portale): la stessa
+cartella parte nei due modi, con lo stesso database e lo stesso `.env`. Unico punto di
+contatto (17/12/2026): dentro la suite il login accetta anche la password del Portale (vedi
+"Accesso e sicurezza"); fuori dalla suite manca il token e il login resta quello di sempre.
 
 - **Fuori dalla suite**, su un PC qualsiasi con Node.js 20.19 o successivo:
   1. copiare la cartella `Logbook` (senza `node_modules` e `data`);
@@ -373,7 +375,14 @@ come testo sia come valori data/ora di Excel.
 
 ## Accesso e sicurezza
 
-- Utenti e password propri di Copilota (non quelli del Portale della suite).
+- Utenti e password propri di Copilota. Dentro la suite vale **anche la password del Portale**
+  (17/12/2026, `server/auth/password-portale.ts`): se la password scritta non è quella
+  dell'account di Copilota, il server chiede al Portale (`POST /api/verifica-password` con il
+  token della suite, letto da `SUITE_TOKEN` o da `../shared/suite/.token`). Si entra solo se il
+  Portale riconosce lo **stesso username** dell'account di Copilota, attivo; ruoli e permessi
+  restano quelli di Copilota, e il codice via email degli amministratori vale come sempre.
+  Indirizzo del Portale: `COSEDIL_PORTAL` (default `http://127.0.0.1:8080`); spenta con
+  `LOGBOOK_PASSWORD_PORTALE=0` o `COSEDIL_SSO=off`.
 - Password salvate come impronta scrypt; sessione in un cookie HttpOnly; nel database
   solo l'impronta SHA-256 del token di sessione.
 - Un **dipendente** vede e modifica solo i propri dati: il controllo è nelle API, quindi
@@ -417,6 +426,8 @@ Tutto ha un default; per cambiarlo copiare `.env.example` in `.env`.
 | `BLOB_READ_WRITE_TOKEN` | — | Solo su Vercel: token dello store Vercel Blob privato dove stanno i file caricati (lo aggiunge Vercel collegando lo store). Senza, i file restano nel database fino a 4 MB |
 | `LOGBOOK_BACKUP_DIR` | `data/backup` | Cartella delle copie di sicurezza (una al giorno, 30 giorni): meglio un altro disco |
 | `LOGBOOK_CODICE_ACCESSO` | attivo | `0` spegne il codice via email all'accesso degli amministratori |
+| `LOGBOOK_PASSWORD_PORTALE` | attiva nella suite | `0` spegne la password del Portale nel login di Copilota |
+| `COSEDIL_PORTAL` | `http://127.0.0.1:8080` | Portale a cui chiedere la password (solo dentro la suite) |
 | `LOGBOOK_DATI_DEMO` | sì in sviluppo, no in produzione | `1` / `0`: dati di esempio su un database vuoto (mai su uno già in uso) |
 | `LOGBOOK_DOCUMENTI_DIR` | `data/documenti` | Cartella dei file caricati (attestati, documenti, documentazione dei progetti): va nel backup insieme al database |
 | `LOGBOOK_COOKIE_SECURE` | — | `1` forza il cookie solo cifrato; dal 25/11/2026 lo diventa da solo quando la richiesta arriva in HTTPS |
