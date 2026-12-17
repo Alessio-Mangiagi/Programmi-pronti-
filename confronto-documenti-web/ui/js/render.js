@@ -7,6 +7,9 @@
 //   parola). 'change' con incerta=true = probabile errore di lettura OCR (modo
 //   tollerante): mostrata in grigio, mai nascosta. 'moved' = stessa riga in
 //   un'altra posizione. ya/yb = posizione verticale stimata (0-1) sulle pagine.
+//   Con «Solo il testo» (p.solo_testo) c'è una card per pagina di A, non ci sono
+//   pagine 'missing' e ogni op ha anche pb = pagina di B a cui si riferisce yb
+//   (viewer.js la usa per aprire l'anteprima di B sul foglio giusto).
 // status pagina: diff | uncertain (sole incerte) | visual (testo uguale,
 // grafica diversa) | missing | equal.
 // job.riepilogo = numeri e date cambiati: {risultato, idx, tipo, a, b, pagina}.

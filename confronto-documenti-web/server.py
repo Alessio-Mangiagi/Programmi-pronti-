@@ -82,6 +82,7 @@ from flask import Flask, Response, g, jsonify, redirect, request, send_from_dire
 from PIL import Image
 
 import blob_store
+import solo_testo as confronto_testo      # confronto sul solo testo (impaginazione ignorata), vedi run_compare
 import storico
 import utenti
 
@@ -1305,6 +1306,7 @@ def run_compare_in_coda(job_id: str, path1: Path, path2: Path, *args, stato: dic
 def run_compare(job_id: str, path1: Path, path2: Path, name1: str, name2: str,
                 model: str, dpi: int, lang: str, tolerant: bool,
                 preprocess: bool, ignore_raw: list[str], ripetute: bool = True,
+                solo_testo: bool = True,
                 *, stato: dict | None = None, fine: float | None = None):
     """Worker del confronto, eseguito in un thread separato (vedi /api/compare).
 
@@ -1323,6 +1325,16 @@ def run_compare(job_id: str, path1: Path, path2: Path, name1: str, name2: str,
       5. differenze, riepilogo e salvataggio: come l'originale, con le anteprime già nello store.
     Lo stato aggiornato per il giro dopo va nel job (campo "stato"), che /api/compare manda al browser.
     `fine` = istante (time.monotonic) oltre cui il giro deve aver chiuso.
+
+    `solo_testo` (opzione «Solo il testo», accesa di suo): i due documenti possono venire da fonti diverse e avere
+    un'altra impaginazione (righe a capo altrove, pagine che finiscono in un altro punto, un .docx contro il suo
+    PDF). Il confronto si fa allora sulle parole in fila di tutto il documento (solo_testo.confronta) e conta solo
+    il testo; il risultato torna comunque una voce per pagina di A, con le stesse ops. Cambia questo:
+      - fase 3: le pagine non si allineano per somiglianza, si accoppiano per numero (1 con 1, 2 con 2) solo per
+        fare le anteprime di tutte; a quale pagina di B corrisponde ogni riga lo dice il confronto (op["pb"]);
+      - niente pagine "missing": una pagina tolta o aggiunta è testo tolto o aggiunto, riga per riga;
+      - i riquadri del confronto delle immagini valgono solo dove le due pagine hanno la stessa forma.
+    Spenta, il confronto è quello dell'originale: riga per riga dentro coppie di pagine allineate.
     """
     stato = _stato_pulito(stato)
     fine = fine if fine is not None else time.monotonic() + 365 * 86400   # senza limite (prove in locale)
@@ -1410,7 +1422,14 @@ def run_compare(job_id: str, path1: Path, path2: Path, name1: str, name2: str,
                 if fonte == "cache" and nome_cache(d, i, dpi, model, lang, preprocess) not in stato["gia_in_cache"]:
                     src[i] = "ocr"
 
-        pairs = align_pages(texts1, texts2, tolerant=tolerant)
+        if solo_testo:
+            # Coppie per numero di pagina: servono solo a fare l'anteprima di OGNI pagina dei due documenti (e i
+            # riquadri delle immagini, usati più sotto dove le due pagine hanno la stessa forma). Sono le stesse
+            # a ogni giro senza rifare il confronto, che si fa una volta sola a fine lavoro.
+            pairs = [(i if i < doc1.count else None, i if i < doc2.count else None)
+                     for i in range(max(doc1.count, doc2.count))]
+        else:
+            pairs = align_pages(texts1, texts2, tolerant=tolerant)
 
         # --- fase 4: anteprime e confronto pixel, a pezzi
         if stato["fatte"] < len(pairs):
@@ -1421,7 +1440,6 @@ def run_compare(job_id: str, path1: Path, path2: Path, name1: str, name2: str,
         # righe di ogni pagina dopo i filtri "ignora" dell'utente
         righe1 = [apply_ignore(normalize_lines(t), ignore) for t in texts1]
         righe2 = [apply_ignore(normalize_lines(t), ignore) for t in texts2]
-        chiavi = righe_ripetute(righe1, righe2) if ripetute else set()
 
         results = []
         diff_count = 0
@@ -1429,7 +1447,56 @@ def run_compare(job_id: str, path1: Path, path2: Path, name1: str, name2: str,
         visual_count = 0      # pagine con testo uguale ma grafica diversa (PDF nativi)
         ripetute_tolte = 0
         riepilogo = []        # numeri e date cambiati, per il riquadro in cima al report
-        for n_coppia, (idx_a, idx_b) in enumerate(pairs):
+        forma_diversa = False  # solo testo: almeno una pagina impaginata in un altro modo nei due documenti
+
+        # --- confronto sul solo testo: una voce per pagina di A, il confronto è già fatto su tutto il documento
+        if solo_testo:
+            esito = confronto_testo.confronta(
+                righe1, righe2, tolerant=tolerant, ripetute=ripetute,
+                # numeri degli elenchi automatici di Word: nel .docx non sono testo, nel suo PDF sì
+                numerazione_auto=any(d.name.lower().endswith(".docx") for d in (doc1, doc2)))
+            ripetute_tolte = esito["tolte"]
+            for idx_a, pagina in enumerate(esito["pagine"]):
+                if is_cancelled(job_id):
+                    raise OcrCancelled()
+                ops = pagina["ops"]
+                idx_b = min(pagina["pagina_b"], doc2.count) - 1
+                has_diff = any(op["type"] not in ("equal", "moved") and not op.get("incerta") for op in ops)
+                only_uncertain = not has_diff and any(op.get("incerta") for op in ops)
+                # I riquadri delle immagini sono quelli della coppia per numero (idx_a con idx_a, _fase_anteprime):
+                # valgono solo se il testo di questa pagina sta davvero sulla pagina di B con lo stesso numero e
+                # con le stesse righe. Altrimenti ogni riga è in un altro punto e i riquadri coprirebbero tutto.
+                stessa_forma = pagina["stessa_forma"] and idx_b == idx_a
+                forma_diversa = forma_diversa or (bool(ops) and not stessa_forma)
+                boxes = stato["boxes"].get(str(idx_a), []) if stessa_forma else []
+                fonte_a = src1[idx_a] if idx_a < len(src1) else None
+                fonte_b = src2[idx_b] if 0 <= idx_b < len(src2) else None
+                only_visual = (not has_diff and not only_uncertain and bool(boxes)
+                               and fonte_a == fonte_b == "testo")
+                diff_count += has_diff
+                uncertain_count += only_uncertain
+                visual_count += only_visual
+                label_pag = f"{idx_a + 1}" if idx_a == idx_b else f"{idx_a + 1}↔{idx_b + 1}"
+                riepilogo += [dict(n, pagina=label_pag, risultato=len(results)) for n in numeri_cambiati(ops)]
+                results.append({
+                    "page_a": idx_a + 1, "page_b": idx_b + 1,
+                    "status": ("diff" if has_diff else
+                               "uncertain" if only_uncertain else
+                               "visual" if only_visual else "equal"),
+                    "ops": ops, "boxes": boxes,
+                    "source_a": fonte_a, "source_b": fonte_b,
+                    "text_a": texts1[idx_a] if idx_a < len(texts1) else "",
+                    "text_b": texts2[idx_b] if 0 <= idx_b < len(texts2) else "",
+                    # dice a pagina e report che page_b è solo la pagina di B dove COMINCIA il testo di questa
+                    # pagina di A: la pagina giusta di ogni riga è op["pb"], e il lato B si legge dalle ops
+                    "solo_testo": True,
+                })
+                print(f"[{job_id}]   pagina {label_pag}: "
+                      f"{'DIFFERENZE' if has_diff else 'incerte' if only_uncertain else 'identica'}", flush=True)
+
+        # --- confronto dell'originale: riga per riga dentro le coppie di pagine allineate
+        chiavi = righe_ripetute(righe1, righe2) if ripetute and not solo_testo else set()
+        for n_coppia, (idx_a, idx_b) in enumerate([] if solo_testo else pairs):
             if is_cancelled(job_id):
                 raise OcrCancelled()
 
@@ -1497,6 +1564,8 @@ def run_compare(job_id: str, path1: Path, path2: Path, name1: str, name2: str,
         if visual_count:
             message += (f" {visual_count} pagina/e con testo uguale ma grafica diversa"
                         " (timbri, firme, disegni).")
+        if forma_diversa:
+            message += " I due documenti sono impaginati in modo diverso: confrontato solo il testo."
         if ripetute_tolte:
             message += f" Ignorate {ripetute_tolte} righe di intestazione/piè di pagina ripetute."
         if firma_nota:                  # anche nel riassunto dello storico, non solo nel riquadro delle firme
@@ -1599,7 +1668,9 @@ def _rows_b(p: dict, colors: dict) -> list:
     if p["status"] == "missing":
         return [[("+ " + line, BLUE, True)]
                 for line in (p.get("text_b") or "").splitlines()]
-    if p["status"] == "equal":
+    # Solo testo (p["solo_testo"]): page_b è solo la pagina dove comincia il testo, che può proseguire sulla
+    # seguente; il lato B si legge allora dalle ops anche quando la pagina è identica.
+    if p["status"] == "equal" and not p.get("solo_testo"):
         return [[(line, GREY, False)] for line in (p.get("text_b") or "").splitlines()]
 
     rows = []
@@ -1783,8 +1854,9 @@ def righe_differenze(job: dict) -> list[dict]:
                 b = op["text"] if op["type"] in ("add", "moved") else ""
                 pa = pb = ""
                 tipo = _TIPO_OP[op["type"]]
+            # solo testo: la riga può stare su una pagina di B diversa da quella dove comincia la pagina (op["pb"])
             out.append(dict(base, op=o, tipo=tipo, a=a, b=b, parole_a=pa, parole_b=pb,
-                            numeri=(r, o) in numeri))
+                            numeri=(r, o) in numeri, pag_b=op.get("pb", base["pag_b"])))
     return out
 
 
@@ -2363,6 +2435,7 @@ def compare():
       {"a": {"pathname": "caricati/<32 hex>/<nome>", "nome": "<nome originale>"}, "b": {...},
        "opzioni": {"model", "dpi", "lang", "tolerant", "preprocess", "ripetute", "ignore"},   stessi valori
                   della FormData dell'originale ('1'/'0' per le caselle), validati allo stesso modo;
+                  in più "solo_testo" ('1' se manca): confronto sul solo testo, vedi run_compare;
        "job_id": "<12 hex>"   l'id del confronto: la pagina lo sceglie e lo manda fin dal primo giro;
        "stato": {...}         solo nei giri dopo il primo: lo stato della riga "continua" del giro prima, così
                               com'è, con il suo "sigillo" (_sigillo_stato). Senza stato è un primo giro.}
@@ -2406,6 +2479,8 @@ def compare():
     preprocess = str(opz.get("preprocess", "1")) not in ("0", "false", "off")
     ignore_raw = str(opz.get("ignore") or "").splitlines()
     ripetute = str(opz.get("ripetute", "1")) not in ("0", "false", "off")
+    # «Solo il testo»: acceso se non detto, anche per chi chiama senza l'opzione (profili e script di prima)
+    solo_testo = str(opz.get("solo_testo", "1")) not in ("0", "false", "off")
 
     # Primo giro o giro dopo? Revisione di sicurezza del 14/12/2026: lo dice lo STATO, non l'id. La pagina manda
     # l'id fin dal primo giro (lo sceglie lei, carica.js nuovoId, per metterlo subito nello Storico) e il codice di
@@ -2461,7 +2536,7 @@ def compare():
     threading.Thread(
         target=_lavora,
         args=(job_id, documenti[0], documenti[1],
-              (model, dpi, lang, tolerant, preprocess, ignore_raw, ripetute), stato, inizio + BUDGET_S,
+              (model, dpi, lang, tolerant, preprocess, ignore_raw, ripetute, solo_testo), stato, inizio + BUDGET_S,
               (username, legame) if effimero else None),
         daemon=True,
     ).start()

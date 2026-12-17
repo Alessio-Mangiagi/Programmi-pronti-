@@ -118,6 +118,7 @@
           <li><strong>Motore OCR</strong>: <code>tesseract</code> va bene per i documenti stampati; <code>paddle</code>, se presente, legge meglio le scansioni sporche o sbiadite ma è più lento</li>
           <li><strong>Risoluzione</strong>: 200 DPI va bene quasi sempre; 300 per documenti fitti o caratteri piccoli (più lento)</li>
           <li><strong>Lingua OCR</strong>: la lingua del documento</li>
+          <li><strong>Solo il testo</strong> (acceso di suo): i due documenti possono venire da fonti diverse (Word e il suo PDF, due programmi diversi, una scansione e l'originale). Conta solo il testo: righe che vanno a capo in altri punti, pagine che finiscono altrove, parole spezzate col trattino a fine riga, virgolette e trattini tipografici, puntini degli elenchi e numeri di pagina non sono differenze. Spento, il confronto è riga per riga e pagina per pagina: utile solo se i due documenti hanno la stessa impaginazione e interessa anche quella</li>
           <li><strong>Confronto tollerante</strong>: ignora gli errori tipici di lettura (0/O, l/1, punteggiatura, m²/m³) e segna in grigio come <em>incerte</em> le parole lette appena diverse; una cifra cambiata è sempre segnalata. Consigliato per le scansioni</li>
           <li><strong>Migliora scansioni</strong>: raddrizza e pulisce le pagine scansionate prima di leggerle</li>
           <li><strong>Righe da ignorare</strong> (opzioni avanzate): un testo per riga, le righe che lo contengono non vengono confrontate. <code>#</code> = un numero qualsiasi, <code>*</code> = testo qualsiasi (es. <code>Pagina # di #</code>)</li>
@@ -145,6 +146,7 @@
           <li>Le pagine con testo selezionabile sono lette subito; le scansioni richiedono qualche secondo a pagina</li>
           <li>Riconfrontare subito gli stessi file è più veloce</li>
           <li>Piccole differenze di spaziatura vengono ignorate</li>
+          <li>Con <strong>Solo il testo</strong> il report segue le pagine del documento A: se B è impaginato in un altro modo, ogni differenza apre l'anteprima sulla pagina di B dove sta quel punto</li>
         </ul>
       </div></div>
     </div>
@@ -231,6 +233,9 @@
           </select>
         </div>
         <div class="field toggles">
+          <!-- Solo il testo: confronto sulle parole di tutto il documento, senza righe né pagine
+               (solo_testo.py). Acceso di suo: è il modo giusto quando i documenti vengono da fonti diverse. -->
+          <label class="chk"><input type="checkbox" id="solo_testo" checked> Solo il testo <span class="chk-hint">(ignora impaginazione e a capo)</span></label>
           <label class="chk"><input type="checkbox" id="tolerant"> Confronto tollerante <span class="chk-hint">(ignora rumore OCR)</span></label>
           <label class="chk"><input type="checkbox" id="preprocess" checked> Migliora scansioni <span class="chk-hint">(deskew · pulizia)</span></label>
           <label class="chk"><input type="checkbox" id="ripetute" checked> Ignora intestazioni ripetute <span class="chk-hint">(testa e piè di pagina)</span></label>

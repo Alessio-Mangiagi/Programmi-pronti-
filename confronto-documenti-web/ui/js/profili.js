@@ -5,7 +5,8 @@
 import { $ } from './dom.js';
 
 const CHIAVE = 'profiliConfronto';
-const CAMPI = ['model', 'dpi', 'lang', 'tolerant', 'preprocess', 'ripetute', 'ignore'];
+// solo_testo è arrivato dopo: un profilo salvato prima non ce l'ha e applica() lascia la casella com'è.
+const CAMPI = ['model', 'dpi', 'lang', 'solo_testo', 'tolerant', 'preprocess', 'ripetute', 'ignore'];
 
 function leggi() {
   try { return JSON.parse(localStorage.getItem(CHIAVE)) || {}; } catch { return {}; }

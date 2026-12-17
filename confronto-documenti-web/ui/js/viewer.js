@@ -79,12 +79,12 @@ function renderPane(paneId, side, page, boxes, missingName, y) {
   scrollToY(pane, y);
 }
 
-function renderOverlay(p, y) {
+function renderOverlay(p, y, pageB) {
   $('#vOverlay').innerHTML =
     '<div class="ov-wrap">' +
       '<span class="ov-corner a">A</span><span class="ov-corner b">B</span>' +
       '<img src="' + pageUrl(p.page_a, 'a') + '" alt="A">' +
-      '<img class="top" src="' + pageUrl(p.page_b, 'b') + '" alt="B">' +
+      '<img class="top" src="' + pageUrl(pageB, 'b') + '" alt="B">' +
       '<div class="ov-divider"></div>' +
       boxesHtml(p.boxes) + bandHtml(y) +
     '</div>';
@@ -119,7 +119,14 @@ export function openViewer(idx, focus) {
   // "><(((º> sabusabu <º)))><"
   const p = state.job.results[viewer.idx];
 
-  $('#vPage').textContent = pageLabel(p) + ' · ' + (viewer.idx + 1) + '/' + state.job.results.length;
+  // Confronto «Solo il testo» (server.py run_compare, solo_testo.py): il report segue le pagine di A e il
+  // testo di una pagina di A può stare su un'altra pagina di B, o a cavallo di due. Ogni op porta allora
+  // `pb` = la pagina di B a cui si riferisce yb: l'anteprima di B si apre lì invece che su p.page_b, che è
+  // solo la pagina dove il testo comincia. I riquadri delle immagini (p.boxes) valgono per p.page_b.
+  const pageB = focus?.pb ?? p.page_b;
+  const boxesB = pageB === p.page_b ? p.boxes : [];
+
+  $('#vPage').textContent = pageLabel({ ...p, page_b: pageB }) + ' · ' + (viewer.idx + 1) + '/' + state.job.results.length;
   $('#vNameA').textContent = state.job.name_a;
   $('#vNameB').textContent = state.job.name_b;
 
@@ -129,10 +136,10 @@ export function openViewer(idx, focus) {
   if (missing && viewer.mode === 'overlay') setMode('side');
 
   if (viewer.mode === 'overlay') {
-    renderOverlay(p, focus?.ya);
+    renderOverlay(p, focus?.ya, pageB);
   } else {
     renderPane('#vPaneA', 'a', p.page_a, p.boxes, p.page_a == null ? state.job.name_a : null, focus?.ya);
-    renderPane('#vPaneB', 'b', p.page_b, p.boxes, p.page_b == null ? state.job.name_b : null, focus?.yb);
+    renderPane('#vPaneB', 'b', pageB, boxesB, pageB == null ? state.job.name_b : null, focus?.yb);
   }
   applyZoom();
 

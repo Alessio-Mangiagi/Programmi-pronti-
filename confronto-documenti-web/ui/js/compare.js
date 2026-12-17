@@ -29,6 +29,7 @@ export function opzioni() {
     model: $('#model').value,                         // motore OCR: tesseract
     dpi: $('#dpi').value,                             // risoluzione rendering pagine
     lang: $('#lang').value,                           // lingue OCR (Tesseract)
+    solo_testo: $('#solo_testo').checked ? '1' : '0', // solo il testo: impaginazione, a capo e forma ignorati
     tolerant: $('#tolerant').checked ? '1' : '0',     // confronto tollerante al rumore OCR
     preprocess: $('#preprocess').checked ? '1' : '0', // pulizia scansioni pre-OCR
     ripetute: $('#ripetute').checked ? '1' : '0',     // intestazioni/piè di pagina ripetuti ignorati

@@ -79,7 +79,7 @@ ignoreBox.addEventListener('input', () => {
 
 // Opzioni di confronto persistenti tra sessioni: coppie [selettore, chiave
 // localStorage]. Checkbox salvate come '1'/'0', select come valore testuale.
-[['#tolerant', 'optTolerant'], ['#preprocess', 'optPreprocess'], ['#ripetute', 'optRipetute'], ['#lang', 'optLang'], ['#dpi', 'optDpi']]
+[['#solo_testo', 'optSoloTesto'], ['#tolerant', 'optTolerant'],['#preprocess', 'optPreprocess'], ['#ripetute', 'optRipetute'], ['#lang', 'optLang'], ['#dpi', 'optDpi']]
   .forEach(([sel, key]) => {
     const el = document.querySelector(sel);
     if (!el) return;

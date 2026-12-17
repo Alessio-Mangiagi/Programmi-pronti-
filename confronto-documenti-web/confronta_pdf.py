@@ -257,11 +257,62 @@ def _docx_text(path: Path) -> str:
     except ImportError as exc:
         raise DocumentError("Modulo 'python-docx' mancante: pip install python-docx") from exc
     d = _Docx(str(path))
-    parts = [p.text for p in d.paragraphs]
-    for tbl in d.tables:
-        for row in tbl.rows:
-            parts.append("\t".join(c.text for c in row.cells))
+    # ONLINE (confronto sul solo testo, solo_testo.py): il testo esce NELL'ORDINE
+    # DEL DOCUMENTO, con le tabelle al loro posto. Prima uscivano tutti i
+    # paragrafi e poi tutte le tabelle in fondo: contro il PDF dello stesso
+    # documento ogni tabella risultava tolta in un punto e aggiunta in un altro.
+    try:
+        blocchi = list(d.iter_inner_content())        # paragrafi e tabelle, in ordine
+    except Exception:                                 # python-docx vecchio: come prima
+        blocchi = list(d.paragraphs) + list(d.tables)
+    parts = []
+    for blocco in blocchi:
+        if hasattr(blocco, "rows"):                   # tabella: una riga di testo per riga
+            for row in blocco.rows:
+                celle, viste = [], set()
+                for c in row.cells:
+                    # una cella unita in orizzontale torna una volta per colonna: si prende una volta sola
+                    if id(c._tc) not in viste:
+                        viste.add(id(c._tc))
+                        celle.append("\n".join(_docx_paragrafo(p) for p in c.paragraphs))
+                parts.append("\t".join(celle))
+        else:
+            parts.append(_docx_paragrafo(blocco))
     return "\n".join(parts)
+
+
+def _docx_maiuscolo(run, paragrafo) -> bool:
+    """True se Word mostra questo pezzo TUTTO MAIUSCOLO (o in maiuscoletto) per
+    via del formato del carattere: nel file le lettere restano minuscole, ma nel
+    PDF ricavato dal documento sono maiuscole. Il formato può stare sul pezzo,
+    sul suo stile di carattere o sullo stile del paragrafo (e sui loro stili di
+    base): vale il primo che lo dice."""
+    font = run.font
+    if font.all_caps is not None or font.small_caps is not None:
+        return bool(font.all_caps or font.small_caps)
+    for stile in (run.style, paragrafo.style):
+        while stile is not None:
+            font = getattr(stile, "font", None)
+            if font is not None and (font.all_caps is not None or font.small_caps is not None):
+                return bool(font.all_caps or font.small_caps)
+            stile = getattr(stile, "base_style", None)
+    return False
+
+
+def _docx_paragrafo(paragrafo) -> str:
+    """Il testo di un paragrafo di Word come si legge sul foglio: compresi i
+    collegamenti e con le lettere maiuscole dove il formato le rende maiuscole
+    (_docx_maiuscolo). Se la struttura non si riesce a leggere, il testo
+    semplice di sempre."""
+    try:
+        pezzi = []
+        for parte in paragrafo.iter_inner_content():          # pezzi di testo e collegamenti
+            for run in (parte.runs if hasattr(parte, "runs") else [parte]):
+                testo = run.text
+                pezzi.append(testo.upper() if testo and _docx_maiuscolo(run, paragrafo) else testo)
+        return "".join(pezzi)
+    except Exception:
+        return paragrafo.text
 
 
 def _split_pages(text: str) -> list[str]:
