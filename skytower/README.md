@@ -84,6 +84,12 @@ Le email (inviti, reset password) in sviluppo sono stampate nel log dell'API. L'
 file in `.devdata/s3-state.pkl` ogni pochi secondi e li ricarica all'avvio, con le stesse versioni: database e
 file restano allineati tra un riavvio e l'altro; `--reset` cancella entrambi.
 
+Utente tecnico per le altre app della suite (es. il Ponte Trimble che trasferisce archivi):
+`cde utente-tecnico --email ponte.trimble@cosedilspa.com --progetto PPT01 --commessa PROVA-PONTE` crea un
+utente non amministratore, con un solo ruolo (Progettista) su un solo progetto e password casuale non salvata, e
+imposta la commessa del progetto; poi si avvia SkyTower con `CDE_SUITE_USER_EMAIL` uguale a quell'email.
+`utente-dev` non va bene per questo: crea amministratori della piattaforma, che le rotte `/suite` rifiutano.
+
 Avvio con un doppio clic: `Torre di controllo - SkyTower\Avvia SkyTower.bat` ricompila il frontend, avvia
 API e worker, carica i documenti demo che mancano (`cde demo-contenuti`), crea o aggiorna l'account personale
 (`cde utente-dev`, password chiesta nascosta o da `CDE_NUOVA_PWD`, mai su file) e apre Firefox.

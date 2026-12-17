@@ -7,6 +7,7 @@
   cde bootstrap-db   RDS: crea database e ruoli, DSN in Secrets Manager (CDE_DB_MASTER_USER/_PASSWORD)
   cde seed-demo      carica il dataset dimostrativo (CDE_DATABASE_URL_OWNER)
   cde utente-dev     account personale nell'ambiente dev (password da CDE_NUOVA_PWD, mai su file)
+  cde utente-tecnico utente tecnico delle altre app della suite (CDE_SUITE_USER_EMAIL), su un solo progetto
   cde genera-ifc     modello IFC4 complesso (padiglione di sei livelli) per provare il viewer BIM
   cde genera-dxf     pianta DXF di prova (layer, blocchi, quote) per il viewer DWG
   cde workflow-rda   processo RdA → gara → affidamento in un progetto (--progetto GALFOR)
@@ -162,6 +163,73 @@ def cmd_dev_user(args) -> None:
     print(f"Account {email} pronto ({'creato' if created else 'password aggiornata'}), anche dopo i reset")
 
 
+def cmd_utente_tecnico(args) -> None:
+    """L'utente a nome del quale girano le chiamate delle altre app della suite quando l'utente del portale
+    non è un utente SkyTower (CDE_SUITE_USER_EMAIL, vedi modules/suite.py). Serve per esempio al Ponte Trimble
+    per trasferire archivi di documenti.
+
+    Volutamente stretto, perché il token della suite è condiviso fra le app:
+      - NON amministratore di organizzazione né della piattaforma (la suite rifiuta comunque i platform admin);
+      - un solo ruolo (predefinito DESIGNER: legge, scrive, scarica) su UN solo progetto;
+      - password casuale, non salvata né mostrata: non entra dal sito, lavora solo tramite le rotte /suite.
+    Con --commessa imposta anche il codice commessa del progetto (scheda Suite), che le app usano per trovarlo.
+
+    Database: CDE_DATABASE_URL_OWNER se c'è (un server vero), altrimenti quello di `cde dev` (--data-dir).
+    Si può rilanciare: aggiorna ruolo e progetto senza creare doppioni.
+    """
+    import secrets
+
+    import psycopg
+    from argon2 import PasswordHasher
+    from psycopg.rows import dict_row
+
+    owner = os.environ.get("CDE_DATABASE_URL_OWNER")
+    if not owner:
+        superuser = dbadmin.start_embedded(args.data_dir / "pg", cleanup_mode=None)
+        owner = dbadmin.bootstrap(superuser, "cde", DEV_PASSWORDS, recreate=False).owner
+    email = args.email.strip().lower()
+    with psycopg.connect(owner, row_factory=dict_row) as conn, conn.transaction():
+        org = conn.execute("SELECT id FROM cde.organizations WHERE code = %s", [args.org]).fetchone()
+        if org is None:
+            sys.exit(f"Organizzazione {args.org} non trovata")
+        progetto = conn.execute("SELECT id, code, name FROM cde.projects WHERE code = %s OR id::text = %s",
+                                [args.progetto, args.progetto]).fetchone()
+        if progetto is None:
+            sys.exit(f"Progetto {args.progetto} non trovato (codice o id)")
+        ruolo = conn.execute("SELECT id FROM cde.roles WHERE project_id IS NULL AND code = %s", [args.ruolo]).fetchone()
+        if ruolo is None:
+            sys.exit(f"Ruolo {args.ruolo} non trovato")
+        utente = conn.execute("SELECT id, organization_id, is_platform_admin FROM cde.users WHERE lower(email) = %s",
+                              [email]).fetchone()
+        if utente and (utente["organization_id"] != org["id"] or utente["is_platform_admin"]):
+            sys.exit(f"{email} esiste già in un'altra organizzazione o è amministratore della piattaforma: "
+                     "scegliere un'altra email per l'utente tecnico")
+        if utente is None:
+            utente = conn.execute(
+                """INSERT INTO cde.users (organization_id, email, first_name, last_name, password_hash, status,
+                                          is_org_admin, is_platform_admin, password_changed_at)
+                   VALUES (%s, %s, %s, %s, %s, 'ACTIVE', false, false, now()) RETURNING id""",
+                [org["id"], email, args.nome, args.cognome, PasswordHasher().hash(secrets.token_urlsafe(48))]).fetchone()
+            creato = True
+        else:
+            conn.execute("UPDATE cde.users SET status = 'ACTIVE', is_org_admin = false WHERE id = %s", [utente["id"]])
+            creato = False
+        gia = conn.execute("SELECT 1 FROM cde.project_memberships WHERE project_id = %s AND user_id = %s",
+                           [progetto["id"], utente["id"]]).fetchone()
+        if gia:
+            conn.execute("UPDATE cde.project_memberships SET role_id = %s WHERE project_id = %s AND user_id = %s",
+                         [ruolo["id"], progetto["id"], utente["id"]])
+        else:
+            conn.execute("INSERT INTO cde.project_memberships (project_id, user_id, role_id) VALUES (%s, %s, %s)",
+                         [progetto["id"], utente["id"], ruolo["id"]])
+        if args.commessa:
+            conn.execute("""UPDATE cde.projects SET settings = coalesce(settings, '{}'::jsonb) || jsonb_build_object('commessa', %s::text)
+                            WHERE id = %s""", [args.commessa.strip(), progetto["id"]])
+    print(f"Utente tecnico {email} {'creato' if creato else 'aggiornato'}: {args.ruolo} su {progetto['code']} ({progetto['name']})"
+          + (f", commessa {args.commessa.strip()}" if args.commessa else ""))
+    print(f"Avviare SkyTower con CDE_SUITE_USER_EMAIL={email}")
+
+
 def cmd_workflow_rda(args) -> None:
     """Modello di processo "RdA → gara → affidamento" (ADR-48) e processo di prova in un progetto, via API."""
     from .tooling import workflow_rda
@@ -252,6 +320,16 @@ def main(argv: list[str] | None = None) -> None:
     user.add_argument("--data-dir", type=Path, default=DEV_DIR)
     user.add_argument("--solo-verifica", action="store_true", help="controlla solo la policy della password")
     user.set_defaults(func=cmd_dev_user)
+    tecnico = sub.add_parser("utente-tecnico", help="utente tecnico delle app della suite (CDE_SUITE_USER_EMAIL), su un progetto")
+    tecnico.add_argument("--email", required=True)
+    tecnico.add_argument("--progetto", required=True, help="codice o id del progetto su cui può lavorare")
+    tecnico.add_argument("--ruolo", default="DESIGNER", help="ruolo di sistema (default DESIGNER: legge, scrive, scarica)")
+    tecnico.add_argument("--commessa", help="imposta anche il codice commessa del progetto (scheda Suite)")
+    tecnico.add_argument("--nome", default="Utente tecnico")
+    tecnico.add_argument("--cognome", default="Suite")
+    tecnico.add_argument("--org", default="COM", help="codice dell'organizzazione della suite")
+    tecnico.add_argument("--data-dir", type=Path, default=DEV_DIR)
+    tecnico.set_defaults(func=cmd_utente_tecnico)
     ifc = sub.add_parser("genera-ifc", help="modello IFC4 complesso per provare il viewer BIM")
     ifc.add_argument("file", type=Path)
     ifc.add_argument("--padiglioni", type=int, default=1, help="edifici affiancati (prove di carico)")
