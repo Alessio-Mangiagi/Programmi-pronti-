@@ -172,6 +172,35 @@ perso, limite di peso, commessa inesistente. Differenza che conta per i volumi: 
 un file passa tutto in una richiesta, quindi **al massimo 200 MB** per file; i file più grandi
 vanno caricati da SkyTower.
 
+## Prova reale verso SkyTower (17/12/2026)
+
+SkyTower vero installato su questo PC (`cde dev`: database e archivio file locali), progetto
+di prova `PPT01` «Prova Ponte Trimble» con commessa `PROVA-PONTE`, utente tecnico
+`ponte.trimble@cosedilspa.com` (Progettista, solo su quel progetto, non può entrare dal sito).
+Ponte acceso normalmente sulla porta 3011, archivio di prova fuori da OneDrive.
+
+| Prova | Risultato |
+|---|---|
+| Il Ponte vede SkyTower come vero (non «di prova») e la sola commessa del progetto di prova | sì |
+| Primo trasferimento di una commessa: 32 documenti, 10 MB | 32 creati in 10 s; 14 cartelle; tutti WIP con nome a norma |
+| Controllo dall'altra parte (amministratore di SkyTower, non tramite il Ponte) | 32 documenti; 6 file scaricati identici agli originali |
+| Secondo giro senza modifiche | 32 «già presenti», niente caricato |
+| Un file modificato | 1 revisione (P01.01 → P01.02 dello stesso documento), 31 fermi |
+| File da 150 MB | arrivato in circa 6 s, identico all'originale dopo l'antivirus |
+| File da 210 MB (oltre i 200 di SkyTower) | segnalato già nell'anteprima, fermato con il motivo, gli altri passano |
+| Archivio intero: 98 file, 390 MB, 4 per volta | 97 creati + 1 fermato (quello da 210 MB) in 56 s: 1,8 file/s, 7 MB/s |
+
+Nel log di SkyTower compaiono errori del **suo** worker, non del trasferimento: non riesce a
+fare le anteprime dei `.dwg` (manca il convertitore gratuito ODA File Converter,
+`CDE_DWG_CONVERTER_CMD`) e dei finti `.ifc` (byte casuali, non modelli). Con file veri e il
+convertitore installato spariscono.
+
+Trovati e corretti in SkyTower durante l'installazione: `installa.bat` non installava le
+dipendenze di sviluppo (`pgserver`, `moto`) che servono ad `avvia.bat`, quindi l'installazione
+finiva «completata» ma SkyTower non partiva; il comando per gli account personali crea
+amministratori della piattaforma, che la suite rifiuta: per l'utente tecnico c'è ora
+`cde utente-tecnico`.
+
 ## Cosa non è provato
 
 - **Viewpoint vero**: soglia delle «troppe richieste», tempi di risposta, elaborazione e antivirus

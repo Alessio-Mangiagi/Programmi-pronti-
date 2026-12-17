@@ -174,6 +174,29 @@ In sintesi:
   gira un file alla volta. 0 fallimenti su 13 giri completi.
 - Non provato: SkyTower vero acceso con il Ponte (solo il finto, e le rotte con i test di SkyTower).
 
+## Ottava sessione (17/12/2026): prova reale verso SkyTower
+
+Risultati in [PROVE-GUASTI-E-CARICO.md](PROVE-GUASTI-E-CARICO.md), «Prova reale verso SkyTower»:
+riuscita su tutta la linea (creazione, controllo indipendente, secondo giro, revisione, file
+da 150 MB, limite dei 200 MB, 98 file in 56 s).
+
+Cosa c'è ora su questo PC, per rifarla:
+
+- **Python 3.12.10** installato per l'utente in `%LOCALAPPDATA%\Programs\Python312` (installatore
+  ufficiale, firma verificata, senza PATH né associazioni; si toglie da Impostazioni → App).
+- **SkyTower installato** (`skytower\.venv`, interfaccia compilata). Avvio: `avvia.bat`, oppure
+  `.venv\Scripts\cde dev` con `CDE_SUITE_USER_EMAIL=ponte.trimble@cosedilspa.com` e l'interfaccia
+  con `apps\web\node_modules\.bin\vite preview`. I suoi dati stanno in `skytower\.devdata`,
+  **dentro OneDrive** (è la scelta di SkyTower): da tenere d'occhio se OneDrive si lamenta.
+- Progetto `PPT01` «Prova Ponte Trimble», commessa `PROVA-PONTE`; utente tecnico creato con
+  `cde utente-tecnico --email ponte.trimble@cosedilspa.com --progetto PPT01 --commessa PROVA-PONTE`.
+  Accesso al sito con l'amministratore dimostrativo `com.admin@com.example` (password dei dati
+  demo nel README di SkyTower).
+- Archivio di prova in `%LOCALAPPDATA%\ponte-trimble-prova\Archivio DMS`, dati del Ponte in
+  `%LOCALAPPDATA%\ponte-trimble-prova\dati-ponte`: fuori da OneDrive.
+
+Prossimo passo: la stessa prova verso Viewpoint vero (lista in PROVE-GUASTI-E-CARICO.md).
+
 ## Da verificare con credenziali vere
 
 1. **Field View, letture** (`FIELDVIEW_TOKEN`, un id progetto): elenco form e PDF. Sono il
