@@ -111,7 +111,9 @@ def ha(cmd: str) -> bool:
     return shutil.which(cmd) is not None
 
 def ha_tesseract() -> bool:
-    return ha("tesseract") or Path(r"C:\Program Files\Tesseract-OCR\tesseract.exe").exists()
+    # anche l'installazione per il solo utente (winget senza diritti di amministratore, 17/12/2026)
+    per_utente = Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Tesseract-OCR" / "tesseract.exe"
+    return ha("tesseract") or Path(r"C:\Program Files\Tesseract-OCR\tesseract.exe").exists() or per_utente.exists()
 
 def gpu_nvidia() -> bool:
     return ha("nvidia-smi") and output_di("nvidia-smi -L").startswith("GPU")
