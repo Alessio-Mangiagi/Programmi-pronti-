@@ -32,6 +32,47 @@ Vercel mette dei limiti che il programma in rete aziendale non ha. Ecco come li 
 Lo Storico che compare nella lista è quello del browser: i riassunti stanno nel `localStorage` per 30 giorni. Il
 server non tiene un elenco per utente, perché l'utente è uno solo.
 
+## Confronto sul solo testo (dal 17/12/2026, solo in questa copia)
+
+L'originale confronta riga per riga dentro coppie di pagine. Va bene per due versioni dello stesso file, ma se
+i documenti arrivano da fonti diverse (Word e il suo PDF, due programmi, una scansione e l'originale) le righe
+vanno a capo in altri punti e tutto risulta diverso.
+
+Qui c'è l'opzione **Solo il testo** (`solo_testo`, accesa se non detto): `solo_testo.confronta` mette in fila
+le parole di tutto il documento, senza righe né pagine, e confronta quelle. Poi riporta il risultato sulle
+pagine di A con le stesse `ops` di sempre, così pagina, report, revisione e Storico non cambiano.
+
+| Cosa | Come |
+|---|---|
+| A capo e salti di pagina | Non esistono nella sequenza di parole. |
+| Parola spezzata a fine riga | Ricucita con la riga dopo. Tiene due chiavi (con e senza trattino) e vale quella che c'è nell'altro documento. |
+| Virgolette, trattini, legature, apici | `norma_tipografica`: NFKC più una tabella di varianti. Maiuscole, accenti e punteggiatura restano testo. |
+| Puntini degli elenchi | Tolti a inizio riga (anche i caratteri ad uso privato dei font Symbol). |
+| Numeri di pagina | Tolti solo se crescono con le pagine: un importo da solo in fondo al foglio resta. |
+| Intestazioni ripetute | Regola dell'originale (devono esserci in tutti e due). Se l'altro è un foglio solo (`.docx`, testo) bastano le ripetizioni di uno. |
+| Numeri degli elenchi di Word | Ignorati solo se uno dei due è un `.docx` e il numero sta da una parte sola a inizio riga. |
+| Paragrafo spostato | `moved`, almeno 5 parole identiche. |
+| Stesse lettere, altri spazi | `change` con `incerta`, mai sui numeri. |
+
+Cose da sapere per chi ci mette mano:
+
+- **Coppie di pagine.** Con l'opzione accesa `run_compare` non chiama `align_pages`: accoppia le pagine per
+  numero solo per fare le anteprime di tutte. Ogni op porta `pb`, la pagina di B a cui si riferisce `yb`;
+  `ui/js/viewer.js` apre l'anteprima lì. Non ci sono pagine `missing`.
+- **Riquadri delle immagini.** Valgono solo dove le due pagine hanno la stessa forma (`stessa_forma`: stesso
+  numero di righe, quasi tutte con la stessa prima parola) e lo stesso numero. Altrove `boxes` è vuoto.
+- **Regola da non rompere.** Togliere una riga da un documento solo non deve poter nascondere una differenza:
+  se l'altro quella riga ce l'ha, resta e si vede. Le regole che tolgono da tutti e due sono quelle
+  dell'originale, più strette.
+- **Tempi.** Fino a 6.000 parole il confronto è completo; oltre usa l'euristica di `difflib` sulle parole rare
+  (`PAROLE_CONFRONTO_PIENO`). 90.000 parole, circa 300 pagine: 3 secondi.
+- **Word.** `_docx_text` ora legge paragrafi e tabelle nell'ordine del documento e rende maiuscolo il testo
+  che Word mostra maiuscolo per formato. Le note a piè di pagina non si leggono.
+- **Originale.** `confronto-documenti/` non ha questa opzione. Se serve anche lì vanno portati `solo_testo.py`,
+  il ramo in `run_compare`, la casella e `pb` in `viewer.js`.
+
+Prove: `tests/test_solo_testo.py`.
+
 ## File principali
 
 Questi file sono stati scritti apposta per la versione online, oppure cambiati rispetto all'originale:
@@ -41,6 +82,7 @@ Questi file sono stati scritti apposta per la versione online, oppure cambiati r
 | `ambiente.py` | Prepara le variabili prima di tutto il resto: niente SSO, dati in `/tmp`, motore della firma in `firma/`, `ONLINE` quando c'è `VERCEL`. |
 | `blob_store.py` | Accesso allo store Vercel Blob (lettura, scrittura, elenco, cancellazione) e generazione del token per il caricamento dal browser. |
 | `server.py` | Il server dell'originale con in più il login (`/accesso`, `/accesso/password`, `/api/accesso`, `/api/password`, `/api/esci`, `/api/sessione`), il confronto a giri in NDJSON (`/api/compare`), `/api/blob/token`, `/api/blob/elimina` e `/api/pulizia`. |
+| `solo_testo.py` | Il confronto sul solo testo, per documenti impaginati in modo diverso (vedi sopra). |
 | `storico.py` | Lo Storico sullo store quando è configurato, sul disco quando non lo è (prove in locale). |
 | `utenti.py` | Gli utenti in più, oltre al principale (store Blob `utenti/utenti.json`): impronte scrypt, cambio password, ricerca per username o email. |
 | `strumenti/utenti_online.py` | Crea, elenca, reimposta ed elimina gli utenti in più dal PC (non va online: `.vercelignore`). |

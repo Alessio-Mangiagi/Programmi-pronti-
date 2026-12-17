@@ -103,6 +103,57 @@ il browser ti avvisa. I confronti lunghi, con decine di pagine scansionate,
 vengono lavorati in più tratti uno dopo l'altro. Non devi fare niente:
 l'avanzamento va avanti da solo.
 
+## Documenti che arrivano da fonti diverse: «Solo il testo»
+
+Nella versione online, fra le impostazioni, c'è la casella **Solo il testo**.
+È accesa di suo e di solito va lasciata così.
+
+Serve quando i due documenti hanno lo stesso contenuto ma non la stessa forma.
+Per esempio:
+
+- un file Word e il PDF che ne è stato ricavato;
+- lo stesso contratto esportato da due programmi diversi;
+- una scansione e il suo originale;
+- la bozza e la versione definitiva, impaginata con altri margini.
+
+Con la casella accesa il programma confronta **solo le parole**. Non sono
+differenze:
+
+- le righe che vanno a capo in un altro punto;
+- le pagine che finiscono in un altro punto;
+- una parola spezzata a fine riga con il trattino;
+- virgolette, apostrofi e trattini scritti in modo diverso (“ ” e " ");
+- i puntini degli elenchi;
+- i numeri di pagina;
+- le intestazioni e i piè di pagina ripetuti, se è accesa anche **Ignora
+  intestazioni ripetute**;
+- i numeri degli elenchi automatici di Word, quando uno dei due è un `.docx`.
+
+Resta una differenza ogni parola, numero, data o segno di punteggiatura
+aggiunto, tolto o cambiato, comprese maiuscole e minuscole.
+
+Cosa cambia nel report:
+
+- C'è una scheda per ogni pagina del **documento A**. Se B è impaginato in un
+  altro modo, il messaggio in cima lo dice: «I due documenti sono impaginati
+  in modo diverso: confrontato solo il testo».
+- Facendo clic su una differenza, l'anteprima di B si apre sulla pagina dove
+  sta quel punto, anche se ha un altro numero.
+- Un paragrafo spostato compare come **spostata** e non conta come differenza.
+- Stesse lettere con spazi diversi («T otale» e «Totale») compaiono in grigio
+  come **incerta**.
+
+Spegni la casella solo se i due documenti hanno la stessa impaginazione e ti
+interessa anche quella: il confronto torna riga per riga e pagina per pagina.
+
+Limiti da sapere:
+
+- Le note a piè di pagina di un file Word non vengono lette. Nel PDF invece ci
+  sono, quindi compaiono come testo aggiunto.
+- In una pagina a più colonne il testo viene letto nell'ordine in cui il PDF
+  lo contiene. Se due programmi lo scrivono in ordine diverso, i pezzi
+  risultano spostati.
+
 ## Dove finiscono i documenti
 
 - Il server è in Europa, a **Francoforte**.
@@ -133,6 +184,7 @@ l'elenco.
 | Dove stanno i documenti | sui server dell'azienda | caricati sul server di Francoforte, cancellati a fine confronto |
 | Storico | per utente, da qualunque PC | per browser |
 | Confronto da SkyTower | sì | no |
+| Documenti con impaginazione diversa | confronto riga per riga | casella **Solo il testo**: conta solo il testo |
 | Velocità | dipende dal server aziendale | circa 5 secondi per pagina scansionata; i PDF normali sono molto più veloci |
 | Documento più grande | senza limite pratico | 200 MB per file |
 
