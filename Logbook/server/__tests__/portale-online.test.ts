@@ -241,3 +241,23 @@ describe('il proprietario della suite è il proprietario di Copilota', () => {
     expect(await verificaPortaleDaCopia(db.prisma, PROPRIETARIO)!('a.mangiagi', PASSWORD, '127.0.0.1')).toEqual({ username: 'a.mangiagi', account: PROPRIETARIO });
   });
 });
+
+describe('Copilota con più proprietari', () => {
+  it('LOGBOOK_PROPRIETARIO_PORTALE dice in quale account entra il proprietario della suite; un nome che non è fra i proprietari non vale', async () => {
+    const due = { username: 'mario.rossi', tutti: [{ username: 'mario.rossi' }, { username: CREDENZIALI_DEMO.admin.username }] };
+    const prova = async (proprietarioDelPortale: string | undefined) => {
+      const s2 = await avviaServer(db.prisma, { oggi: () => OGGI_PROVA, proprietario: due, proprietarioDelPortale, codiceAccesso: false });
+      try {
+        const r = await fetch(`${s2.base}/accesso/portale?b=${encodeURIComponent(biglietto('a.mangiagi', { proprietario: true }))}`, { redirect: 'manual' });
+        return { stato: r.status, testo: await r.text() };
+      } finally {
+        await s2.chiudi();
+      }
+    };
+    const senza = await prova(undefined);
+    expect(senza.stato).toBe(403);
+    expect(senza.testo).toContain('LOGBOOK_PROPRIETARIO_PORTALE');
+    expect((await prova('mario.rossi')).stato).toBe(302);
+    expect((await prova('giulia.bianchi')).stato).toBe(403);     // non è fra i proprietari
+  });
+});

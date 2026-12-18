@@ -187,7 +187,7 @@ export function rottePortaleOnline(prisma: PrismaClient, opzioni: { codiceAmmini
       if (b.proprietario === true && !utente?.attivo) {
         const motivo = opzioni.proprietarioCopilota
           ? `L'account del proprietario di Copilota ("${opzioni.proprietarioCopilota}", variabile LOGBOOK_PROPRIETARIO) non esiste o è disattivato.`
-          : 'In questo Copilota il proprietario non è uno solo: la variabile LOGBOOK_PROPRIETARIO è vuota oppure ha più nomi, e non si può sapere in quale account farti entrare.';
+          : 'In questo Copilota il proprietario non è uno solo: la variabile LOGBOOK_PROPRIETARIO è vuota oppure ha più nomi, e non si può sapere in quale account farti entrare. Si sceglie con la variabile LOGBOOK_PROPRIETARIO_PORTALE = il tuo nome utente di Copilota (uno di quelli di LOGBOOK_PROPRIETARIO).';
         void registra(prisma, { username: String(b.sub ?? '').slice(0, 60), azione: 'Ingresso dal Portale del proprietario rifiutato: account del proprietario di Copilota non trovato', esito: 'NEGATO', ip: req.ip });
         return rifiuta('Sei il proprietario della suite, ma Copilota non sa quale account aprire', motivo);
       }

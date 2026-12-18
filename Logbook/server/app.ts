@@ -91,6 +91,8 @@ export type OpzioniApp = {
    * il token della suite, spenta nei test (VITEST) perché non chiamino un Portale vero; null = spenta.
    */
   verificaPortale?: VerificaPortale | null;
+  /** Account di Copilota del proprietario della suite quando i proprietari sono più d'uno (default: LOGBOOK_PROPRIETARIO_PORTALE). */
+  proprietarioDelPortale?: string;
 };
 
 export function creaApp(prisma: PrismaClient, opzioni: OpzioniApp = {}) {
@@ -200,7 +202,10 @@ export function creaApp(prisma: PrismaClient, opzioni: OpzioniApp = {}) {
   // "Il proprietario della suite è il proprietario di Copilota" (18/12/2026, auth/portale-online.ts): vale
   // solo se Copilota ha un proprietario solo; con più nomi in LOGBOOK_PROPRIETARIO non si sa quale.
   const proprietari = proprietariDi(proprietario).map((p) => p.username.toLowerCase()).filter(Boolean);
-  const proprietarioUnico = proprietari.length === 1 ? proprietari[0] : null;
+  // Con più proprietari lo dice LOGBOOK_PROPRIETARIO_PORTALE: il nome utente di Copilota (uno di quelli di
+  // LOGBOOK_PROPRIETARIO, altrimenti non vale) in cui entra il proprietario della suite.
+  const scelto = (opzioni.proprietarioDelPortale ?? process.env.LOGBOOK_PROPRIETARIO_PORTALE ?? '').trim().toLowerCase();
+  const proprietarioUnico = scelto && proprietari.includes(scelto) ? scelto : (proprietari.length === 1 ? proprietari[0] : null);
   // Password del Portale nel login. Dentro la suite si chiede al Portale (verificaPortalePredefinita, serve
   // il token della suite); su Vercel, dove il Portale non si raggiunge, si guarda la copia degli utenti che
   // il Portale ha consegnato firmata (verificaPortaleDaCopia, serve PORTALE_CHIAVE_PUBBLICA). Nessuna delle
