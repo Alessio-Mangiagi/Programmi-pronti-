@@ -211,6 +211,12 @@ caratteri non si scaricano da Google perché la CSP del server lo vieta: valgono
 Per vederla subito con dati finti: `npm run demo-interfaccia`, poi
 `http://127.0.0.1:3012/trasferimento.html`.
 
+**Chi lo usa: solo il proprietario della suite** (18/12/2026). Il portale mostra, avvia e
+lascia entrare nel Ponte solo il proprietario (`soloProprietario` in `portale/server.js`); il
+Ponte lo ricontrolla da sé (`ammessoAlPonte` in `server.js`, 403 a tutti gli altri, anche agli
+altri amministratori). Altri username si aprono con `PONTE_AMMESSI`. Con `COSEDIL_SSO=off`
+(sviluppo, demo) non c'è login.
+
 **Da un database SQL Server, solo in lettura** (18/12/2026, [src/sorgenti/sql.js](src/sorgenti/sql.js)).
 Al passo 1, «Database SQL»: si sceglie una tabella o vista, oppure si scrive una query, e poi
 le colonne — il **percorso del file** (obbligatoria), fino a **tre colonne per le cartelle** di
