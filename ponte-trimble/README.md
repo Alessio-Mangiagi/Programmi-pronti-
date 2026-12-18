@@ -245,8 +245,12 @@ filtro passa come parametro. I file indicati dal database si aprono solo sotto
 **Pagina «Estrazione SQL»** (`/estrazione.html`, rotte in [src/rotte/estrazione.js](src/rotte/estrazione.js)).
 Per le estrazioni specifiche: si scrive la query (stesse regole e stesse tre difese di sopra,
 `eseguiQueryUtente` in `src/sorgenti/sql.js`), si guardano le prime 500 righe e il risultato
-diventa **un file Excel, CSV o JSON caricato sempre su Trimble Viewpoint For Projects**, nella
-cartella scelta (sottocartella creata se manca; stesso nome = nuova revisione), oppure scaricato.
+diventa **un file Excel, CSV o JSON caricato su Trimble Viewpoint For Projects o su SkyTower**
+(interruttore come nel Trasferimento; in SkyTower si parte dalla commessa), nella cartella scelta
+(sottocartella creata se manca; stesso nome = nuova revisione), oppure scaricato.
+Per provarla con il database finto ma con lo SkyTower vero acceso su questo PC:
+`node strumenti-prova/demo-interfaccia.mjs --skytower-vero` (SkyTower va avviato con
+`CDE_SUITE_USER_EMAIL` = l'utente tecnico, vedi `cde utente-tecnico`).
 Le query si possono salvare con un nome: stanno in `<DATA_DIR>/estrazioni-sql.json` (al massimo
 200) e vengono ricontrollate a ogni salvataggio ed esecuzione. Riservata come «Database SQL»
 (`puoUsareSql`): proprietario della suite o `TRAVASO_SQL_AMMESSI`.
@@ -421,8 +425,8 @@ credenziali Trimble. Senza credenziali l'app converte comunque, e il caricamento
 | `POST` | `/api/travaso/sql/query` · `/api/travaso/sql/anteprima` | `{query}`: colonne e prime 20 righe di una query `SELECT`/`WITH` (il resto → `400`) · `{scelta}`: come arrivano le prime righe e quante hanno problemi. Anteprima e avvio del trasferimento accettano `{origine: 'sql', scelta: {tabella | query, colonnaFile, colonneCartelle[], colonnaTitolo?, filtro?}}` al posto di `sorgente` |
 | `GET` · `POST` · `DELETE` | `/api/estrazione/query` · `/api/estrazione/query/:id` | query salvate della pagina «Estrazione SQL»: elenco · `{id?, nome, query, formato}` salva (solo `SELECT`/`WITH`, il resto → `400`) · elimina |
 | `POST` | `/api/estrazione/esegui` · `/api/estrazione/file` | `{query}`: colonne e prime 500 righe · `{query, formato: xlsx|csv|json, nome}`: il file da scaricare |
-| `POST` | `/api/estrazione/carica` | `{query, formato, nome, tipo: progetto|cartella, id, sotto?}`: il risultato come file su Viewpoint For Projects → `201 {esito, documento, file, righe, troncato}` |
-| `GET` | `/api/estrazione/cartelle?tipo=&id=` | un livello di Viewpoint per scegliere dove caricare |
+| `POST` | `/api/estrazione/carica` | `{sistema?: vfp|skytower, query, formato, nome, tipo: progetto|cartella, id, sotto?}`: il risultato come file su Viewpoint For Projects (predefinito) o SkyTower → `201 {sistema, esito, documento, file, righe, troncato}` |
+| `GET` | `/api/estrazione/cartelle?sistema=&tipo=&id=` | un livello della destinazione per scegliere dove caricare (Viewpoint: aziende > sedi > progetti > cartelle; SkyTower: commesse > cartelle) |
 | `POST` | `/api/fieldview/form/:id/documenti` · `/api/fieldview/risposte/:id/documenti` | multipart `file`: allega il file al form o alla risposta → `201` |
 | `GET` | `/api/trimble/accesso` · `/api/trimble/ritorno` | login a Trimble Connect dal browser (una volta) |
 | `POST` | `/api/trimble/file` | multipart `file` + `cartella_id?` → `201` `{fileId, versionId, uploadId, stato}` |

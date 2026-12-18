@@ -9,6 +9,9 @@
 //
 //   npm run demo-interfaccia            poi http://127.0.0.1:3012/trasferimento.html
 // Opzioni: --porta 3012   --porta-viewpoint 8790   --porta-skytower 8791   --ritardo 250 (ms per file, per vedere l'avanzamento)
+//          --skytower-vero   al posto dello SkyTower finto usa lo SkyTower acceso su questo PC (API su
+//                            SUITE_URL_SKYTOWER, di solito http://127.0.0.1:8100, con il token vero della suite):
+//                            database e Viewpoint restano finti, i file caricati arrivano davvero in SkyTower.
 // Il Ponte parte con l'accesso della suite spento (COSEDIL_SSO=off) e solo su 127.0.0.1:
 // e' una dimostrazione, non il modo di tenerlo acceso.
 import fs from 'node:fs';
@@ -31,19 +34,24 @@ const quanti = creaArchivioEsempio(archivio);
 const finto = creaViewpointFinto({ dati: path.join(dati, 'viewpoint'), ritardoMs: Number(valore('--ritardo', 250)) });
 await new Promise((ok) => finto.server.listen(portaViewpoint, '127.0.0.1', ok));
 const viewpoint = 'http://127.0.0.1:' + portaViewpoint;
+const skytowerVero = argomenti.includes('--skytower-vero');
 const portaSkyTower = Number(valore('--porta-skytower', 8791));
 const tokenSuite = 'token-demo-' + Date.now().toString(36);
-const sky = creaSkyTowerFinto({ token: tokenSuite, ritardoMs: Number(valore('--ritardo', 250)) });
-await new Promise((ok) => sky.server.listen(portaSkyTower, '127.0.0.1', ok));
-const skytower = 'http://127.0.0.1:' + portaSkyTower;
+let skytower = null;
+if (!skytowerVero) {
+  const sky = creaSkyTowerFinto({ token: tokenSuite, ritardoMs: Number(valore('--ritardo', 250)) });
+  await new Promise((ok) => sky.server.listen(portaSkyTower, '127.0.0.1', ok));
+  skytower = 'http://127.0.0.1:' + portaSkyTower;
+}
 
 // Il Ponte legge la configurazione al caricamento: prima l'ambiente, poi l'import.
 Object.assign(process.env, {
   COSEDIL_SSO: 'off', DATA_DIR: path.join(dati, 'ponte'), TRAVASO_RADICE: archivio,
   TRAVASO_SQL_SERVER: 'sql-demo (finto)', TRAVASO_SQL_DATABASE: 'DMS_DEMO',
   VFP_STS_URL: viewpoint + '/STS', VFP_API_BASE: viewpoint, VFP_USERNAME: 'prova', VFP_PASSWORD: 'prova',
-  // il token della suite solo per questo processo: quello vero (shared/suite/.token) non si tocca
-  SUITE_URL_SKYTOWER: skytower, SUITE_TOKEN: tokenSuite, SKYTOWER_PROVA: '1',
+  // il token della suite solo per questo processo: quello vero (shared/suite/.token) non si tocca.
+  // Con --skytower-vero indirizzo e token restano quelli della suite (ambiente o .token).
+  ...(skytowerVero ? {} : { SUITE_URL_SKYTOWER: skytower, SUITE_TOKEN: tokenSuite, SKYTOWER_PROVA: '1' }),
 });
 const { app } = await import(pathToFileURL(path.join(QUI, '..', 'server.js')).href);
 
@@ -77,7 +85,8 @@ app.listen(porta, '127.0.0.1', () => {
   console.log(`\nArchivio di esempio: ${quanti} documenti in ${archivio}`);
   console.log(`Pagina Trasferimento:  http://127.0.0.1:${porta}/trasferimento.html`);
   console.log(`Viewpoint finto:       ${viewpoint}   (cosa è arrivato)`);
-  console.log(`SkyTower finto:        ${skytower}   (cosa è arrivato)`);
+  console.log(skytowerVero ? 'SkyTower:              quello VERO di questo PC (i file arrivano davvero)' : `SkyTower finto:        ${skytower}   (cosa è arrivato)`);
+  console.log(`Pagina Estrazione SQL: http://127.0.0.1:${porta}/estrazione.html`);
   console.log(`Database SQL finto:    dbo.DOCUMENTI, ${righeDb.length} righe (passo 1 → «Database SQL»)`);
   console.log('Ctrl+C per chiudere.');
 });
