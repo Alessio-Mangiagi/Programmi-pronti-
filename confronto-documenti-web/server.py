@@ -310,12 +310,16 @@ def _sv_principale() -> int:
 
 
 def _chi_principale() -> dict:
-    return {"username": _UTENTE, "nome": _UTENTE, "admin": True, "senza_storico": False, "deve_cambiare": False,
-            "sv": _sv_principale()}
+    return {"username": _UTENTE, "nome": _UTENTE, "admin": True, "principale": True, "senza_storico": False,
+            "deve_cambiare": False, "sv": _sv_principale()}
 
 
 def _chi_da_utente(u: dict) -> dict:
-    return {"username": u["username"], "nome": u.get("nome") or u["username"], "admin": False,
+    # admin: solo chi è nato dalla copia del Portale ed è amministratore nel Portale (18/12/2026, "le credenziali
+    # del Portale valgono ovunque": chi amministra la suite amministra anche qui). Non è l'utente principale: la
+    # sua versione di sessione è la sua (vedi «Esci»), e la password la cambia nel Portale.
+    return {"username": u["username"], "nome": u.get("nome") or u["username"],
+            "admin": bool(u.get("portale") and u.get("admin") is True), "principale": False,
             "senza_storico": bool(u.get("senza_storico")), "deve_cambiare": bool(u.get("mustChange")),
             "sv": int(u.get("sv") or 1)}
 
@@ -2324,7 +2328,9 @@ def esci():
         cancellati = True
     if chi:
         try:
-            utenti.chiudi_sessioni(None if chi["admin"] else chi["username"])
+            # None = l'utente principale (versione principale_sv); un amministratore arrivato dal Portale è un
+            # utente dell'elenco e chiude le sue sessioni, non quelle del principale
+            utenti.chiudi_sessioni(None if chi.get("principale") else chi["username"])
         except Exception as exc:  # noqa: BLE001 - store irraggiungibile, copia vecchia, utente tolto: si esce lo stesso
             print(f"uscita di {chi['username']}: sessioni non chiuse sul server ({exc})", flush=True)
     _togli_effimeri_scaduti()

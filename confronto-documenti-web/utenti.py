@@ -29,6 +29,8 @@ nei file scritti prima del 14/12/2026 e allora vale 0. Ogni utente:
                  questo programma (applica_elenco_portale, 18/12/2026): con quella entra come con "impronta"
   portale        true: l'utente è nato dalla copia del Portale e non ha una password di questo programma
                  ("impronta" vuota); sparisce quando il Portale lo toglie dall'elenco
+  admin          true solo per un utente nato dal Portale che nel Portale è amministratore: qui vede e
+                 gestisce tutti i confronti come l'utente principale. Un utente creato qui non lo è mai
 In cima al file c'è anche "portale": {"serie": N, "principale": "<salt>:<hash>"}: l'ultimo elenco del Portale
 applicato e l'impronta della password del Portale dell'utente principale.
 """
@@ -274,7 +276,9 @@ def applica_elenco_portale(serie: int, voci: list, principale: str = "") -> int 
     non diventa un utente: se ne tiene solo l'impronta, vedi impronta_principale_portale).
     Per ogni persona dell'elenco:
       - se non c'è ancora, nasce un utente "portale": True, senza una password di questo programma
-        ("impronta" vuota): entra solo con quella del Portale, tiene lo storico e non deve cambiare password;
+        ("impronta" vuota): entra solo con quella del Portale, tiene lo storico e non deve cambiare password.
+        Se nel Portale è amministratore lo è anche qui ("admin": True, vede e gestisce tutti i confronti), e
+        smette di esserlo quando il Portale gli toglie il ruolo;
       - se c'è già un utente creato qui con quello username, resta com'è e in più vale la password del Portale.
     Chi NON è più nell'elenco (disattivato nel Portale, o programma non più fra i suoi): l'utente nato dal
     Portale viene tolto, a quello creato qui si toglie la password del Portale. In tutti i casi in cui la password
@@ -303,7 +307,7 @@ def applica_elenco_portale(serie: int, voci: list, principale: str = "") -> int 
             continue
         arrivati[username] = {"nome": str(v.get("nome") or username).strip()[:80],
                               "email": str(v.get("email") or "").strip().lower()[:200],
-                              "impronta_portale": f"{salt}:{calcolato}"}
+                              "impronta_portale": f"{salt}:{calcolato}", "admin": v.get("admin") is True}
     nuova = []
     for u in lista:
         dal_portale = arrivati.pop(str(u.get("username")), None)
@@ -318,14 +322,14 @@ def applica_elenco_portale(serie: int, voci: list, principale: str = "") -> int 
             u["impronta_portale"] = dopo
         else:
             u.pop("impronta_portale", None)
-        if u.get("portale") and dal_portale:           # nome ed email seguono il Portale
-            u["nome"], u["email"] = dal_portale["nome"], dal_portale["email"]
+        if u.get("portale") and dal_portale:           # nome, email e ruolo seguono il Portale
+            u["nome"], u["email"], u["admin"] = dal_portale["nome"], dal_portale["email"], dal_portale["admin"]
         nuova.append(u)
     adesso = datetime.now(timezone.utc).isoformat(timespec="seconds")
     for username, v in arrivati.items():               # persone nuove
         nuova.append({"username": username, "nome": v["nome"], "email": v["email"], "impronta": "",
                       "impronta_portale": v["impronta_portale"], "mustChange": False, "sv": 1,
-                      "senza_storico": False, "portale": True, "creato": adesso})
+                      "senza_storico": False, "portale": True, "admin": v["admin"], "creato": adesso})
     quanti = sum(1 for u in nuova if u.get("impronta_portale")) + (1 if impronta_principale else 0)
     salva(nuova, portale={"serie": int(serie), "principale": impronta_principale})
     return quanti

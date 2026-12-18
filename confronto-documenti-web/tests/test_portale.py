@@ -260,3 +260,24 @@ def test_utente_del_portale_non_cambia_password_qui(c):
     r = c.post("/api/password", json={"attuale": "Portale-Anna-2026", "nuova": "Tutta-Un-Altra-2026"})
     assert r.status_code == 400 and "Portale" in r.get_json()["error"]
     assert utenti.trova("anna.verdi")["impronta"] == ""
+
+
+def test_amministratore_del_portale_amministra_anche_qui(c):
+    """Chi è admin nel Portale vede e gestisce tutti i confronti, senza essere l'utente principale: il suo «Esci»
+    chiude le sue sessioni e non quelle del principale; tolto il ruolo nel Portale, torna un utente normale."""
+    consegna(c, elenco([voce("capo.suite", "Portale-Capo-2026", admin=True), voce("anna.verdi", "Portale-Anna-2026")]))
+    assert entra(c, "capo.suite", "Portale-Capo-2026").status_code == 200
+    assert dentro(c)["admin"] is True
+    principale = server.app.test_client()
+    assert entra(principale, "cosedil", "parola-di-prova").status_code == 200
+    assert c.post("/api/esci").status_code == 200
+    assert dentro(principale) is not None and dentro(principale)["admin"] is True
+    assert utenti.sv_principale() == 0
+    # un utente creato qui non diventa admin nemmeno se il Portale lo dice per quel nome
+    utenti.crea("mario.rossi", "Mario Rossi", "mario.rossi@cosedilspa.com", "Betoniera-Sud-7788", cambio_obbligatorio=False)
+    consegna(c, elenco([voce("capo.suite", "Portale-Capo-2026"), voce("mario.rossi", "Portale-Mario-2026", admin=True)]))
+    assert entra(c, "capo.suite", "Portale-Capo-2026").status_code == 200
+    assert dentro(c)["admin"] is False
+    c.post("/api/esci")
+    assert entra(c, "mario.rossi", "Portale-Mario-2026").status_code == 200
+    assert dentro(c)["admin"] is False

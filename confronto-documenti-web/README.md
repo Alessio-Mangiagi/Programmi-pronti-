@@ -43,7 +43,7 @@ entrare e con quale impronta della password. Contratto: `shared/suite/CONTRATTI.
   una volta sola per istanza (`server._chi_dal_biglietto`).
 - **Dalla pagina di accesso.** Valgono username (o email) e password del Portale. Il Portale manda la copia
   degli utenti a `POST /api/portale/utenti`; la applica `utenti.applica_elenco_portale`.
-- **Utenti.** Chi arriva dal Portale diventa un utente `"portale": true` di `utenti.json`: utente normale
+- **Utenti.** Chi arriva dal Portale diventa un utente `"portale": true` di `utenti.json`: amministratore se lo è nel Portale (vede tutti i confronti), altrimenti utente normale
   (vede solo i suoi confronti), con lo storico, senza una password di questo programma. Tolto dall'elenco del
   Portale, sparisce e la sua sessione si chiude.
 - **Utenti creati qui** (`strumenti/utenti_online.py`): restano. Se il Portale ha lo stesso username, in più
