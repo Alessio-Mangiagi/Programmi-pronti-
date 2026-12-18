@@ -57,16 +57,23 @@ export function puoUsareSql(req) {
 }
 const RISERVATO_SQL = 'la scelta «Database SQL» è riservata al proprietario della suite';
 
-/** Origine SQL pronta e permessa a chi chiede; 403 se non e' il proprietario, 503 con il motivo se manca la configurazione. */
-function sqlPronto(req) {
+/**
+ * Origine SQL pronta e permessa a chi chiede; 403 se non e' il proprietario, 503 con il motivo se manca la configurazione.
+ * `file: false` per le rotte che servono solo a SCEGLIERE (tabelle, colonne, prova della query, anteprima delle
+ * righe): bastano server e utente SQL, la cartella dei file (TRAVASO_SQL_RADICI) serve solo per trasferire.
+ */
+function sqlPronto(req, { file = true } = {}) {
   if (!puoUsareSql(req)) throw new ErroreRichiesta('Accesso negato: ' + RISERVATO_SQL, 403);
-  const motivo = motivoSql();
+  const motivo = motivoSql({ file });
   if (motivo) throw new ErroreRichiesta('Database SQL non disponibile: ' + motivo, 503);
 }
 
 /** La destinazione scelta, pronta all'uso; 503 se manca qualcosa per usarla. Con origine SQL la cartella di partenza non serve. */
+// origine 'scelta' = solo per sfogliare la destinazione mentre si sceglie: basta una delle due origini
+// utilizzabile per scegliere (la cartella di partenza, oppure il database che si interroga).
 function sistemaPronto(nome, origine = 'cartella', req = null) {
   if (origine === 'sql') sqlPronto(req);
+  else if (origine === 'scelta' && mancaRadice()) sqlPronto(req, { file: false });
   else {
     const radice = mancaRadice();
     if (radice) throw new ErroreRichiesta('Trasferimento non disponibile: ' + radice, 503);
@@ -101,8 +108,10 @@ rotteTravaso.get('/travaso/stato', async (req, res, next) => {
     // il lavoro avviato dal database porta la scelta (tabella o query): la vede solo chi puo' usarla
     const lavoro = statoLavoro();
     if (lavoro && !ammesso) delete lavoro.scelta;
-    // pronto se c'e' almeno una origine (cartella o database) e almeno una destinazione
-    const origine = !radice || sql.pronto;
+    // pronto se c'e' almeno una origine (cartella o database) e almeno una destinazione. Il database conta gia'
+    // se si puo' interrogare: si sceglie tutto e si guarda l'anteprima; per trasferire serve anche la cartella
+    // dei file (sql.pronto), e l'avvio lo dice con il motivo.
+    const origine = !radice || Boolean(sql.interrogabile);
     res.json({
       pronto: origine && pronti.length > 0,
       cartellaPronta: !radice,
@@ -138,7 +147,7 @@ rotteTravaso.get('/travaso/sorgente', (req, res, next) => {
 // Senza tipo: il primo livello (aziende di Viewpoint, commesse di SkyTower).
 rotteTravaso.get('/travaso/cartelle', async (req, res, next) => {
   try {
-    const s = sistemaPronto(String(req.query.sistema || 'vfp'));
+    const s = sistemaPronto(String(req.query.sistema || 'vfp'), 'scelta', req);
     res.json(await s.per(chiE(req)).sfoglia(String(req.query.tipo || 'radice'), String(req.query.id || '')));
   } catch (e) {
     next(daRichiesta(e));
@@ -178,7 +187,7 @@ rotteTravaso.get('/travaso/sql/stato', async (req, res, next) => {
 
 rotteTravaso.get('/travaso/sql/tabelle', async (req, res, next) => {
   try {
-    sqlPronto(req);
+    sqlPronto(req, { file: false });
     res.json({ tabelle: await conDatabase(databaseDa(req), elencaTabelle) });
   } catch (e) {
     next(daRichiesta(e));
@@ -188,7 +197,7 @@ rotteTravaso.get('/travaso/sql/tabelle', async (req, res, next) => {
 // ?tabella=schema.nome&database=
 rotteTravaso.get('/travaso/sql/colonne', async (req, res, next) => {
   try {
-    sqlPronto(req);
+    sqlPronto(req, { file: false });
     res.json({ colonne: await conDatabase(databaseDa(req), () => elencaColonne(String(req.query.tabella || ''))) });
   } catch (e) {
     next(daRichiesta(e));
@@ -198,7 +207,7 @@ rotteTravaso.get('/travaso/sql/colonne', async (req, res, next) => {
 // {query, database?} -> colonne e prime 20 righe. Solo SELECT/WITH: il resto e' rifiutato con 400 (controllaQuery).
 rotteTravaso.post('/travaso/sql/query', async (req, res, next) => {
   try {
-    sqlPronto(req);
+    sqlPronto(req, { file: false });
     res.json(await conDatabase(databaseDa(req), () => provaQuery(req.body?.query, 20)));
   } catch (e) {
     next(daRichiesta(e));
@@ -209,7 +218,7 @@ rotteTravaso.post('/travaso/sql/query', async (req, res, next) => {
 // quante righe hanno problemi. Non tocca la destinazione: per i conteggi veri c'e' /travaso/anteprima.
 rotteTravaso.post('/travaso/sql/anteprima', async (req, res, next) => {
   try {
-    sqlPronto(req);
+    sqlPronto(req, { file: false });
     const p = await preparaSorgenteSql(sceltaDa(req.body), { sistema: String(req.body?.sistema || 'vfp') });
     res.json({
       righe: p.righe, troncato: p.troncato, doppioni: p.doppioni, fuori: p.fuori,

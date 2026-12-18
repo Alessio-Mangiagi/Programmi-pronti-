@@ -79,9 +79,11 @@ export function impostazioniSql() {
  */
 export function motivoSql({ file = true } = {}) {
   const s = impostazioniSql();
-  if (esecutore) return null;                         // test: database finto
-  if (!s.server || !s.database) return 'mancano TRAVASO_SQL_SERVER e TRAVASO_SQL_DATABASE nel .env del Ponte';
-  if (!s.utente) return 'manca TRAVASO_SQL_UTENTE nel .env del Ponte';
+  // test: con il database finto server e utente non servono; la cartella dei file si', come in produzione
+  if (!esecutore) {
+    if (!s.server || !s.database) return 'mancano TRAVASO_SQL_SERVER e TRAVASO_SQL_DATABASE nel .env del Ponte';
+    if (!s.utente) return 'manca TRAVASO_SQL_UTENTE nel .env del Ponte';
+  }
   if (file && !radiciAmmesse().length) return 'manca la cartella da cui si possono leggere i file (TRAVASO_SQL_RADICI o TRAVASO_RADICE)';
   return null;
 }
@@ -476,6 +478,9 @@ function percorsoFile(valore, radici, base) {
   if (!scritto) return { errore: 'percorso del file vuoto nel database' };
   const assoluto = path.isAbsolute(scritto) || /^\\\\/.test(scritto) ? path.resolve(scritto) : base ? path.resolve(base, scritto) : null;
   if (!assoluto) return { errore: 'percorso relativo nel database e TRAVASO_SQL_BASE non impostata: ' + scritto };
+  // nessuna cartella ammessa: si puo' scegliere e guardare l'anteprima, ma nessun file si apre (e non si
+  // va a cercarlo in rete per niente)
+  if (!radici.length) return { errore: 'non è ancora indicata la cartella dei file (TRAVASO_SQL_RADICI nel .env): ' + scritto };
   let vero = assoluto;
   try { vero = fs.realpathSync(assoluto); } catch { /* file assente: lo dira' il motore, file per file */ }
   // si confronta senza maiuscole: su Windows C:\DMS e c:\dms sono la stessa cartella

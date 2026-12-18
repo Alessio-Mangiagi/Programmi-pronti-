@@ -377,3 +377,31 @@ test('un database non abilitato non blocca l\'altro: spento nel menu, si parte d
     if (prima === undefined) delete process.env.TRAVASO_SQL_DATABASE; else process.env.TRAVASO_SQL_DATABASE = prima;
   }
 });
+
+test('senza la cartella dei file si sceglie tutto e si vede l\'anteprima; solo il trasferimento la chiede', async () => {
+  const prima = process.env.TRAVASO_SQL_RADICI;
+  process.env.TRAVASO_SQL_RADICI = '';              // ne' TRAVASO_SQL_RADICI ne' TRAVASO_RADICE (vuota in questo file)
+  try {
+    const st = await leggi('/api/travaso/stato');
+    assert.equal(st.pronto, true, 'la pagina si apre: ' + st.motivo);
+    assert.equal(st.cartellaPronta, false);
+    assert.deepEqual([st.sql.interrogabile, st.sql.pronto], [true, false]);
+    assert.match(st.sql.motivo, /TRAVASO_SQL_RADICI/);
+    assert.equal((await fetch(base + '/api/travaso/sql/tabelle')).status, 200);
+    assert.equal((await fetch(base + '/api/travaso/sql/colonne?tabella=dbo.DOCUMENTI')).status, 200);
+    // anche la destinazione si sfoglia (prima rispondeva 503 «manca la cartella di partenza»)
+    assert.equal((await fetch(base + '/api/travaso/cartelle?sistema=skytower')).status, 200);
+    assert.equal((await fetch(base + '/api/travaso/cartelle?sistema=vfp')).status, 200);
+    assert.equal((await manda('/api/travaso/sql/query', { query: 'SELECT * FROM dbo.DOCUMENTI' })).status, 200);
+    const scelta = { tabella: 'dbo.DOCUMENTI', colonnaFile: 'PERCORSO', colonneCartelle: ['COMMESSA'] };
+    const a = await (await manda('/api/travaso/sql/anteprima', { scelta })).json();
+    assert.equal(a.problemi, a.esempi.length, 'nessun file si apre');
+    assert.match(a.esempi[0].errore, /non è ancora indicata la cartella dei file/);
+    // il trasferimento vero (anche solo la sua anteprima sulla destinazione) la chiede, con il motivo
+    const r = await manda('/api/travaso/anteprima', { origine: 'sql', scelta, tipo: 'progetto', id: finto.stato.progetti[1].Id, sotto: 'x' });
+    assert.equal(r.status, 503);
+    assert.match((await r.json()).errore, /TRAVASO_SQL_RADICI/);
+  } finally {
+    process.env.TRAVASO_SQL_RADICI = prima;
+  }
+});
