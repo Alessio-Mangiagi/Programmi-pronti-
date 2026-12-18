@@ -10,6 +10,11 @@
 // cliccata viene portata in vista. Il server dice quali lati sono così (job.testo_a / job.testo_b); per i
 // confronti salvati prima, che non lo dicono, vale l'immagine che non si carica (vedi renderPane).
 // Con un lato a testo «Sovrapponi» non ha senso (non ci sono due immagini) e il pulsante sparisce.
+//
+// Fogli di Excel A GRIGLIA (18/12/2026): se le righe portano la divisione in celle (op.ca per A, op.cb per B =
+// quante parole ha ogni cella, messe da server.py _metti_celle) il lato si mostra come una tabella, celle
+// incolonnate, con la riga colorata e le parole cambiate evidenziate dentro la loro cella. Una riga senza
+// divisione (non corrisponde a una riga intera del foglio) occupa tutta la larghezza.
 import { $, esc, pageLabel } from './dom.js';
 import { state, viewer } from './state.js';
 
@@ -96,9 +101,65 @@ function rigaTesto(op, side, qui) {
   return '';
 }
 
-// Riquadro di un lato senza immagine: il testo della pagina, dalle righe del confronto.
+// Le parole di una riga viste da un lato, ognuna con «è uguale?»: [[parola, uguale], ...]; null se da quel
+// lato la riga non c'è.
+function paroleDi(op, side) {
+  if (op.type === 'change') {
+    return (side === 'a' ? op.a : op.b || []).flatMap(s => String(s.s).split(/\s+/).filter(Boolean).map(w => [w, !!s.eq]));
+  }
+  if ((op.type === 'add' && side === 'a') || (op.type === 'del' && side === 'b')) return null;
+  return String(op.text || '').split(/\s+/).filter(Boolean).map(w => [w, true]);
+}
+
+// Parole di una cella → HTML, con le parole cambiate vicine unite in un solo evidenziatore.
+function cellaHtml(parole, cls) {
+  let html = '', aperto = false;
+  parole.forEach(([w, eq], i) => {
+    if (!eq && !aperto) { html += '<mark class="' + cls + '">'; aperto = true; }
+    if (eq && aperto) { html = html.trimEnd() + '</mark> '; aperto = false; }
+    html += esc(w) + (i < parole.length - 1 ? ' ' : '');
+  });
+  return html + (aperto ? '</mark>' : '');
+}
+
+// Una riga della griglia. `conti` = parole per cella (op.ca / op.cb); se mancano, o non tornano con le parole
+// che ci sono, la riga va su tutta la larghezza: meglio una riga non incolonnata che una incolonnata male.
+function rigaGriglia(op, side, qui, ncol) {
+  const parole = paroleDi(op, side);
+  const f = qui ? ' focus' : '';
+  if (parole === null) {
+    return qui ? '<tr class="vuota focus"><td class="g-segno"></td><td colspan="' + ncol + '">— qui in ' +
+      (side === 'a' ? 'B' : 'A') + ' c’è una riga che in ' + (side === 'a' ? 'A' : 'B') + ' manca —</td></tr>' : '';
+  }
+  const tipo = op.type === 'change' ? (op.incerta ? 'incerta' : (side === 'a' ? 'del' : 'add')) : op.type;
+  const m = op.incerta ? 'winc' : (side === 'a' ? 'wdel' : 'wadd');
+  const segno = tipo === 'del' ? '−' : tipo === 'add' ? '+' : tipo === 'moved' ? '↕' : '';
+  const conti = side === 'a' ? op.ca : op.cb;
+  let celle;
+  if (conti && conti.reduce((s, n) => s + n, 0) === parole.length) {
+    let i = 0;
+    celle = conti.map(n => '<td>' + cellaHtml(parole.slice(i, i += n), m) + '</td>').join('') +
+            (conti.length < ncol ? '<td colspan="' + (ncol - conti.length) + '"></td>' : '');
+  } else {
+    celle = '<td colspan="' + ncol + '">' + cellaHtml(parole, m) + '</td>';
+  }
+  return '<tr class="' + tipo + f + '"><td class="g-segno">' + segno + '</td>' + celle + '</tr>';
+}
+
+// Riquadro di un lato senza immagine: il testo della pagina, dalle righe del confronto. A griglia se le righe
+// di questo lato portano la divisione in celle (foglio di Excel), altrimenti riga per riga.
 function renderTesto(pane, side, p, focus) {
-  const righe = (p.ops || []).map(op => rigaTesto(op, side, op === focus)).join('');
+  const ops = p.ops || [];
+  const chiave = side === 'a' ? 'ca' : 'cb';
+  const ncol = ops.reduce((n, op) => Math.max(n, (op[chiave] || []).length), 0);
+  if (ncol > 1) {
+    pane.innerHTML = '<div class="text-page griglia"><table class="foglio"><tbody>' +
+      ops.map(op => rigaGriglia(op, side, op === focus, ncol)).join('') + '</tbody></table></div>';
+    pane.querySelector('.text-page').style.fontSize = (zoom * 100) + '%';
+    portaSulFocus(pane);
+    return;
+  }
+  const righe = ops.map(op => rigaTesto(op, side, op === focus)).join('');
   pane.innerHTML = '<div class="text-page">' +
     (righe || '<div class="line equal">— nessun testo —</div>') + '</div>';
   pane.querySelector('.text-page').style.fontSize = (zoom * 100) + '%';

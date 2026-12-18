@@ -995,6 +995,50 @@ def _anteprime_pagina(doc, i: int, side: str, previews: dict[str, bytes]) -> Ima
     return pil
 
 
+def _mappa_celle(testi: list[str]) -> list[dict[str, list[int]]] | None:
+    """Per i documenti a tabella (Excel: celle separate da tabulazione, confronta_pdf._xlsx_text): per ogni
+    pagina, {riga normalizzata: quante parole ha ogni cella}. None se nel documento non c'è nessuna tabulazione
+    (non è una tabella). La chiave è la riga come la vede il confronto (normalize_lines: spazi singoli), così
+    dalle righe del risultato si risale alle celle senza toccare il motore, che lavora sulle parole.
+    Due righe uguali con le celle divise in modo diverso sulla stessa pagina: vale la prima (raro, e cambia
+    solo come si incolonna quella riga nell'anteprima)."""
+    if not any("\t" in t for t in testi):
+        return None
+    pagine = []
+    for testo in testi:
+        mappa: dict[str, list[int]] = {}
+        for grezza in testo.splitlines():
+            chiave = " ".join(grezza.split())
+            if chiave:
+                mappa.setdefault(chiave, [len(c.split()) for c in grezza.split("\t")])
+        pagine.append(mappa)
+    return pagine
+
+
+def _metti_celle(results: list[dict], celle_a: list[dict] | None, celle_b: list[dict] | None) -> None:
+    """Aggiunge alle righe del risultato come dividerle in celle: op["ca"] per il lato A, op["cb"] per il lato B
+    = numero di parole di ogni cella (0 = cella vuota), presi da _mappa_celle. L'anteprima (ui/js/viewer.js) le
+    usa per mostrare i fogli di Excel a griglia, celle incolonnate (richiesta del 18/12/2026).
+    Una riga che non corrisponde a una riga intera del foglio (parole di due righe insieme, parola ricucita a
+    fine riga) resta senza: l'anteprima la mostra su tutta la larghezza. Non cambia niente del confronto."""
+    if not celle_a and not celle_b:
+        return
+    for p in results:
+        for op in p.get("ops") or []:
+            t = op.get("type")
+            if t == "change":
+                lati = {"a": " ".join(s["s"] for s in op.get("a") or []), "b": " ".join(s["s"] for s in op.get("b") or [])}
+            else:
+                testo = " ".join(str(op.get("text") or "").split())
+                lati = {"a": testo if t != "add" else None, "b": testo if t != "del" else None}
+            for lato, celle, pagina in (("a", celle_a, p.get("page_a")), ("b", celle_b, op.get("pb") or p.get("page_b"))):
+                if not celle or not pagina or not lati[lato] or not (1 <= pagina <= len(celle)):
+                    continue
+                conti = celle[pagina - 1].get(lati[lato])
+                if conti and len(conti) > 1:
+                    op["c" + lato] = conti
+
+
 def _posizioni(ops: list[dict], n_a: int, n_b: int):
     """Posizione verticale approssimata (0-1) di ogni riga sulle due pagine,
     per portare l'anteprima sul punto della differenza cliccata. Stima dalla
@@ -1593,6 +1637,8 @@ def run_compare(job_id: str, path1: Path, path2: Path, name1: str, name2: str,
             message += f" Ignorate {ripetute_tolte} righe di intestazione/piè di pagina ripetute."
         if firma_nota:                  # anche nel riassunto dello storico, non solo nel riquadro delle firme
             message += f" {firma_nota}"
+        # fogli di Excel: come dividere ogni riga in celle, per l'anteprima a griglia
+        _metti_celle(results, _mappa_celle(texts1), _mappa_celle(texts2))
         update_job(job_id, results=results, diff_count=diff_count,
                    uncertain_count=uncertain_count, visual_count=visual_count,
                    riepilogo=riepilogo, message=message, creato=stato["creato"],

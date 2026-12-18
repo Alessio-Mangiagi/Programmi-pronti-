@@ -532,6 +532,25 @@ footer {
 .text-page .line { cursor: default; }
 .text-page .line.focus { outline: 2px solid var(--b); outline-offset: 1px; }
 .text-page .line.vuota { color: var(--dim); font-style: italic; text-align: center; }
+/* Foglio di Excel a griglia nell'anteprima (viewer.js rigaGriglia): celle incolonnate, riga colorata come nel report */
+/* min-width: 0 sui riquadri: una tabella larga scorre dentro il suo riquadro invece di allargare la pagina */
+.viewer-panes .pane, .pane .shell, .pane .core { min-width: 0; }
+.text-page.griglia { padding: .6rem; width: max-content; min-width: 100%; }
+table.foglio { border-collapse: collapse; font-family: var(--mono); font-size: .78em; line-height: 1.45; color: var(--ink); background: #fff; }
+table.foglio td { border: 1px solid var(--line); padding: .22rem .55rem; vertical-align: top; white-space: normal; overflow-wrap: anywhere; max-width: 24rem; }
+table.foglio td.g-segno { width: 1.4rem; white-space: nowrap; text-align: center; font-weight: 800; color: var(--dim); background: var(--surface-2); padding: .22rem .3rem; }
+table.foglio tr.equal td { color: var(--ink-2); }
+table.foglio tr.del td { background: rgba(192,57,43,.07); color: var(--del); }
+table.foglio tr.del td.g-segno { color: var(--del); border-left: 3px solid var(--del); }
+table.foglio tr.add td { background: rgba(30,132,73,.07); color: var(--add); }
+table.foglio tr.add td.g-segno { color: var(--add); border-left: 3px solid var(--add); }
+table.foglio tr.moved td { color: var(--dim); font-style: italic; }
+table.foglio tr.incerta td { color: var(--dim); background: var(--surface-2); }
+table.foglio tr.vuota td { color: var(--dim); font-style: italic; text-align: center; }
+table.foglio tr.focus td { border-top: 2px solid var(--b); border-bottom: 2px solid var(--b); }
+table.foglio mark.wdel { background: var(--del); color: #fff; border-radius: 3px; padding: 0 .2rem; }
+table.foglio mark.wadd { background: var(--add); color: #fff; border-radius: 3px; padding: 0 .2rem; }
+table.foglio mark.winc { background: #dfe5ec; color: var(--ink-2); border-radius: 3px; padding: 0 .2rem; }
 .pane-empty { flex: 1; display: grid; place-items: center; font-size: .85rem; color: var(--dim); text-align: center; padding: 3rem 1rem; }
 
 /* ---------- sovrapposizione (onion skin) ---------- */

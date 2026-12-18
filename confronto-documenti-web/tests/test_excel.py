@@ -87,3 +87,32 @@ def test_api_xls_vecchio_dice_cosa_fare(client):
     assert fine["status"] == "error" and "salvarlo come .xlsx" in fine["message"]
     r = client.post("/api/compare", json={"a": _carica("x.exe", b"MZ"), "b": b, "opzioni": {}})
     assert r.status_code == 400
+
+
+def test_api_excel_righe_con_le_celle_per_la_griglia(client):
+    """Anteprima a griglia (18/12/2026): ogni riga del risultato dice quante parole ha ogni cella, per lato
+    (server._metti_celle). Le celle vuote in mezzo contano zero; un documento che non è una tabella non ha niente."""
+    righe = [["Voce", "Descrizione dei lavori", "Q.tà", "Prezzo"], ["A.01", "Scavo di sbancamento", 1250, 12.5],
+             ["A.02", None, 340, 142], ["A.03", "Acciaio B450C", 28000, 1.35]]
+    rev = [list(r) for r in righe]
+    rev[1][3] = 13                                   # cambiata
+    rev[2][1] = "Calcestruzzo C25/30"                # cella vuota riempita
+    rev.append(["A.04", "Voce nuova", 1, 1])         # aggiunta
+    fine = _confronta(client, _carica("a.xlsx", _xlsx({"F": righe})), _carica("b.xlsx", _xlsx({"F": rev})))
+    ops = fine["results"][0]["ops"]
+    assert ops[0]["type"] == "equal" and ops[0]["ca"] == [1, 3, 1, 1] and ops[0]["cb"] == [1, 3, 1, 1]
+    cambiata = next(op for op in ops if op["type"] == "change" and any("12.5" in s["s"] for s in op["a"]))
+    assert cambiata["ca"] == [1, 3, 1, 1] and cambiata["cb"] == [1, 3, 1, 1]
+    vuota = next(op for op in ops if op["type"] == "change" and any("A.02" in s["s"] for s in op["a"]))
+    assert vuota["ca"] == [1, 0, 1, 1] and vuota["cb"] == [1, 2, 1, 1]
+    nuova = next(op for op in ops if op["type"] == "add")
+    assert nuova["cb"] == [1, 2, 1, 1] and "ca" not in nuova
+    # per ogni riga con le celle, il conto torna con le parole: l'interfaccia ci si affida
+    for op in ops:
+        for lato, chiave in (("a", "ca"), ("b", "cb")):
+            if chiave in op:
+                parole = " ".join(s["s"] for s in op[lato]).split() if op["type"] == "change" else op["text"].split()
+                assert sum(op[chiave]) == len(parole), op
+
+    testo = _confronta(client, _carica("a.txt", b"riga uno\nriga due\n"), _carica("b.txt", b"riga uno\nriga tre\n"))
+    assert all("ca" not in op and "cb" not in op for p in testo["results"] for op in p["ops"])
