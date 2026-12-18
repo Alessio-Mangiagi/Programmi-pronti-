@@ -242,6 +242,15 @@ filtro passa come parametro. I file indicati dal database si aprono solo sotto
 (stessa cartella e stesso nome) finiscono nel rapporto come «non riuscite». Variabili
 `TRAVASO_SQL_*` in `.env.example`. `npm run demo-interfaccia` ha anche un database finto.
 
+**Pagina «Estrazione SQL»** (`/estrazione.html`, rotte in [src/rotte/estrazione.js](src/rotte/estrazione.js)).
+Per le estrazioni specifiche: si scrive la query (stesse regole e stesse tre difese di sopra,
+`eseguiQueryUtente` in `src/sorgenti/sql.js`), si guardano le prime 500 righe e il risultato
+diventa **un file Excel, CSV o JSON caricato sempre su Trimble Viewpoint For Projects**, nella
+cartella scelta (sottocartella creata se manca; stesso nome = nuova revisione), oppure scaricato.
+Le query si possono salvare con un nome: stanno in `<DATA_DIR>/estrazioni-sql.json` (al massimo
+200) e vengono ricontrollate a ogni salvataggio ed esecuzione. Riservata come «Database SQL»
+(`puoUsareSql`): proprietario della suite o `TRAVASO_SQL_AMMESSI`.
+
 **Verso SkyTower** ([src/destinazioni/skytower.js](src/destinazioni/skytower.js)). Stessa pagina e
 stesso motore: le destinazioni sono intercambiabili ([src/destinazioni/index.js](src/destinazioni/index.js)).
 In SkyTower si parte dalla **commessa** (il progetto con quel codice nella scheda Suite), le
@@ -410,6 +419,10 @@ credenziali Trimble. Senza credenziali l'app converte comunque, e il caricamento
 | `GET` | `/api/travaso/rapporto.csv` | rapporto dell'ultimo trasferimento |
 | `GET` | `/api/travaso/sql/stato` · `/api/travaso/sql/tabelle` · `/api/travaso/sql/colonne?tabella=` | origine «Database SQL» (solo lettura): server, database, permessi dell'utente SQL (`soloLettura`) · tabelle e viste · colonne |
 | `POST` | `/api/travaso/sql/query` · `/api/travaso/sql/anteprima` | `{query}`: colonne e prime 20 righe di una query `SELECT`/`WITH` (il resto → `400`) · `{scelta}`: come arrivano le prime righe e quante hanno problemi. Anteprima e avvio del trasferimento accettano `{origine: 'sql', scelta: {tabella | query, colonnaFile, colonneCartelle[], colonnaTitolo?, filtro?}}` al posto di `sorgente` |
+| `GET` · `POST` · `DELETE` | `/api/estrazione/query` · `/api/estrazione/query/:id` | query salvate della pagina «Estrazione SQL»: elenco · `{id?, nome, query, formato}` salva (solo `SELECT`/`WITH`, il resto → `400`) · elimina |
+| `POST` | `/api/estrazione/esegui` · `/api/estrazione/file` | `{query}`: colonne e prime 500 righe · `{query, formato: xlsx|csv|json, nome}`: il file da scaricare |
+| `POST` | `/api/estrazione/carica` | `{query, formato, nome, tipo: progetto|cartella, id, sotto?}`: il risultato come file su Viewpoint For Projects → `201 {esito, documento, file, righe, troncato}` |
+| `GET` | `/api/estrazione/cartelle?tipo=&id=` | un livello di Viewpoint per scegliere dove caricare |
 | `POST` | `/api/fieldview/form/:id/documenti` · `/api/fieldview/risposte/:id/documenti` | multipart `file`: allega il file al form o alla risposta → `201` |
 | `GET` | `/api/trimble/accesso` · `/api/trimble/ritorno` | login a Trimble Connect dal browser (una volta) |
 | `POST` | `/api/trimble/file` | multipart `file` + `cartella_id?` → `201` `{fileId, versionId, uploadId, stato}` |
