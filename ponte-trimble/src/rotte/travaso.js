@@ -40,15 +40,33 @@ function mancaRadice() {
   return null;
 }
 
-/** Origine SQL pronta; 503 con il motivo se no. */
-function sqlPronto() {
+/**
+ * Chi puo' usare l'origine SQL: SOLO il proprietario della suite (scelta dell'utente del 18/12/2026,
+ * "solo io lo uso"). Il flag `proprietario` arriva dal portale in req.cosedil (shared/sso). In piu',
+ * facoltativo, gli username di TRAVASO_SQL_AMMESSI (separati da virgole; vuota = nessun altro).
+ * Con COSEDIL_SSO=off (sviluppo, demo, test) non c'e' nessun login e si lascia passare, come nelle
+ * altre app della suite: mai cosi' su un server.
+ */
+export function puoUsareSql(req) {
+  if (String(process.env.COSEDIL_SSO || '').toLowerCase() === 'off') return true;
+  const u = req.cosedil;
+  if (!u?.username) return false;
+  if (u.proprietario) return true;
+  const ammessi = String(process.env.TRAVASO_SQL_AMMESSI || '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);
+  return ammessi.includes(String(u.username).toLowerCase());
+}
+const RISERVATO_SQL = 'la scelta «Database SQL» è riservata al proprietario della suite';
+
+/** Origine SQL pronta e permessa a chi chiede; 403 se non e' il proprietario, 503 con il motivo se manca la configurazione. */
+function sqlPronto(req) {
+  if (!puoUsareSql(req)) throw new ErroreRichiesta('Accesso negato: ' + RISERVATO_SQL, 403);
   const motivo = motivoSql();
   if (motivo) throw new ErroreRichiesta('Database SQL non disponibile: ' + motivo, 503);
 }
 
 /** La destinazione scelta, pronta all'uso; 503 se manca qualcosa per usarla. Con origine SQL la cartella di partenza non serve. */
-function sistemaPronto(nome, origine = 'cartella') {
-  if (origine === 'sql') sqlPronto();
+function sistemaPronto(nome, origine = 'cartella', req = null) {
+  if (origine === 'sql') sqlPronto(req);
   else {
     const radice = mancaRadice();
     if (radice) throw new ErroreRichiesta('Trasferimento non disponibile: ' + radice, 503);
@@ -77,7 +95,12 @@ rotteTravaso.get('/travaso/stato', async (req, res, next) => {
     const sistemi = await statoSistemi();
     const pronti = sistemi.filter((s) => s.pronto);
     const vfp = sistemi.find((s) => s.id === 'vfp');
-    const sql = statoSql();
+    // agli altri utenti l'origine SQL non esiste: niente server ne' database, e la pagina non la mostra
+    const ammesso = puoUsareSql(req);
+    const sql = ammesso ? statoSql() : { pronto: false, motivo: RISERVATO_SQL, server: null, database: null, riservato: true };
+    // il lavoro avviato dal database porta la scelta (tabella o query): la vede solo chi puo' usarla
+    const lavoro = statoLavoro();
+    if (lavoro && !ammesso) delete lavoro.scelta;
     // pronto se c'e' almeno una origine (cartella o database) e almeno una destinazione
     const origine = !radice || sql.pronto;
     res.json({
@@ -89,7 +112,7 @@ rotteTravaso.get('/travaso/stato', async (req, res, next) => {
       // solo il nome dell'ultima cartella: il percorso completo del server non serve al browser
       radice: CONFIG.travaso.radice ? path.basename(path.resolve(CONFIG.travaso.radice)) : null,
       sistemi,
-      lavoro: statoLavoro(),
+      lavoro,
       // come prima di SkyTower, per chi legge solo questo: a quale Viewpoint si parla e se e' quello finto
       viewpoint: { host: vfp.host, prova: vfp.prova },
     });
@@ -130,6 +153,7 @@ const sceltaDa = (corpo) => (corpo && typeof corpo.scelta === 'object' && corpo.
 // Stato del collegamento e permessi dell'utente SQL (avviso se puo' scrivere: dovrebbe avere solo db_datareader).
 rotteTravaso.get('/travaso/sql/stato', async (req, res, next) => {
   try {
+    if (!puoUsareSql(req)) throw new ErroreRichiesta('Accesso negato: ' + RISERVATO_SQL, 403);
     const stato = statoSql();
     res.json({ ...stato, permessi: stato.pronto ? await permessiUtente() : null, maxColonneCartelle: MAX_COLONNE_CARTELLE });
   } catch (e) {
@@ -139,7 +163,7 @@ rotteTravaso.get('/travaso/sql/stato', async (req, res, next) => {
 
 rotteTravaso.get('/travaso/sql/tabelle', async (req, res, next) => {
   try {
-    sqlPronto();
+    sqlPronto(req);
     res.json({ tabelle: await elencaTabelle() });
   } catch (e) {
     next(daRichiesta(e));
@@ -149,7 +173,7 @@ rotteTravaso.get('/travaso/sql/tabelle', async (req, res, next) => {
 // ?tabella=schema.nome
 rotteTravaso.get('/travaso/sql/colonne', async (req, res, next) => {
   try {
-    sqlPronto();
+    sqlPronto(req);
     res.json({ colonne: await elencaColonne(String(req.query.tabella || '')) });
   } catch (e) {
     next(daRichiesta(e));
@@ -159,7 +183,7 @@ rotteTravaso.get('/travaso/sql/colonne', async (req, res, next) => {
 // {query} -> colonne e prime 20 righe. Solo SELECT/WITH: il resto e' rifiutato con 400 (controllaQuery).
 rotteTravaso.post('/travaso/sql/query', async (req, res, next) => {
   try {
-    sqlPronto();
+    sqlPronto(req);
     res.json(await provaQuery(req.body?.query, 20));
   } catch (e) {
     next(daRichiesta(e));
@@ -170,7 +194,7 @@ rotteTravaso.post('/travaso/sql/query', async (req, res, next) => {
 // quante righe hanno problemi. Non tocca la destinazione: per i conteggi veri c'e' /travaso/anteprima.
 rotteTravaso.post('/travaso/sql/anteprima', async (req, res, next) => {
   try {
-    sqlPronto();
+    sqlPronto(req);
     const p = await preparaSorgenteSql(sceltaDa(req.body), { sistema: String(req.body?.sistema || 'vfp') });
     res.json({
       righe: p.righe, troncato: p.troncato, doppioni: p.doppioni, fuori: p.fuori,
@@ -196,7 +220,7 @@ async function origineDa(corpo, sistema) {
 // documenti nuovi, quanti cambiati (nuova revisione), quanti gia' portati.
 rotteTravaso.post('/travaso/anteprima', async (req, res, next) => {
   try {
-    const s = sistemaPronto(req.body?.sistema, req.body?.origine);
+    const s = sistemaPronto(req.body?.sistema, req.body?.origine, req);
     const dove = destinazione(req.body, s);
     const da = await origineDa(req.body, dove.sistema);
     const partenza = da.origine === 'sql' ? { elenco: da.elenco, fileStato: da.fileStato } : { sorgente: cartellaSorgente(da.sorgente).assoluto };
@@ -223,7 +247,7 @@ rotteTravaso.post('/travaso/anteprima', async (req, res, next) => {
 // {sistema?, sorgente, tipo, id, sotto?, etichetta?} -> 202 con il lavoro. Uno alla volta: 409 se ce n'e' gia' uno.
 rotteTravaso.post('/travaso/avvia', async (req, res, next) => {
   try {
-    const s = sistemaPronto(req.body?.sistema, req.body?.origine);
+    const s = sistemaPronto(req.body?.sistema, req.body?.origine, req);
     const dove = destinazione(req.body, s);
     if (statoLavoro()?.stato === 'in_corso') throw new ErroreRichiesta('c\'è già un trasferimento in corso', 409);
     const da = await origineDa(req.body, dove.sistema);

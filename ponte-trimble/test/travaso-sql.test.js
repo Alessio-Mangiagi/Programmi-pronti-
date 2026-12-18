@@ -214,3 +214,24 @@ test('trasferimento completo dal database: da tabella, poi da query scritta a ma
   assert.equal(terzo.stato, 'finito');
   assert.ok(terzo.conteggi.creato >= 2, JSON.stringify(terzo.conteggi));
 });
+
+test('solo il proprietario della suite usa il database (o chi e\' in TRAVASO_SQL_AMMESSI); con SSO spento tutti', async () => {
+  const { puoUsareSql } = await import('../src/rotte/travaso.js');
+  const prima = { sso: process.env.COSEDIL_SSO, ammessi: process.env.TRAVASO_SQL_AMMESSI };
+  try {
+    process.env.COSEDIL_SSO = 'on';
+    delete process.env.TRAVASO_SQL_AMMESSI;
+    const proprietario = { cosedil: { username: 'a.mangiagi', admin: true, proprietario: true } };
+    const admin = { cosedil: { username: 'm.colombo', admin: true, proprietario: false } };
+    assert.equal(puoUsareSql(proprietario), true);
+    assert.equal(puoUsareSql(admin), false, 'un altro amministratore del Ponte non basta');
+    assert.equal(puoUsareSql({}), false, 'senza utente del portale niente database');
+    process.env.TRAVASO_SQL_AMMESSI = 'M.Colombo, altro';
+    assert.equal(puoUsareSql(admin), true);
+    process.env.COSEDIL_SSO = 'off';
+    assert.equal(puoUsareSql({}), true);
+  } finally {
+    process.env.COSEDIL_SSO = prima.sso;
+    if (prima.ammessi === undefined) delete process.env.TRAVASO_SQL_AMMESSI; else process.env.TRAVASO_SQL_AMMESSI = prima.ammessi;
+  }
+});
