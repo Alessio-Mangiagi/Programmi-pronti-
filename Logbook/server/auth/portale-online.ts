@@ -182,6 +182,15 @@ export function rottePortaleOnline(prisma: PrismaClient, opzioni: { codiceAmmini
         ? opzioni.proprietarioCopilota
         : String(b.sub ?? '').trim().toLowerCase();
       const utente = await prisma.utente.findUnique({ where: { username: nome } });
+      // Il proprietario della suite che non trova il suo account: il motivo è nella configurazione di
+      // Copilota, e glielo si dice (il biglietto è firmato dal Portale per lui: non è un estraneo).
+      if (b.proprietario === true && !utente?.attivo) {
+        const motivo = opzioni.proprietarioCopilota
+          ? `L'account del proprietario di Copilota ("${opzioni.proprietarioCopilota}", variabile LOGBOOK_PROPRIETARIO) non esiste o è disattivato.`
+          : 'In questo Copilota il proprietario non è uno solo: la variabile LOGBOOK_PROPRIETARIO è vuota oppure ha più nomi, e non si può sapere in quale account farti entrare.';
+        void registra(prisma, { username: String(b.sub ?? '').slice(0, 60), azione: 'Ingresso dal Portale del proprietario rifiutato: account del proprietario di Copilota non trovato', esito: 'NEGATO', ip: req.ip });
+        return rifiuta('Sei il proprietario della suite, ma Copilota non sa quale account aprire', motivo);
+      }
       if (!utente?.attivo) {
         void registra(prisma, { username: nome.slice(0, 60), azione: 'Ingresso dal Portale rifiutato: nessun account di Copilota', esito: 'NEGATO', ip: req.ip });
         return rifiuta('Non hai ancora un account di Copilota', 'Il Portale ti ha riconosciuto, ma in Copilota non c\'è un account attivo con il tuo nome utente. Chiedi a HR di crearlo.');
