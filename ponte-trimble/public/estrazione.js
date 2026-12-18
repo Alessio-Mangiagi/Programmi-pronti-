@@ -28,7 +28,9 @@ const invia = (percorso, corpo, metodo = 'POST') => api(percorso, { method: meto
 let salvate = [];                 // query salvate (GET /api/estrazione/query)
 let eseguita = '';                // testo dell'ultima query eseguita con successo: carica/scarica usano questa
 let righeTotali = 0;
-let database = '';                // database scelto ('' = il predefinito del Ponte)
+const PREF_DATABASE = 'ponte-trimble:estrazione:database';
+// database scelto: quello dell'ultima volta, altrimenti '' = il primo che l'utente SQL apre davvero
+let database = (() => { try { return localStorage.getItem(PREF_DATABASE) || ''; } catch { return ''; } })();
 let eseguitaSu = '';              // database dell'ultima query eseguita: cambiato il database, va rieseguita
 
 function disegnaSalvate(scelta = '') {
@@ -254,12 +256,28 @@ async function carica() {
 
 /** Intestazione della sezione 1, menu e avviso sui permessi, per il database scelto (GET /api/travaso/sql/stato?database=). */
 async function disegnaDatabase() {
-  const sql = await api('/api/travaso/sql/stato?database=' + encodeURIComponent(database));
+  let sql;
+  try {
+    sql = await api('/api/travaso/sql/stato?database=' + encodeURIComponent(database));
+  } catch (e) {
+    if (!database) throw e;
+    database = '';                    // database ricordato che non c'e' piu' nel .env: si riparte dal predefinito
+    sql = await api('/api/travaso/sql/stato');
+  }
+  // il database scelto non si apre ma un altro si': si lavora su quello (un database non abilitato non blocca)
+  const buono = (sql.accessi || []).find((a) => a.accessibile);
+  if (sql.accessibile === false && buono) sql = await api('/api/travaso/sql/stato?database=' + encodeURIComponent(buono.nome));
   database = sql.database || '';
   const elenco = sql.databases || [];
   $('#rigaDatabase').hidden = elenco.length < 2;
-  $('#database').innerHTML = elenco.map((d) => `<option value="${esc(d)}">${esc(d)}</option>`).join('');
+  $('#database').innerHTML = (sql.accessi?.length ? sql.accessi : elenco.map((nome) => ({ nome, accessibile: true })))
+    .map((a) => `<option value="${esc(a.nome)}"${a.accessibile ? '' : ' disabled'}>${esc(a.nome)}${a.accessibile ? '' : ' — non abilitato'}</option>`).join('');
   $('#database').value = database;
+  // perche' gli altri sono spenti: detto sotto il menu, con il motivo di SQL Server
+  const spenti = (sql.accessi || []).filter((a) => !a.accessibile);
+  $('#databaseNota').hidden = !spenti.length;
+  $('#databaseNota').textContent = spenti.map((a) => `${a.nome}: ${a.motivo}`).join(' · ');
+  if (sql.accessibile === false) messaggioQuery(`Nessun database si apre: ${sql.motivoAccesso}`, true);
   $('#sqlDove').innerHTML = `Database <strong>${esc(sql.database)}</strong> su <strong>${esc(sql.server)}</strong> · solo lettura: SELECT o WITH, una istruzione`;
   // i permessi possono cambiare da un database all'altro: l'avviso e' per quello scelto
   const p = sql.permessi;
@@ -273,6 +291,7 @@ async function disegnaDatabase() {
 /** Cambia database; con `riesegui` rilancia la query (se c'e'), altrimenti lo fa chi chiama. */
 async function scegliDatabase(nome, riesegui = true) {
   database = nome;
+  try { localStorage.setItem(PREF_DATABASE, nome); } catch { /* modalita' privata */ }
   $('#database').value = nome;
   try { await disegnaDatabase(); } catch (e) { messaggioQuery(e.message, true); }
   aggiornaPulsanti();

@@ -117,7 +117,9 @@ let sqlModo = 'tabella';           // 'tabella' | 'query'
 let sqlQueryProvata = '';          // la query le cui colonne sono nei menu: cambiato il testo, va riprovata
 let sqlPronta = null;              // { scelta, etichetta, righe } dopo un'anteprima riuscita
 let giroSql = 0;
-let sqlDatabase = '';              // database scelto ('' = il predefinito del Ponte)
+const PREF_DATABASE = 'ponte-trimble:trasferimento:database';
+// database scelto: quello dell'ultima volta, altrimenti '' = il primo che l'utente SQL apre davvero
+let sqlDatabase = (() => { try { return localStorage.getItem(PREF_DATABASE) || ''; } catch { return ''; } })();
 const conDb = (url) => url + (url.includes('?') ? '&' : '?') + 'database=' + encodeURIComponent(sqlDatabase);
 const SELECT_COLONNE = ['#sqlFile', '#sqlCartella1', '#sqlCartella2', '#sqlCartella3', '#sqlTitolo', '#sqlFiltroColonna'];
 
@@ -135,13 +137,28 @@ function scegliOrigine(nuova) {
 async function caricaSql() {
   sqlCaricato = true;
   try {
-    const st = await api(conDb('/api/travaso/sql/stato'));
+    let st;
+    try {
+      st = await api(conDb('/api/travaso/sql/stato'));
+    } catch (e) {
+      if (!sqlDatabase) throw e;
+      sqlDatabase = '';               // database ricordato che non c'e' piu' nel .env: si riparte dal predefinito
+      st = await api('/api/travaso/sql/stato');
+    }
+    // il database scelto non si apre ma un altro si': si lavora su quello
+    const buono = (st.accessi || []).find((a) => a.accessibile);
+    if (st.accessibile === false && buono) { sqlDatabase = buono.nome; st = await api(conDb('/api/travaso/sql/stato')); }
     sqlDatabase = st.database || '';
-    // piu' database (es. DMS e Alyante sullo stesso server): menu per scegliere
+    // piu' database (es. DMS e Alyante sullo stesso server): menu per scegliere, quelli non abilitati spenti
     const elenco = st.databases || [];
+    const sql = st;
     $('#sqlDatabaseRiga').hidden = elenco.length < 2;
-    $('#sqlDatabase').innerHTML = elenco.map((d) => `<option value="${esc(d)}">${esc(d)}</option>`).join('');
+    $('#sqlDatabase').innerHTML = (sql.accessi?.length ? sql.accessi : elenco.map((nome) => ({ nome, accessibile: true })))
+    .map((a) => `<option value="${esc(a.nome)}"${a.accessibile ? '' : ' disabled'}>${esc(a.nome)}${a.accessibile ? '' : ' — non abilitato'}</option>`).join('');
     $('#sqlDatabase').value = sqlDatabase;
+    const spenti = (st.accessi || []).filter((a) => !a.accessibile);
+    $('#sqlDatabaseNota').hidden = !spenti.length;
+    $('#sqlDatabaseNota').textContent = spenti.map((a) => `${a.nome}: ${a.motivo}`).join(' · ');
     $('#sqlDove').innerHTML = 'Database <strong>' + esc(st.database) + '</strong> su <strong>' + esc(st.server) + '</strong> · solo lettura';
     // L'utente SQL dovrebbe poter solo leggere (db_datareader). Il Ponte non scrive comunque, ma va detto.
     const p = st.permessi;
@@ -282,6 +299,7 @@ $('#sqlTabella').addEventListener('change', caricaColonneTabella);
 // altro database: tabelle, colonne e query provata di prima non valgono piu'
 $('#sqlDatabase').addEventListener('change', () => {
   sqlDatabase = $('#sqlDatabase').value;
+  try { localStorage.setItem(PREF_DATABASE, sqlDatabase); } catch { /* modalita' privata */ }
   sqlQueryProvata = '';
   $('#sqlColonne').hidden = true;
   $('#sqlTabella').innerHTML = '<option value="">Caricamento…</option>';
