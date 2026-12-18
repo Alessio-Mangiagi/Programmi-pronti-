@@ -1071,7 +1071,7 @@ export default function App({ user, onLogout }: AppProps = {}) {
         </p>
 
         <p style={{ fontSize: 12, color: "#8a8d92", marginTop: -6, marginBottom: 20 }}>
-          Serve un account Google. Controlla sempre l’anteprima prima di scaricare l’Excel.
+          Serve un account Google. In Gemini scegli il modello più capace (<strong>Pro</strong> o «Ragionamento»), non quello veloce: sui PDF con molti DDT il modello veloce salta righe e sbaglia i valori. Con più di 20-25 DDT dividi il PDF in più parti e uniscile dal paniere. Controlla sempre l’anteprima.
         </p>
 
         {/* Bottoni preset (uno per prompt del server) */}

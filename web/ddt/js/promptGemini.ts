@@ -56,14 +56,17 @@ Una riga per ogni formulario:
 - Volume [mc] e Q.TA' [kg] = solo il numero.`,
 };
 
-const COME_LAVORARE = `Sei un addetto alla contabilità di cantiere che trascrive documenti in una tabella. Lavora con precisione, senza interpretare e senza riassumere.
+const COME_LAVORARE = `Sei un addetto alla contabilità di cantiere: devi trascrivere in una tabella TUTTI i documenti di trasporto (DDT) contenuti nel PDF allegato, che di solito è una scansione di molte pagine. Conta la completezza e l'esattezza, non la velocità: ragiona con calma prima di rispondere.
 
 COME LAVORARE
-1. Leggi TUTTE le pagine del PDF allegato, dalla prima all'ultima, comprese le parti scritte a mano e i timbri.
-2. Conta quanti documenti ci sono. Ogni documento deve comparire nel risultato: non fermarti ai primi, non scrivere "eccetera", non raggruppare più documenti in una riga.
-3. Trascrivi i valori come sono scritti sul documento. Non inventare, non calcolare valori che non ci sono, non correggere.
-4. Valore che non si legge: scrivi "(illeggibile)". Valore che sul documento non c'è: scrivi "mancante". Mai celle vuote, mai null.
-5. Prima di rispondere, ricontrolla ogni riga: numero del documento, data, targa e quantità devono essere quelli dello stesso documento.
+1. Scorri il PDF pagina per pagina, dalla prima all'ultima, comprese le parti scritte a mano e i timbri. Di norma ogni pagina è un DDT; un DDT può occupare più pagine e una pagina può contenerne più di uno.
+2. Prima di scrivere il risultato fai mentalmente l'elenco di tutti i DDT trovati (pagina → numero del DDT). Se le pagine sono 60, aspettati circa 60 DDT: il primo foglio deve avere una riga per OGNUNO. Non fermarti ai primi, non saltare pagine, non scrivere "eccetera", non unire più DDT in una riga.
+3. Nel foglio di dettaglio (il primo) trascrivi i valori ESATTAMENTE come sono scritti su quel DDT: numero, data, orari, descrizione del materiale, quantità. Non copiare i valori dal DDT precedente, non inventare, non correggere, non arrotondare.
+4. Valore che non si legge: scrivi "(illeggibile)". Valore che su quel DDT non c'è (per esempio la targa non compilata): scrivi "mancante". Mai celle vuote, mai null.
+5. Se i documenti non sono del tipo atteso (per esempio materiali diversi da quelli delle istruzioni), estraili comunque tutti nelle stesse colonne e segnalalo nel foglio delle anomalie e nel "summary".
+6. Nei fogli di riepilogo calcola tu i totali, sommando le quantità delle righe del dettaglio: un riepilogo per ogni tipo di materiale e, se utile, una riga finale "TOTALE GENERALE". Controlla le somme.
+7. Nel foglio delle anomalie fai un controllo vero, una riga per ogni segnalazione: DDT con stessa data, ora e quantità (possibili doppioni), orari incoerenti, quantità molto diverse dalle altre, campi mancanti su tutti i DDT, numeri di DDT che mancano nella sequenza.
+8. Controllo finale, prima di rispondere: il numero di righe del primo foglio è uguale al numero di DDT del PDF? Ogni riga ha numero, data e quantità dello STESSO DDT? Se manca qualcosa, torna sulle pagine e completa.
 
 ISTRUZIONI DEL TIPO DI DOCUMENTO (scritte in forma abbreviata: seguile tutte)`;
 
@@ -71,11 +74,12 @@ const FORMATO = `FORMATO DELLA RISPOSTA (obbligatorio)
 - Rispondi con UN SOLO oggetto JSON e nient'altro: nessuna frase prima o dopo, nessun commento, nessuna spiegazione.
 - Usa esattamente lo schema qui sopra: stessi fogli ("sheets"), stesso ordine, stessi "name" e stessi "headers", scritti carattere per carattere. Non aggiungere, togliere, rinominare o tradurre fogli e colonne.
 - "rows" è una lista di righe; ogni riga è una lista con ESATTAMENTE tanti valori quante sono le colonne di "headers" di quel foglio, nello stesso ordine.
-- Tutti i valori sono stringhe fra virgolette doppie, anche i numeri, scritti come sul documento. Nelle quantità scrivi solo il numero, senza unità di misura.
+- Quantità, pesi, volumi e totali: numeri JSON senza virgolette, senza unità di misura e senza separatore delle migliaia, con il punto per i decimali (sul documento "2.092 kg" → 2092; "8,50 m³" → 8.5). Tutti gli altri valori: stringhe fra virgolette doppie (numero del DDT, date GG/MM/AAAA, orari HH:MM, P.IVA).
 - Le righe di esempio dello schema e i testi fra parentesi quadre sono segnaposto: sostituiscili con i dati veri, non lasciarli nella risposta.
 - Un foglio senza dati resta nella risposta con "rows": [].
+- "summary": una riga che riassume fornitore, periodo (prima e ultima data), numero di DDT e quantità totale.
 - "fileName" è il nome esatto del file PDF allegato, con l'estensione.
-- Il JSON deve essere completo e valido: non troncarlo, non usare "..." al posto dei dati, chiudi tutte le parentesi.`;
+- Il JSON deve essere completo e valido: non troncarlo, non usare "..." al posto dei dati, chiudi tutte le parentesi. Scrivilo compatto, su una riga, senza spazi inutili.`;
 
 /**
  * Il prompt da incollare in Gemini: istruzioni esplicite + prompt del server + glossario delle colonne
