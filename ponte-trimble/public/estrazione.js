@@ -7,7 +7,9 @@
 //                   GET /api/estrazione/cartelle?sistema= (Viewpoint: azienda > sede > progetto > cartelle;
 //                   SkyTower: commessa > cartelle)
 //                   POST /api/estrazione/carica (file nella destinazione) · POST /api/estrazione/file (scarica)
-// Stato del database e permessi dell'utente SQL: GET /api/travaso/sql/stato. Niente framework;
+// Stato del database e permessi dell'utente SQL: GET /api/travaso/sql/stato?database=. Con piu' database
+// (TRAVASO_SQL_DATABASE con ";", es. TS_DMS_COPIA e ALYCO_COPIA) c'e' un menu; esegui, file, carica e le
+// query salvate portano il database scelto. Niente framework;
 // script esterno perche' la CSP del server vieta quelli in linea.
 const $ = (sel) => document.querySelector(sel);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -26,6 +28,8 @@ const invia = (percorso, corpo, metodo = 'POST') => api(percorso, { method: meto
 let salvate = [];                 // query salvate (GET /api/estrazione/query)
 let eseguita = '';                // testo dell'ultima query eseguita con successo: carica/scarica usano questa
 let righeTotali = 0;
+let database = '';                // database scelto ('' = il predefinito del Ponte)
+let eseguitaSu = '';              // database dell'ultima query eseguita: cambiato il database, va rieseguita
 
 function disegnaSalvate(scelta = '') {
   $('#salvate').innerHTML = '<option value="">Nuova query</option>' + salvate
@@ -42,6 +46,7 @@ function apriSalvata(id) {
   if (!q) { $('#nomeQuery').value = ''; return; }
   $('#query').value = q.query;
   $('#nomeQuery').value = q.nome;
+  if (q.database && q.database !== database) scegliDatabase(q.database, false);
   if (!$('#nomeFile').value) $('#nomeFile').value = q.nome;
   scegliFormato(q.formato || 'xlsx');
   if (q.destinazione) {
@@ -62,7 +67,7 @@ async function salva() {
   const dove = destinazione();
   try {
     const { salvata } = await invia('/api/estrazione/query', {
-      id: $('#salvate').value || undefined, nome, query: $('#query').value, formato,
+      id: $('#salvate').value || undefined, nome, query: $('#query').value, database, formato,
       destinazione: dove ? { sistema, tipo: dove.tipo, id: dove.id, sotto: $('#sotto').value.trim(), etichetta: percorso.map((p) => p.nome).join(' › ') } : null,
     });
     salvate = salvate.filter((q) => q.id !== salvata.id).concat(salvata);
@@ -100,8 +105,9 @@ async function esegui() {
   $('#esegui').disabled = true;
   messaggioQuery('Eseguo…');
   try {
-    const r = await invia('/api/estrazione/esegui', { query: testo });
+    const r = await invia('/api/estrazione/esegui', { query: testo, database });
     eseguita = testo;
+    eseguitaSu = database;
     righeTotali = r.mostrate;
     $('#query').classList.remove('sbagliato');
     messaggioQuery(r.mostrate ? `${numero(r.mostrate)} righe${r.altre ? ' mostrate: ce ne sono altre, il file le avrà tutte' : ''}.` : 'La query va bene ma non restituisce righe.');
@@ -198,11 +204,12 @@ function disegnaScelta() {
 
 function aggiornaPulsanti() {
   const dove = destinazione();
-  const pronta = Boolean(eseguita && righeTotali && $('#query').value.trim() === eseguita);
+  const pronta = Boolean(eseguita && righeTotali && $('#query').value.trim() === eseguita && eseguitaSu === database);
   $('#scarica').disabled = !pronta;
   $('#carica').disabled = !pronta || !dove || (dove.tipo === 'progetto' && !$('#sotto').value.trim());
   $('#messaggio').textContent = !eseguita ? 'Esegui prima la query.'
     : $('#query').value.trim() !== eseguita ? 'La query è cambiata: eseguila di nuovo.'
+      : eseguitaSu !== database ? 'Hai cambiato database: esegui di nuovo la query.'
       : !righeTotali ? 'La query non restituisce righe.' : !dove ? `Scegli dove metterlo in ${nomeSistema()}.` : '';
   $('#messaggio').classList.remove('errore');
 }
@@ -211,7 +218,7 @@ function aggiornaPulsanti() {
 async function scarica() {
   $('#scarica').disabled = true;
   try {
-    const res = await fetch('/api/estrazione/file', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query: eseguita, formato, nome: $('#nomeFile').value }) });
+    const res = await fetch('/api/estrazione/file', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query: eseguita, database, formato, nome: $('#nomeFile').value }) });
     if (!res.ok) throw new Error((await res.json().catch(() => ({}))).errore || res.statusText);
     const blob = await res.blob();
     const nome = decodeURIComponent((/filename\*=UTF-8''([^;]+)/.exec(res.headers.get('Content-Disposition') || '') || [])[1] || 'estrazione.' + formato);
@@ -232,7 +239,7 @@ async function carica() {
   $('#messaggio').textContent = `Eseguo la query e carico su ${nomeSistema()}…`;
   $('#esito').innerHTML = '';
   try {
-    const r = await invia('/api/estrazione/carica', { sistema, query: eseguita, formato, nome: $('#nomeFile').value, tipo: dove.tipo, id: dove.id, sotto: $('#sotto').value.trim() });
+    const r = await invia('/api/estrazione/carica', { sistema, query: eseguita, database, formato, nome: $('#nomeFile').value, tipo: dove.tipo, id: dove.id, sotto: $('#sotto').value.trim() });
     const come = r.esito === 'revisionato' ? 'come nuova revisione' : r.esito === 'identico' ? '(era già uguale)' : 'come documento nuovo';
     $('#esito').innerHTML = `<div class="avviso avviso-bene">${icona('fatto')}<div><strong>Caricato su ${esc(nomeSistema())} ${esc(come)}:</strong>
       «${esc(r.file.nome)}», ${numero(r.righe)} righe${r.troncato ? ' (tetto raggiunto: TRAVASO_SQL_MAX_RIGHE)' : ''},
@@ -243,6 +250,33 @@ async function carica() {
     $('#messaggio').textContent = '';
   }
   aggiornaPulsanti();
+}
+
+/** Intestazione della sezione 1, menu e avviso sui permessi, per il database scelto (GET /api/travaso/sql/stato?database=). */
+async function disegnaDatabase() {
+  const sql = await api('/api/travaso/sql/stato?database=' + encodeURIComponent(database));
+  database = sql.database || '';
+  const elenco = sql.databases || [];
+  $('#rigaDatabase').hidden = elenco.length < 2;
+  $('#database').innerHTML = elenco.map((d) => `<option value="${esc(d)}">${esc(d)}</option>`).join('');
+  $('#database').value = database;
+  $('#sqlDove').innerHTML = `Database <strong>${esc(sql.database)}</strong> su <strong>${esc(sql.server)}</strong> · solo lettura: SELECT o WITH, una istruzione`;
+  // i permessi possono cambiare da un database all'altro: l'avviso e' per quello scelto
+  const p = sql.permessi;
+  const avviso = !p ? 'Non riesco a verificare i permessi dell\'utente SQL. Il Ponte legge soltanto, ma conviene un utente con il solo ruolo db_datareader.'
+    : !p.soloLettura ? `L'utente SQL «${p.utente}» può anche scrivere nel database ${sql.database}. Il Ponte legge soltanto e annulla ogni interrogazione, ma chiedi all'IT un utente con il solo ruolo db_datareader.` : '';
+  $('#sqlAvviso').hidden = !avviso;
+  $('#sqlAvviso').innerHTML = avviso ? icona('avviso') + '<div>' + esc(avviso) + '</div>' : '';
+  return sql;
+}
+
+/** Cambia database; con `riesegui` rilancia la query (se c'e'), altrimenti lo fa chi chiama. */
+async function scegliDatabase(nome, riesegui = true) {
+  database = nome;
+  $('#database').value = nome;
+  try { await disegnaDatabase(); } catch (e) { messaggioQuery(e.message, true); }
+  aggiornaPulsanti();
+  if (riesegui && $('#query').value.trim()) esegui();
 }
 
 /** Pillola in alto e banner «ambiente di prova» per la destinazione scelta. */
@@ -290,6 +324,7 @@ $('#query').addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctr
 $('#query').addEventListener('input', aggiornaPulsanti);
 $('#sotto').addEventListener('input', aggiornaPulsanti);
 $('#salvate').addEventListener('change', () => apriSalvata($('#salvate').value));
+$('#database').addEventListener('change', () => scegliDatabase($('#database').value));
 $('#salva').addEventListener('click', salva);
 $('#elimina').addEventListener('click', elimina);
 $('#scarica').addEventListener('click', scarica);
@@ -307,8 +342,9 @@ $('#formato').querySelectorAll('button').forEach((b) => b.addEventListener('clic
     $('#schedaTrimble').hidden = true;
   };
   try {
-    const [sql, stato] = await Promise.all([api('/api/travaso/sql/stato'), api('/api/travaso/stato')]);
-    if (!sql.pronto) return nonPronto('Database: ' + sql.motivo + '.');
+    const [sql, stato] = await Promise.all([disegnaDatabase(), api('/api/travaso/stato')]);
+    // qui basta poter interrogare: la cartella dei file serve solo al Trasferimento
+    if (!(sql.interrogabile ?? sql.pronto)) return nonPronto('Database: ' + (sql.motivoInterrogazione || sql.motivo) + '.');
     // basta una destinazione accesa; si riprende quella dell'ultima volta (o ?sistema= nell'indirizzo)
     sistemi = stato.sistemi || [];
     const pronti = sistemi.filter((s) => s.pronto);
@@ -317,12 +353,6 @@ $('#formato').querySelectorAll('button').forEach((b) => b.addEventListener('clic
     try { preferito ||= localStorage.getItem(PREF_SISTEMA); } catch { /* modalita' privata */ }
     sistema = (pronti.find((s) => s.id === preferito) || pronti[0]).id;
     disegnaSistemi();
-    $('#sqlDove').innerHTML = `Database <strong>${esc(sql.database)}</strong> su <strong>${esc(sql.server)}</strong> · solo lettura: SELECT o WITH, una istruzione`;
-    const p = sql.permessi;
-    const avviso = !p ? 'Non riesco a verificare i permessi dell\'utente SQL. Il Ponte legge soltanto, ma conviene un utente con il solo ruolo db_datareader.'
-      : !p.soloLettura ? `L'utente SQL «${p.utente}» può anche scrivere nel database. Il Ponte legge soltanto e annulla ogni interrogazione, ma chiedi all'IT un utente con il solo ruolo db_datareader.` : '';
-    $('#sqlAvviso').hidden = !avviso;
-    $('#sqlAvviso').innerHTML = avviso ? icona('avviso') + '<div>' + esc(avviso) + '</div>' : '';
     salvate = (await api('/api/estrazione/query')).query || [];
     disegnaSalvate('');
     apri([]);

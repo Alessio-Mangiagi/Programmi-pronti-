@@ -98,6 +98,11 @@
         <div id="pannelloSql" class="pannello" hidden>
           <p class="sql-dove" id="sqlDove"></p>
           <div id="sqlAvviso" class="avviso avviso-attenzione sql-avviso" role="status" hidden></div>
+          <!-- Database: visibile solo se TRAVASO_SQL_DATABASE ne elenca piu' d'uno (es. DMS e Alyante) -->
+          <div id="sqlDatabaseRiga" class="campo" hidden>
+            <label for="sqlDatabase">Database</label>
+            <select id="sqlDatabase"></select>
+          </div>
           <div class="interruttore-riga">
             <div id="sqlModo" class="interruttore" role="radiogroup" aria-label="Come scegliere i documenti">
               <button type="button" role="radio" aria-checked="true" data-modo="tabella">Tabella o vista</button>

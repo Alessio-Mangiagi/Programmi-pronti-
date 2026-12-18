@@ -76,6 +76,12 @@
         </div>
       </header>
       <div id="sqlAvviso" class="avviso avviso-attenzione sql-avviso" role="status" hidden></div>
+      <!-- Database: visibile solo se TRAVASO_SQL_DATABASE ne elenca piu' d'uno (es. TS_DMS_COPIA e ALYCO_COPIA) -->
+      <div id="rigaDatabase" class="campo" hidden>
+        <label for="database">Database</label>
+        <select id="database" class="est-database"></select>
+        <p class="aiuto">La query gira su questo database. Per unire dati di due database: <code>ALTRO_DB.dbo.TABELLA</code>.</p>
+      </div>
       <div class="campo">
         <label for="salvate">Query salvate</label>
         <div class="sql-azioni est-salvate">

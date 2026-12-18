@@ -105,7 +105,8 @@ function disegnaSceltaDa() {
 // dall'elenco, oppure una query scritta a mano (solo SELECT/WITH: il server rifiuta il resto e
 // annulla comunque ogni interrogazione, src/sorgenti/sql.js). Poi si scelgono le colonne:
 // percorso del file, fino a tre livelli di cartelle, nome del documento e (per le tabelle) un filtro.
-//   GET  /api/travaso/sql/stato      server, database, permessi dell'utente SQL
+//   GET  /api/travaso/sql/stato      server, database (e l'elenco se sono piu' d'uno), permessi dell'utente SQL
+//   ogni chiamata porta il database scelto nel menu (?database= o {database}, scelta.database)
 //   GET  /api/travaso/sql/tabelle    tabelle e viste
 //   GET  /api/travaso/sql/colonne    colonne della tabella scelta
 //   POST /api/travaso/sql/query      colonne e prime righe della query scritta
@@ -116,6 +117,8 @@ let sqlModo = 'tabella';           // 'tabella' | 'query'
 let sqlQueryProvata = '';          // la query le cui colonne sono nei menu: cambiato il testo, va riprovata
 let sqlPronta = null;              // { scelta, etichetta, righe } dopo un'anteprima riuscita
 let giroSql = 0;
+let sqlDatabase = '';              // database scelto ('' = il predefinito del Ponte)
+const conDb = (url) => url + (url.includes('?') ? '&' : '?') + 'database=' + encodeURIComponent(sqlDatabase);
 const SELECT_COLONNE = ['#sqlFile', '#sqlCartella1', '#sqlCartella2', '#sqlCartella3', '#sqlTitolo', '#sqlFiltroColonna'];
 
 /** Cartella o database: cambia pannello e sottotitolo, poi ricontrolla il passo 3. */
@@ -132,7 +135,13 @@ function scegliOrigine(nuova) {
 async function caricaSql() {
   sqlCaricato = true;
   try {
-    const st = await api('/api/travaso/sql/stato');
+    const st = await api(conDb('/api/travaso/sql/stato'));
+    sqlDatabase = st.database || '';
+    // piu' database (es. DMS e Alyante sullo stesso server): menu per scegliere
+    const elenco = st.databases || [];
+    $('#sqlDatabaseRiga').hidden = elenco.length < 2;
+    $('#sqlDatabase').innerHTML = elenco.map((d) => `<option value="${esc(d)}">${esc(d)}</option>`).join('');
+    $('#sqlDatabase').value = sqlDatabase;
     $('#sqlDove').innerHTML = 'Database <strong>' + esc(st.database) + '</strong> su <strong>' + esc(st.server) + '</strong> · solo lettura';
     // L'utente SQL dovrebbe poter solo leggere (db_datareader). Il Ponte non scrive comunque, ma va detto.
     const p = st.permessi;
@@ -140,7 +149,7 @@ async function caricaSql() {
       : !p.soloLettura ? 'L\'utente SQL «' + p.utente + '» può anche scrivere nel database. Il Ponte legge soltanto e annulla ogni interrogazione, ma chiedi all\'IT un utente con il solo ruolo db_datareader.' : '';
     $('#sqlAvviso').hidden = !avviso;
     $('#sqlAvviso').innerHTML = avviso ? icona('avviso') + '<div>' + esc(avviso) + '</div>' : '';
-    const { tabelle } = await api('/api/travaso/sql/tabelle');
+    const { tabelle } = await api(conDb('/api/travaso/sql/tabelle'));
     $('#sqlTabella').innerHTML = '<option value="">Scegli…</option>' + tabelle.map((t) =>
       `<option value="${esc(t.id)}">${esc(t.id)}${t.tipo === 'vista' ? ' (vista)' : ''}</option>`).join('');
   } catch (e) {
@@ -182,7 +191,7 @@ async function caricaColonneTabella() {
   $('#sqlColonne').hidden = true;
   if (!tabella) return invalidaSql();
   try {
-    const { colonne } = await api('/api/travaso/sql/colonne?tabella=' + encodeURIComponent(tabella));
+    const { colonne } = await api(conDb('/api/travaso/sql/colonne?tabella=' + encodeURIComponent(tabella)));
     riempiColonne(colonne.map((c) => c.nome));
   } catch (e) {
     invalidaSql(e.message);
@@ -197,7 +206,7 @@ async function provaQuerySql() {
   $('#sqlProva').disabled = true;
   esito.textContent = 'Provo la query…';
   try {
-    const r = await invia('/api/travaso/sql/query', { query: testo });
+    const r = await invia('/api/travaso/sql/query', { query: testo, database: sqlDatabase });
     sqlQueryProvata = testo;
     $('#sqlTesto').classList.remove('sbagliato');
     esito.textContent = r.righe.length ? `Va bene: ${r.colonne.length} colonne, ecco le prime righe.` : 'La query va bene ma non restituisce righe.';
@@ -217,7 +226,7 @@ async function provaQuerySql() {
 function sceltaSql() {
   if (!$('#sqlFile').value || $('#sqlColonne').hidden) return null;
   const cartelle = ['#sqlCartella1', '#sqlCartella2', '#sqlCartella3'].map((s) => $(s).value).filter(Boolean);
-  const base = { colonnaFile: $('#sqlFile').value, colonneCartelle: cartelle, colonnaTitolo: $('#sqlTitolo').value };
+  const base = { database: sqlDatabase, colonnaFile: $('#sqlFile').value, colonneCartelle: cartelle, colonnaTitolo: $('#sqlTitolo').value };
   if (sqlModo === 'query') return sqlQueryProvata ? { ...base, query: sqlQueryProvata } : null;
   if (!$('#sqlTabella').value) return null;
   const filtro = $('#sqlFiltroColonna').value ? { colonna: $('#sqlFiltroColonna').value, valore: $('#sqlFiltroValore').value.trim() } : null;
@@ -270,6 +279,15 @@ function disegnaSceltaSql(errore = '', inCorso = false) {
 $('#origine').querySelectorAll('button').forEach((b) => b.addEventListener('click', () => scegliOrigine(b.dataset.origine)));
 $('#sqlModo').querySelectorAll('button').forEach((b) => b.addEventListener('click', () => scegliModoSql(b.dataset.modo)));
 $('#sqlTabella').addEventListener('change', caricaColonneTabella);
+// altro database: tabelle, colonne e query provata di prima non valgono piu'
+$('#sqlDatabase').addEventListener('change', () => {
+  sqlDatabase = $('#sqlDatabase').value;
+  sqlQueryProvata = '';
+  $('#sqlColonne').hidden = true;
+  $('#sqlTabella').innerHTML = '<option value="">Caricamento…</option>';
+  invalidaSql();
+  caricaSql();
+});
 $('#sqlProva').addEventListener('click', provaQuerySql);
 $('#sqlTesto').addEventListener('input', () => {
   // testo cambiato dopo la prova: le colonne nei menu potrebbero non esserci piu'
