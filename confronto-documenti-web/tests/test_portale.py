@@ -281,3 +281,39 @@ def test_amministratore_del_portale_amministra_anche_qui(c):
     c.post("/api/esci")
     assert entra(c, "mario.rossi", "Portale-Mario-2026").status_code == 200
     assert dentro(c)["admin"] is False
+
+
+def test_biglietto_usato_su_un_altra_istanza_non_ripassa(c, monkeypatch):
+    """Revisione di sicurezza del 18/12/2026: online l'arbitro dei biglietti usati è lo store, non la RAM
+    dell'istanza. Qui lo store è finto (un insieme) e «l'altra istanza» è la RAM svuotata."""
+    consegna(c, elenco([voce("anna.verdi", "Portale-Anna-2026")]))
+    scritti = set()
+
+    def metti_se_nuovo(pathname, dati, tipo="text/plain"):
+        if pathname in scritti:
+            return False
+        scritti.add(pathname)
+        return True
+
+    monkeypatch.setattr(server.blob_store, "attivo", lambda: True)
+    monkeypatch.setattr(server.blob_store, "metti_se_nuovo", metti_se_nuovo)
+    b = biglietto("anna.verdi")
+    assert c.get("/accesso/portale", query_string={"b": b}).status_code == 302
+    assert len(scritti) == 1 and next(iter(scritti)).startswith("biglietti/")
+    server._BIGLIETTI_USATI.clear()                      # un'altra istanza: della prima non sa niente
+    altro = server.app.test_client()
+    assert altro.get("/accesso/portale", query_string={"b": b}).status_code == 403
+    assert dentro(altro) is None
+
+
+def test_biglietto_rifiutato_se_lo_store_non_risponde(c, monkeypatch):
+    """Store irraggiungibile: non si sa se il biglietto è già stato usato, quindi non si entra."""
+    consegna(c, elenco([voce("anna.verdi", "Portale-Anna-2026")]))
+
+    def guasto(*a, **k):
+        raise RuntimeError("store giù")
+
+    monkeypatch.setattr(server.blob_store, "attivo", lambda: True)
+    monkeypatch.setattr(server.blob_store, "metti_se_nuovo", guasto)
+    assert c.get("/accesso/portale", query_string={"b": biglietto("anna.verdi")}).status_code == 403
+    assert dentro(c) is None

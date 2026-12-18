@@ -77,6 +77,40 @@ def metti(pathname: str, dati: bytes, tipo: str = "application/octet-stream", ca
     return _impronta(getattr(esito, "etag", ""))
 
 
+def metti_se_nuovo(pathname: str, dati: bytes, tipo: str = "text/plain") -> bool:
+    """Scrive un blob SOLO se con quel nome non ce n'è già uno: True se l'ha scritto, False se c'era.
+    Fa da arbitro fra le istanze (revisione di sicurezza del 18/12/2026): due richieste con lo stesso biglietto
+    d'ingresso finite su due istanze diverse provano tutte e due a scrivere biglietti/<numero>, e lo store ne
+    lascia passare una. Costa un'operazione "avanzata" a ingresso dal Portale.
+    Se la scrittura fallisce si chiede allo store se il blob c'è (head_blob, sempre di adesso): c'è = False;
+    non c'è = il guasto era un altro, e l'errore risale a chi chiama (che non deve far entrare nessuno)."""
+    _token()
+    sdk = _sdk()
+    try:
+        sdk.put_blob(pathname, dati, access=ACCESSO, content_type=tipo,
+                     add_random_suffix=False, allow_overwrite=False)
+        return True
+    except Exception:  # noqa: BLE001 - l'SDK non ha un errore suo per «esiste già»: lo si chiede allo store
+        try:
+            sdk.head_blob(pathname)
+        except sdk.BlobNotFoundError:
+            pass
+        else:
+            return False
+        raise
+
+
+def pulisci_vecchi(prefisso: str, piu_vecchi_di_s: int) -> int:
+    """Cancella i blob con quel prefisso scritti da più di `piu_vecchi_di_s` secondi; ritorna quanti. Per i
+    segni che servono poco (biglietti d'ingresso già usati). Una pagina di elenco = un'operazione avanzata: lo
+    chiama solo la pulizia giornaliera."""
+    limite = time.time() - piu_vecchi_di_s
+    vecchi = [b.pathname for b in elenca(prefisso)
+              if getattr(b, "uploaded_at", None) is None or b.uploaded_at.timestamp() < limite]
+    elimina(vecchi)
+    return len(vecchi)
+
+
 def leggi(pathname: str) -> bytes | None:
     """Contenuto di un blob privato, None se non c'è (cancellato, scaduto, mai scritto)."""
     _token()

@@ -2156,10 +2156,15 @@ def accesso():
 # Portale della suite → questo programma (18/12/2026): ingresso col biglietto firmato e copia degli utenti.
 # Le buste le apre portale_online.apri_busta; senza PORTALE_CHIAVE_PUBBLICA nelle variabili è tutto spento.
 # ---------------------------------------------------------------------------
-# Biglietti già usati da questa istanza: {numero del biglietto: scadenza}. Un biglietto vale una volta sola. Sta
-# nella RAM dell'istanza come i contatori dei tentativi: su un'altra istanza lo stesso biglietto passerebbe ancora
-# per i 60 secondi che gli restano, ma per averlo bisogna già essere dentro la connessione cifrata di chi entra.
+# Biglietti già usati: un biglietto vale una volta sola. Due registri:
+#   - la RAM di questa istanza ({numero del biglietto: scadenza}), che risponde subito e basta in locale;
+#   - lo store (blob biglietti/<numero>, blob_store.metti_se_nuovo), che fa da arbitro fra le istanze di Vercel.
+#     Revisione di sicurezza del 18/12/2026: con la sola RAM lo stesso biglietto, finito su un'altra istanza,
+#     passava ancora per i 60 secondi che gli restavano. Se lo store non risponde NON si entra (si rientra dal
+#     Portale o con la password): meglio un ingresso da rifare che un biglietto usato due volte.
+# I segni nello store li toglie la pulizia giornaliera (/api/pulizia) quando hanno più di un'ora.
 _BIGLIETTI_USATI: dict[str, int] = {}
+_BIGLIETTI_PREFISSO = "biglietti/"
 _BIGLIETTO_RE = re.compile(r"^[0-9a-f]{16,64}$")
 
 _PAGINA_BIGLIETTO_NO = """<!doctype html><html lang="it"><meta charset="utf-8">
@@ -2188,6 +2193,14 @@ def _chi_dal_biglietto(busta) -> dict | None:
         if b["jti"] in _BIGLIETTI_USATI:
             return None
         _BIGLIETTI_USATI[b["jti"]] = int(b["exp"]) + 60
+    if blob_store.attivo():
+        # online: l'arbitro è lo store, uguale per tutte le istanze (il numero è già controllato: solo esadecimali)
+        try:
+            if not blob_store.metti_se_nuovo(_BIGLIETTI_PREFISSO + b["jti"], str(int(b["exp"])).encode("ascii")):
+                return None
+        except Exception as exc:  # noqa: BLE001 - store irraggiungibile: non si sa se è già stato usato, quindi no
+            print(f"ingresso dal Portale: biglietto non registrato nello store, rifiutato ({exc})", flush=True)
+            return None
     nome = str(b.get("sub") or "")
     if _utente_giusto(nome):
         return _chi_principale()
@@ -2737,6 +2750,13 @@ def pulizia():
         esito["copie_utenti"] = utenti.pulisci_copie()
     except Exception as exc:  # noqa: BLE001 - riprova domani; il resto della pulizia è fatto
         print(f"pulizia delle copie dell'elenco utenti non riuscita: {exc}", flush=True)
+    # segni dei biglietti d'ingresso del Portale già usati (_chi_dal_biglietto): dopo un'ora non servono più,
+    # un biglietto vale 60 secondi
+    try:
+        if blob_store.attivo():
+            esito["biglietti"] = blob_store.pulisci_vecchi(_BIGLIETTI_PREFISSO, 3600)
+    except Exception as exc:  # noqa: BLE001 - riprova domani
+        print(f"pulizia dei biglietti del Portale non riuscita: {exc}", flush=True)
     print(f"pulizia dello store: {esito}", flush=True)
     return jsonify({"ok": True, **esito})
 
