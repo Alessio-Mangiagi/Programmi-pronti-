@@ -3518,6 +3518,15 @@ if (require.main === module) {
       sincronizzatoreOnline.avvia();
       console.log('  [ONLINE] Programmi online: ' + Object.keys(programmiOnline).join(', '));
       console.log('           Chiave pubblica (PORTALE_CHIAVE_PUBBLICA su Vercel): ' + online.chiave(DATA_DIR).pubblica);
+      // Revisione di sicurezza del 18/12/2026: la chiave privata (online-chiave.pem) e utenti.json non devono
+      // stare in una cartella che un servizio copia altrove: chi legge la chiave entra in ogni programma
+      // online come chiunque. Il portale non sposta niente da solo: lo dice, e si sposta con DATA_DIR.
+      if (/onedrive|dropbox|google ?drive|icloud/i.test(DATA_DIR)) {
+        console.log('  [ATTENZIONE] La cartella dei dati è dentro una cartella sincronizzata nel cloud:');
+        console.log('               ' + DATA_DIR);
+        console.log('               La chiave dei programmi online (online-chiave.pem) e utenti.json vengono copiati fuori dal PC.');
+        console.log('               Spostare la cartella "data" su un disco locale e avviare con DATA_DIR=<nuovo percorso>.');
+      }
     }
     console.log('  Chiudi questa finestra per fermare il portale.');
     console.log('============================================');
