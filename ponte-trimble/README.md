@@ -211,6 +211,27 @@ caratteri non si scaricano da Google perché la CSP del server lo vieta: valgono
 Per vederla subito con dati finti: `npm run demo-interfaccia`, poi
 `http://127.0.0.1:3012/trasferimento.html`.
 
+**Da un database SQL Server, solo in lettura** (18/12/2026, [src/sorgenti/sql.js](src/sorgenti/sql.js)).
+Al passo 1, «Database SQL»: si sceglie una tabella o vista, oppure si scrive una query, e poi
+le colonne — il **percorso del file** (obbligatoria), fino a **tre colonne per le cartelle** di
+destinazione in ordine (es. commessa › categoria), il **nome del documento** e, per le tabelle,
+un **filtro** colonna = valore. La pagina mostra come arriveranno le prime 20 righe. Il resto è
+lo stesso motore delle cartelle: registro delle impronte (in `<DATA_DIR>/travaso-sql/`, uno
+per scelta e destinazione), revisioni, ripresa, rapporto.
+Il database **non si scrive mai**, con tre difese indipendenti:
+1. `controllaQuery`: una sola istruzione, che comincia con `SELECT` o `WITH`, senza parole che
+   scrivono o eseguono (`INSERT`, `UPDATE`, `DELETE`, `MERGE`, `DROP`, `ALTER`, `CREATE`,
+   `TRUNCATE`, `EXEC`, `INTO`, `GRANT`, `OPENROWSET`, `sp_…`/`xp_…`, `SET`, `USE`…), fuori da
+   testi fra apici, commenti e nomi fra `[ ]`;
+2. ogni interrogazione, anche quelle del programma, gira in una **transazione sempre annullata**
+   (`ROLLBACK`), con intento di sola lettura e `SET ROWCOUNT` come tetto alle righe;
+3. la pagina **avvisa** se l'utente SQL può scrivere: va usato un utente con il solo `db_datareader`.
+Tabelle e colonne arrivano dal browser ma valgono solo se sono in `INFORMATION_SCHEMA`; il
+filtro passa come parametro. I file indicati dal database si aprono solo sotto
+`TRAVASO_SQL_RADICI` (o `TRAVASO_RADICE`); righe con percorso vuoto, fuori da lì, o doppione
+(stessa cartella e stesso nome) finiscono nel rapporto come «non riuscite». Variabili
+`TRAVASO_SQL_*` in `.env.example`. `npm run demo-interfaccia` ha anche un database finto.
+
 **Verso SkyTower** ([src/destinazioni/skytower.js](src/destinazioni/skytower.js)). Stessa pagina e
 stesso motore: le destinazioni sono intercambiabili ([src/destinazioni/index.js](src/destinazioni/index.js)).
 In SkyTower si parte dalla **commessa** (il progetto con quel codice nella scheda Suite), le
@@ -377,6 +398,8 @@ credenziali Trimble. Senza credenziali l'app converte comunque, e il caricamento
 | `GET` | `/api/travaso/cartelle?sistema=&tipo=&id=` | un livello della destinazione, per sceglierla (Viewpoint: aziende > sedi > progetti > cartelle; SkyTower: commesse > cartelle) |
 | `POST` | `/api/travaso/anteprima` · `/api/travaso/avvia` · `/api/travaso/ferma` | JSON `{sistema?: vfp|skytower, sorgente, tipo: progetto|cartella, id, sotto?}`: cosa partirebbe (nuovi, cambiati, già trasferiti) · avvia (`202`, `409` se ce n'è già uno) · ferma dopo il file in corso |
 | `GET` | `/api/travaso/rapporto.csv` | rapporto dell'ultimo trasferimento |
+| `GET` | `/api/travaso/sql/stato` · `/api/travaso/sql/tabelle` · `/api/travaso/sql/colonne?tabella=` | origine «Database SQL» (solo lettura): server, database, permessi dell'utente SQL (`soloLettura`) · tabelle e viste · colonne |
+| `POST` | `/api/travaso/sql/query` · `/api/travaso/sql/anteprima` | `{query}`: colonne e prime 20 righe di una query `SELECT`/`WITH` (il resto → `400`) · `{scelta}`: come arrivano le prime righe e quante hanno problemi. Anteprima e avvio del trasferimento accettano `{origine: 'sql', scelta: {tabella | query, colonnaFile, colonneCartelle[], colonnaTitolo?, filtro?}}` al posto di `sorgente` |
 | `POST` | `/api/fieldview/form/:id/documenti` · `/api/fieldview/risposte/:id/documenti` | multipart `file`: allega il file al form o alla risposta → `201` |
 | `GET` | `/api/trimble/accesso` · `/api/trimble/ritorno` | login a Trimble Connect dal browser (una volta) |
 | `POST` | `/api/trimble/file` | multipart `file` + `cartella_id?` → `201` `{fileId, versionId, uploadId, stato}` |
