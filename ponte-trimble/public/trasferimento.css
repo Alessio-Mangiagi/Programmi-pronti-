@@ -277,3 +277,34 @@ td.destra { font-family: var(--font-numeri); font-size: 0.85rem; }
   th, td { padding-inline: 1rem; }
   .bottone { width: 100%; }
 }
+
+/* ── Da dove: database SQL (18/12/2026) ──────────────────────────────────
+   Pannello del passo 1 quando l'origine e' «Database SQL»: tabella o query, poi le colonne.
+   Stessi campi del resto della pagina (.campo), con select e textarea allineati agli input. */
+.pannello { display: flex; flex-direction: column; flex: 1; }
+.campo select, .campo textarea, .sql-filtro input {
+  width: 100%; max-width: 26rem; padding: 0.55rem 0.7rem; font: inherit; color: var(--cosedil-text-strong);
+  background: var(--cosedil-surface); border: 1px solid #d2d2d2; border-radius: var(--radius-btn);
+}
+.campo textarea { max-width: none; font: 0.85rem/1.5 var(--font-numeri); resize: vertical; min-height: 7.5rem; }
+.campo select:focus, .campo textarea:focus { outline: 2px solid var(--cosedil-blue-light); outline-offset: 0; border-color: var(--cosedil-blue-light); }
+.campo textarea.sbagliato { border-color: var(--cosedil-error); }
+.sql-dove { margin: 0; padding: 0 1.5rem 0.8rem; font-size: 0.85rem; color: var(--cosedil-gray); }
+.sql-dove strong { font-family: var(--font-numeri); font-weight: 500; color: var(--cosedil-text-strong); }
+.sql-avviso { margin: 0 1.5rem 1rem; }
+.sql-azioni { display: flex; align-items: center; gap: 0.8rem; flex-wrap: wrap; margin-top: 0.6rem; }
+.sql-tre { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.5rem; }
+.sql-tre select { max-width: none; }
+.sql-filtro { display: flex; align-items: center; gap: 0.5rem; }
+.sql-filtro select, .sql-filtro input { max-width: 13rem; }
+.sql-esempi { margin: 0 1.5rem 1.2rem; max-height: 19rem; overflow: auto; border: 1px solid var(--cosedil-border); border-radius: var(--radius-btn); }
+.sql-esempi th { position: sticky; top: 0; }
+.sql-esempi table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
+.sql-esempi th { text-align: left; font: 600 0.72rem/1.3 var(--font-ui); letter-spacing: 0.06em; text-transform: uppercase; color: var(--cosedil-gray); background: var(--cosedil-bg-alt); padding: 0.45rem 0.6rem; }
+.sql-esempi td { padding: 0.4rem 0.6rem; border-top: 1px solid var(--cosedil-border); overflow-wrap: anywhere; }
+.sql-esempi tr:nth-child(even) td { background: var(--cosedil-bg); }
+.sql-esempi .errore { color: var(--cosedil-error); }
+@media (max-width: 768px) {
+  .sql-tre { grid-template-columns: 1fr; }
+  .sql-filtro { flex-wrap: wrap; }
+}

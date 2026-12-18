@@ -51,8 +51,8 @@
     <section class="apertura">
       <p class="occhiello">Trasferimento documenti</p>
       <h1>Porta una cartella in Viewpoint o SkyTower</h1>
-      <p class="intro">Scegli la cartella da trasferire e dove metterla. Le sottocartelle vengono ricreate uguali;
-        ogni file diventa un documento. Puoi rifarlo quando vuoi: i file già portati non ripartono, quelli cambiati
+      <p class="intro">Scegli da dove (una cartella, o un database SQL letto in sola lettura) e dove mettere i documenti.
+        Le sottocartelle vengono ricreate uguali; ogni file diventa un documento. Puoi rifarlo quando vuoi: i file già portati non ripartono, quelli cambiati
         diventano una nuova revisione.</p>
     </section>
 
@@ -76,12 +76,79 @@
           <span class="passo">1</span>
           <div>
             <h2 id="titoloDa">Da dove</h2>
-            <p class="scheda-sotto">La cartella con i documenti da trasferire</p>
+            <p class="scheda-sotto" id="titoloDaSotto">La cartella con i documenti da trasferire</p>
           </div>
         </header>
-        <nav id="briciolaDa" class="briciole" aria-label="Percorso della cartella di partenza"></nav>
-        <ul id="elencoDa" class="elenco" aria-live="polite"></ul>
-        <footer id="sceltaDa" class="scelta"></footer>
+        <!-- Cartella del server o database SQL (solo lettura): l'interruttore c'e' solo se sono pronte tutte e due -->
+        <div class="interruttore-riga" id="origineRiga" hidden>
+          <div id="origine" class="interruttore" role="radiogroup" aria-label="Da dove">
+            <button type="button" role="radio" aria-checked="true" data-origine="cartella">Cartella</button>
+            <button type="button" role="radio" aria-checked="false" data-origine="sql">Database SQL</button>
+          </div>
+        </div>
+        <div id="pannelloCartella" class="pannello">
+          <nav id="briciolaDa" class="briciole" aria-label="Percorso della cartella di partenza"></nav>
+          <ul id="elencoDa" class="elenco" aria-live="polite"></ul>
+          <footer id="sceltaDa" class="scelta"></footer>
+        </div>
+
+        <!-- Database SQL: l'elenco dei documenti viene da una tabella/vista o da una query scritta a mano.
+             SOLO LETTURA: il server accetta solo SELECT/WITH e annulla ogni interrogazione (src/sorgenti/sql.js). -->
+        <div id="pannelloSql" class="pannello" hidden>
+          <p class="sql-dove" id="sqlDove"></p>
+          <div id="sqlAvviso" class="avviso avviso-attenzione sql-avviso" role="status" hidden></div>
+          <div class="interruttore-riga">
+            <div id="sqlModo" class="interruttore" role="radiogroup" aria-label="Come scegliere i documenti">
+              <button type="button" role="radio" aria-checked="true" data-modo="tabella">Tabella o vista</button>
+              <button type="button" role="radio" aria-checked="false" data-modo="query">Scrivo la query</button>
+            </div>
+          </div>
+          <div id="sqlTabellaRiga" class="campo">
+            <label for="sqlTabella">Tabella o vista</label>
+            <select id="sqlTabella"><option value="">Caricamento…</option></select>
+          </div>
+          <div id="sqlQueryRiga" class="campo" hidden>
+            <label for="sqlTesto">Query <span class="facoltativo">(solo lettura: SELECT o WITH, una istruzione)</span></label>
+            <textarea id="sqlTesto" rows="6" spellcheck="false" maxlength="20000"
+              placeholder="SELECT PERCORSO, COMMESSA, CATEGORIA, DESCRIZIONE&#10;FROM dbo.DOCUMENTI&#10;WHERE COMMESSA = '2464'"></textarea>
+            <div class="sql-azioni">
+              <button type="button" id="sqlProva" class="bottone bottone-secondario">Prova la query</button>
+              <span id="sqlProvaEsito" class="aiuto" aria-live="polite"></span>
+            </div>
+            <p class="aiuto">Comandi che scrivono (INSERT, UPDATE, DELETE, DROP, EXEC, SELECT … INTO…) vengono rifiutati.
+              Una colonna che si chiama come un comando va scritta fra [ ].</p>
+          </div>
+          <div id="sqlColonne" class="sql-colonne" hidden>
+            <div class="campo">
+              <label for="sqlFile">Colonna con il percorso del file</label>
+              <select id="sqlFile"></select>
+              <p class="aiuto">Percorso completo (es. \\server\dms\2464\tav.pdf) o relativo alla cartella del DMS.</p>
+            </div>
+            <div class="campo">
+              <label>Cartelle di destinazione <span class="facoltativo">(facoltativo, in ordine)</span></label>
+              <div class="sql-tre">
+                <select id="sqlCartella1" aria-label="Primo livello di cartelle"></select>
+                <select id="sqlCartella2" aria-label="Secondo livello di cartelle"></select>
+                <select id="sqlCartella3" aria-label="Terzo livello di cartelle"></select>
+              </div>
+              <p class="aiuto">Es. Commessa › Categoria: ogni valore diventa una cartella.</p>
+            </div>
+            <div class="campo">
+              <label for="sqlTitolo">Nome del documento <span class="facoltativo">(facoltativo: senza, vale il nome del file)</span></label>
+              <select id="sqlTitolo"></select>
+            </div>
+            <div class="campo" id="sqlFiltroRiga">
+              <label for="sqlFiltroColonna">Solo le righe con <span class="facoltativo">(facoltativo)</span></label>
+              <div class="sql-filtro">
+                <select id="sqlFiltroColonna" aria-label="Colonna del filtro"></select>
+                <span aria-hidden="true">=</span>
+                <input type="text" id="sqlFiltroValore" autocomplete="off" maxlength="200" placeholder="es. 2464" aria-label="Valore del filtro">
+              </div>
+            </div>
+          </div>
+          <footer id="sceltaSql" class="scelta"></footer>
+          <div id="sqlEsempi" class="sql-esempi" hidden></div>
+        </div>
       </article>
 
       <div class="verso" aria-hidden="true"><svg class="icona"><use href="#i-verso"/></svg></div>

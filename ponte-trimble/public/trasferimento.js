@@ -1,6 +1,7 @@
 // "><(((º> sabusabu <º)))><"
 // Pagina «Trasferimento» (trasferimento.html): tre passi e l'avanzamento.
 //   1. Da dove  -> GET /api/travaso/sorgente   (cartelle dentro TRAVASO_RADICE, sul server)
+//                  oppure un database SQL in sola lettura -> /api/travaso/sql/* (sezione 1b)
 //   2. Dove     -> GET /api/travaso/cartelle   (Viewpoint: azienda > sede > progetto > cartelle;
 //                                               SkyTower: commessa > cartelle). La destinazione si sceglie
 //                                               con l'interruttore in cima alla scheda (GET /api/travaso/stato).
@@ -99,6 +100,185 @@ function disegnaSceltaDa() {
     : 'Entra in una cartella che ne contiene.'}</span></span>`;
 }
 
+// ── 1b. Da dove: database SQL (solo lettura) ──────────────────────────────
+// Dal 18/12/2026 i documenti possono venire anche da SQL Server: una tabella o vista scelta
+// dall'elenco, oppure una query scritta a mano (solo SELECT/WITH: il server rifiuta il resto e
+// annulla comunque ogni interrogazione, src/sorgenti/sql.js). Poi si scelgono le colonne:
+// percorso del file, fino a tre livelli di cartelle, nome del documento e (per le tabelle) un filtro.
+//   GET  /api/travaso/sql/stato      server, database, permessi dell'utente SQL
+//   GET  /api/travaso/sql/tabelle    tabelle e viste
+//   GET  /api/travaso/sql/colonne    colonne della tabella scelta
+//   POST /api/travaso/sql/query      colonne e prime righe della query scritta
+//   POST /api/travaso/sql/anteprima  come arriveranno i file (prime 20 righe) e quante hanno problemi
+let origine = 'cartella';          // 'cartella' | 'sql'
+let sqlCaricato = false;
+let sqlModo = 'tabella';           // 'tabella' | 'query'
+let sqlQueryProvata = '';          // la query le cui colonne sono nei menu: cambiato il testo, va riprovata
+let sqlPronta = null;              // { scelta, etichetta, righe } dopo un'anteprima riuscita
+let giroSql = 0;
+const SELECT_COLONNE = ['#sqlFile', '#sqlCartella1', '#sqlCartella2', '#sqlCartella3', '#sqlTitolo', '#sqlFiltroColonna'];
+
+/** Cartella o database: cambia pannello e sottotitolo, poi ricontrolla il passo 3. */
+function scegliOrigine(nuova) {
+  origine = nuova;
+  $('#origine').querySelectorAll('button').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.origine === nuova)));
+  $('#pannelloCartella').hidden = nuova !== 'cartella';
+  $('#pannelloSql').hidden = nuova !== 'sql';
+  $('#titoloDaSotto').textContent = nuova === 'sql' ? 'I documenti indicati da un database (solo lettura)' : 'La cartella con i documenti da trasferire';
+  if (nuova === 'sql' && !sqlCaricato) caricaSql();
+  aggiornaControllo();
+}
+
+async function caricaSql() {
+  sqlCaricato = true;
+  try {
+    const st = await api('/api/travaso/sql/stato');
+    $('#sqlDove').innerHTML = 'Database <strong>' + esc(st.database) + '</strong> su <strong>' + esc(st.server) + '</strong> · solo lettura';
+    // L'utente SQL dovrebbe poter solo leggere (db_datareader). Il Ponte non scrive comunque, ma va detto.
+    const p = st.permessi;
+    const avviso = !p ? 'Non riesco a verificare i permessi dell\'utente SQL. Il Ponte legge soltanto, ma conviene un utente con il solo ruolo db_datareader.'
+      : !p.soloLettura ? 'L\'utente SQL «' + p.utente + '» può anche scrivere nel database. Il Ponte legge soltanto e annulla ogni interrogazione, ma chiedi all\'IT un utente con il solo ruolo db_datareader.' : '';
+    $('#sqlAvviso').hidden = !avviso;
+    $('#sqlAvviso').innerHTML = avviso ? icona('avviso') + '<div>' + esc(avviso) + '</div>' : '';
+    const { tabelle } = await api('/api/travaso/sql/tabelle');
+    $('#sqlTabella').innerHTML = '<option value="">Scegli…</option>' + tabelle.map((t) =>
+      `<option value="${esc(t.id)}">${esc(t.id)}${t.tipo === 'vista' ? ' (vista)' : ''}</option>`).join('');
+  } catch (e) {
+    $('#sqlDove').textContent = 'Database non raggiungibile: ' + e.message;
+    $('#sqlTabella').innerHTML = '<option value="">—</option>';
+  }
+  disegnaSceltaSql();
+}
+
+function scegliModoSql(modo) {
+  sqlModo = modo;
+  $('#sqlModo').querySelectorAll('button').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.modo === modo)));
+  $('#sqlTabellaRiga').hidden = modo !== 'tabella';
+  $('#sqlQueryRiga').hidden = modo !== 'query';
+  $('#sqlFiltroRiga').hidden = modo !== 'tabella';      // con la query il filtro si scrive nel WHERE
+  $('#sqlColonne').hidden = true;
+  sqlQueryProvata = '';
+  if (modo === 'tabella' && $('#sqlTabella').value) caricaColonneTabella();
+  else invalidaSql();
+}
+
+/** Riempie i menu delle colonne, tenendo le scelte di prima se la colonna c'e' ancora; propone percorso e nome. */
+function riempiColonne(nomi) {
+  const opzioni = (vuota) => `<option value="">${vuota}</option>` + nomi.map((n) => `<option value="${esc(n)}">${esc(n)}</option>`).join('');
+  const prima = Object.fromEntries(SELECT_COLONNE.map((s) => [s, $(s).value]));
+  $('#sqlFile').innerHTML = opzioni('Scegli…');
+  for (const s of ['#sqlCartella1', '#sqlCartella2', '#sqlCartella3']) $(s).innerHTML = opzioni('—');
+  $('#sqlTitolo').innerHTML = opzioni('Nome del file');
+  $('#sqlFiltroColonna').innerHTML = opzioni('Tutte le righe');
+  for (const s of SELECT_COLONNE) if (nomi.includes(prima[s])) $(s).value = prima[s];
+  if (!$('#sqlFile').value) $('#sqlFile').value = nomi.find((n) => /percors|path|file/i.test(n)) || '';
+  if (!$('#sqlTitolo').value) $('#sqlTitolo').value = nomi.find((n) => /descri|titol|oggetto/i.test(n)) || '';
+  $('#sqlColonne').hidden = false;
+  aggiornaSql();
+}
+
+async function caricaColonneTabella() {
+  const tabella = $('#sqlTabella').value;
+  $('#sqlColonne').hidden = true;
+  if (!tabella) return invalidaSql();
+  try {
+    const { colonne } = await api('/api/travaso/sql/colonne?tabella=' + encodeURIComponent(tabella));
+    riempiColonne(colonne.map((c) => c.nome));
+  } catch (e) {
+    invalidaSql(e.message);
+  }
+}
+
+/** Prova la query scritta: se il server la accetta (solo lettura) arrivano colonne e prime righe. */
+async function provaQuerySql() {
+  const testo = $('#sqlTesto').value.trim();
+  const esito = $('#sqlProvaEsito');
+  if (!testo) { esito.textContent = 'Scrivi prima la query.'; return; }
+  $('#sqlProva').disabled = true;
+  esito.textContent = 'Provo la query…';
+  try {
+    const r = await invia('/api/travaso/sql/query', { query: testo });
+    sqlQueryProvata = testo;
+    $('#sqlTesto').classList.remove('sbagliato');
+    esito.textContent = r.righe.length ? `Va bene: ${r.colonne.length} colonne, ecco le prime righe.` : 'La query va bene ma non restituisce righe.';
+    riempiColonne(r.colonne);
+  } catch (e) {
+    sqlQueryProvata = '';
+    $('#sqlTesto').classList.add('sbagliato');
+    $('#sqlColonne').hidden = true;
+    esito.textContent = e.message;
+    invalidaSql();
+  } finally {
+    $('#sqlProva').disabled = false;
+  }
+}
+
+/** La scelta come la vuole il server, o null se manca qualcosa. */
+function sceltaSql() {
+  if (!$('#sqlFile').value || $('#sqlColonne').hidden) return null;
+  const cartelle = ['#sqlCartella1', '#sqlCartella2', '#sqlCartella3'].map((s) => $(s).value).filter(Boolean);
+  const base = { colonnaFile: $('#sqlFile').value, colonneCartelle: cartelle, colonnaTitolo: $('#sqlTitolo').value };
+  if (sqlModo === 'query') return sqlQueryProvata ? { ...base, query: sqlQueryProvata } : null;
+  if (!$('#sqlTabella').value) return null;
+  const filtro = $('#sqlFiltroColonna').value ? { colonna: $('#sqlFiltroColonna').value, valore: $('#sqlFiltroValore').value.trim() } : null;
+  return { ...base, tabella: $('#sqlTabella').value, ...(filtro ? { filtro } : {}) };
+}
+
+function invalidaSql(errore = '') {
+  sqlPronta = null;
+  $('#sqlEsempi').hidden = true;
+  disegnaSceltaSql(errore);
+  aggiornaControllo();
+}
+
+/** Anteprima delle righe: come arrivano i file (cartelle e nome) e quante righe hanno problemi. */
+async function aggiornaSql() {
+  const mio = ++giroSql;
+  const scelta = sceltaSql();
+  if (!scelta) return invalidaSql();
+  sqlPronta = null;
+  disegnaSceltaSql('', true);
+  try {
+    const a = await invia('/api/travaso/sql/anteprima', { scelta, sistema });
+    if (mio !== giroSql) return;
+    sqlPronta = { scelta, etichetta: a.etichetta, righe: a.righe, problemi: a.problemi, troncato: a.troncato };
+    $('#sqlEsempi').hidden = !a.esempi.length;
+    $('#sqlEsempi').innerHTML = `<table><caption class="nascosto-vista">Prime righe del database</caption>
+      <thead><tr><th>Arriva come</th><th>Nome del documento</th></tr></thead><tbody>${a.esempi.map((x) =>
+      `<tr><td>${esc(x.relativo)}${x.errore ? '<br><span class="errore">' + esc(x.errore) + '</span>' : ''}</td><td>${esc(x.titolo || '—')}</td></tr>`).join('')}</tbody></table>`;
+    disegnaSceltaSql();
+  } catch (e) {
+    if (mio !== giroSql) return;
+    invalidaSql(e.message);
+    return;
+  }
+  aggiornaControllo();
+}
+
+function disegnaSceltaSql(errore = '', inCorso = false) {
+  const piede = $('#sceltaSql');
+  const ok = Boolean(sqlPronta && sqlPronta.righe);
+  piede.classList.toggle('fatta', ok);
+  if (inCorso) { piede.innerHTML = icona('documento') + '<span><span class="scelta-nome">Leggo il database…</span></span>'; return; }
+  piede.innerHTML = ok
+    ? icona('fatto') + `<span><span class="scelta-nome">Si trasferiscono le righe di «${esc(sqlPronta.etichetta)}»</span>
+        <span class="scelta-dati">${numero(sqlPronta.righe)} righe${sqlPronta.troncato ? ' (tetto raggiunto: TRAVASO_SQL_MAX_RIGHE)' : ''}${sqlPronta.problemi ? ' · ' + numero(sqlPronta.problemi) + ' con problemi, segnati nel rapporto' : ''}</span></span>`
+    : icona('documento') + `<span><span class="scelta-nome">${errore ? 'Scelta da correggere' : sqlPronta ? 'Nessuna riga' : 'Scegli tabella e colonne'}</span>
+        <span class="scelta-dati">${esc(errore || (sqlPronta ? 'Con questa scelta il database non restituisce righe.' : sqlModo === 'query' ? 'Scrivi la query, provala, poi scegli la colonna con il percorso del file.' : 'Serve almeno la colonna con il percorso del file.'))}</span></span>`;
+}
+
+$('#origine').querySelectorAll('button').forEach((b) => b.addEventListener('click', () => scegliOrigine(b.dataset.origine)));
+$('#sqlModo').querySelectorAll('button').forEach((b) => b.addEventListener('click', () => scegliModoSql(b.dataset.modo)));
+$('#sqlTabella').addEventListener('change', caricaColonneTabella);
+$('#sqlProva').addEventListener('click', provaQuerySql);
+$('#sqlTesto').addEventListener('input', () => {
+  // testo cambiato dopo la prova: le colonne nei menu potrebbero non esserci piu'
+  if (sqlQueryProvata && $('#sqlTesto').value.trim() !== sqlQueryProvata) { sqlQueryProvata = ''; $('#sqlColonne').hidden = true; $('#sqlProvaEsito').textContent = 'Query cambiata: provala di nuovo.'; invalidaSql(); }
+});
+for (const s of SELECT_COLONNE) $(s).addEventListener('change', aggiornaSql);
+let attesaFiltro = null;
+$('#sqlFiltroValore').addEventListener('input', () => { clearTimeout(attesaFiltro); attesaFiltro = setTimeout(aggiornaSql, 500); });
+
 // ── 2. Dove ───────────────────────────────────────────────────────────────
 // sistemi = le destinazioni (da /api/travaso/stato): [{id, nome, breve, pronto, motivo, prova, host}]
 // sistema = quella scelta ('vfp' | 'skytower'), ricordata fra una visita e l'altra.
@@ -179,13 +359,18 @@ let anteprima = null;
 let giroControllo = 0;        // le risposte arrivate dopo che la scelta e' cambiata si buttano
 
 /** Cio' che parte con «Avvia»: null finche' manca qualcosa. */
+/** C'e' qualcosa da trasferire dall'origine scelta (cartella con documenti, o righe del database)? */
+const origineScelta = () => (origine === 'sql' ? Boolean(sqlPronta && sqlPronta.righe) : Boolean(sorgente && sorgente.totale.file));
+/** Nome dell'origine per i messaggi. */
+const nomeOrigine = () => (origine === 'sql' ? sqlPronta?.etichetta || 'database SQL' : sorgente?.nome || '');
+
 function richiesta() {
   const dove = destinazione();
-  if (!sorgente || !sorgente.totale.file || !dove) return null;
+  if (!origineScelta() || !dove) return null;
   const sotto = $('#sotto').value.trim();
   if (dove.tipo === 'progetto' && !sotto) return null;
   return {
-    sistema, sorgente: sorgente.percorso, tipo: dove.tipo, id: dove.id, sotto,
+    sistema, ...(origine === 'sql' ? { origine: 'sql', scelta: sqlPronta.scelta } : { sorgente: sorgente.percorso }), tipo: dove.tipo, id: dove.id, sotto,
     etichetta: [nomeSistema(), ...percorsoA.map((p) => p.nome), sotto].filter(Boolean).join(' › '),
   };
 }
@@ -204,7 +389,7 @@ async function aggiornaControllo() {
   $('#avvisiControllo').innerHTML = '';
   $('#sotto').classList.toggle('sbagliato', destinazione()?.tipo === 'progetto' && !$('#sotto').value.trim());
   if (!dati) {
-    $('#controlloSotto').textContent = !sorgente?.totale.file ? 'Scegli da dove e dove: qui vedrai cosa sta per partire.'
+    $('#controlloSotto').textContent = !origineScelta() ? 'Scegli da dove e dove: qui vedrai cosa sta per partire.'
       : !destinazione() ? `Manca la destinazione: scegli ${sistema === 'skytower' ? 'una commessa' : 'un progetto'} o una cartella di ${nomeSistema()}.`
         : 'Indica il nome della cartella nuova dentro il progetto.';
     return messaggio('');
@@ -223,7 +408,7 @@ async function aggiornaControllo() {
 
     const daFare = esito.nuovi + esito.cambiati;
     $('#controlloSotto').textContent = daFare
-      ? `«${sorgente.nome}» → ${dati.etichetta}`
+      ? `«${nomeOrigine()}» → ${dati.etichetta}`
       : 'È già tutto trasferito: non c\'è niente di nuovo da portare.';
     const avvisi = [];
     if (esito.troppoGrandi.length) {
@@ -366,8 +551,9 @@ function tornaAllaScelta() {
   $('#avanzamento').hidden = true;
   $('#scelte').hidden = false;
   $('#controllo').hidden = false;
-  // la cartella di partenza si rilegge: ora risulta «già trasferita»
-  apriSorgente(sorgente?.percorso || '');
+  // la cartella di partenza si rilegge: ora risulta «già trasferita»; il database si riinterroga
+  if (origine === 'sql') aggiornaSql();
+  else apriSorgente(sorgente?.percorso || '');
 }
 
 // ── avvio ─────────────────────────────────────────────────────────────────
@@ -382,7 +568,9 @@ $('#riprova').addEventListener('click', async () => {
   const l = ultimoLavoro;
   if (!l) return;
   try {
-    const { lavoro } = await invia('/api/travaso/avvia', { sorgente: l.sorgentePercorso ?? l.sorgente, ...l.destinazione });
+    // stesso lavoro: per il database si rimanda la scelta salvata nel lavoro (tabella o query e colonne)
+    const da = l.origine === 'sql' ? { origine: 'sql', scelta: l.scelta } : { sorgente: l.sorgentePercorso ?? l.sorgente };
+    const { lavoro } = await invia('/api/travaso/avvia', { ...da, ...l.destinazione });
     mostraLavoro(lavoro);
     segui();
   } catch (e) {
@@ -439,6 +627,7 @@ function scegliSistema(id) {
   disegnaSistemi();
   apriDestinazione([]);
   apriSorgente(sorgente?.percorso || '');          // «gia' trasferita» vale per destinazione
+  if (origine === 'sql') aggiornaSql();             // anche dal database: il registro e' per destinazione
 }
 
 (async () => {
@@ -472,7 +661,10 @@ function scegliSistema(id) {
   // la destinazione dell'ultima volta, se si puo' usare; altrimenti la prima pronta
   sistema = (sistemi.find((x) => x.id === preferito && x.pronto) || sistemi.find((x) => x.pronto) || { id: 'vfp' }).id;
   disegnaSistemi();
-  apriSorgente('');
+  // Da dove: l'interruttore Cartella / Database SQL c'e' solo se sono pronte tutte e due
+  $('#origineRiga').hidden = !(stato.cartellaPronta && stato.sql?.pronto);
+  if (stato.cartellaPronta) apriSorgente('');
+  else scegliOrigine('sql');
   apriDestinazione([]);
   // Un trasferimento gia' in corso (avviato da un'altra scheda, o prima di ricaricare): lo si mostra subito.
   if (stato.lavoro?.stato === 'in_corso') {
