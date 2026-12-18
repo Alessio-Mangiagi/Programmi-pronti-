@@ -32,6 +32,28 @@ Vercel mette dei limiti che il programma in rete aziendale non ha. Ecco come li 
 Lo Storico che compare nella lista è quello del browser: i riassunti stanno nel `localStorage` per 30 giorni. Il
 server non tiene un elenco per utente, perché l'utente è uno solo.
 
+## Entrare con le credenziali del Portale (dal 18/12/2026)
+
+Il Portale gira in ufficio e da Vercel non si raggiunge. È il Portale che consegna qui, firmati, chi può
+entrare e con quale impronta della password. Contratto: `shared/suite/CONTRATTI.md` § 13 (ramo `main`).
+
+- **Variabile.** `PORTALE_CHIAVE_PUBBLICA` nel progetto Vercel: la chiave pubblica del Portale, che la scrive
+  all'avvio e in `GET /api/online`. Senza, tutto questo è spento.
+- **Dal Portale.** «Confronto Documenti online» nella home apre `/accesso/portale?b=<biglietto>`: 60 secondi,
+  una volta sola per istanza (`server._chi_dal_biglietto`).
+- **Dalla pagina di accesso.** Valgono username (o email) e password del Portale. Il Portale manda la copia
+  degli utenti a `POST /api/portale/utenti`; la applica `utenti.applica_elenco_portale`.
+- **Utenti.** Chi arriva dal Portale diventa un utente `"portale": true` di `utenti.json`: utente normale
+  (vede solo i suoi confronti), con lo storico, senza una password di questo programma. Tolto dall'elenco del
+  Portale, sparisce e la sua sessione si chiude.
+- **Utenti creati qui** (`strumenti/utenti_online.py`): restano. Se il Portale ha lo stesso username, in più
+  vale la password del Portale (`impronta_portale`).
+- **Utente principale.** Resta quello delle variabili. La sua password del Portale arriva con la copia: non
+  serve più `strumenti/sincronizza_password.py` a ogni cambio. `CONFRONTO_PASSWORD_SCRYPT` resta valida.
+- **Cambio password.** Un utente nato dal Portale la cambia nel Portale: `/api/password` risponde 400.
+
+Prove: `tests/test_portale.py`.
+
 ## Confronto sul solo testo (dal 17/12/2026, solo in questa copia)
 
 L'originale confronta riga per riga dentro coppie di pagine. Va bene per due versioni dello stesso file, ma se
@@ -82,6 +104,7 @@ Questi file sono stati scritti apposta per la versione online, oppure cambiati r
 | `ambiente.py` | Prepara le variabili prima di tutto il resto: niente SSO, dati in `/tmp`, motore della firma in `firma/`, `ONLINE` quando c'è `VERCEL`. |
 | `blob_store.py` | Accesso allo store Vercel Blob (lettura, scrittura, elenco, cancellazione) e generazione del token per il caricamento dal browser. |
 | `server.py` | Il server dell'originale con in più il login (`/accesso`, `/accesso/password`, `/api/accesso`, `/api/password`, `/api/esci`, `/api/sessione`), il confronto a giri in NDJSON (`/api/compare`), `/api/blob/token`, `/api/blob/elimina` e `/api/pulizia`. |
+| `portale_online.py` | Apre le buste firmate dal Portale della suite: biglietto d'ingresso e copia degli utenti. |
 | `solo_testo.py` | Il confronto sul solo testo, per documenti impaginati in modo diverso (vedi sopra). |
 | `storico.py` | Lo Storico sullo store quando è configurato, sul disco quando non lo è (prove in locale). |
 | `utenti.py` | Gli utenti in più, oltre al principale (store Blob `utenti/utenti.json`): impronte scrypt, cambio password, ricerca per username o email. |
