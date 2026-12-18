@@ -172,7 +172,9 @@ export async function nomiPerExport(
   nomeArchivio?: unknown
 ): Promise<{ nomeExcel: string; chiave: string }> {
   const { richiesto, dichiarato } = nomeRichiesto(parsed, nomeDallaPagina);
-  const corto = nomeExportSicuro(richiesto) ?? nomeExportSicuro(`DDT_${Date.now()}_${crypto.randomUUID()}`)!;
+  // nome di riserva: lo "0" davanti e niente trattini, così nessun pezzo dell'UUID è una parola di sole
+  // lettere ("aebc") che siglaDelNome prenderebbe al posto di "DDT" (capitava circa una volta su 15)
+  const corto = nomeExportSicuro(richiesto) ?? nomeExportSicuro(`DDT_${Date.now()}_0${crypto.randomUUID().replace(/-/g, '')}`)!;
   const storico = nomeExportStorico(richiesto);
   const chiave = await chiaveArchivio(
     d,
