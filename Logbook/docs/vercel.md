@@ -55,6 +55,31 @@ che dura né un server sempre acceso.
 A ogni `git push` sul ramo di produzione Vercel ripubblica da solo. I dati restano: stanno
 nel database, non nel progetto.
 
+## Entrare con le credenziali del Portale della suite
+
+Dal 18/12/2026 Copilota online accetta le credenziali del Portale, che da internet non si raggiunge.
+È il Portale che consegna a Copilota, firmati, chi può entrare e con quale impronta della password
+(`server/auth/portale-online.ts`; contratto in `shared/suite/CONTRATTI.md` § 13).
+
+1. Nel Portale, come amministratore, aprire `/api/online` e copiare `chiavePubblica` (la scrive anche
+   la finestra del Portale all'avvio).
+2. In *Settings → Environment Variables* mettere `PORTALE_CHIAVE_PUBBLICA` = quel valore, per
+   Production, e ripubblicare.
+
+Da quel momento:
+
+- dalla home del Portale, **Copilota online** apre Copilota già entrati;
+- dalla pagina di accesso di Copilota valgono nome utente e password del Portale.
+
+Regole che restano:
+
+- Il Portale non crea account: serve un account di Copilota con lo **stesso nome utente**. Ruolo e
+  permessi sono quelli di Copilota.
+- La password propria di Copilota resta valida.
+- Un amministratore, la prima volta da ogni PC, entra dalla pagina di accesso con il codice via email.
+  Dopo, da quel PC, entra direttamente dal Portale per 30 giorni.
+- Senza la variabile tutto questo è spento e l'accesso è quello di prima.
+
 ## Password dell'amministratore persa
 
 1. In *Settings → Environment Variables* mettere `LOGBOOK_ADMIN_USERNAME`,

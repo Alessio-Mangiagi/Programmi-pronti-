@@ -392,6 +392,68 @@ restano nei programmi; il portale decide admin e accesso).
   Amministrazione > Utenti e Abilitazioni, spenta per default; niente tessera, avvio o stato dal
   portale (gira sul PC dell'ufficio). `APP_FUORI_PORTALE` resta vuoto.
 
+## 13. Programmi online: biglietto d'ingresso e copia degli utenti (18/12/2026)
+
+Decisione dell'utente: «tutto deve partire dal portale e le credenziali devono funzionare ovunque».
+I programmi pubblicati su Vercel non raggiungono il portale, che gira in ufficio: il § 2b lì non
+funziona. Il verso si capovolge: è il portale che va da loro, e loro accettano solo quello che il
+portale ha **firmato**. Codice: `portale/online.js`.
+
+| Id del registro | Programma online | Dove sta il codice |
+|---|---|---|
+| `confronta` | Confronto Documenti online | `confronto-documenti-web/` (ramo `feat/estrazione-dms`): `portale_online.py`, `utenti.applica_elenco_portale` |
+| `logbook` | Copilota | `Logbook/server/auth/portale-online.ts` |
+| `ddt` | DDT e Magazzino cloud | repository `ddt-magazzino-cloud`: `server/sicurezza/portale.ts` |
+
+Gli indirizzi predefiniti stanno in `PREDEFINITI` di `online.js`. Si cambiano o si spengono con
+`portale/data/online.json` (`{ "programmi": { "ddt": { "url": "https://..." }, "logbook": false } }`).
+`PORTALE_ONLINE=off` spegne tutto.
+
+**Chiave.** Il portale firma con una chiave Ed25519 creata al primo uso in
+`portale/data/online-chiave.pem` (fuori da git). I programmi hanno solo la metà pubblica, nella
+variabile `PORTALE_CHIAVE_PUBBLICA` (32 byte in base64url): verificano, non firmano. Il valore si legge
+all'avvio del portale e da `GET /api/online` (admin). Senza la variabile il programma ignora il portale.
+Se il file della chiave si perde o esce: cancellarlo, riavviare il portale, aggiornare la variabile nei
+tre progetti Vercel.
+
+**Busta.** `v1.<contenuto JSON in base64url>.<firma in base64url>`; la firma copre `v1.<contenuto>`.
+Ogni contenuto ha `tipo`, `aud` (id del programma), `iat` ed `exp` in secondi. Il programma rifiuta la
+busta se: firma non valida, `tipo` o `aud` diversi da quelli attesi, `exp` passato, `iat` oltre un
+minuto nel futuro. Non dice mai perché.
+
+**Biglietto d'ingresso** (`tipo: "biglietto"`, vale 60 secondi, una volta sola):
+
+* il portale: `GET /api/online/apri/<id>` (serve la sessione, il programma fra i propri, la password
+  già scelta) → `302 <programma>/accesso/portale?b=<busta>`;
+* contenuto: `jti`, `sub` (username), `nome`, `email`, `admin`, `proprietario`. `admin` è il ruolo di
+  `utenti.json`, mai l'elevazione per IP;
+* il programma apre la sessione e rimanda a `/`. Il `jti` si accetta una volta sola.
+
+**Copia degli utenti** (`tipo: "utenti"`):
+
+* il portale: `POST <programma>/api/portale/utenti` con `{ "busta": "..." }`, all'avvio, dopo ogni
+  `saveUtenti` (password, abilitazioni, disattivazioni) e ogni 15 minuti; a mano con
+  `POST /api/online/sincronizza` (admin);
+* contenuto: `serie` (millisecondi della firma) e `utenti: [{ username, nome, email, admin,
+  proprietario, salt, hash }]`. Dentro solo chi è attivo, ha già scelto la password e ha il programma
+  fra i suoi (`utentiPerOnline`, stesse regole di `verificaPasswordApp`). `salt` e `hash` sono quelli di
+  `utenti.json`: mai la password;
+* il programma risponde `200 { ok, utenti }`, `400` busta non valida, `409` se `serie` non è più alta
+  dell'ultima applicata, `503` senza chiave. Chi non è più nell'elenco resta fuori;
+* con la copia, la pagina di accesso del programma accetta username (o email) e password del portale,
+  anche a portale spento. Un cambio password arriva alla copia successiva: pochi secondi a portale
+  acceso.
+
+Cosa fa ogni programma con la persona:
+
+| Programma | Account | Note |
+|---|---|---|
+| DDT e Magazzino cloud | lo crea al primo ingresso (`creato_da = 'portale'`), admin se lo è nel portale | le commesse le abilita l'amministratore; tolto dall'elenco = account disattivato |
+| Confronto Documenti online | utente `portale: true` in `utenti.json` dello store | utente normale anche se admin del portale; il principale resta quello delle variabili, e la sua password del portale arriva con la copia |
+| Copilota | **non ne crea**: serve un account con lo stesso nome utente | ruolo e permessi di Copilota; un amministratore da un PC non fidato passa comunque dal codice via email |
+
+Le password proprie dei programmi restano valide. Il portale va riavviato perché parta la copia.
+
 ## Regole per tutti
 
 * Niente dipendenze nuove; `suite_link` e basta.
