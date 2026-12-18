@@ -11,10 +11,13 @@ export const RADICE = path.resolve(path.dirname(fileURLToPath(import.meta.url)),
 function caricaEnv(file) {
   if (!fs.existsSync(file)) return;
   for (const riga of fs.readFileSync(file, 'utf8').split(/\r?\n/)) {
-    const m = /^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/.exec(riga);
+    const m = /^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=(.*)$/.exec(riga);
     if (!m || riga.trim().startsWith('#')) continue;
     const chiave = m[1];
-    let valore = m[2].trim().replace(/\s+#.*$/, '');
+    // "CHIAVE=     # spiegazione" (come in .env.example) = valore vuoto: il commento
+    // va tolto anche quando non c'è niente prima. "CHIAVE=#abc" invece resta "#abc"
+    // (una password può cominciare con #): conta lo spazio fra = e #.
+    let valore = /^\s+#/.test(m[2]) ? '' : m[2].trim().replace(/\s+#.*$/, '');
     if (/^".*"$|^'.*'$/.test(valore)) valore = valore.slice(1, -1);
     if (process.env[chiave] === undefined) process.env[chiave] = valore;
   }
