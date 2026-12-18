@@ -158,6 +158,20 @@ describe('copia degli utenti e login con la password del Portale', () => {
     expect((await request(a).post('/auth/login').send({ username: 'cambia.spesso', password: 'Portale-Dopo-2026' })).status).toBe(200);
   });
 
+  it('password cambiata nel Portale: la sessione aperta con la vecchia si chiude; la stessa copia non butta fuori nessuno', async () => {
+    // revisione di sicurezza del 18/12/2026
+    const prima = voce('sessione.lunga', 'Portale-Prima-2026');
+    await request(a).post('/api/portale/utenti').send({ busta: elenco([prima]) });
+    const ag = request.agent(a);
+    expect((await ag.post('/auth/login').send({ username: 'sessione.lunga', password: 'Portale-Prima-2026' })).status).toBe(200);
+    // la copia di ogni 15 minuti, identica: si resta dentro
+    expect((await request(a).post('/api/portale/utenti').send({ busta: elenco([prima]) })).status).toBe(200);
+    expect((await ag.get('/auth/me')).status).toBe(200);
+    // password nuova nel Portale: fuori
+    expect((await request(a).post('/api/portale/utenti').send({ busta: elenco([voce('sessione.lunga', 'Portale-Dopo-2026')]) })).status).toBe(200);
+    expect((await ag.get('/auth/me')).status).toBe(401);
+  });
+
   it('elenco rifiutato: più vecchio di quello salvato, per un altro programma, firmato da altri, senza chiave', async () => {
     const vecchio = busta({ tipo: 'utenti', aud: 'ddt', iat: adesso(), exp: adesso() + 600, serie: 1, utenti: [voce('intruso.uno', 'Password-Intruso-1')] });
     expect((await request(a).post('/api/portale/utenti').send({ busta: vecchio })).status).toBe(409);

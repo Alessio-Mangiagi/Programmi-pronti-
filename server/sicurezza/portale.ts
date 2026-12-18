@@ -109,6 +109,10 @@ function passwordDelPortale(password: string, salt: string, hash: string): Promi
   });
 }
 
+// Impronta finta per i nomi che nella copia non ci sono (vedi accessoConPasswordPortale).
+const SALT_FINTO = crypto.randomBytes(16).toString('hex');
+const HASH_FINTO = '0'.repeat(128);
+
 /**
  * Salva l'elenco arrivato dal Portale e allinea gli account nati dal Portale.
  * Ritorna quanti utenti ci sono ora, oppure null se l'elenco è più vecchio di quello già salvato
@@ -128,6 +132,16 @@ export async function salvaElenco(db: Db, elenco: Elenco): Promise<number | null
   return db.tx(async (t) => {
     const prima = Number((await t.valore<{ serie: number }>(`SELECT valore FROM impostazioni WHERE chiave = 'portale_serie'`))?.serie ?? 0);
     if (serie <= prima) return null;
+    // Revisione di sicurezza del 18/12/2026: chi nel Portale ha cambiato password, o è uscito dall'elenco,
+    // perde le sessioni aperte qui (versione_sessione sale, come al cambio della password del programma).
+    // Prima una sessione aperta con la password vecchia, magari da chi l'aveva rubata, restava valida.
+    // Si guarda la copia di prima: chi non c'era non è toccato, la prima copia non butta fuori nessuno.
+    const vecchi = await t.q<{ username: string; salt: string; hash: string }>('SELECT username, salt, hash FROM utenti_portale');
+    const nuovi = new Map(utenti.map((u) => [u.username, u]));
+    const cambiati = vecchi
+      .filter((v) => { const n = nuovi.get(v.username); return !n || n.hash.toLowerCase() !== v.hash.toLowerCase() || n.salt.toLowerCase() !== v.salt.toLowerCase(); })
+      .map((v) => v.username);
+    if (cambiati.length) await t.esegui('UPDATE utenti SET versione_sessione = versione_sessione + 1 WHERE username = ANY($1)', [cambiati]);
     await t.esegui('DELETE FROM utenti_portale');
     for (const u of utenti) {
       await t.esegui('INSERT INTO utenti_portale (username, nome, email, admin, salt, hash) VALUES ($1, $2, $3, $4, $5, $6)', [
@@ -192,7 +206,10 @@ export async function accessoConPasswordPortale(db: Db, login: string, password:
   const righe = await db.q<UtentePortale>('SELECT username, nome, email, admin, salt, hash FROM utenti_portale WHERE username = $1 OR (email <> \'\' AND email = $1)', [l]);
   // un'email di due persone non identifica nessuno (stessa regola del Portale)
   const voce = righe.find((r) => r.username === l) || (righe.length === 1 ? righe[0] : null);
-  if (!voce || !(await passwordDelPortale(password, voce.salt, voce.hash))) return null;
+  // Senza voce si calcola lo stesso, su un'impronta finta (sempre falso): la risposta dura uguale e dal
+  // tempo non si capisce chi è fra gli utenti del Portale (revisione di sicurezza del 18/12/2026).
+  const giusta = await passwordDelPortale(password, voce?.salt ?? SALT_FINTO, voce?.hash ?? HASH_FINTO);
+  if (!voce || !giusta) return null;
   return accountDalPortale(db, voce);
 }
 
