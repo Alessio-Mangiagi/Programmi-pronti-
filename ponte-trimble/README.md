@@ -218,6 +218,10 @@ destinazione in ordine (es. commessa › categoria), il **nome del documento** e
 un **filtro** colonna = valore. La pagina mostra come arriveranno le prime 20 righe. Il resto è
 lo stesso motore delle cartelle: registro delle impronte (in `<DATA_DIR>/travaso-sql/`, uno
 per scelta e destinazione), revisioni, ripresa, rapporto.
+**Solo il proprietario della suite** (flag `proprietario` del portale, oggi `a.mangiagi`; scelta
+dell'utente del 18/12/2026) vede e usa «Database SQL»: agli altri la pagina non la mostra e le rotte
+`/api/travaso/sql/*`, l'anteprima e l'avvio con `origine: 'sql'` rispondono `403`. Altri username
+si aggiungono con `TRAVASO_SQL_AMMESSI`. Con `COSEDIL_SSO=off` (sviluppo, demo) non c'è login e vale per tutti.
 Il database **non si scrive mai**, con tre difese indipendenti:
 1. `controllaQuery`: una sola istruzione, che comincia con `SELECT` o `WITH`, senza parole che
    scrivono o eseguono (`INSERT`, `UPDATE`, `DELETE`, `MERGE`, `DROP`, `ALTER`, `CREATE`,
