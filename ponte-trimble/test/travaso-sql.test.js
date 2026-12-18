@@ -235,3 +235,41 @@ test('solo il proprietario della suite usa il database (o chi e\' in TRAVASO_SQL
     if (prima.ammessi === undefined) delete process.env.TRAVASO_SQL_AMMESSI; else process.env.TRAVASO_SQL_AMMESSI = prima.ammessi;
   }
 });
+
+test('Estrazione SQL: query in sola lettura, query salvate, file e caricamento sempre su Trimble Viewpoint', async () => {
+  ricevute.length = 0;
+  for (const cattiva of ['DELETE FROM dbo.DOCUMENTI', 'UPDATE dbo.DOCUMENTI SET ID = 1', 'SELECT * INTO x FROM dbo.DOCUMENTI']) {
+    assert.equal((await manda('/api/estrazione/esegui', { query: cattiva })).status, 400, cattiva);
+    assert.equal((await manda('/api/estrazione/carica', { query: cattiva, tipo: 'cartella', id: finto.stato.cartelle[0].Id })).status, 400, cattiva);
+  }
+  assert.equal(ricevute.length, 0, 'nessuna query rifiutata arriva al database');
+
+  const r = await (await manda('/api/estrazione/esegui', { query: 'SELECT * FROM dbo.DOCUMENTI' })).json();
+  assert.deepEqual([r.colonne.length, r.mostrate, r.altre], [5, 6, false]);
+  assert.equal(ricevute.at(-1).tetto, 500);
+
+  // quaderno delle query: entra solo cio' che si potrebbe eseguire
+  assert.equal((await manda('/api/estrazione/query', { nome: 'Cattiva', query: 'DROP TABLE x' })).status, 400);
+  const { salvata } = await (await manda('/api/estrazione/query', { nome: 'Tutti i documenti', query: 'SELECT * FROM dbo.DOCUMENTI', formato: 'csv' })).json();
+  assert.equal((await leggi('/api/estrazione/query')).query.length, 1);
+  assert.equal((await fetch(base + '/api/estrazione/query/' + salvata.id, { method: 'DELETE' })).status, 200);
+  assert.equal((await leggi('/api/estrazione/query')).query.length, 0);
+
+  const file = await manda('/api/estrazione/file', { query: 'SELECT * FROM dbo.DOCUMENTI', formato: 'csv', nome: 'Prova' });
+  assert.equal(file.status, 200);
+  assert.match(file.headers.get('content-type'), /text\/csv/);
+  assert.equal((await file.text()).trim().split('\r\n').length, 7);       // intestazione + 6 righe
+
+  // su Trimble: il primo giro crea il documento, il secondo ne fa una revisione
+  const progetto = finto.stato.progetti[1];
+  const corpo = { query: 'SELECT * FROM dbo.DOCUMENTI', formato: 'xlsx', nome: 'Estrazione documenti', tipo: 'progetto', id: progetto.Id, sotto: 'Estrazioni SQL' };
+  assert.equal((await manda('/api/estrazione/carica', { ...corpo, sotto: '' })).status, 400, 'in un progetto serve una cartella');
+  const primo = await manda('/api/estrazione/carica', corpo);
+  assert.equal(primo.status, 201, await primo.clone().text());
+  const p = await primo.json();
+  assert.deepEqual([p.esito, p.file.nome, p.righe], ['creato', 'Estrazione documenti.xlsx', 6]);
+  assert.equal((await (await manda('/api/estrazione/carica', corpo)).json()).esito, 'revisionato');
+  const cartelle = (await leggi('/api/estrazione/cartelle')).voci;
+  assert.ok(cartelle.length >= 1);
+  for (const { testo } of ricevute) assert.doesNotMatch(testo, /\b(INSERT|UPDATE|DELETE|MERGE|DROP|ALTER|CREATE|TRUNCATE|EXEC)\b/i, testo);
+});

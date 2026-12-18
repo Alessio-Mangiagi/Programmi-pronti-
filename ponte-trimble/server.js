@@ -17,6 +17,7 @@ import { rotteFieldView } from './src/rotte/fieldview.js';
 import { rotteCollegamenti } from './src/rotte/collegamenti.js';
 import { rotteVfp } from './src/rotte/vfp.js';
 import { rotteTravaso } from './src/rotte/travaso.js';
+import { rotteEstrazione } from './src/rotte/estrazione.js';
 import { ErroreTrimble } from './src/trimble/client.js';
 import { ErroreFieldView } from './src/trimble/fieldview.js';
 import { statoDestinazione } from './src/destinazione.js';
@@ -82,6 +83,7 @@ app.use('/api', rotteFieldView);    // da Field View: elenco form e PDF (pagina 
 app.use('/api', rotteCollegamenti); // bottoni "Vai a" verso le altre app
 app.use('/api', rotteVfp);          // Viewpoint For Projects: scarico (estensione-vfp/) e caricamento
 app.use('/api', rotteTravaso);      // pagina Trasferimento: una cartella del server -> Viewpoint
+app.use('/api', rotteEstrazione);   // pagina Estrazione SQL: query in sola lettura -> file -> Trimble Viewpoint
 
 app.use('/api', (req, res) => res.status(404).json({ errore: 'rotta inesistente: ' + req.method + ' ' + req.originalUrl }));
 

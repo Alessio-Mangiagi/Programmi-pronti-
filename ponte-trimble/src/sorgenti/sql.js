@@ -241,6 +241,25 @@ export async function provaQuery(scritta, quante = 20) {
 }
 
 /**
+ * Esegue una query scritta dall'utente (controllaQuery, sola lettura) e restituisce i valori come sono,
+ * per farne un file (pagina «Estrazione SQL»): numeri restano numeri, date diventano 2026-12-18,
+ * dati binari si tolgono (non vanno in un foglio). Al massimo `limite` righe e mai oltre TRAVASO_SQL_MAX_RIGHE.
+ * @returns {Promise<{colonne:string[], righe:object[], troncato:boolean}>}
+ */
+export async function eseguiQueryUtente(scritta, limite) {
+  const query = controllaQuery(scritta);
+  const massimo = impostazioniSql().maxRighe;
+  const quante = Math.max(1, Math.min(Number(limite) || massimo, massimo));
+  const righe = await esegui(query, {}, quante);
+  const valore = (v) => (v instanceof Date ? testo(v) : Buffer.isBuffer(v) ? '' : v);
+  return {
+    colonne: righe.colonne || [],
+    righe: righe.map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, valore(v)]))),
+    troncato: righe.length >= quante,
+  };
+}
+
+/**
  * I permessi dell'utente SQL: la pagina avvisa se puo' anche scrivere (dovrebbe avere solo
  * db_datareader). Non blocca: le difese sopra valgono comunque. null se non si riesce a saperlo.
  */
