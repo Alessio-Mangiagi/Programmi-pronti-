@@ -59,6 +59,8 @@ const ricevute = [];
 let permessi = { utente: 'ponte_lettura', proprietario: 0, scrittore: 0, struttura: 0, inserisce: 0, modifica: 0, cancella: 0 };
 function databaseFinto(testo, parametri, tetto, database) {
   ricevute.push({ testo, parametri, tetto, database });
+  // un database su cui l'utente SQL non e' abilitato (come ALYCO_COPIA alla prima prova vera)
+  if (database === 'NEGATO') throw new Error("Login failed for user 'lettura'.");
   if (/INFORMATION_SCHEMA\.TABLES/.test(testo)) return [{ s: 'dbo', n: 'DOCUMENTI', t: 'BASE TABLE' }, { s: 'dms', n: 'V_DOCUMENTI', t: 'VIEW' }];
   if (/INFORMATION_SCHEMA\.COLUMNS/.test(testo)) {
     return parametri.nome === 'DOCUMENTI' ? ['ID', 'PERCORSO', 'COMMESSA', 'CATEGORIA', 'DESCRIZIONE'].map((n) => ({ n, t: 'nvarchar' })) : [];
@@ -346,6 +348,31 @@ test('piu\' database sullo stesso server (DMS e Alyante): ognuno il suo, solo qu
     // la query salvata ricorda il database
     const { salvata } = await (await manda('/api/estrazione/query', { nome: 'Fornitori', query: 'SELECT * FROM dbo.DOCUMENTI', database: 'alyco_copia' })).json();
     assert.equal(salvata.database, 'ALYCO_COPIA');
+  } finally {
+    if (prima === undefined) delete process.env.TRAVASO_SQL_DATABASE; else process.env.TRAVASO_SQL_DATABASE = prima;
+  }
+});
+
+test('un database non abilitato non blocca l\'altro: spento nel menu, si parte da quello che si apre', async () => {
+  const prima = process.env.TRAVASO_SQL_DATABASE;
+  try {
+    process.env.TRAVASO_SQL_DATABASE = 'NEGATO;TS_DMS_COPIA';      // il primo dell'elenco non si apre
+    const st = await leggi('/api/travaso/sql/stato');
+    assert.equal(st.database, 'TS_DMS_COPIA', 'senza scelta si parte dal primo accessibile');
+    assert.equal(st.accessibile, true);
+    assert.deepEqual(st.accessi.map((a) => [a.nome, a.accessibile]), [['NEGATO', false], ['TS_DMS_COPIA', true]]);
+    assert.ok(st.accessi[0].motivo, 'motivo per il database spento');
+    assert.ok(st.permessi, 'permessi del database buono');
+
+    const negato = await leggi('/api/travaso/sql/stato?database=NEGATO');
+    assert.deepEqual([negato.database, negato.accessibile, negato.permessi], ['NEGATO', false, null]);
+    // si lavora sull'altro: query ed estrazione funzionano
+    const r = await manda('/api/estrazione/esegui', { query: 'SELECT * FROM dbo.DOCUMENTI', database: 'TS_DMS_COPIA' });
+    assert.equal(r.status, 200);
+    // sul database negato la query fallisce con un messaggio, senza far cadere il Ponte
+    const male = await manda('/api/estrazione/esegui', { query: 'SELECT 1', database: 'NEGATO' });
+    assert.equal(male.status, 400);
+    assert.match((await male.json()).errore, /entra in TS_DMS_COPIA ma non in NEGATO: va abilitato/);
   } finally {
     if (prima === undefined) delete process.env.TRAVASO_SQL_DATABASE; else process.env.TRAVASO_SQL_DATABASE = prima;
   }

@@ -22,7 +22,7 @@ import {
   avviaLavoro, fermaLavoro, statoLavoro, righeLavoro,
 } from '../travaso.js';
 import {
-  statoSql, motivoSql, permessiUtente, conDatabase, elencaTabelle, elencaColonne, provaQuery, preparaSorgenteSql, MAX_COLONNE_CARTELLE,
+  statoSql, motivoSql, permessiUtente, conDatabase, verificaDatabases, elencaTabelle, elencaColonne, provaQuery, preparaSorgenteSql, MAX_COLONNE_CARTELLE,
 } from '../sorgenti/sql.js';
 
 export const rotteTravaso = express.Router();
@@ -157,10 +157,19 @@ const databaseDa = (req) => req.query?.database || req.body?.database || '';
 rotteTravaso.get('/travaso/sql/stato', async (req, res, next) => {
   try {
     if (!puoUsareSql(req)) throw new ErroreRichiesta('Accesso negato: ' + RISERVATO_SQL, 403);
-    // ?database= : stato e permessi dell'utente SQL su quel database (i permessi cambiano da uno all'altro)
-    res.json(await conDatabase(databaseDa(req), async () => {
+    // ?database= : stato e permessi dell'utente SQL su quel database (i permessi cambiano da uno all'altro).
+    // accessi = quali database dell'elenco l'utente SQL apre davvero: la pagina spegne gli altri nel menu.
+    // Senza ?database= si parte dal primo accessibile, cosi' un database non abilitato non blocca l'altro.
+    // ?verifica=1 rifa' la prova subito (dopo che l'IT ha abilitato un database).
+    const accessi = statoSql().interrogabile ? await verificaDatabases({ rifai: req.query.verifica === '1' }) : [];
+    const chiesto = databaseDa(req) || accessi.find((a) => a.accessibile)?.nome || '';
+    res.json(await conDatabase(chiesto, async () => {
       const stato = statoSql();
-      return { ...stato, permessi: stato.interrogabile ? await permessiUtente() : null, maxColonneCartelle: MAX_COLONNE_CARTELLE };
+      const qui = accessi.find((a) => a.nome === stato.database);
+      return {
+        ...stato, accessi, accessibile: qui ? qui.accessibile : null, motivoAccesso: qui?.motivo ?? null,
+        permessi: stato.interrogabile && qui?.accessibile !== false ? await permessiUtente() : null, maxColonneCartelle: MAX_COLONNE_CARTELLE,
+      };
     }));
   } catch (e) {
     next(daRichiesta(e));

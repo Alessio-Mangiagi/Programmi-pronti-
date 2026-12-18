@@ -125,6 +125,34 @@ export function conDatabase(nome, fn) {
   return contesto.run({ database: databaseScelto(nome) }, fn);
 }
 
+/**
+ * Quali database dell'elenco l'utente SQL puo' davvero aprire (18/12/2026: lettura_alessio entrava nel DMS
+ * ma non in Alyante, e la pagina deve lasciar lavorare sull'altro). Una lettura minima (SELECT 1, nella
+ * solita transazione annullata) per database, tutte insieme; il risultato vale 60 secondi, cosi' aprire la
+ * pagina non bussa ogni volta al server. `rifai` = ignora quello ricordato.
+ * @returns {Promise<{nome:string, accessibile:boolean, motivo:string|null}[]>}
+ */
+let accessiRicordati = null;     // { chiave, quando, elenco }
+export async function verificaDatabases({ rifai = false } = {}) {
+  const { databases, server } = impostazioniSql();
+  const chiave = server + '|' + databases.join(';');
+  if (!rifai && accessiRicordati?.chiave === chiave && Date.now() - accessiRicordati.quando < 60000) return accessiRicordati.elenco;
+  const elenco = await Promise.all(databases.map((nome) => conDatabase(nome, async () => {
+    try {
+      await esegui('SELECT 1 AS ok', {}, 1);
+      return { nome, accessibile: true, motivo: null };
+    } catch (e) {
+      return { nome, accessibile: false, motivo: e instanceof RangeError ? e.message : motivoErrore(e, nome) };
+    }
+  })));
+  // le prove girano insieme: un database rifiutato prima che un altro rispondesse ha il messaggio generico;
+  // ora che si sa dove si entra, si dice chiaramente che quello va abilitato
+  const buoni = elenco.filter((a) => a.accessibile).map((a) => a.nome);
+  for (const a of elenco) if (!a.accessibile && buoni.length && /rifiuta l'accesso/.test(a.motivo)) a.motivo = nonAbilitato(a.nome, buoni);
+  accessiRicordati = { chiave, quando: Date.now(), elenco };
+  return elenco;
+}
+
 /** Il database della richiesta in corso, o il predefinito. */
 export function databaseAttuale() {
   return contesto.getStore()?.database || impostazioniSql().database;
@@ -143,7 +171,7 @@ function radiciAmmesse() {
 let esecutore = null;
 /** Un collegamento (pool di mssql) per database: database -> Promise<ConnectionPool>. */
 const pools = new Map();
-/** Database in cui l'accesso e' gia' riuscito: servono a dire perche' fallisce un altro (vedi motivoErrore). */
+/** Database in cui una query e' gia' riuscita: servono a dire perche' fallisce un altro (vedi motivoErrore). */
 const entrati = new Set();
 
 /** Solo per i test: un database finto (null = di nuovo quello vero). */
@@ -166,19 +194,23 @@ async function collegamento(database) {
   else Object.assign(opzioni, { user: s.utente, password: s.password });
   const nuovo = new mssql.ConnectionPool(opzioni);
   nuovo.on('error', (e) => { log.avviso('SQL: collegamento perso', { database, motivo: e.message }); pools.delete(database); });
-  const pronto = nuovo.connect().then((p) => { entrati.add(database); return p; }, (e) => { pools.delete(database); throw e; });
+  const pronto = nuovo.connect().catch((e) => { pools.delete(database); throw e; });
   pools.set(database, pronto);
   return pronto;
 }
 
 /** Messaggi del driver tradotti per chi usa la pagina (il dettaglio tecnico va nel log). */
+/** Messaggio per un database che rifiuta l'accesso mentre con le stesse credenziali si entra in `altri`. */
+const nonAbilitato = (database, altri) => `l'utente SQL entra in ${altri.join(', ')} ma non in ${database}: va abilitato su quel database (ruolo db_datareader)`;
+
 function motivoErrore(e, database = '') {
   const m = String(e?.message || e);
   if (/Login failed|ELOGIN/i.test(m) || e?.code === 'ELOGIN') {
     // SQL Server da' lo stesso "accesso non riuscito" (18456) per password sbagliata e per utente che
     // non e' abilitato su quel database: se con le stesse credenziali si e' entrati in un altro, e' il secondo.
-    const altri = [...entrati].filter((d) => d !== database);
-    if (database && altri.length) return `l'utente SQL entra in ${altri.join(', ')} ma non in ${database}: va abilitato su quel database (ruolo db_datareader)`;
+    const elenco = impostazioniSql().databases;
+    const altri = [...entrati].filter((d) => d !== database && elenco.includes(d));
+    if (database && altri.length) return nonAbilitato(database, altri);
     return 'SQL Server rifiuta l\'accesso' + (database ? ' a ' + database : '') + ': utente o password sbagliati (TRAVASO_SQL_UTENTE / TRAVASO_SQL_PASSWORD), oppure l\'utente non è abilitato su questo database';
   }
   if (e?.code === 'ESOCKET' || e?.code === 'ETIMEOUT' || /getaddrinfo|ECONNREFUSED|timeout/i.test(m)) return 'SQL Server non risponde: controllare TRAVASO_SQL_SERVER, la porta e il firewall';
@@ -205,7 +237,10 @@ async function esegui(testo, parametri = {}, tetto = 0) {
   const limite = Math.max(0, Math.floor(Number(tetto) || 0));
   const database = databaseAttuale();
   if (esecutore) {
-    const righe = await esecutore(testo, parametri, limite, database);
+    // anche gli errori del database finto passano dalla stessa traduzione di quelli veri (400 con un motivo)
+    let righe;
+    try { righe = await esecutore(testo, parametri, limite, database); } catch (e) { throw new RangeError(motivoErrore(e, database)); }
+    entrati.add(database);
     const fuori = limite ? righe.slice(0, limite) : [...righe];
     fuori.colonne = righe.colonne || Object.keys(righe[0] || {});
     return fuori;
@@ -221,6 +256,7 @@ async function esegui(testo, parametri = {}, tetto = 0) {
     const esito = await richiesta.query('SET ROWCOUNT ' + limite + ';\n' + testo);
     const righe = esito.recordset || [];
     righe.colonne = esito.recordset?.columns ? Object.keys(esito.recordset.columns) : Object.keys(righe[0] || {});
+    entrati.add(database);
     return righe;
   } catch (e) {
     log.avviso('SQL: query non riuscita', { database, motivo: e.message, codice: e.code });
