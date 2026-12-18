@@ -25,6 +25,12 @@ nei file scritti prima del 14/12/2026 e allora vale 0. Ogni utente:
                  vecchia smettono di valere (come "sv" del Portale)
   senza_storico  true: i suoi confronti si cancellano alla fine della sessione (server.py, "effimeri")
   creato         data ISO di creazione
+  impronta_portale  impronta della sua password del PORTALE della suite, se il Portale lo ha fra chi può usare
+                 questo programma (applica_elenco_portale, 18/12/2026): con quella entra come con "impronta"
+  portale        true: l'utente è nato dalla copia del Portale e non ha una password di questo programma
+                 ("impronta" vuota); sparisce quando il Portale lo toglie dall'elenco
+In cima al file c'è anche "portale": {"serie": N, "principale": "<salt>:<hash>"}: l'ultimo elenco del Portale
+applicato e l'impronta della password del Portale dell'utente principale.
 """
 from __future__ import annotations
 
@@ -61,7 +67,7 @@ CACHE_PRINCIPALE_S = 300
 _LOCK = threading.Lock()
 # "impronta" = quella del contenuto letto dallo store (None in locale): se lo store dichiara ancora quella, non c'è
 # niente da riscaricare.
-_cache: dict = {"quando": 0.0, "utenti": None, "principale_sv": 0, "impronta": None}
+_cache: dict = {"quando": 0.0, "utenti": None, "principale_sv": 0, "impronta": None, "portale": {}}
 # Salt fisso per lo scrypt "a vuoto" quando l'utente non esiste: stessa durata di una password sbagliata, così dal
 # cronometro non si capisce quali utenti esistono (come SALT_FINTO del Portale).
 _SALT_FINTO = "0" * 32
@@ -91,6 +97,22 @@ def _interpreta(dati: bytes | None) -> tuple[list[dict], int]:
             principale_sv)
 
 
+def _interpreta_portale(dati: bytes | None) -> dict:
+    """Lo stato della copia arrivata dal Portale ("portale" nel file, vedi applica_elenco_portale):
+    {"serie": N, "principale": "<salt>:<hash>" o ""}. Un file di prima del 18/12/2026 non ce l'ha: {}."""
+    try:
+        p = json.loads(dati or b"{}").get("portale")
+    except (ValueError, AttributeError):
+        return {}
+    if not isinstance(p, dict):
+        return {}
+    try:
+        serie = max(0, int(p.get("serie") or 0))
+    except (TypeError, ValueError):
+        serie = 0
+    return {"serie": serie, "principale": str(p.get("principale") or "")}
+
+
 def _aggiorna_cache(fresco: bool, eta_max: float) -> None:
     """Rilegge il file se serve (chiamare con _LOCK preso).
     Con lo store si chiede sempre il contenuto di adesso (blob_store.leggi_di_adesso): se l'impronta è quella che
@@ -105,6 +127,7 @@ def _aggiorna_cache(fresco: bool, eta_max: float) -> None:
     if not _sullo_store():
         dati = FILE_LOCALE.read_bytes() if FILE_LOCALE.is_file() else None
         _cache["utenti"], _cache["principale_sv"] = _interpreta(dati)
+        _cache["portale"] = _interpreta_portale(dati)
         _cache["impronta"] = None
     else:
         nota = _cache["impronta"] if _cache["utenti"] is not None else None
@@ -115,12 +138,16 @@ def _aggiorna_cache(fresco: bool, eta_max: float) -> None:
                 raise
             esito = blob_store.INVARIATO
             if _cache["utenti"] is None:
-                _cache["utenti"], _cache["principale_sv"] = _interpreta(blob_store.leggi(PERCORSO_BLOB))
+                letto = blob_store.leggi(PERCORSO_BLOB)
+                _cache["utenti"], _cache["principale_sv"] = _interpreta(letto)
+                _cache["portale"] = _interpreta_portale(letto)
                 _cache["impronta"] = None
         if esito is None:
             _cache["utenti"], _cache["principale_sv"], _cache["impronta"] = [], 0, None
+            _cache["portale"] = {}
         elif esito is not blob_store.INVARIATO:
             _cache["utenti"], _cache["principale_sv"] = _interpreta(esito[0])
+            _cache["portale"] = _interpreta_portale(esito[0])
             _cache["impronta"] = esito[1]
     _cache["quando"] = time.time()
 
@@ -142,13 +169,16 @@ def sv_principale() -> int:
         return int(_cache["principale_sv"] or 0)
 
 
-def salva(lista: list[dict], principale_sv: int | None = None) -> None:
-    """Riscrive il file (store o disco) e aggiorna subito la copia di questa istanza. principale_sv None = resta
-    quella letta per ultima: chi scrive rilegge sempre prima con elenco(fresco=True)."""
+def salva(lista: list[dict], principale_sv: int | None = None, portale: dict | None = None) -> None:
+    """Riscrive il file (store o disco) e aggiorna subito la copia di questa istanza. principale_sv e portale
+    (stato della copia del Portale) None = restano quelli letti per ultimi: chi scrive rilegge sempre prima con
+    elenco(fresco=True)."""
     with _LOCK:
         sv = int(_cache["principale_sv"] or 0) if principale_sv is None else int(principale_sv)
+        stato_portale = dict(_cache["portale"] or {}) if portale is None else dict(portale)
         precedente = _cache["impronta"]
-    dati = json.dumps({"utenti": lista, "principale_sv": sv}, ensure_ascii=False, indent=1).encode("utf-8")
+    dati = json.dumps({"utenti": lista, "principale_sv": sv, "portale": stato_portale},
+                      ensure_ascii=False, indent=1).encode("utf-8")
     impronta = None
     if _sullo_store():
         # con la copia che ha l'impronta nel nome: è quella che leggono le altre istanze (blob_store.leggi_di_adesso)
@@ -160,6 +190,7 @@ def salva(lista: list[dict], principale_sv: int | None = None) -> None:
     with _LOCK:
         _cache["utenti"] = [dict(u) for u in lista]
         _cache["principale_sv"] = sv
+        _cache["portale"] = stato_portale
         _cache["impronta"] = impronta
         _cache["quando"] = time.time()
 
@@ -196,15 +227,108 @@ def impronta(password: str, salt: str | None = None) -> str:
     return f"{salt}:{calcolato}"
 
 
-def password_giusta(utente: dict | None, password: str) -> bool:
-    """True se la password corrisponde all'impronta dell'utente. Con utente None (o senza impronta) fa lo stesso
-    lo scrypt su un salt finto e risponde False: stessa durata in tutti i casi."""
-    salvata = str((utente or {}).get("impronta") or "")
-    if ":" not in salvata:
-        impronta(password, _SALT_FINTO)
-        return False
+def _corrisponde(password: str, salvata: str) -> bool:
+    """True se la password dà l'impronta salvata ("<salt>:<hash>")."""
     salt, atteso = salvata.split(":", 1)
     return hmac.compare_digest(impronta(password, salt).split(":", 1)[1], atteso.strip().lower())
+
+
+def password_giusta(utente: dict | None, password: str) -> bool:
+    """True se la password corrisponde all'impronta dell'utente: la sua di questo programma ("impronta") oppure
+    quella del Portale della suite ("impronta_portale", messa da applica_elenco_portale). Con utente None (o senza
+    impronte) fa lo stesso lo scrypt su un salt finto e risponde False: stessa durata in tutti i casi."""
+    u = utente or {}
+    salvate = [s for s in (str(u.get("impronta") or ""), str(u.get("impronta_portale") or "")) if ":" in s]
+    if not salvate:
+        impronta(password, _SALT_FINTO)
+        return False
+    # tutte e due sempre, senza fermarsi alla prima giusta: dal tempo non si capisce quale delle due è
+    return any([_corrisponde(password, s) for s in salvate])
+
+
+def impronta_principale_portale() -> str:
+    """Impronta della password del Portale dell'utente PRINCIPALE, arrivata con la copia degli utenti del Portale
+    ("" se non c'è). server._password_giusta la accetta accanto a CONFRONTO_PASSWORD_SCRYPT: così quando il
+    principale cambia password nel Portale non serve più strumenti/sincronizza_password.py."""
+    with _LOCK:
+        _aggiorna_cache(False, CACHE_PRINCIPALE_S)
+        return str((_cache["portale"] or {}).get("principale") or "")
+
+
+def principale_password_portale(password: str) -> bool:
+    """True se la password è quella del Portale dell'utente principale secondo la copia arrivata dal Portale."""
+    salvata = impronta_principale_portale()
+    return ":" in salvata and _corrisponde(password, salvata)
+
+
+_SALT_PORTALE_RE = re.compile(r"^[0-9a-f]{16,128}$")
+_HASH_PORTALE_RE = re.compile(r"^[0-9a-f]{128}$")
+
+
+def applica_elenco_portale(serie: int, voci: list, principale: str = "") -> int | None:
+    """Mette nell'elenco la copia degli utenti arrivata dal Portale della suite (server.py, /api/portale/utenti;
+    decisione del 18/12/2026: le credenziali del Portale valgono anche qui). Il Portale manda chi può usare
+    questo programma, con l'impronta scrypt della sua password del Portale (stesso calcolo di impronta()).
+
+    voci = [{username, nome, email, salt, hash}, ...]; principale = username dell'utente principale (la sua voce
+    non diventa un utente: se ne tiene solo l'impronta, vedi impronta_principale_portale).
+    Per ogni persona dell'elenco:
+      - se non c'è ancora, nasce un utente "portale": True, senza una password di questo programma
+        ("impronta" vuota): entra solo con quella del Portale, tiene lo storico e non deve cambiare password;
+      - se c'è già un utente creato qui con quello username, resta com'è e in più vale la password del Portale.
+    Chi NON è più nell'elenco (disattivato nel Portale, o programma non più fra i suoi): l'utente nato dal
+    Portale viene tolto, a quello creato qui si toglie la password del Portale. In tutti i casi in cui la password
+    del Portale di una persona cambia o sparisce, la sua versione di sessione sale: i cookie di prima non valgono.
+
+    Ritorna quante persone dell'elenco sono state accettate; None se l'elenco è più vecchio di quello già
+    applicato (serie più bassa o uguale): un elenco di ieri non deve rimettere dentro chi è stato tolto oggi.
+    Rilegge l'elenco di adesso prima di scrivere: può sollevare blob_store.CopiaVecchia (si riprova)."""
+    lista = elenco(fresco=True)
+    with _LOCK:
+        stato = dict(_cache["portale"] or {})
+    if int(serie) <= int(stato.get("serie") or 0):
+        return None
+    nome_principale = str(principale or "").strip().casefold()
+    arrivati: dict[str, dict] = {}
+    impronta_principale = ""
+    for v in voci or []:
+        if not isinstance(v, dict):
+            continue
+        username = str(v.get("username") or "").strip().lower()
+        salt, calcolato = str(v.get("salt") or "").lower(), str(v.get("hash") or "").lower()
+        if not (USERNAME_RE.match(username) and _SALT_PORTALE_RE.match(salt) and _HASH_PORTALE_RE.match(calcolato)):
+            continue
+        if nome_principale and username.casefold() == nome_principale:
+            impronta_principale = f"{salt}:{calcolato}"
+            continue
+        arrivati[username] = {"nome": str(v.get("nome") or username).strip()[:80],
+                              "email": str(v.get("email") or "").strip().lower()[:200],
+                              "impronta_portale": f"{salt}:{calcolato}"}
+    nuova = []
+    for u in lista:
+        dal_portale = arrivati.pop(str(u.get("username")), None)
+        prima = str(u.get("impronta_portale") or "")
+        dopo = dal_portale["impronta_portale"] if dal_portale else ""
+        if u.get("portale") and dal_portale is None:
+            continue                                   # nato dal Portale e non più nell'elenco: tolto
+        u = dict(u)
+        if prima != dopo:
+            u["sv"] = int(u.get("sv") or 1) + 1        # password del Portale cambiata o tolta: sessioni chiuse
+        if dopo:
+            u["impronta_portale"] = dopo
+        else:
+            u.pop("impronta_portale", None)
+        if u.get("portale") and dal_portale:           # nome ed email seguono il Portale
+            u["nome"], u["email"] = dal_portale["nome"], dal_portale["email"]
+        nuova.append(u)
+    adesso = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    for username, v in arrivati.items():               # persone nuove
+        nuova.append({"username": username, "nome": v["nome"], "email": v["email"], "impronta": "",
+                      "impronta_portale": v["impronta_portale"], "mustChange": False, "sv": 1,
+                      "senza_storico": False, "portale": True, "creato": adesso})
+    quanti = sum(1 for u in nuova if u.get("impronta_portale")) + (1 if impronta_principale else 0)
+    salva(nuova, portale={"serie": int(serie), "principale": impronta_principale})
+    return quanti
 
 
 # Password che si provano per prime quando si tira a indovinare (le più usate in Italia e nel mondo, quelle fatte

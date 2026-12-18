@@ -82,6 +82,7 @@ from flask import Flask, Response, g, jsonify, redirect, request, send_from_dire
 from PIL import Image
 
 import blob_store
+import portale_online                     # buste firmate dal Portale della suite: biglietto d'ingresso, copia utenti
 import solo_testo as confronto_testo      # confronto sul solo testo (impaginazione ignorata), vedi run_compare
 import storico
 import utenti
@@ -241,6 +242,15 @@ def _password_giusta(password: str) -> bool:
     """True se la password è CONFRONTO_PASSWORD oppure quella del Portale (CONFRONTO_PASSWORD_SCRYPT)."""
     if _PASSWORD and hmac.compare_digest(password, _PASSWORD):
         return True
+    # Password del Portale dell'utente principale secondo la copia degli utenti consegnata dal Portale
+    # (utenti.applica_elenco_portale, 18/12/2026): si aggiorna da sola quando la cambia nel Portale, mentre
+    # CONFRONTO_PASSWORD_SCRYPT resta quella dell'ultima sincronizzazione a mano. Se lo store non risponde si
+    # prosegue con le variabili: il principale non deve restare chiuso fuori.
+    try:
+        if utenti.principale_password_portale(password):
+            return True
+    except Exception as exc:  # noqa: BLE001 - guasto dello store
+        print(f"password del Portale del principale non controllata ({exc})", flush=True)
     if not _PASSWORD_SCRYPT or ":" not in _PASSWORD_SCRYPT:
         return False
     impronta = hmac.new(_CHIAVE_VERIFICATE, password.encode("utf-8"), "sha256").hexdigest()
@@ -643,7 +653,10 @@ def _togli_effimeri_scaduti() -> None:
 
 # Percorsi che si aprono senza essere entrati: la pagina di accesso con i suoi file, l'icona e le rotte per
 # entrare e uscire. Tutto il resto passa da _password_gate.
-_PERCORSI_PUBBLICI = {"/accesso", "/api/accesso", "/api/esci", "/favicon.ico"}
+# /api/portale/utenti: la copia degli utenti consegnata dal Portale della suite; non c'è una persona che entra, a
+# proteggerla è la firma del Portale (portale_online.apri_busta). /accesso/portale (ingresso col biglietto) è già
+# pubblico come tutto /accesso/<...>.
+_PERCORSI_PUBBLICI = {"/accesso", "/api/accesso", "/api/esci", "/favicon.ico", "/api/portale/utenti"}
 # Cosa si può aprire mentre si deve ancora cambiare la password (deve_cambiare): la pagina del cambio e ciò che
 # le serve. Il resto del programma risponde «prima scegli una password tua».
 _PERCORSI_DURANTE_CAMBIO = {"/accesso/password", "/api/password", "/api/sessione"}
@@ -2135,6 +2148,100 @@ def accesso():
     return _metti_dispositivo(_metti_sessione(resp, chi), chi)
 
 
+# ---------------------------------------------------------------------------
+# Portale della suite → questo programma (18/12/2026): ingresso col biglietto firmato e copia degli utenti.
+# Le buste le apre portale_online.apri_busta; senza PORTALE_CHIAVE_PUBBLICA nelle variabili è tutto spento.
+# ---------------------------------------------------------------------------
+# Biglietti già usati da questa istanza: {numero del biglietto: scadenza}. Un biglietto vale una volta sola. Sta
+# nella RAM dell'istanza come i contatori dei tentativi: su un'altra istanza lo stesso biglietto passerebbe ancora
+# per i 60 secondi che gli restano, ma per averlo bisogna già essere dentro la connessione cifrata di chi entra.
+_BIGLIETTI_USATI: dict[str, int] = {}
+_BIGLIETTO_RE = re.compile(r"^[0-9a-f]{16,64}$")
+
+_PAGINA_BIGLIETTO_NO = """<!doctype html><html lang="it"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Accesso dal Portale</title>
+<body style="font:16px/1.5 system-ui,sans-serif;max-width:32rem;margin:15vh auto;padding:0 1.5rem;color:#1c2b3a">
+<h1 style="font-size:1.3rem">Ingresso dal Portale non riuscito</h1>
+<p>Il collegamento &egrave; scaduto o &egrave; gi&agrave; stato usato, oppure il tuo account non &egrave; ancora
+arrivato qui (succede nel primo minuto dopo che ti &egrave; stato dato l'accesso). Riapri il programma dal Portale,
+oppure entra con username e password del Portale.</p>
+<p><a href="/accesso">Vai alla pagina di accesso</a></p></body></html>"""
+
+
+def _chi_dal_biglietto(busta) -> dict | None:
+    """g.chi (senza i dati del cookie) per chi presenta un biglietto d'ingresso del Portale, None se non vale:
+    firma, scadenza, altro programma, già usato, oppure persona che in questo programma non c'è. Il biglietto dice
+    CHI è; che possa entrare lo dice l'elenco degli utenti, dove il Portale l'ha messa con la copia (o è l'utente
+    principale). Così chi è stato tolto dall'elenco non rientra con un biglietto, e il cookie che riceve si
+    controlla come tutti gli altri (_chi_dalla_sessione)."""
+    b = portale_online.apri_busta(busta, "biglietto")
+    if b is None or not _BIGLIETTO_RE.match(str(b.get("jti") or "")):
+        return None
+    adesso = int(time.time())
+    with JOBS_LOCK:
+        for numero in [k for k, scade in _BIGLIETTI_USATI.items() if scade < adesso]:
+            del _BIGLIETTI_USATI[numero]
+        if b["jti"] in _BIGLIETTI_USATI:
+            return None
+        _BIGLIETTI_USATI[b["jti"]] = int(b["exp"]) + 60
+    nome = str(b.get("sub") or "")
+    if _utente_giusto(nome):
+        return _chi_principale()
+    try:
+        utenti.elenco(fresco=True)          # l'elenco di adesso: chi è stato appena tolto non deve entrare
+    except Exception as exc:  # noqa: BLE001 - store irraggiungibile o copia vecchia: si guarda quello che si ha
+        print(f"ingresso dal Portale di {nome[:40]}: elenco degli utenti non riletto ({exc})", flush=True)
+    u = _utente_in_piu(nome)
+    # solo con lo username esatto (trova accetta anche l'email) e solo chi ha la password del Portale qui
+    if u is None or u.get("username") != nome.strip().lower() or not u.get("impronta_portale"):
+        return None
+    return _chi_da_utente(u)
+
+
+@app.get("/accesso/portale")
+def accesso_dal_portale():
+    """ONLINE: ingresso dal Portale della suite, già entrati. Il Portale (rotta /api/online/apri/confronta) manda
+    qui il browser con ?b=<biglietto firmato>, che vale 60 secondi e una volta sola. Se vale: cookie di sessione e
+    rinvio alla pagina principale (l'indirizzo col biglietto non resta nella barra). Altrimenti una pagina che lo
+    dice, con il collegamento alla pagina di accesso. 404 se la chiave del Portale non è configurata."""
+    if not portale_online.attivo():
+        return jsonify({"ok": False, "error": "Non trovato"}), 404
+    chi = _chi_dal_biglietto(request.args.get("b"))
+    if chi is None:
+        resp = Response(_PAGINA_BIGLIETTO_NO, 403, mimetype="text/html")
+    else:
+        _togli_effimeri_scaduti()
+        resp = _metti_dispositivo(_metti_sessione(redirect("/", 302), chi), chi)
+        print(f"accesso dal Portale: {chi['username']}", flush=True)
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@app.post("/api/portale/utenti")
+def utenti_dal_portale():
+    """ONLINE: il Portale consegna la copia degli utenti. Corpo JSON {"busta": "<elenco firmato>"}.
+    Nessuna sessione: vale solo quello che il Portale ha firmato per questo programma, e solo se è più recente
+    dell'ultimo elenco applicato (utenti.applica_elenco_portale).
+      200 {ok, utenti}   applicato
+      400                busta non valida (firma, scadenza, altro programma)
+      409                elenco più vecchio di quello già applicato
+      503                chiave del Portale non configurata, oppure lo store dà ancora la copia di prima
+                         dell'elenco degli utenti (il Portale riprova da solo al giro dopo)"""
+    if not portale_online.attivo():
+        return jsonify({"ok": False, "error": "Chiave del Portale non configurata (PORTALE_CHIAVE_PUBBLICA)"}), 503
+    elenco = portale_online.apri_busta((request.get_json(silent=True) or {}).get("busta"), "utenti")
+    if elenco is None or not isinstance(elenco.get("utenti"), list):
+        return jsonify({"ok": False, "error": "Elenco non valido"}), 400
+    try:
+        quanti = utenti.applica_elenco_portale(int(elenco.get("serie") or 0), elenco["utenti"], principale=_UTENTE)
+    except blob_store.CopiaVecchia:
+        return jsonify({"ok": False, "error": "Elenco degli utenti in aggiornamento: riprovare"}), 503
+    if quanti is None:
+        return jsonify({"ok": False, "error": "Elenco più vecchio di quello già applicato"}), 409
+    print(f"copia degli utenti dal Portale: {quanti}", flush=True)
+    return jsonify({"ok": True, "utenti": quanti})
+
+
 @app.post("/api/password")
 def cambia_password():
     """ONLINE: un utente di utenti.py sceglie una password sua (ui/accesso/password.js), obbligatorio al primo
@@ -2160,6 +2267,9 @@ def cambia_password():
         u = utenti.trova(chi["username"], utenti.elenco(fresco=True))
         if u is None:
             return jsonify({"ok": False, "error": "Utente non più presente."}), 401
+        if u.get("portale"):
+            # nato dalla copia del Portale: qui non ha una password sua, usa quella del Portale
+            return jsonify({"ok": False, "error": "La tua password è quella del Portale: si cambia nel Portale."}), 400
         if not utenti.password_giusta(u, attuale):
             _nota_fallimento(ip)
             _nota_fallimento(conto)
