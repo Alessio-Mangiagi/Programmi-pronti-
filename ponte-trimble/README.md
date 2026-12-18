@@ -241,6 +241,12 @@ filtro passa come parametro. I file indicati dal database si aprono solo sotto
 `TRAVASO_SQL_RADICI` (o `TRAVASO_RADICE`); righe con percorso vuoto, fuori da lì, o doppione
 (stessa cartella e stesso nome) finiscono nel rapporto come «non riuscite». Variabili
 `TRAVASO_SQL_*` in `.env.example`. `npm run demo-interfaccia` ha anche un database finto.
+**Più database sullo stesso server** (es. `TS_DMS_COPIA` del DMS e `ALYCO_COPIA` di Alyante):
+`TRAVASO_SQL_DATABASE=TS_DMS_COPIA;ALYCO_COPIA`, il primo è il predefinito. Le pagine mostrano un
+menu «Database»; ogni richiesta porta `database` (`?database=` o nel corpo, `scelta.database` per il
+trasferimento) e vale solo un nome dell'elenco (altrimenti `400`). Un collegamento per database; il
+registro del trasferimento è diverso per database. Una query può leggere anche dall'altro con
+`ALTRO_DB.dbo.TABELLA`, se l'utente SQL ha il permesso di lettura lì.
 
 **Pagina «Estrazione SQL»** (`/estrazione.html`, rotte in [src/rotte/estrazione.js](src/rotte/estrazione.js)).
 Per le estrazioni specifiche: si scrive la query (stesse regole e stesse tre difese di sopra,
