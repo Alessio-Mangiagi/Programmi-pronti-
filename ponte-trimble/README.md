@@ -255,6 +255,10 @@ menu «Database»; ogni richiesta porta `database` (`?database=` o nel corpo, `s
 trasferimento) e vale solo un nome dell'elenco (altrimenti `400`). Un collegamento per database; il
 registro del trasferimento è diverso per database. Una query può leggere anche dall'altro con
 `ALTRO_DB.dbo.TABELLA`, se l'utente SQL ha il permesso di lettura lì.
+Un database dove l'utente SQL non è abilitato non blocca gli altri: `/api/travaso/sql/stato` riporta
+`accessi` (una lettura minima per database, ricordata 60 secondi; `?verifica=1` la rifà subito), il
+menu lo mostra spento con il motivo («entra in X ma non in Y: va abilitato») e senza scelta si parte dal
+primo database che si apre. La scelta resta ricordata nel browser.
 
 **Pagina «Estrazione SQL»** (`/estrazione.html`, rotte in [src/rotte/estrazione.js](src/rotte/estrazione.js)).
 Per le estrazioni specifiche: si scrive la query (stesse regole e stesse tre difese di sopra,
