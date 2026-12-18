@@ -42,6 +42,7 @@ Persa prima di cambiarla: fermare il portale, cancellare `data/utenti.json` e ri
 - `PORT` — porta di ascolto (default `8080`).
 - `HOST` — indirizzo di ascolto (default `127.0.0.1`). Per un **server centrale in LAN** usare `0.0.0.0`: gli altri PC si collegano a `http://IP-DEL-SERVER:8080`.
 - `DATA_DIR` — cartella dei dati (default `./data`).
+- **I dati non devono stare in una cartella sincronizzata nel cloud** (OneDrive, Dropbox…): lì ci sono `utenti.json` e la chiave privata dei programmi online (`online-chiave.pem`). Se il repository è dentro OneDrive: copiare `data` su un disco locale (es. `%LOCALAPPDATA%\SuiteCosedil\portale-data`), `setx PORTALE_DATA_DIR "<quella cartella>"`, chiudere e riaprire `avvia.bat`, poi cancellare i file rimasti in `./data`. Il portale avvisa all'avvio se la cartella è sincronizzata.
 - `ADMIN_USER` — nome dell'amministratore creato al primo avvio (default `admin`); nasce **proprietario della suite**.
 - `PORTALE_PROPRIETARIO` — username del **proprietario della suite** (vince sul campo `proprietario` di `data/utenti.json`; deve essere un admin attivo). Vedi *Proprietario della suite e profilo valido ovunque*.
 - `PORTALE_VERIFICA_MAX_ERRORI_APP` — password sbagliate ammesse in 15 minuti da uno stesso programma su `/api/verifica-password` (default 500). Oltre, la password del portale in quel programma si sospende per 15 minuti (riga "verifica-sospesa" nel registro): rete di sicurezza perché l'IP della persona lo dichiara il programma chiamante.

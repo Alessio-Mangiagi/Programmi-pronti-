@@ -67,8 +67,11 @@ function writeFileAtomic(file, data) {
 // 1) PORTALE — data/utenti.json (stesso formato di makeUser in portale/server.js)
 // ---------------------------------------------------------------------------
 step('portale (data/utenti.json)', () => {
-  // Stessa risoluzione di portale/server.js: DATA_DIR, se impostata, sposta i dati.
-  const dataDir = process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR) : path.join(ROOT, 'portale', 'data');
+  // Stessa risoluzione di portale/avvia.bat e portale/server.js: PORTALE_DATA_DIR (quella che si imposta con
+  // setx quando i dati stanno fuori dal repository, es. fuori da OneDrive) vince su DATA_DIR. Senza, prima
+  // del 18/12/2026 questo script scriveva l'account nella cartella vecchia e il portale non lo vedeva.
+  const spostata = process.env.PORTALE_DATA_DIR || process.env.DATA_DIR;
+  const dataDir = spostata ? path.resolve(spostata) : path.join(ROOT, 'portale', 'data');
   const file = path.join(dataDir, 'utenti.json');
   const dir = path.dirname(file);
   fs.mkdirSync(dir, { recursive: true });
