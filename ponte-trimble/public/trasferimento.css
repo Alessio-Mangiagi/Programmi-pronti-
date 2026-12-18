@@ -308,3 +308,17 @@ td.destra { font-family: var(--font-numeri); font-size: 0.85rem; }
   .sql-tre { grid-template-columns: 1fr; }
   .sql-filtro { flex-wrap: wrap; }
 }
+
+/* ── pagina Estrazione SQL (estrazione.html, 18/12/2026) ─────────────────
+   Stesse schede del Trasferimento, una sotto l'altra: la query e il risultato hanno bisogno di larghezza. */
+#schedaQuery { margin-bottom: 1.25rem; }
+.est-query { min-height: 12rem; }
+.est-salvate select { max-width: 18rem; }
+.est-salvate input { flex: 1; min-width: 12rem; max-width: 22rem; padding: 0.55rem 0.7rem; font: inherit; border: 1px solid #d2d2d2; border-radius: var(--radius-btn); }
+.est-risultato { max-height: 26rem; }
+.est-risultato td.num { text-align: right; font-family: var(--font-numeri); }
+.est-elenco { height: 14rem; }
+.est-azioni { margin-top: 1rem; }
+#esito { padding: 0 1.5rem; }
+#esito .avviso { margin-top: 1rem; }
+.aiuto.errore { color: var(--cosedil-error); }
