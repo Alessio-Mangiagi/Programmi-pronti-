@@ -241,6 +241,14 @@ filtro passa come parametro. I file indicati dal database si aprono solo sotto
 `TRAVASO_SQL_RADICI` (o `TRAVASO_RADICE`); righe con percorso vuoto, fuori da lì, o doppione
 (stessa cartella e stesso nome) finiscono nel rapporto come «non riuscite». Variabili
 `TRAVASO_SQL_*` in `.env.example`. `npm run demo-interfaccia` ha anche un database finto.
+**Password non in chiaro.** Qualunque valore del `.env` può essere scritto cifrato con DPAPI di
+Windows: `cripta-segreto.bat` (password SQL) o `cripta-segreto.bat VFP_PASSWORD` chiede il valore
+senza mostrarlo e lo scrive come `dpapi:utente:<base64>` (`tools/cripta-segreto.ps1`); il Ponte lo
+decifra all'avvio (`decifraSegreti` in `src/config.js`). Si decifra solo con lo stesso utente Windows
+sullo stesso PC; con `-Macchina` (`dpapi:macchina:`) con ogni account del PC, per un servizio con un
+altro account. Copie del file, OneDrive e backup vedono solo il testo cifrato. Se non si decifra
+(altro utente o altro PC) il valore resta vuoto e all'avvio c'è un avviso: si rilancia lo script.
+
 **Più database sullo stesso server** (es. `TS_DMS_COPIA` del DMS e `ALYCO_COPIA` di Alyante):
 `TRAVASO_SQL_DATABASE=TS_DMS_COPIA;ALYCO_COPIA`, il primo è il predefinito. Le pagine mostrano un
 menu «Database»; ogni richiesta porta `database` (`?database=` o nel corpo, `scelta.database` per il
