@@ -74,6 +74,34 @@ PDF la fa Claude.ai e il server trasforma solo il JSON.
 Funzione e database stanno entrambi a Francoforte (`regions: ["fra1"]` in `vercel.json`, Neon in
 `fra1`): vicini fra loro e agli utenti in Italia.
 
+## Entrare con le credenziali del Portale della suite
+
+Dal 18/12/2026 il programma accetta le credenziali del Portale della suite Cosedil, che da internet non
+si raggiunge. È il Portale che consegna qui, firmati, chi può entrare e con quale impronta della
+password (`server/sicurezza/portale.ts`; contratto in `shared/suite/CONTRATTI.md` § 13 della suite).
+
+1. Nel Portale, come amministratore, apri `/api/online` e copia `chiavePubblica` (la scrive anche la
+   finestra del Portale all'avvio).
+2. Su Vercel metti `PORTALE_CHIAVE_PUBBLICA` = quel valore, per Production, e ripubblica.
+
+Da quel momento:
+
+- dalla home del Portale, **DDT e Magazzino online** apre il programma già entrati
+  (`GET /accesso/portale?b=...`, biglietto che vale 60 secondi e una volta sola);
+- dalla pagina di accesso valgono username (o email) e password del Portale. Il Portale manda la copia
+  degli utenti a `POST /api/portale/utenti` a ogni modifica e ogni 15 minuti.
+
+Cosa succede agli account:
+
+- Chi arriva dal Portale e non ha un account lo riceve al primo ingresso (nel pannello Admin compare
+  con «creato da: portale»). Un amministratore del Portale nasce amministratore.
+- Un utente normale nasce senza commesse: le abilita l'amministratore dal pannello Admin.
+- Chi il Portale toglie dall'elenco (disattivato, o programma non più fra i suoi) viene disattivato
+  alla copia successiva e la sua sessione si chiude.
+- Gli account creati qui restano come sono, con la loro password: in più vale quella del Portale.
+
+Senza la variabile tutto questo è spento e l'accesso è quello di prima.
+
 ## Controlli prima di pubblicare
 
 Ogni push su `main` passa da due controlli: GitHub Actions (`.github/workflows/verifica.yml`: tipi, test,
