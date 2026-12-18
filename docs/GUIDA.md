@@ -20,12 +20,12 @@ allora vale quella vecchia.
 scegli il tipo di documento e trascina il PDF. Dopo 20-60 secondi si apre l'anteprima: controlla e
 scarica l'Excel come sempre. Se il PDF è troppo grande o la lettura non riesce, usa il flusso qui sotto.
 
-**Con Claude.ai** (copia e incolla):
+**Con Gemini** (copia e incolla; serve un account Google):
 
 1. Nella scheda **Importa** clicca il tipo di documento (DDT calcestruzzo, inerti, fattura...):
-   il prompt si copia e si apre Claude.ai.
-2. In Claude.ai allega il PDF e incolla il prompt (Ctrl+V).
-3. Copia la risposta JSON di Claude e incollala nel campo della pagina.
+   il prompt si copia e si apre Gemini.
+2. In Gemini allega il PDF e incolla il prompt (Ctrl+V).
+3. Copia la risposta JSON di Gemini e incollala nel campo della pagina.
 4. Controlla l'anteprima: le celle da rivedere sono evidenziate. Correggi se serve.
 5. **Scarica Excel**: il DDT si salva nella commessa e il materiale entra subito nel magazzino,
    nel cantiere della commessa, a tuo nome. Il messaggio dice quante righe sono entrate.
@@ -36,7 +36,7 @@ i carichi, non li raddoppia.
 **Il nome dell'Excel.** Non supera mai i 10 caratteri (più `.xlsx`). Un nome corto resta com'è
 (`DDT 001.pdf` → `DDT 001.xlsx`). Uno più lungo diventa **sigla + codice**: le prime 4 lettere della
 prima parola del nome, di solito il fornitore, e 6 caratteri che lo rendono unico. Per esempio
-`2026.11.03_Vinci_F_T_Aggregato__CS_03.13.pdf` → `VINCkdjoed.xlsx`. Vale anche se a Claude alleghi molti
+`2026.11.03_Vinci_F_T_Aggregato__CS_03.13.pdf` → `VINCkdjoed.xlsx`. Vale anche se a Gemini alleghi molti
 PDF insieme: l'Excel è uno solo, con un nome di 10 caratteri. Lo stesso documento prende sempre lo stesso
 nome (è così che il programma lo riconosce quando lo risalvi), e il nome intero dei PDF resta scritto
 nell'export: l'amministratore lo vede nella scheda **Archivio**.

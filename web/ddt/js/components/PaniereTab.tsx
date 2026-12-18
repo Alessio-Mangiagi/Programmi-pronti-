@@ -139,7 +139,7 @@ export function PaniereTab({
   // ── JSON incollato a mano (risposta copiata da claude.ai) ──
   const aggiungiIncollato = async () => {
     const testo = incolla.trim();
-    if (!testo) return notify('Incolla prima il JSON di Claude', 'error');
+    if (!testo) return notify('Incolla prima il JSON', 'error');
     setBusy(true);
     try {
       // Le risposte copiate da claude.ai arrivano quasi sempre dentro ```json.
@@ -347,9 +347,9 @@ export function PaniereTab({
 
       {/* ── Incolla il JSON di Claude ── */}
       <div style={S.card}>
-        <div style={S.cardTitle}>📋 Incolla un JSON estratto da Claude</div>
+        <div style={S.cardTitle}>📋 Incolla un JSON estratto da Gemini</div>
         <p style={{ fontSize: 13, color: '#434549', lineHeight: 1.6, marginTop: 0 }}>
-          Copia la risposta di claude.ai e incollala qui: finisce nel paniere insieme alle altre.
+          Copia la risposta di Gemini e incollala qui: finisce nel paniere insieme alle altre.
           I blocchi <code>```json</code> vengono tolti da soli.
         </p>
         <textarea

@@ -67,7 +67,7 @@ router.get('/prompts', richiedeAccesso, async (_req: Request, res: Response) => 
  * token e il costo stimato.
  */
 router.post('/ddt/leggi', richiedeCommessa, async (req: Request, res: Response) => {
-  if (!letturaAttiva()) return res.status(503).json({ error: 'Lettura diretta non configurata: usa il flusso con Claude.ai' });
+  if (!letturaAttiva()) return res.status(503).json({ error: 'Lettura diretta non configurata: usa il flusso con Gemini' });
   const d = await db();
   try {
     const pdf = controllaPdf(req.body?.pdf);
@@ -78,11 +78,11 @@ router.post('/ddt/leggi', richiedeCommessa, async (req: Request, res: Response) 
     const oggi = `SELECT COUNT(*) FROM attivita WHERE azione = 'ddt_letto_claude' AND ${GIORNO('ts')} = ${OGGI}`;
     const mie = Number(await d.valore(`${oggi} AND utente = $1`, [req.utente!.username]));
     if (mie >= limiteUtente()) {
-      return res.status(429).json({ error: `Hai già fatto ${mie} letture oggi (massimo ${limiteUtente()}): continua con il flusso Claude.ai o riprova domani` });
+      return res.status(429).json({ error: `Hai già fatto ${mie} letture oggi (massimo ${limiteUtente()}): continua con il flusso con Gemini o riprova domani` });
     }
     const tutte = Number(await d.valore(oggi));
     if (tutte >= limiteTotale()) {
-      return res.status(429).json({ error: `Raggiunto il tetto di ${limiteTotale()} letture di oggi per l’azienda: continua con il flusso Claude.ai o riprova domani` });
+      return res.status(429).json({ error: `Raggiunto il tetto di ${limiteTotale()} letture di oggi per l’azienda: continua con il flusso con Gemini o riprova domani` });
     }
     const esito = await leggiDdt(pdf, prompt.text, nomeFile);
     const tin = esito.token.input + esito.token.cacheLettura + esito.token.cacheScrittura;

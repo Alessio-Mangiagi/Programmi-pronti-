@@ -42,7 +42,7 @@ export function controllaPdf(base64: unknown): string {
   if (!b64 || !/^[A-Za-z0-9+/]+=*$/.test(b64)) throw new ErroreLettura('PDF mancante o non leggibile', 400);
   const byte = Buffer.from(b64, 'base64');
   if (byte.length > MAX_PDF_BYTE) {
-    throw new ErroreLettura(`PDF troppo grande (${(byte.length / 1048576).toFixed(1)} MB, massimo 3 MB): usa il flusso con Claude.ai qui sotto`, 413);
+    throw new ErroreLettura(`PDF troppo grande (${(byte.length / 1048576).toFixed(1)} MB, massimo 3 MB): usa il flusso con Gemini qui sotto`, 413);
   }
   if (byte.subarray(0, 5).toString('latin1') !== '%PDF-') {
     throw new ErroreLettura('Il file non è un PDF (un .p7m firmato va prima estratto: allega il PDF non firmato)', 400);
@@ -55,15 +55,15 @@ export function estraiJson(testo: string): string {
   const pulito = testo.replace(/```(?:json)?/gi, '').trim();
   const inizio = pulito.indexOf('{');
   const fine = pulito.lastIndexOf('}');
-  if (inizio < 0 || fine <= inizio) throw new ErroreLettura('Claude non ha restituito un JSON: riprova o usa il flusso con Claude.ai');
+  if (inizio < 0 || fine <= inizio) throw new ErroreLettura('Claude non ha restituito un JSON: riprova o usa il flusso con Gemini');
   const candidato = pulito.slice(inizio, fine + 1);
   let oggetto: { sheets?: unknown };
   try {
     oggetto = JSON.parse(candidato);
   } catch (e) {
-    throw new ErroreLettura(`JSON di Claude non valido (${(e as Error).message}): riprova o usa il flusso con Claude.ai`);
+    throw new ErroreLettura(`JSON di Claude non valido (${(e as Error).message}): riprova o usa il flusso con Gemini`);
   }
-  if (!oggetto || !Array.isArray(oggetto.sheets)) throw new ErroreLettura('Nel JSON di Claude manca "sheets": riprova o usa il flusso con Claude.ai');
+  if (!oggetto || !Array.isArray(oggetto.sheets)) throw new ErroreLettura('Nel JSON di Claude manca "sheets": riprova o usa il flusso con Gemini');
   return JSON.stringify(oggetto);
 }
 
@@ -110,11 +110,11 @@ export async function leggiDdt(pdfBase64: string, prompt: string, nomeFile: stri
     if (e instanceof Anthropic.AuthenticationError) throw new ErroreLettura('Chiave ANTHROPIC_API_KEY non valida: avvisa l’amministratore', 503);
     if (e instanceof Anthropic.RateLimitError) throw new ErroreLettura('Troppe letture in questo momento: riprova fra un minuto', 429);
     if (e instanceof Anthropic.BadRequestError) throw new ErroreLettura(`Claude non ha accettato il documento: ${e.message.slice(0, 200)}`, 400);
-    if (e instanceof Anthropic.APIError) throw new ErroreLettura(`Servizio di Claude non disponibile (${e.status ?? 'rete'}): riprova o usa il flusso con Claude.ai`);
+    if (e instanceof Anthropic.APIError) throw new ErroreLettura(`Servizio di Claude non disponibile (${e.status ?? 'rete'}): riprova o usa il flusso con Gemini`);
     throw e;
   }
-  if (risposta.stop_reason === 'refusal') throw new ErroreLettura('Claude ha rifiutato di leggere questo documento: usa il flusso con Claude.ai', 422);
-  if (risposta.stop_reason === 'max_tokens') throw new ErroreLettura('Documento troppo lungo per una lettura sola: dividi il PDF o usa il flusso con Claude.ai', 422);
+  if (risposta.stop_reason === 'refusal') throw new ErroreLettura('Claude ha rifiutato di leggere questo documento: usa il flusso con Gemini', 422);
+  if (risposta.stop_reason === 'max_tokens') throw new ErroreLettura('Documento troppo lungo per una lettura sola: dividi il PDF o usa il flusso con Gemini', 422);
   const testo = risposta.content
     .filter((b): b is Anthropic.Beta.BetaTextBlock => b.type === 'text')
     .map((b) => b.text)

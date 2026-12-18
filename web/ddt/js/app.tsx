@@ -17,6 +17,7 @@ import { FirmaBadge, FirmaDdt } from './components/FirmaBadge';
 import { S } from './styles';
 import { computeDdtChecks, ddtNumbersFromParsed } from './ddtChecks';
 import { nomeExcelDalServer } from './nomeExport';
+import { promptPerGemini } from './promptGemini';
 
 declare const XLSX: any;
 
@@ -36,6 +37,22 @@ function esitoMagazzino(res: Response): { registrati: boolean; messaggio: string
 }
 
 // ============================================================
+// Assistente del flusso «copia e incolla»: dal 18/12/2026 la finestra si apre su Gemini (prima su
+// Claude.ai, che esauriva i messaggi del periodo). I passi sono gli stessi: prompt copiato, PDF
+// allegato lì, risposta JSON incollata qui. Il prompt copiato è la versione estesa di promptGemini.ts.
+// La lettura diretta ⚡ (API sul server) resta su Claude.
+// ============================================================
+const ASSISTENTE = { nome: 'Gemini', sito: 'Gemini', url: 'https://gemini.google.com/app', finestra: 'gemini-chat' } as const;
+
+/** Il JSON dentro la risposta incollata: via i ``` e il testo che l'assistente mette prima o dopo. */
+function soloJson(testo: string): string {
+  const pulito = testo.replace(/```(?:json)?/gi, '').trim();
+  const inizio = pulito.indexOf('{');
+  const fine = pulito.lastIndexOf('}');
+  return inizio >= 0 && fine > inizio ? pulito.slice(inizio, fine + 1) : pulito;
+}
+
+// ============================================================
 // ClaudeJsonBox — area di incolla della risposta JSON.
 // Componente top-level memoizzato con stato locale: la digitazione
 // non ri-renderizza l'intera app (prima ogni tasto rifaceva tutto l'albero).
@@ -45,7 +62,9 @@ const ClaudeJsonBox = React.memo(function ClaudeJsonBox({
   onPreview,
   onNextPdf,
   hasLastPrompt,
+  assistente,
 }: {
+  assistente: string;
   busy: boolean;
   onPreview: (text: string) => void;
   onNextPdf: () => void;
@@ -91,7 +110,7 @@ const ClaudeJsonBox = React.memo(function ClaudeJsonBox({
       <div style={{ marginBottom: 12 }}>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8, flexWrap: "wrap", gap: 8 }}>
           <label style={{ fontSize: 13, fontWeight: 600, color: "#434549" }}>
-            📥 Incolla qui la risposta JSON di Claude:
+            📥 Incolla qui la risposta JSON di {assistente}:
           </label>
           <button onClick={pasteFromClipboard} style={{ ...S.btn("secondary"), fontSize: 12, padding: "6px 14px" }}>
             📋 Incolla da appunti
@@ -133,7 +152,7 @@ const ClaudeJsonBox = React.memo(function ClaudeJsonBox({
         {hasLastPrompt && (
           <button
             onClick={() => { setText(""); onNextPdf(); }}
-            title="Ricopia l'ultimo prompt e apre una nuova chat Claude per il PDF successivo (un file per chat = qualità costante)"
+            title="Ricopia l'ultimo prompt e apre una nuova chat per il PDF successivo (un file per chat = qualità costante)"
             style={{ ...S.btn("primary"), fontSize: 14, padding: "10px 20px" }}
           >
             🔁 Prossimo PDF
@@ -183,7 +202,7 @@ const LetturaDiretta = React.memo(function LetturaDiretta({
   const leggi = async (f: File) => {
     if (!scelto) { notify('Tipi di documento non ancora caricati: riprova tra un attimo', 'error'); return; }
     if (!/\.pdf$/i.test(f.name)) { notify(/\.p7m$/i.test(f.name) ? 'I PDF firmati (.p7m) vanno prima estratti: carica il PDF non firmato' : 'Serve un file PDF', 'error'); return; }
-    if (f.size > maxMb * 1048576) { notify(`PDF troppo grande (${(f.size / 1048576).toFixed(1)} MB, massimo ${maxMb} MB): usa il flusso con Claude.ai qui sotto`, 'error'); return; }
+    if (f.size > maxMb * 1048576) { notify(`PDF troppo grande (${(f.size / 1048576).toFixed(1)} MB, massimo ${maxMb} MB): usa il flusso con Gemini qui sotto`, 'error'); return; }
     setStato('lettura');
     setFile(f.name);
     try {
@@ -312,6 +331,13 @@ export default function App({ user, onLogout }: AppProps = {}) {
       return saved ? JSON.parse(saved) : [];
     } catch { return []; }
   });
+  const assistente = ASSISTENTE;
+  const apriAssistente = () => {
+    window.open(assistente.url, assistente.finestra, "width=1000,height=800,left=100,top=80,resizable=yes,scrollbars=yes");
+  };
+  // Il testo che va negli appunti: la versione estesa per Gemini (vedi promptGemini.ts). In
+  // 'cosedil-last-prompt' resta il testo originale del server.
+  const testoDaCopiare = (promptText: string) => promptPerGemini(promptText, prompts.find((p) => p.text === promptText)?.id);
   const [claudeLoading, setClaudeLoading] = useState(false);
   const [previewData, setPreviewData] = useState<any>(null);
   const [previewWarnings, setPreviewWarnings] = useState<{ level: 'ok'|'warn'|'error'; text: string }[]>([]);
@@ -604,15 +630,16 @@ export default function App({ user, onLogout }: AppProps = {}) {
 
   const handleClaudeToExcel = useCallback((text: string) => {
     if (!text.trim()) {
-      notify('Incolla prima la risposta di Claude', 'error');
+      notify('Incolla prima la risposta JSON', 'error');
       return;
     }
     try {
-      const clean = text.replace(/```json|```/g, '').trim();
+      // Gemini mette spesso una frase prima o dopo il JSON: si tiene solo quello fra le graffe
+      const clean = soloJson(text);
       const parsed = JSON.parse(clean);
       if (!parsed.sheets || !Array.isArray(parsed.sheets)) throw new Error('Campo "sheets" mancante');
       nomeArchivioRef.current = ''; // risposta nuova: non è più l'export riaperto dall'Archivio
-      setClaudeResponse(text);
+      setClaudeResponse(clean); // al server va il JSON già ripulito dal testo attorno
       openPreviewWithChecks(parsed);
     } catch (e: any) {
       notify('JSON non valido: ' + e.message, 'error');
@@ -942,12 +969,12 @@ export default function App({ user, onLogout }: AppProps = {}) {
     try { localStorage.setItem('cosedil-last-prompt', promptText); } catch {}
     setHasLastPrompt(true);
     try {
-      await navigator.clipboard.writeText(promptText);
-      notify("📋 Prompt copiato! In Claude.ai allega il PDF e incolla il prompt (Ctrl+V).", "success");
+      await navigator.clipboard.writeText(testoDaCopiare(promptText));
+      notify(`📋 Prompt copiato! In ${assistente.sito} allega il PDF e incolla il prompt (Ctrl+V).`, "success");
     } catch {
       notify("⚠️ Copia il prompt manualmente.", "info");
     }
-    window.open("https://claude.ai/new", "claude-chat", "width=1000,height=800,left=100,top=80,resizable=yes,scrollbars=yes");
+    apriAssistente();
   };
 
   // Batch iterativo: riapre una nuova chat Claude con l'ultimo prompt usato.
@@ -960,7 +987,7 @@ export default function App({ user, onLogout }: AppProps = {}) {
       return;
     }
     handleSelectAndOpen(prompt);
-  }, [claudeOpenLog]);
+  }, [claudeOpenLog, prompts]);
 
   const handlePdfFileSelected = async (e) => {
     const files = Array.from(e.target.files || []) as File[];
@@ -983,11 +1010,11 @@ export default function App({ user, onLogout }: AppProps = {}) {
       try { localStorage.setItem('cosedil-last-pdf-name', exportName); } catch {}
         setFirmeCaricate([]);
       if (files.some(f => /\.p7m$/i.test(f.name))) {
-        notify('⚠️ I PDF firmati (.p7m) non si aprono in Claude.ai: allega il PDF non firmato.', 'info');
+        notify(`⚠️ I PDF firmati (.p7m) non si aprono in ${assistente.sito}: allega il PDF non firmato.`, 'info');
       }
       try {
-        if (promptText) await navigator.clipboard.writeText(promptText);
-        notify(`📋 Prompt copiato — allega ${files.length > 1 ? 'i PDF' : 'il PDF'} a Claude.ai e incolla il prompt (Ctrl+V).`, "success");
+        if (promptText) await navigator.clipboard.writeText(testoDaCopiare(promptText));
+        notify(`📋 Prompt copiato — allega ${files.length > 1 ? 'i PDF' : 'il PDF'} a ${assistente.sito} e incolla il prompt (Ctrl+V).`, "success");
       } catch {
         notify("⚠️ Copia il prompt manualmente.", "info");
       }
@@ -995,7 +1022,7 @@ export default function App({ user, onLogout }: AppProps = {}) {
       const newLog = [...claudeOpenLog, { openedAt: new Date().toISOString() }];
       setClaudeOpenLog(newLog);
       try { localStorage.setItem('cosedil-claude-log', JSON.stringify(newLog)); } catch {}
-      window.open("https://claude.ai/new", "claude-chat", "width=1000,height=800,left=100,top=80,resizable=yes,scrollbars=yes");
+      apriAssistente();
     } catch (err: any) {
       notify("❌ Errore: " + err.message, "error");
     } finally {
@@ -1036,11 +1063,15 @@ export default function App({ user, onLogout }: AppProps = {}) {
         <LetturaDiretta prompts={prompts} maxMb={lettura.maxMb} notify={notify} onLetto={letturaFatta} />
       )}
 
-      {/* Scegli prompt e apri Claude */}
+      {/* Scegli prompt e apri Gemini */}
       <div style={{ ...S.card, borderLeft: "4px solid #0c4577" }}>
-        <div style={S.cardTitle}>{lettura.attiva ? '🤖 Oppure con Claude.ai (copia e incolla)' : '🤖 Analisi PDF con Claude'}</div>
-        <p style={{ fontSize: 14, color: "#434549", marginBottom: 20, lineHeight: 1.6 }}>
-          Scegli il tipo di documento: il prompt viene copiato e Claude.ai si apre. Lì allega il PDF e incolla il prompt — l'export prenderà automaticamente il nome del PDF allegato.
+        <div style={S.cardTitle}>{lettura.attiva ? `🤖 Oppure con ${assistente.sito} (copia e incolla)` : `🤖 Analisi PDF con ${assistente.nome}`}</div>
+        <p style={{ fontSize: 14, color: "#434549", marginBottom: 14, lineHeight: 1.6 }}>
+          Scegli il tipo di documento: il prompt viene copiato e {assistente.sito} si apre. Lì allega il PDF e incolla il prompt — l'export prenderà automaticamente il nome del PDF allegato.
+        </p>
+
+        <p style={{ fontSize: 12, color: "#8a8d92", marginTop: -6, marginBottom: 20 }}>
+          Serve un account Google. Controlla sempre l’anteprima prima di scaricare l’Excel.
         </p>
 
         {/* Bottoni preset (uno per prompt del server) */}
@@ -1085,7 +1116,7 @@ export default function App({ user, onLogout }: AppProps = {}) {
         {/* Log aperture Claude */}
         {claudeOpenLog.length > 0 && (
           <div style={{ fontSize: 12, color: "#434549", marginBottom: 16, display: "flex", alignItems: "center", gap: 8 }}>
-            <span>🕐 Claude aperto <strong>{claudeOpenLog.length}</strong> volt{claudeOpenLog.length === 1 ? "a" : "e"}</span>
+            <span>🕐 Assistente aperto <strong>{claudeOpenLog.length}</strong> volt{claudeOpenLog.length === 1 ? "a" : "e"}</span>
             <span style={{ color: "#8a8d92" }}>·</span>
             <span>ultima: {new Date(claudeOpenLog[claudeOpenLog.length - 1].openedAt).toLocaleString("it-IT")}</span>
           </div>
@@ -1100,7 +1131,7 @@ export default function App({ user, onLogout }: AppProps = {}) {
           onDrop={handlePdfDrop}
         >
           <span style={{ fontSize: 13, color: dragOverPdf ? '#0c4577' : '#8a8d92' }}>
-            {dragOverPdf ? '⬇️ Rilascia i PDF qui' : '📎 Trascina qui uno o più PDF: il nome diventa quello dell’Excel, il prompt DDT si copia e si apre Claude.ai (il PDF resta sul tuo PC)'}
+            {dragOverPdf ? '⬇️ Rilascia i PDF qui' : `📎 Trascina qui uno o più PDF: il nome diventa quello dell’Excel, il prompt DDT si copia e si apre ${assistente.sito} (il PDF resta sul tuo PC)`}
           </span>
         </div>
 
@@ -1125,9 +1156,9 @@ export default function App({ user, onLogout }: AppProps = {}) {
         <div style={{ background: "#f2f3f5", border: "1px solid #e5e7eb", borderRadius: 10, padding: 16, marginBottom: 20, fontSize: 13, color: "#0c4577" }}>
           <strong>Come fare:</strong>
           <ol style={{ margin: "8px 0 0 18px", lineHeight: 2 }}>
-            <li>Clicca il tipo di documento → il prompt viene copiato e Claude.ai si apre automaticamente</li>
-            <li>In Claude.ai: allega il PDF e incolla il prompt (<kbd>Ctrl+V</kbd>)</li>
-            <li>Aspetta la risposta JSON di Claude</li>
+            <li>Clicca il tipo di documento → il prompt viene copiato e {assistente.sito} si apre automaticamente</li>
+            <li>In {assistente.sito}: allega il PDF e incolla il prompt (<kbd>Ctrl+V</kbd>)</li>
+            <li>Aspetta la risposta JSON di {assistente.nome}</li>
             <li>Copia la risposta e incollala nel campo qui sotto</li>
             <li>Clicca <strong>Anteprima &amp; Scarica Excel</strong> → verifica i dati e scarica</li>
           </ol>
@@ -1139,6 +1170,7 @@ export default function App({ user, onLogout }: AppProps = {}) {
           onPreview={handleClaudeToExcel}
           onNextPdf={handleNextPdf}
           hasLastPrompt={hasLastPrompt}
+          assistente={assistente.nome}
         />
 
         {/* Banner archivia PDF — appare quando ci sono PDF in attesa */}
@@ -2428,7 +2460,7 @@ export default function App({ user, onLogout }: AppProps = {}) {
             // a tre domande e il prompt lo scrive il costruttore.
             avanzato={!!user?.isAdmin}
             azionePrimaria={{
-              label: "📋 Copia e apri Claude",
+              label: `📋 Copia e apri ${assistente.nome}`,
               run: (testo) => { setCostruttorePrompt(false); handleSelectAndOpen(testo); },
             }}
           />

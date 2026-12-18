@@ -8,7 +8,7 @@ concessi dall'amministratore.
 
 ## Cosa fa
 
-- **Lettore DDT**: si sceglie il tipo di documento, il prompt si copia e si apre Claude.ai; lì si
+- **Lettore DDT**: si sceglie il tipo di documento, il prompt si copia e si apre Gemini; lì si
   allega il PDF; la risposta JSON si incolla nella pagina, si controlla e diventa un **Excel**. Il DDT
   resta archiviato nella commessa e **carica subito il magazzino**, a nome di chi l'ha salvato.
   Ci sono anche archivio, controllo dei doppioni, paniere (più estrazioni in un Excel), fornitori,
@@ -32,7 +32,7 @@ concessi dall'amministratore.
 Rispetto alla suite installata in ufficio **non ci sono**: elaborazione automatica da cartelle del
 server, sorveglianza delle cartelle, Ollama, verifica dei PDF firmati `.p7m`, invii a SkyTower e
 InCampo, importazione dei mezzi da VFP Transfer (scelta del 13/11/2026: VFP per ora non si
-sincronizza). Il PDF del DDT non passa mai dal server: si allega direttamente in Claude.ai.
+sincronizza). Il PDF del DDT non passa mai dal server: si allega direttamente in Gemini.
 
 ## Come è fatto
 
@@ -70,7 +70,7 @@ nel browser (1600 px) prima dell'invio, perché una richiesta su Vercel non può
 6. Dopo il primo accesso puoi togliere `ADMIN_PASSWORD` dalle variabili (l'account resta).
 
 La funzione ha `maxDuration` 60 s e 1 GB di memoria (`vercel.json`): bastano, perché la lettura del
-PDF la fa Claude.ai e il server trasforma solo il JSON.
+PDF la fa Gemini e il server trasforma solo il JSON.
 Funzione e database stanno entrambi a Francoforte (`regions: ["fra1"]` in `vercel.json`, Neon in
 `fra1`): vicini fra loro e agli utenti in Italia.
 
@@ -151,7 +151,7 @@ il tipo di documento, si trascina il PDF (massimo 3 MB), il server lo legge con 
 (`claude-opus-5-5`, stesso prompt dei bottoni) e si apre l'anteprima di sempre, da controllare prima di
 scaricare l'Excel. La chiave resta sul server. Tetti al giorno per persona (`LETTURE_GIORNO_UTENTE`,
 60) e per tutti (`LETTURE_GIORNO_TOTALE`, 400); ogni lettura va nel registro con i token e il costo
-stimato. Senza chiave il riquadro non compare e resta il flusso manuale con Claude.ai.
+stimato. Senza chiave il riquadro non compare e resta il flusso manuale con Gemini.
 
 ## Richieste di account
 
