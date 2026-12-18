@@ -6,14 +6,16 @@
 //   scrivi la query -> POST /api/estrazione/esegui       risultato in tabella (prime 500 righe)
 //   salvala         -> GET/POST/DELETE /api/estrazione/query   query con un nome, da riusare
 //   caricala        -> POST /api/estrazione/carica       il risultato diventa un file xlsx/csv/json
-//                                                        e va SEMPRE su Trimble (Viewpoint For Projects)
+//                                                        e va su Trimble Viewpoint o su SkyTower
 //   o scaricala     -> POST /api/estrazione/file         lo stesso file, nel browser
 //
 // Il database resta SOLO IN LETTURA: le query passano da controllaQuery ed esegui di
 // src/sorgenti/sql.js (solo SELECT/WITH, transazione sempre annullata). Come il resto del Ponte
 // la usa solo il proprietario della suite (puoUsareSql di src/rotte/travaso.js).
-// La destinazione e' una sola, per scelta: Viewpoint For Projects di Trimble (src/destinazioni,
-// voce 'vfp'). Un documento con lo stesso nome nella stessa cartella diventa una nuova revisione.
+// Destinazioni: quelle del trasferimento (src/destinazioni/index.js), scelte con "sistema":
+// 'vfp' = Viewpoint For Projects di Trimble (predefinita, come all'inizio) o 'skytower' (aggiunta il
+// 18/12/2026 per provare le estrazioni anche su SkyTower). Un documento con lo stesso nome nella
+// stessa cartella diventa una nuova revisione, in tutte e due.
 import crypto from 'node:crypto';
 import express from 'express';
 import fs from 'node:fs';
@@ -22,7 +24,7 @@ import { CONFIG } from '../config.js';
 import { ErroreRichiesta } from './errori.js';
 import { puoUsareSql } from './travaso.js';
 import { motivoSql, eseguiQueryUtente, controllaQuery } from '../sorgenti/sql.js';
-import { sistema as prendiSistema } from '../destinazioni/index.js';
+import { SISTEMI, sistema as prendiSistema } from '../destinazioni/index.js';
 import { rendi } from '../pipeline/rendi.js';
 import { log } from '../log.js';
 
@@ -44,13 +46,19 @@ function pronto(req) {
   if (motivo) throw new ErroreRichiesta('Database SQL non disponibile: ' + motivo, 503);
 }
 
-/** Trimble (Viewpoint For Projects) pronto; 503 se mancano le credenziali. */
-function trimble() {
-  const s = prendiSistema('vfp');
+/**
+ * La destinazione scelta ('vfp' se non indicata), pronta all'uso. 400 se il nome non esiste,
+ * 503 se mancano le credenziali (Viewpoint). Che SkyTower sia acceso lo dice la chiamata stessa.
+ */
+function destinazioneDa(nome) {
+  let s;
+  try { s = prendiSistema(String(nome || 'vfp')); } catch (e) { throw new ErroreRichiesta(e.message); }
   const motivo = s.motivo();
-  if (motivo) throw new ErroreRichiesta('Trimble Viewpoint non è collegato: ' + motivo, 503);
+  if (motivo) throw new ErroreRichiesta(`${s.nome} non è collegato: ${motivo}`, 503);
   return s;
 }
+/** Come si chiama, in quella destinazione, il livello che contiene le cartelle. */
+const progettoDi = (sistema) => (sistema === 'skytower' ? 'commessa' : 'progetto');
 
 /** Nome del file, pulito: niente percorsi, niente caratteri che Windows o Viewpoint rifiutano. */
 function nomeFile(nome, formato) {
@@ -93,7 +101,7 @@ rotteEstrazione.get('/estrazione/query', (req, res, next) => {
   }
 });
 
-// {id?, nome, query, formato?, destinazione?} -> salvata (stesso id = aggiornata). Si salva solo una
+// {id?, nome, query, formato?, destinazione?: {sistema?, tipo, id, sotto?, etichetta?}} -> salvata (stesso id = aggiornata). Si salva solo una
 // query che passa il controllo di sola lettura: nel quaderno non entra niente che non si potrebbe eseguire.
 rotteEstrazione.post('/estrazione/query', (req, res, next) => {
   try {
@@ -102,9 +110,12 @@ rotteEstrazione.post('/estrazione/query', (req, res, next) => {
     if (!nome) throw new RangeError('dare un nome alla query');
     const query = controllaQuery(req.body?.query);
     const formato = FORMATI.includes(req.body?.formato) ? req.body.formato : 'xlsx';
+    // la cartella dell'ultima volta si ricorda solo se e' fatta bene per la sua destinazione
+    // (Viewpoint: uuid; SkyTower: codice commessa o "CODICE|uuid")
     const d = req.body?.destinazione;
-    const destinazione = d && (d.tipo === 'progetto' || d.tipo === 'cartella') && /^[0-9a-f-]{36}$/i.test(String(d.id || ''))
-      ? { tipo: d.tipo, id: String(d.id), sotto: String(d.sotto || '').slice(0, 300), etichetta: String(d.etichetta || '').slice(0, 300) } : null;
+    const sistemaD = d && Object.hasOwn(SISTEMI, String(d.sistema || 'vfp')) ? String(d.sistema || 'vfp') : null;
+    const destinazione = sistemaD && SISTEMI[sistemaD].valida(d.tipo, d.id)
+      ? { sistema: sistemaD, tipo: d.tipo, id: String(d.id), sotto: String(d.sotto || '').slice(0, 300), etichetta: String(d.etichetta || '').slice(0, 300) } : null;
     const elenco = leggiSalvate();
     const id = String(req.body?.id || '') || crypto.randomUUID();
     const voce = { id, nome, query, formato, destinazione, aggiornata: new Date().toISOString(), da: req.cosedil?.username ?? null };
@@ -163,17 +174,20 @@ rotteEstrazione.post('/estrazione/file', async (req, res, next) => {
   }
 });
 
-// {query, formato, nome, tipo: progetto|cartella, id, sotto?} -> il file su Trimble Viewpoint:
-// documento nuovo, o nuova revisione se nella cartella c'e' gia' un documento con quel nome.
+// {query, formato, nome, sistema?: vfp|skytower, tipo: progetto|cartella, id, sotto?} -> il file nella
+// destinazione: documento nuovo, o nuova revisione se nella cartella c'e' gia' un documento con quel nome.
+// "progetto" in SkyTower e' la commessa (id = codice commessa); dentro serve sempre una cartella.
 rotteEstrazione.post('/estrazione/carica', async (req, res, next) => {
   try {
     pronto(req);
-    const s = trimble();
+    const nomeSistema = String(req.body?.sistema || 'vfp');
+    const s = destinazioneDa(nomeSistema);
     const tipo = String(req.body?.tipo || '');
     const id = String(req.body?.id || '').trim();
     const sotto = String(req.body?.sotto || '').trim().slice(0, 300);
-    if (!s.valida(tipo, id)) throw new RangeError('scegliere un progetto o una cartella di Trimble Viewpoint');
-    if (tipo === 'progetto' && !sotto) throw new RangeError('dentro un progetto serve il nome di una cartella');
+    const livello = progettoDi(nomeSistema);
+    if (!s.valida(tipo, id)) throw new RangeError(`scegliere ${livello === 'commessa' ? 'una commessa' : 'un progetto'} o una cartella di ${s.nome}`);
+    if (tipo === 'progetto' && !sotto) throw new RangeError(`dentro ${livello === 'commessa' ? 'una commessa' : 'un progetto'} serve il nome di una cartella`);
     const formato = String(req.body?.formato || 'xlsx');
     const query = String(req.body?.query || '');
     const r = await eseguiQueryUtente(query);
@@ -182,23 +196,24 @@ rotteEstrazione.post('/estrazione/carica', async (req, res, next) => {
     const nome = nomeFile(req.body?.nome, formato);
     const client = s.per({ utente: req.cosedil?.username });
     const cartellaId = sotto ? await client.cartellaPerPercorso(tipo, id, sotto) : id;
-    if (f.contenuto.length > s.maxFileByte()) throw new RangeError('il file supera il peso che Viewpoint accetta');
+    if (f.contenuto.length > s.maxFileByte()) throw new RangeError(`il file supera il peso che ${s.nome} accetta`);
     const esito = await client.caricaDocumento({
       cartellaId, nomeFile: nome, contenuto: f.contenuto, note: 'Estrazione SQL dal Ponte Trimble', seEsiste: 'revisione',
     });
-    log.info('estrazione SQL caricata su Trimble', { utente: req.cosedil?.username ?? null, nome, righe: r.righe.length, esito: esito.esito });
-    res.status(201).json({ esito: esito.esito, documento: esito.documento, file: { nome, byte: f.contenuto.length }, righe: r.righe.length, troncato: r.troncato });
+    log.info('estrazione SQL caricata', { sistema: nomeSistema, utente: req.cosedil?.username ?? null, nome, righe: r.righe.length, esito: esito.esito });
+    res.status(201).json({ sistema: nomeSistema, esito: esito.esito, documento: esito.documento, file: { nome, byte: f.contenuto.length }, righe: r.righe.length, troncato: r.troncato });
   } catch (e) {
     next(daRichiesta(e));
   }
 });
 
-// ?tipo=&id= -> un livello di Trimble Viewpoint (aziende > sedi > progetti > cartelle), per scegliere
-// dove caricare. Come /api/travaso/cartelle ma senza bisogno della cartella di partenza del trasferimento.
+// ?sistema=&tipo=&id= -> un livello della destinazione (Viewpoint: aziende > sedi > progetti > cartelle;
+// SkyTower: commesse > cartelle), per scegliere dove caricare. Come /api/travaso/cartelle ma senza
+// bisogno della cartella di partenza del trasferimento.
 rotteEstrazione.get('/estrazione/cartelle', async (req, res, next) => {
   try {
     if (!puoUsareSql(req)) throw new ErroreRichiesta('Accesso negato', 403);
-    const s = trimble();
+    const s = destinazioneDa(req.query.sistema);
     res.json(await s.per({ utente: req.cosedil?.username }).sfoglia(String(req.query.tipo || 'radice'), String(req.query.id || '')));
   } catch (e) {
     next(daRichiesta(e));

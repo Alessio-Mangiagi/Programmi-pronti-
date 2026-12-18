@@ -12,11 +12,16 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { creaViewpointFinto } from '../strumenti-prova/viewpoint-finto.mjs';
+import { creaSkyTowerFinto } from '../strumenti-prova/skytower-finto.mjs';
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'trimble-travaso-sql-'));
 const finto = creaViewpointFinto({ dati: path.join(TMP, 'viewpoint') });
 await new Promise((ok) => finto.server.listen(0, '127.0.0.1', ok));
 const indirizzo = 'http://127.0.0.1:' + finto.server.address().port;
+// SkyTower finto: seconda destinazione della pagina Estrazione SQL
+const TOKEN_SUITE = 'token-di-prova-estrazione';
+const sky = creaSkyTowerFinto({ token: TOKEN_SUITE });
+await new Promise((ok) => sky.server.listen(0, '127.0.0.1', ok));
 
 const DMS = path.join(TMP, 'dms');                 // dove "il DMS" tiene i file: l'unica cartella ammessa
 const FUORI = path.join(TMP, 'altrove');           // un file che il database indica ma che non si deve aprire
@@ -27,7 +32,9 @@ process.env.VFP_USERNAME = 'prova';
 process.env.VFP_PASSWORD = 'prova';
 process.env.VFP_STS_URL = indirizzo + '/STS';
 process.env.VFP_API_BASE = indirizzo;
-process.env.SUITE_URL_SKYTOWER = 'http://127.0.0.1:9';
+process.env.SUITE_URL_SKYTOWER = 'http://127.0.0.1:' + sky.server.address().port;
+process.env.SUITE_TOKEN = TOKEN_SUITE;
+process.env.SKYTOWER_PROVA = '1';
 process.env.TRAVASO_RADICE = '';                   // niente cartella di partenza: si lavora solo dal database
 process.env.TRAVASO_SQL_RADICI = DMS;
 process.env.TRAVASO_SQL_BASE = DMS;                // i percorsi relativi del database partono da qui
@@ -76,6 +83,7 @@ test.after(() => {
   sql._usaEsecutore(null);
   server.close();
   finto.server.close();
+  sky.server.close();
   fs.rmSync(TMP, { recursive: true, force: true });
 });
 
@@ -271,5 +279,37 @@ test('Estrazione SQL: query in sola lettura, query salvate, file e caricamento s
   assert.equal((await (await manda('/api/estrazione/carica', corpo)).json()).esito, 'revisionato');
   const cartelle = (await leggi('/api/estrazione/cartelle')).voci;
   assert.ok(cartelle.length >= 1);
+  for (const { testo } of ricevute) assert.doesNotMatch(testo, /\b(INSERT|UPDATE|DELETE|MERGE|DROP|ALTER|CREATE|TRUNCATE|EXEC)\b/i, testo);
+});
+
+test('Estrazione SQL verso SkyTower: stessa query, file nella commessa, poi nuova revisione', async () => {
+  ricevute.length = 0;
+  const commesse = (await leggi('/api/estrazione/cartelle?sistema=skytower')).voci;
+  assert.ok(commesse.some((c) => c.id === 'C-2024-015'), 'le commesse arrivano da SkyTower');
+  assert.equal((await manda('/api/estrazione/carica', { sistema: 'nessuno', query: 'SELECT 1', tipo: 'progetto', id: 'C-2024-015', sotto: 'x' })).status, 400);
+  // id di Viewpoint (uuid) non e' una cartella di SkyTower: rifiutato prima di chiamare
+  assert.equal((await manda('/api/estrazione/carica', { sistema: 'skytower', query: 'SELECT 1', tipo: 'cartella', id: finto.stato.cartelle[0].Id })).status, 400);
+  // anche verso SkyTower una scrittura non arriva al database
+  assert.equal((await manda('/api/estrazione/carica', { sistema: 'skytower', query: 'DELETE FROM dbo.DOCUMENTI', tipo: 'progetto', id: 'C-2024-015', sotto: 'x' })).status, 400);
+  assert.equal(ricevute.length, 0);
+
+  const corpo = { sistema: 'skytower', query: "SELECT * FROM dbo.DOCUMENTI WHERE COMMESSA = '2464'", formato: 'csv', nome: 'Documenti 2464',
+    tipo: 'progetto', id: 'C-2024-015', sotto: 'Estrazioni SQL' };
+  assert.equal((await manda('/api/estrazione/carica', { ...corpo, sotto: '' })).status, 400, 'in una commessa serve una cartella');
+  const primo = await manda('/api/estrazione/carica', corpo);
+  assert.equal(primo.status, 201, await primo.clone().text());
+  const p = await primo.json();
+  assert.deepEqual([p.sistema, p.esito, p.file.nome, p.righe], ['skytower', 'creato', 'Documenti 2464.csv', 6]);
+  const cartella = sky.stato.cartelle.find((c) => c.name === 'Estrazioni SQL');
+  assert.ok(cartella, 'cartella creata nella commessa');
+  const doc = sky.stato.documenti.find((d) => d.cartella === cartella.id);
+  assert.equal(doc.revisioni.length, 1);
+  assert.equal((await (await manda('/api/estrazione/carica', corpo)).json()).esito, 'revisionato');
+  assert.equal(doc.revisioni.length, 2);
+
+  // la query salvata ricorda destinazione e cartella di SkyTower
+  const { salvata } = await (await manda('/api/estrazione/query', { nome: 'Su SkyTower', query: corpo.query,
+    destinazione: { sistema: 'skytower', tipo: 'cartella', id: 'C-2024-015|' + cartella.id, sotto: '' } })).json();
+  assert.deepEqual([salvata.destinazione.sistema, salvata.destinazione.id], ['skytower', 'C-2024-015|' + cartella.id]);
   for (const { testo } of ricevute) assert.doesNotMatch(testo, /\b(INSERT|UPDATE|DELETE|MERGE|DROP|ALTER|CREATE|TRUNCATE|EXEC)\b/i, testo);
 });
