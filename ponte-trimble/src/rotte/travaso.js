@@ -7,6 +7,11 @@
 //
 // Ogni richiesta che riguarda la destinazione porta "sistema": 'vfp' (predefinito, come prima
 // che ci fosse SkyTower) oppure 'skytower'.
+//
+// Da dove: una cartella dentro TRAVASO_RADICE (origine 'cartella', come prima) oppure un database
+// SQL Server (origine 'sql', dal 18/12/2026): tabella/vista o query scritta dall'utente, e colonne
+// scelte nella pagina. Il database si usa SOLO IN LETTURA: vedi src/sorgenti/sql.js (controllo della
+// query, transazione sempre annullata, avviso se l'utente SQL puo' scrivere). Rotte /travaso/sql/*.
 import express from 'express';
 import path from 'node:path';
 import { CONFIG } from '../config.js';
@@ -16,6 +21,9 @@ import {
   travasa, rapportoCsv, travasoConfigurato, sfogliaSorgente, cartellaSorgente,
   avviaLavoro, fermaLavoro, statoLavoro, righeLavoro,
 } from '../travaso.js';
+import {
+  statoSql, motivoSql, permessiUtente, elencaTabelle, elencaColonne, provaQuery, preparaSorgenteSql, MAX_COLONNE_CARTELLE,
+} from '../sorgenti/sql.js';
 
 export const rotteTravaso = express.Router();
 
@@ -32,10 +40,19 @@ function mancaRadice() {
   return null;
 }
 
-/** La destinazione scelta, pronta all'uso; 503 se manca qualcosa per usarla. */
-function sistemaPronto(nome) {
-  const radice = mancaRadice();
-  if (radice) throw new ErroreRichiesta('Trasferimento non disponibile: ' + radice, 503);
+/** Origine SQL pronta; 503 con il motivo se no. */
+function sqlPronto() {
+  const motivo = motivoSql();
+  if (motivo) throw new ErroreRichiesta('Database SQL non disponibile: ' + motivo, 503);
+}
+
+/** La destinazione scelta, pronta all'uso; 503 se manca qualcosa per usarla. Con origine SQL la cartella di partenza non serve. */
+function sistemaPronto(nome, origine = 'cartella') {
+  if (origine === 'sql') sqlPronto();
+  else {
+    const radice = mancaRadice();
+    if (radice) throw new ErroreRichiesta('Trasferimento non disponibile: ' + radice, 503);
+  }
   let s;
   try { s = prendiSistema(nome || 'vfp'); } catch (e) { throw new ErroreRichiesta(e.message); }
   const motivo = s.motivo();
@@ -60,9 +77,15 @@ rotteTravaso.get('/travaso/stato', async (req, res, next) => {
     const sistemi = await statoSistemi();
     const pronti = sistemi.filter((s) => s.pronto);
     const vfp = sistemi.find((s) => s.id === 'vfp');
+    const sql = statoSql();
+    // pronto se c'e' almeno una origine (cartella o database) e almeno una destinazione
+    const origine = !radice || sql.pronto;
     res.json({
-      pronto: !radice && pronti.length > 0,
-      motivo: radice || (pronti.length ? null : 'nessuna destinazione è collegata: ' + sistemi.map((s) => s.nome + ' — ' + s.motivo).join('; ')),
+      pronto: origine && pronti.length > 0,
+      cartellaPronta: !radice,
+      motivoCartella: radice,
+      sql,
+      motivo: !origine ? radice : (pronti.length ? null : 'nessuna destinazione è collegata: ' + sistemi.map((s) => s.nome + ' — ' + s.motivo).join('; ')),
       // solo il nome dell'ultima cartella: il percorso completo del server non serve al browser
       radice: CONFIG.travaso.radice ? path.basename(path.resolve(CONFIG.travaso.radice)) : null,
       sistemi,
@@ -99,15 +122,86 @@ rotteTravaso.get('/travaso/cartelle', async (req, res, next) => {
   }
 });
 
+// ── origine SQL: database in sola lettura ─────────────────────────────────
+
+/** La scelta SQL dal corpo: {tabella, colonnaFile, colonneCartelle[], colonnaTitolo?, filtro?} oppure {query, ...}. */
+const sceltaDa = (corpo) => (corpo && typeof corpo.scelta === 'object' && corpo.scelta) || {};
+
+// Stato del collegamento e permessi dell'utente SQL (avviso se puo' scrivere: dovrebbe avere solo db_datareader).
+rotteTravaso.get('/travaso/sql/stato', async (req, res, next) => {
+  try {
+    const stato = statoSql();
+    res.json({ ...stato, permessi: stato.pronto ? await permessiUtente() : null, maxColonneCartelle: MAX_COLONNE_CARTELLE });
+  } catch (e) {
+    next(daRichiesta(e));
+  }
+});
+
+rotteTravaso.get('/travaso/sql/tabelle', async (req, res, next) => {
+  try {
+    sqlPronto();
+    res.json({ tabelle: await elencaTabelle() });
+  } catch (e) {
+    next(daRichiesta(e));
+  }
+});
+
+// ?tabella=schema.nome
+rotteTravaso.get('/travaso/sql/colonne', async (req, res, next) => {
+  try {
+    sqlPronto();
+    res.json({ colonne: await elencaColonne(String(req.query.tabella || '')) });
+  } catch (e) {
+    next(daRichiesta(e));
+  }
+});
+
+// {query} -> colonne e prime 20 righe. Solo SELECT/WITH: il resto e' rifiutato con 400 (controllaQuery).
+rotteTravaso.post('/travaso/sql/query', async (req, res, next) => {
+  try {
+    sqlPronto();
+    res.json(await provaQuery(req.body?.query, 20));
+  } catch (e) {
+    next(daRichiesta(e));
+  }
+});
+
+// {scelta, sistema?} -> come verranno i file: prime righe tradotte (percorso -> cartelle di destinazione) e
+// quante righe hanno problemi. Non tocca la destinazione: per i conteggi veri c'e' /travaso/anteprima.
+rotteTravaso.post('/travaso/sql/anteprima', async (req, res, next) => {
+  try {
+    sqlPronto();
+    const p = await preparaSorgenteSql(sceltaDa(req.body), { sistema: String(req.body?.sistema || 'vfp') });
+    res.json({
+      righe: p.righe, troncato: p.troncato, doppioni: p.doppioni, fuori: p.fuori,
+      problemi: p.voci.filter((v) => v.errore).length,
+      esempi: p.voci.slice(0, 20).map(({ relativo, titolo, errore }) => ({ relativo, titolo: titolo || '', errore: errore || '' })),
+      etichetta: p.etichetta,
+    });
+  } catch (e) {
+    next(daRichiesta(e));
+  }
+});
+
+/** Da dove, per anteprima e avvio: {sorgente} per la cartella, {elenco, fileStato, ...} per il database. */
+async function origineDa(corpo, sistema) {
+  if (corpo?.origine !== 'sql') return { origine: 'cartella', sorgente: corpo?.sorgente };
+  const p = await preparaSorgenteSql(sceltaDa(corpo), { sistema });
+  if (!p.voci.length) throw new RangeError('il database non restituisce righe con questa scelta');
+  const { _tabella, ...scelta } = p.scelta;
+  return { origine: 'sql', elenco: p.voci, fileStato: p.fileStato, nomeSorgente: p.etichetta, scelta };
+}
+
 // {sistema?, sorgente, tipo, id, sotto?} -> cosa partirebbe, senza caricare niente: quanti
 // documenti nuovi, quanti cambiati (nuova revisione), quanti gia' portati.
 rotteTravaso.post('/travaso/anteprima', async (req, res, next) => {
   try {
-    const s = sistemaPronto(req.body?.sistema);
+    const s = sistemaPronto(req.body?.sistema, req.body?.origine);
     const dove = destinazione(req.body, s);
-    const { assoluto } = cartellaSorgente(req.body?.sorgente);
+    const da = await origineDa(req.body, dove.sistema);
+    const partenza = da.origine === 'sql' ? { elenco: da.elenco, fileStato: da.fileStato } : { sorgente: cartellaSorgente(da.sorgente).assoluto };
     let pesi = { totale: 0, byte: 0 };
-    const { righe } = await travasa({ sorgente: assoluto, ...dove, prova: true, destinazione: s.per(chiE(req)), inizio: (i) => { pesi = i; } });
+    const { righe } = await travasa({ ...partenza, ...dove, prova: true, destinazione: s.per(chiE(req)), inizio: (i) => { pesi = i; } });
     const conta = (filtro) => righe.filter(filtro);
     const nuovi = conta((r) => r.esito === 'da_fare' && r.dettaglio === 'nuovo');
     const cambiati = conta((r) => r.esito === 'da_fare' && r.dettaglio !== 'nuovo');
@@ -127,14 +221,15 @@ rotteTravaso.post('/travaso/anteprima', async (req, res, next) => {
 });
 
 // {sistema?, sorgente, tipo, id, sotto?, etichetta?} -> 202 con il lavoro. Uno alla volta: 409 se ce n'e' gia' uno.
-rotteTravaso.post('/travaso/avvia', (req, res, next) => {
+rotteTravaso.post('/travaso/avvia', async (req, res, next) => {
   try {
-    const s = sistemaPronto(req.body?.sistema);
+    const s = sistemaPronto(req.body?.sistema, req.body?.origine);
     const dove = destinazione(req.body, s);
     if (statoLavoro()?.stato === 'in_corso') throw new ErroreRichiesta('c\'è già un trasferimento in corso', 409);
+    const da = await origineDa(req.body, dove.sistema);
     res.status(202).json({
       lavoro: avviaLavoro({
-        sorgente: req.body?.sorgente, ...dove, etichetta: req.body?.etichetta,
+        ...da, ...dove, etichetta: req.body?.etichetta,
         utente: req.cosedil?.username ?? null, destinazione: s.per(chiE(req)),
       }),
     });

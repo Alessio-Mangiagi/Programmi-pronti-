@@ -73,6 +73,28 @@ async function censisci(radice, relativo = '', trovati = []) {
   return trovati;
 }
 
+/**
+ * I file di un elenco gia' pronto (sorgente SQL, src/sorgenti/sql.js) con peso e data di modifica.
+ * Ogni voce: { relativo, assoluto?, titolo?, errore? }. Una voce con errore (percorso vuoto, fuori
+ * dalle cartelle ammesse, doppione) o un file che non si legge resta nell'elenco con `errore`: il
+ * motore la segna "errore" nel rapporto senza fermare le altre.
+ */
+async function censisciElenco(elenco) {
+  const trovati = [];
+  for (const v of elenco) {
+    const voce = { relativo: v.relativo, assoluto: v.assoluto, titolo: v.titolo, byte: 0, mtimeMs: 0 };
+    if (v.errore || !v.assoluto) { trovati.push({ ...voce, errore: v.errore || 'percorso del file mancante' }); continue; }
+    try {
+      const st = await fsp.stat(v.assoluto);
+      if (!st.isFile()) trovati.push({ ...voce, errore: 'non è un file: ' + v.assoluto });
+      else trovati.push({ ...voce, byte: st.size, mtimeMs: st.mtimeMs });
+    } catch (e) {
+      trovati.push({ ...voce, errore: e.code === 'ENOENT' ? 'il file indicato dal database non esiste: ' + v.assoluto : motivoLettura(e) });
+    }
+  }
+  return trovati;
+}
+
 /** Perche' un file non si e' potuto leggere, in parole per chi guarda il rapporto. */
 function motivoLettura(e) {
   if (e.code === 'ENOENT') return 'il file non c\'è più (spostato o cancellato durante il trasferimento)';
@@ -100,7 +122,8 @@ function assegnaTitoli(file, registro, limite) {
   const titoli = new Map();
   const nuovi = file.filter((f) => !registro[f.relativo]?.titolo);
   const quanti = new Map();                 // cartella + titolo breve -> quanti file nuovi lo vorrebbero
-  const breve = (f) => taglia(path.posix.basename(f.relativo).replace(/\.[^.]+$/, '') || path.posix.basename(f.relativo));
+  // titolo dato dalla sorgente (colonna "nome del documento" della sorgente SQL), altrimenti il nome del file
+  const breve = (f) => taglia(f.titolo || path.posix.basename(f.relativo).replace(/\.[^.]+$/, '') || path.posix.basename(f.relativo));
   for (const f of nuovi) quanti.set(cartellaDi(f.relativo) + '\n' + breve(f).toLowerCase(), (quanti.get(cartellaDi(f.relativo) + '\n' + breve(f).toLowerCase()) || 0) + 1);
   for (const f of nuovi) {
     const dove = cartellaDi(f.relativo);
@@ -133,7 +156,9 @@ function assegnaTitoli(file, registro, limite) {
  * e alla fine, non a ogni file.
  *
  * @param {object} p
- * @param {string} p.sorgente        cartella di partenza
+ * @param {string} [p.sorgente]      cartella di partenza (non serve con `elenco`)
+ * @param {Array<{relativo:string, assoluto?:string, titolo?:string, errore?:string}>} [p.elenco]
+ *                                   file gia' scelti altrove (sorgente SQL) al posto della cartella; vuole `fileStato`
  * @param {'progetto'|'cartella'} p.tipo  cosa indica `id`
  * @param {string} p.id              UUID del progetto o della cartella di Viewpoint
  * @param {string} [p.sotto]         percorso da creare sotto la destinazione, prima dell'albero di partenza
@@ -153,13 +178,15 @@ function assegnaTitoli(file, registro, limite) {
  *                 | ignorato (file vuoto) | errore | da_fare (solo in prova)
  */
 export async function travasa({
-  sorgente, tipo, id, sotto = '', fileStato, prova = false, destinazione, vfp, sistema = 'vfp', paralleli = CONFIG.travaso.paralleli,
+  sorgente, elenco, tipo, id, sotto = '', fileStato, prova = false, destinazione, vfp, sistema = 'vfp', paralleli = CONFIG.travaso.paralleli,
   avanzamento = () => {}, inizio = () => {}, fermati = () => false,
 }) {
   const dest = destinazione ?? vfp;
   if (!dest) throw new RangeError('manca la destinazione');
-  const radice = path.resolve(sorgente);
-  if (!fs.existsSync(radice) || !fs.statSync(radice).isDirectory()) throw new RangeError('la cartella di partenza non esiste: ' + radice);
+  if (elenco && !fileStato) throw new RangeError('con un elenco di file serve il registro (fileStato)');
+  // con un elenco (sorgente SQL) non c'e' una cartella di partenza: ogni voce porta il suo percorso
+  const radice = elenco ? null : path.resolve(sorgente);
+  if (!elenco && (!fs.existsSync(radice) || !fs.statSync(radice).isDirectory())) throw new RangeError('la cartella di partenza non esiste: ' + radice);
   // Un registro per destinazione: Viewpoint tiene il nome di sempre, SkyTower ne ha uno suo.
   const registro = fileStato || path.join(radice, sistema === 'vfp' ? REGISTRO : REGISTRO.replace('.json', '-' + sistema + '.json'));
   let stato = {};
@@ -180,7 +207,7 @@ export async function travasa({
   }
   stato = { destinazione: chiaveDestinazione, file: {}, ...stato };
 
-  const file = await censisci(radice);
+  const file = elenco ? await censisciElenco(elenco) : await censisci(radice);
   inizio({ totale: file.length, byte: file.reduce((n, f) => n + f.byte, 0) });
   const titoli = assegnaTitoli(file, stato.file, dest.LIMITI?.nome ?? 100);
 
@@ -220,9 +247,11 @@ export async function travasa({
   /** Un file, dall'inizio alla fine. Non lancia mai: un file che fallisce non ferma gli altri. */
   async function porta(f) {
     const riga = { file: f.relativo, esito: 'errore', documento: null, dettaglio: '', byte: f.byte };
-    const assoluto = path.join(radice, f.relativo);
+    // elenco SQL: il percorso viene dalla voce (assente se la voce e' gia' in errore); cartella: radice + relativo
+    const assoluto = f.assoluto ?? (radice ? path.join(radice, f.relativo) : null);
     const gia = stato.file[f.relativo];
     try {
+      if (f.errore) return Object.assign(riga, { dettaglio: f.errore });
       if (!f.byte) return Object.assign(riga, { esito: 'ignorato', dettaglio: 'file vuoto (0 byte)' });
       if (gia && gia.byte === f.byte && gia.mtimeMs === f.mtimeMs) {
         return Object.assign(riga, { esito: 'uguale', documento: gia.documento, dettaglio: 'già portato il ' + gia.quando });
@@ -376,13 +405,21 @@ export const lavoroInCorso = () => lavoro?.stato === 'in_corso';
  *                    etichetta (destinazione in parole, per la pagina), utente, destinazione (il client)
  * @throws {RangeError} se ce n'e' gia' uno in corso o i parametri sono sbagliati
  */
-export function avviaLavoro({ sorgente, sistema = 'vfp', tipo, id, sotto = '', etichetta = '', utente = null, destinazione, vfp }) {
+export function avviaLavoro({
+  sorgente, elenco, fileStato, nomeSorgente = '', origine = 'cartella', scelta = null,
+  sistema = 'vfp', tipo, id, sotto = '', etichetta = '', utente = null, destinazione, vfp,
+}) {
   if (lavoroInCorso()) throw new RangeError('c\'è già un trasferimento in corso: aspettare che finisca, o fermarlo');
-  const { assoluto, relativo } = cartellaSorgente(sorgente);
+  // Sorgente SQL (elenco gia' pronto, src/sorgenti/sql.js): niente cartella di partenza; il rapporto
+  // va accanto al registro in <DATA_DIR>/travaso-sql/. Altrimenti la cartella dentro TRAVASO_RADICE.
+  const { assoluto, relativo } = elenco ? { assoluto: null, relativo: '' } : cartellaSorgente(sorgente);
+  const fileRapporto = elenco ? fileStato.replace(/\.json$/, '') + '-rapporto.csv' : path.join(assoluto, RAPPORTO);
   const mio = {
-    id: Date.now().toString(36), stato: 'in_corso',
+    id: Date.now().toString(36), stato: 'in_corso', origine,
+    // scelta SQL, per riprendere lo stesso trasferimento dalla pagina (niente credenziali: solo tabella, colonne, query)
+    scelta,
     // sorgente = nome da mostrare; sorgentePercorso = quello da rimandare per riprendere ('' = la radice)
-    sorgente: relativo || path.basename(assoluto), sorgentePercorso: relativo,
+    sorgente: elenco ? String(nomeSorgente || 'database SQL').slice(0, 200) : relativo || path.basename(assoluto), sorgentePercorso: relativo,
     destinazione: { sistema, tipo, id, sotto, etichetta: String(etichetta).slice(0, 300) }, utente,
     totale: 0, fatti: 0, byteTotali: 0, byteFatti: 0, conteggi: {}, righe: [],
     iniziato: new Date().toISOString(), finito: null, errore: null, fermati: false,
@@ -391,7 +428,7 @@ export function avviaLavoro({ sorgente, sistema = 'vfp', tipo, id, sotto = '', e
   log.info('travaso avviato', { sorgente: mio.sorgente, tipo, id, sotto, utente });
 
   travasa({
-    sorgente: assoluto, sistema, tipo, id, sotto, destinazione: destinazione ?? vfp,
+    ...(elenco ? { elenco, fileStato } : { sorgente: assoluto }), sistema, tipo, id, sotto, destinazione: destinazione ?? vfp,
     inizio: ({ totale, byte }) => { mio.totale = totale; mio.byteTotali = byte; },
     avanzamento: (riga) => {
       mio.fatti++;
@@ -409,7 +446,7 @@ export function avviaLavoro({ sorgente, sistema = 'vfp', tipo, id, sotto = '', e
     if (!(e instanceof RangeError)) log.errore('travaso fallito: ' + e.message, { stack: e.stack });
   }).finally(() => {
     mio.finito = new Date().toISOString();
-    try { fs.writeFileSync(path.join(assoluto, RAPPORTO), rapportoCsv(mio.righe)); } catch { /* cartella in sola lettura: il rapporto resta scaricabile dalla pagina */ }
+    try { fs.writeFileSync(fileRapporto, rapportoCsv(mio.righe)); } catch { /* cartella in sola lettura: il rapporto resta scaricabile dalla pagina */ }
     log.info('travaso ' + mio.stato, { sorgente: mio.sorgente, conteggi: mio.conteggi });
   });
   return statoLavoro();
