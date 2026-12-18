@@ -1,7 +1,7 @@
 <!doctype html>
 <!-- "><(((º> sabusabu <º)))><" -->
 <!-- Pagina «Estrazione SQL» (18/12/2026): scrivi una query in SOLA LETTURA su SQL Server, guarda il
-     risultato, salvalo come query riusabile e caricalo SEMPRE su Trimble (Viewpoint For Projects)
+     risultato, salvalo come query riusabile e caricalo su Trimble (Viewpoint For Projects) o su SkyTower
      come file xlsx/csv/json. Riservata al proprietario della suite, come tutto il Ponte.
      Stile: trasferimento.css (design system Cosedil). Logica: estrazione.js.
      API: /api/estrazione/* (src/rotte/estrazione.js). Niente script né stili in linea (CSP). -->
@@ -52,8 +52,8 @@
   <main class="contenitore">
     <section class="apertura">
       <p class="occhiello">Estrazione SQL</p>
-      <h1>Dal database a Trimble</h1>
-      <p class="intro">Scrivi la query per l'estrazione che ti serve, controlla il risultato e caricalo su Trimble come
+      <h1>Dal database a Trimble e SkyTower</h1>
+      <p class="intro">Scrivi la query per l'estrazione che ti serve, controlla il risultato e caricalo su Trimble Viewpoint o su SkyTower come
         file Excel, CSV o JSON. Il database si legge soltanto: qualunque comando che scrive viene rifiutato.</p>
     </section>
 
@@ -100,16 +100,18 @@
       <div id="risultato" class="sql-esempi est-risultato" hidden></div>
     </section>
 
-    <!-- ── 2. su Trimble ───────────────────────────────────────────── -->
+    <!-- ── 2. dove caricarlo ───────────────────────────────────────────── -->
     <section id="schedaTrimble" class="scheda scheda-larga" aria-labelledby="titoloTrimble">
       <header class="scheda-testa">
         <span class="passo">2</span>
         <div>
-          <h2 id="titoloTrimble">Su Trimble</h2>
-          <p class="scheda-sotto">Il risultato diventa un file e va in Viewpoint, nella cartella che scegli</p>
+          <h2 id="titoloTrimble">Dove caricarlo</h2>
+          <p class="scheda-sotto">Il risultato diventa un file e va in <span id="sottoSistema">Viewpoint</span>, nella cartella che scegli</p>
         </div>
       </header>
+      <!-- Destinazione: Trimble Viewpoint o SkyTower (quelle di /api/travaso/stato); quella spenta si vede col motivo -->
       <div class="interruttore-riga">
+        <div id="sistemi" class="interruttore" role="radiogroup" aria-label="Destinazione" hidden></div>
         <div id="formato" class="interruttore" role="radiogroup" aria-label="Formato del file">
           <button type="button" role="radio" aria-checked="true" data-formato="xlsx">Excel</button>
           <button type="button" role="radio" aria-checked="false" data-formato="csv">CSV</button>
@@ -120,8 +122,9 @@
         <label for="nomeFile">Nome del file</label>
         <input type="text" id="nomeFile" maxlength="120" autocomplete="off" placeholder="es. Fornitori 2464">
         <p class="aiuto">Se nella cartella c'è già un documento con questo nome, il file diventa la sua nuova revisione.</p>
+        <p id="sistemiNota" class="aiuto" hidden></p>
       </div>
-      <nav id="briciola" class="briciole" aria-label="Percorso in Trimble"></nav>
+      <nav id="briciola" class="briciole" aria-label="Percorso nella destinazione"></nav>
       <ul id="elenco" class="elenco est-elenco" aria-live="polite"></ul>
       <footer id="scelta" class="scelta"></footer>
       <div id="rigaSotto" class="campo" hidden>
@@ -130,7 +133,7 @@
         <p class="aiuto">Viene creata se non esiste.</p>
       </div>
       <div class="azioni est-azioni">
-        <button type="button" id="carica" class="bottone bottone-primario" disabled>Carica su Trimble</button>
+        <button type="button" id="carica" class="bottone bottone-primario" disabled>Carica su Viewpoint</button>
         <button type="button" id="scarica" class="bottone bottone-secondario" disabled>Scarica il file</button>
         <p id="messaggio" class="messaggio" aria-live="polite"></p>
       </div>
@@ -139,7 +142,7 @@
   </main>
 
   <footer class="piede">
-    <div class="contenitore">Ponte Trimble · Cosedil S.p.A. · Il database si legge soltanto; i file vanno a Trimble Viewpoint For Projects.</div>
+    <div class="contenitore">Ponte Trimble · Cosedil S.p.A. · Il database si legge soltanto; i file vanno a Trimble Viewpoint For Projects o a SkyTower.</div>
   </footer>
 
   <script src="estrazione.js"></script>

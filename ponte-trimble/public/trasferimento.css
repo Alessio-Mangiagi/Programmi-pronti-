@@ -322,3 +322,6 @@ td.destra { font-family: var(--font-numeri); font-size: 0.85rem; }
 #esito { padding: 0 1.5rem; }
 #esito .avviso { margin-top: 1rem; }
 .aiuto.errore { color: var(--cosedil-error); }
+
+/* Estrazione SQL: interruttore della destinazione e del formato sulla stessa riga, staccati */
+#schedaTrimble .interruttore-riga { display: flex; flex-wrap: wrap; gap: 0.75rem; }

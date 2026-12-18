@@ -1,10 +1,12 @@
 // "><(((º> sabusabu <º)))><"
 // Pagina «Estrazione SQL» (estrazione.html), 18/12/2026: query scritta a mano su SQL Server, in sola
-// lettura, e il risultato caricato SEMPRE su Trimble (Viewpoint For Projects) come file.
+// lettura, e il risultato caricato come file su Trimble (Viewpoint For Projects) o su SkyTower.
 //   1. La query  -> POST /api/estrazione/esegui (prime 500 righe in tabella)
 //                   query salvate: GET/POST/DELETE /api/estrazione/query
-//   2. Su Trimble -> GET /api/estrazione/cartelle (azienda > sede > progetto > cartelle)
-//                   POST /api/estrazione/carica (file su Trimble) · POST /api/estrazione/file (scarica)
+//   2. Dove       -> interruttore Viewpoint / SkyTower (destinazioni da /api/travaso/stato)
+//                   GET /api/estrazione/cartelle?sistema= (Viewpoint: azienda > sede > progetto > cartelle;
+//                   SkyTower: commessa > cartelle)
+//                   POST /api/estrazione/carica (file nella destinazione) · POST /api/estrazione/file (scarica)
 // Stato del database e permessi dell'utente SQL: GET /api/travaso/sql/stato. Niente framework;
 // script esterno perche' la CSP del server vieta quelli in linea.
 const $ = (sel) => document.querySelector(sel);
@@ -33,7 +35,7 @@ function disegnaSalvate(scelta = '') {
   $('#elimina').hidden = !scelta;
 }
 
-/** Apre una query salvata: testo, nome, formato e (se c'era) la cartella di Trimble dell'ultima volta. */
+/** Apre una query salvata: testo, nome, formato e (se c'era) la destinazione e la cartella dell'ultima volta. */
 function apriSalvata(id) {
   const q = salvate.find((x) => x.id === id);
   $('#elimina').hidden = !q;
@@ -43,7 +45,10 @@ function apriSalvata(id) {
   if (!$('#nomeFile').value) $('#nomeFile').value = q.nome;
   scegliFormato(q.formato || 'xlsx');
   if (q.destinazione) {
-    // si torna alla cartella di allora: la si mostra come scelta, senza risfogliare tutto l'albero
+    // si torna alla destinazione e alla cartella di allora (se quella destinazione e' accesa),
+    // mostrandola come scelta senza risfogliare tutto l'albero
+    const s = sistemi.find((x) => x.id === (q.destinazione.sistema || 'vfp'));
+    if (s?.pronto) scegliSistema(s.id, false);
     percorso = [{ tipo: q.destinazione.tipo, id: q.destinazione.id, nome: q.destinazione.etichetta || 'cartella salvata' }];
     $('#sotto').value = q.destinazione.sotto || '';
     apri(percorso, false);
@@ -58,7 +63,7 @@ async function salva() {
   try {
     const { salvata } = await invia('/api/estrazione/query', {
       id: $('#salvate').value || undefined, nome, query: $('#query').value, formato,
-      destinazione: dove ? { tipo: dove.tipo, id: dove.id, sotto: $('#sotto').value.trim(), etichetta: percorso.map((p) => p.nome).join(' › ') } : null,
+      destinazione: dove ? { sistema, tipo: dove.tipo, id: dove.id, sotto: $('#sotto').value.trim(), etichetta: percorso.map((p) => p.nome).join(' › ') } : null,
     });
     salvate = salvate.filter((q) => q.id !== salvata.id).concat(salvata);
     disegnaSalvate(salvata.id);
@@ -116,8 +121,17 @@ async function esegui() {
   aggiornaPulsanti();
 }
 
-// ── 2. su Trimble ─────────────────────────────────────────────────────────
-// percorso = dove ci si trova in Viewpoint: [{tipo, id, nome}]. Solo un progetto o una cartella ricevono file.
+// ── 2. dove caricarlo ─────────────────────────────────────────────────────
+// sistemi = destinazioni da /api/travaso/stato: [{id, nome, breve, pronto, motivo, prova, host}]
+// sistema = quella scelta ('vfp' | 'skytower'), ricordata fra una visita e l'altra.
+// percorso = dove ci si trova nella destinazione: [{tipo, id, nome}]. Solo un progetto (in SkyTower la
+// commessa) o una cartella ricevono file.
+const PREF_SISTEMA = 'ponte-trimble:estrazione:sistema';
+let sistemi = [];
+let sistema = 'vfp';
+const statoSistema = () => sistemi.find((x) => x.id === sistema) || {};
+const nomeSistema = () => (sistema === 'skytower' ? 'SkyTower' : 'Trimble Viewpoint');
+const unProgetto = () => (sistema === 'skytower' ? 'una commessa' : 'un progetto');
 let percorso = [];
 let formato = 'xlsx';
 const ICONE = { azienda: 'azienda', sede: 'azienda', progetto: 'progetto', cartella: 'cartella' };
@@ -129,7 +143,7 @@ function scegliFormato(f) {
 }
 
 function briciole() {
-  const passi = [{ nome: 'Trimble Viewpoint' }, ...percorso];
+  const passi = [{ nome: nomeSistema() }, ...percorso];
   $('#briciola').innerHTML = passi.map((p, i) => (i === passi.length - 1
     ? `<span class="qui" aria-current="location">${esc(p.nome)}</span>`
     : `<button type="button" data-i="${i}">${esc(p.nome)}</button>${icona('freccia')}`)).join('');
@@ -143,8 +157,8 @@ async function apri(nuovo, discesa = true) {
   elenco.innerHTML = '<li class="scheletro"><i></i><i></i></li>'.repeat(3);
   const qui = percorso.at(-1);
   try {
-    const dati = await api('/api/estrazione/cartelle' + (qui ? '?tipo=' + qui.tipo + '&id=' + encodeURIComponent(qui.id) : ''));
-    if (percorso !== nuovo) return;               // nel frattempo si e' cliccato altrove
+    const dati = await api('/api/estrazione/cartelle?sistema=' + sistema + (qui ? '&tipo=' + qui.tipo + '&id=' + encodeURIComponent(qui.id) : ''));
+    if (percorso !== nuovo) return;               // nel frattempo si e' cliccato altrove (o cambiata destinazione)
     // una sola azienda o una sola sede: niente da scegliere, si scende da soli
     if (discesa && dati.voci.length === 1 && (dati.tipo === 'azienda' || dati.tipo === 'sede')) {
       const v = dati.voci[0];
@@ -154,13 +168,16 @@ async function apri(nuovo, discesa = true) {
       ? dati.voci.map((v, i) => `<li><button type="button" class="voce" data-i="${i}">${icona(ICONE[v.tipo] || 'cartella')}
           <span class="voce-testo"><span class="voce-nome">${esc(v.nome || '(senza nome)')}</span><span class="voce-dati">${esc(v.tipo)}</span></span>
           ${icona('freccia', 'icona entra')}</button></li>`).join('')
-      : `<li class="vuoto"><strong>${destinazione() ? 'Nessuna sottocartella' : 'Niente qui dentro'}</strong>${destinazione() ? 'Il file andrà direttamente qui.' : 'Torna indietro e scegli un\'altra voce.'}</li>`;
+      : `<li class="vuoto"><strong>${destinazione() ? 'Nessuna sottocartella' : 'Niente qui dentro'}</strong>${destinazione() ? 'Il file andrà direttamente qui.'
+        : sistema === 'skytower' && !qui ? 'Nessuna commessa collegata: in SkyTower il codice commessa si mette nella scheda Suite del progetto.'
+          : 'Torna indietro e scegli un\'altra voce.'}</li>`;
     elenco.querySelectorAll('.voce').forEach((b) => b.addEventListener('click', () => {
       const v = dati.voci[Number(b.dataset.i)];
       apri([...percorso, { tipo: v.tipo, id: v.id, nome: v.nome }]);
     }));
   } catch (e) {
-    elenco.innerHTML = `<li class="vuoto"><strong>Trimble non risponde</strong>${esc(e.message)}</li>`;
+    if (percorso !== nuovo) return;
+    elenco.innerHTML = `<li class="vuoto"><strong>${esc(nomeSistema())} non risponde</strong>${esc(e.message)}</li>`;
   }
   disegnaScelta();
 }
@@ -170,11 +187,12 @@ function disegnaScelta() {
   const piede = $('#scelta');
   piede.classList.toggle('fatta', Boolean(dove));
   $('#rigaSotto').hidden = !dove;
-  $('#sottoNota').textContent = dove?.tipo === 'progetto' ? '(serve: in un progetto i file stanno dentro una cartella)' : '(facoltativo)';
+  $('#sottoNota').textContent = dove?.tipo === 'progetto' ? `(serve: in ${unProgetto()} i file stanno dentro una cartella)` : '(facoltativo)';
   if (dove?.tipo === 'progetto' && !$('#sotto').value.trim()) $('#sotto').value = 'Estrazioni SQL';
   piede.innerHTML = dove
     ? icona('fatto') + `<span><span class="scelta-nome">Va in «${esc(dove.nome)}»</span><span class="scelta-dati">${esc(percorso.map((p) => p.nome).join(' › '))}</span></span>`
-    : icona('progetto') + '<span><span class="scelta-nome">Scegli un progetto o una cartella di Trimble</span><span class="scelta-dati">Parti dall\'azienda e scendi fino al progetto.</span></span>';
+    : icona('progetto') + `<span><span class="scelta-nome">Scegli ${unProgetto()} o una cartella di ${esc(nomeSistema())}</span><span class="scelta-dati">${sistema === 'skytower'
+      ? 'Entra in una commessa, ed eventualmente in una sua cartella.' : 'Parti dall\'azienda e scendi fino al progetto.'}</span></span>`;
   aggiornaPulsanti();
 }
 
@@ -185,7 +203,7 @@ function aggiornaPulsanti() {
   $('#carica').disabled = !pronta || !dove || (dove.tipo === 'progetto' && !$('#sotto').value.trim());
   $('#messaggio').textContent = !eseguita ? 'Esegui prima la query.'
     : $('#query').value.trim() !== eseguita ? 'La query è cambiata: eseguila di nuovo.'
-      : !righeTotali ? 'La query non restituisce righe.' : !dove ? 'Scegli dove metterlo in Trimble.' : '';
+      : !righeTotali ? 'La query non restituisce righe.' : !dove ? `Scegli dove metterlo in ${nomeSistema()}.` : '';
   $('#messaggio').classList.remove('errore');
 }
 
@@ -211,12 +229,12 @@ async function carica() {
   const dove = destinazione();
   if (!dove) return;
   $('#carica').disabled = true;
-  $('#messaggio').textContent = 'Eseguo la query e carico su Trimble…';
+  $('#messaggio').textContent = `Eseguo la query e carico su ${nomeSistema()}…`;
   $('#esito').innerHTML = '';
   try {
-    const r = await invia('/api/estrazione/carica', { query: eseguita, formato, nome: $('#nomeFile').value, tipo: dove.tipo, id: dove.id, sotto: $('#sotto').value.trim() });
+    const r = await invia('/api/estrazione/carica', { sistema, query: eseguita, formato, nome: $('#nomeFile').value, tipo: dove.tipo, id: dove.id, sotto: $('#sotto').value.trim() });
     const come = r.esito === 'revisionato' ? 'come nuova revisione' : r.esito === 'identico' ? '(era già uguale)' : 'come documento nuovo';
-    $('#esito').innerHTML = `<div class="avviso avviso-bene">${icona('fatto')}<div><strong>Caricato su Trimble ${esc(come)}:</strong>
+    $('#esito').innerHTML = `<div class="avviso avviso-bene">${icona('fatto')}<div><strong>Caricato su ${esc(nomeSistema())} ${esc(come)}:</strong>
       «${esc(r.file.nome)}», ${numero(r.righe)} righe${r.troncato ? ' (tetto raggiunto: TRAVASO_SQL_MAX_RIGHE)' : ''},
       in ${esc([...percorso.map((p) => p.nome), $('#sotto').value.trim()].filter(Boolean).join(' › '))}.</div></div>`;
     $('#messaggio').textContent = '';
@@ -225,6 +243,45 @@ async function carica() {
     $('#messaggio').textContent = '';
   }
   aggiornaPulsanti();
+}
+
+/** Pillola in alto e banner «ambiente di prova» per la destinazione scelta. */
+function disegnaPillola() {
+  const s = statoSistema();
+  const pillola = $('#statoViewpoint');
+  pillola.className = 'pillola ' + (s.prova ? 'pillola-attenzione' : 'pillola-bene');
+  pillola.innerHTML = '<span class="punto"></span>' + esc(s.prova ? s.breve + ' di prova' : s.breve + ' collegato');
+  pillola.title = s.host || '';
+  $('#inProva').hidden = !s.prova;
+  $('#inProvaTesto').textContent = sistema === 'skytower'
+    ? 'Questa pagina è collegata a uno SkyTower di prova: i file caricati da qui non vanno nell\'archivio vero.'
+    : 'Questa pagina è collegata a un Viewpoint finto su questo PC: i file caricati da qui non arrivano a Trimble.';
+  $('#sottoSistema').textContent = s.breve || 'Viewpoint';
+  $('#carica').textContent = 'Carica su ' + (s.breve || 'Viewpoint');
+}
+
+/** L'interruttore Viewpoint / SkyTower. Una destinazione non pronta si vede, spenta, con il motivo. */
+function disegnaSistemi() {
+  const scatola = $('#sistemi');
+  scatola.innerHTML = sistemi.map((s) => `<button type="button" role="radio" aria-checked="${s.id === sistema}" data-sistema="${esc(s.id)}"
+      ${s.pronto ? '' : 'disabled'} title="${esc(s.pronto ? s.nome : s.nome + ': ' + s.motivo)}">${esc(s.breve)}</button>`).join('');
+  scatola.hidden = sistemi.length < 2;
+  scatola.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => scegliSistema(b.dataset.sistema)));
+  const spenti = sistemi.filter((s) => !s.pronto);
+  $('#sistemiNota').textContent = spenti.map((s) => s.breve + ': ' + s.motivo).join(' · ');
+  $('#sistemiNota').hidden = !spenti.length;
+  disegnaPillola();
+}
+
+/** Cambia destinazione: si riparte dalla radice (le cartelle di una non valgono nell'altra). */
+function scegliSistema(id, sfoglia = true) {
+  if (id === sistema) return;
+  sistema = id;
+  try { localStorage.setItem(PREF_SISTEMA, id); } catch { /* modalita' privata */ }
+  $('#sotto').value = '';
+  $('#esito').innerHTML = '';
+  disegnaSistemi();
+  if (sfoglia) apri([]);
 }
 
 // ── avvio ─────────────────────────────────────────────────────────────────
@@ -252,13 +309,14 @@ $('#formato').querySelectorAll('button').forEach((b) => b.addEventListener('clic
   try {
     const [sql, stato] = await Promise.all([api('/api/travaso/sql/stato'), api('/api/travaso/stato')]);
     if (!sql.pronto) return nonPronto('Database: ' + sql.motivo + '.');
-    const vfp = (stato.sistemi || []).find((s) => s.id === 'vfp') || {};
-    if (!vfp.pronto) return nonPronto('Trimble Viewpoint: ' + (vfp.motivo || 'non collegato') + '.');
-    pillola.className = 'pillola ' + (vfp.prova ? 'pillola-attenzione' : 'pillola-bene');
-    pillola.innerHTML = '<span class="punto"></span>' + (vfp.prova ? 'Viewpoint di prova' : 'Trimble collegato');
-    pillola.title = vfp.host || '';
-    $('#inProva').hidden = !vfp.prova;
-    $('#inProvaTesto').textContent = 'Questa pagina è collegata a un Viewpoint finto su questo PC: i file caricati da qui non arrivano a Trimble.';
+    // basta una destinazione accesa; si riprende quella dell'ultima volta (o ?sistema= nell'indirizzo)
+    sistemi = stato.sistemi || [];
+    const pronti = sistemi.filter((s) => s.pronto);
+    if (!pronti.length) return nonPronto('Nessuna destinazione collegata: ' + sistemi.map((s) => s.nome + ' — ' + (s.motivo || 'non collegato')).join('; ') + '.');
+    let preferito = new URLSearchParams(location.search).get('sistema');
+    try { preferito ||= localStorage.getItem(PREF_SISTEMA); } catch { /* modalita' privata */ }
+    sistema = (pronti.find((s) => s.id === preferito) || pronti[0]).id;
+    disegnaSistemi();
     $('#sqlDove').innerHTML = `Database <strong>${esc(sql.database)}</strong> su <strong>${esc(sql.server)}</strong> · solo lettura: SELECT o WITH, una istruzione`;
     const p = sql.permessi;
     const avviso = !p ? 'Non riesco a verificare i permessi dell\'utente SQL. Il Ponte legge soltanto, ma conviene un utente con il solo ruolo db_datareader.'
