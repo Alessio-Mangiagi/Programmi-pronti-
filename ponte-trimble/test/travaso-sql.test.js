@@ -57,8 +57,8 @@ fs.writeFileSync(path.join(FUORI, 'segreto.txt'), 'non deve uscire');
 /** Database finto: risponde alle query di sql.js e tiene il conto di tutto cio' che riceve. */
 const ricevute = [];
 let permessi = { utente: 'ponte_lettura', proprietario: 0, scrittore: 0, struttura: 0, inserisce: 0, modifica: 0, cancella: 0 };
-function databaseFinto(testo, parametri, tetto) {
-  ricevute.push({ testo, parametri, tetto });
+function databaseFinto(testo, parametri, tetto, database) {
+  ricevute.push({ testo, parametri, tetto, database });
   if (/INFORMATION_SCHEMA\.TABLES/.test(testo)) return [{ s: 'dbo', n: 'DOCUMENTI', t: 'BASE TABLE' }, { s: 'dms', n: 'V_DOCUMENTI', t: 'VIEW' }];
   if (/INFORMATION_SCHEMA\.COLUMNS/.test(testo)) {
     return parametri.nome === 'DOCUMENTI' ? ['ID', 'PERCORSO', 'COMMESSA', 'CATEGORIA', 'DESCRIZIONE'].map((n) => ({ n, t: 'nvarchar' })) : [];
@@ -312,4 +312,41 @@ test('Estrazione SQL verso SkyTower: stessa query, file nella commessa, poi nuov
     destinazione: { sistema: 'skytower', tipo: 'cartella', id: 'C-2024-015|' + cartella.id, sotto: '' } })).json();
   assert.deepEqual([salvata.destinazione.sistema, salvata.destinazione.id], ['skytower', 'C-2024-015|' + cartella.id]);
   for (const { testo } of ricevute) assert.doesNotMatch(testo, /\b(INSERT|UPDATE|DELETE|MERGE|DROP|ALTER|CREATE|TRUNCATE|EXEC)\b/i, testo);
+});
+
+test('piu\' database sullo stesso server (DMS e Alyante): ognuno il suo, solo quelli del .env', async () => {
+  const prima = process.env.TRAVASO_SQL_DATABASE;
+  process.env.TRAVASO_SQL_DATABASE = 'TS_DMS_COPIA; ALYCO_COPIA';
+  try {
+    const st = await leggi('/api/travaso/sql/stato?database=alyco_copia');
+    assert.deepEqual([st.database, st.databases], ['ALYCO_COPIA', ['TS_DMS_COPIA', 'ALYCO_COPIA']]);
+    ricevute.length = 0;
+    await leggi('/api/travaso/sql/tabelle');
+    assert.equal(ricevute.at(-1).database, 'TS_DMS_COPIA', 'senza scelta: il primo dell\'elenco');
+    await leggi('/api/travaso/sql/tabelle?database=ALYCO_COPIA');
+    assert.equal(ricevute.at(-1).database, 'ALYCO_COPIA');
+    await manda('/api/estrazione/esegui', { query: 'SELECT * FROM dbo.DOCUMENTI', database: 'ALYCO_COPIA' });
+    assert.equal(ricevute.at(-1).database, 'ALYCO_COPIA');
+
+    // un database che il .env non elenca non si raggiunge dal browser
+    const quanti = ricevute.length;
+    assert.equal((await fetch(base + '/api/travaso/sql/tabelle?database=master')).status, 400);
+    assert.equal((await manda('/api/estrazione/esegui', { query: 'SELECT 1', database: 'master' })).status, 400);
+    assert.equal((await manda('/api/travaso/sql/anteprima', { scelta: { database: 'master', tabella: 'dbo.DOCUMENTI', colonnaFile: 'PERCORSO' } })).status, 400);
+    assert.equal(ricevute.length, quanti, 'niente arriva al database');
+
+    // la scelta del trasferimento porta il suo database: registro diverso da quello dell'altro database
+    const scelta = { tabella: 'dbo.DOCUMENTI', colonnaFile: 'PERCORSO', colonneCartelle: ['COMMESSA'] };
+    const a = await sql.preparaSorgenteSql({ ...scelta, database: 'TS_DMS_COPIA' });
+    const b = await sql.preparaSorgenteSql({ ...scelta, database: 'ALYCO_COPIA' });
+    assert.deepEqual([a.scelta.database, b.scelta.database], ['TS_DMS_COPIA', 'ALYCO_COPIA']);
+    assert.notEqual(a.fileStato, b.fileStato);
+    assert.match(b.etichetta, /^ALYCO_COPIA · /);
+
+    // la query salvata ricorda il database
+    const { salvata } = await (await manda('/api/estrazione/query', { nome: 'Fornitori', query: 'SELECT * FROM dbo.DOCUMENTI', database: 'alyco_copia' })).json();
+    assert.equal(salvata.database, 'ALYCO_COPIA');
+  } finally {
+    if (prima === undefined) delete process.env.TRAVASO_SQL_DATABASE; else process.env.TRAVASO_SQL_DATABASE = prima;
+  }
 });

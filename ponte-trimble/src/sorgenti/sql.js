@@ -27,6 +27,12 @@
 //     TRAVASO_RADICE se quella e' vuota): un percorso nel database non deve poter far caricare
 //     in Viewpoint un file qualunque del server.
 // Le credenziali stanno solo nel .env del Ponte (TRAVASO_SQL_*), mai nella pagina.
+//
+// PIU' DATABASE sullo stesso server (18/12/2026: TS_DMS_COPIA del DMS e ALYCO_COPIA di Alyante):
+// TRAVASO_SQL_DATABASE ne elenca piu' d'uno separati da ";" (il primo e' il predefinito). Ogni
+// richiesta dice quale usare (conDatabase): vale solo un nome di quell'elenco, ogni database ha il
+// suo collegamento e il registro dei trasferimenti tiene conto del database.
+import { AsyncLocalStorage } from 'node:async_hooks';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -44,9 +50,12 @@ const vero = (v) => ['1', 'true', 'si', 'sì', 'on', 'yes'].includes(String(v).t
 
 /** Impostazioni del collegamento, lette a ogni uso: i test (e chi cambia .env) non devono riavviare il modulo. */
 export function impostazioniSql() {
+  // uno o piu' database separati da ";" (o ","): il primo e' quello predefinito
+  const databases = env('TRAVASO_SQL_DATABASE').split(/[;,]/).map((d) => d.trim()).filter(Boolean);
   return {
     server: env('TRAVASO_SQL_SERVER'),
-    database: env('TRAVASO_SQL_DATABASE'),
+    database: databases[0] || '',
+    databases,
     utente: env('TRAVASO_SQL_UTENTE'),
     password: process.env.TRAVASO_SQL_PASSWORD ?? '',
     dominio: env('TRAVASO_SQL_DOMINIO'),             // valorizzato = accesso Windows (NTLM) con utente e password di dominio
@@ -63,13 +72,17 @@ export function impostazioniSql() {
   };
 }
 
-/** Cosa manca per usare la sorgente SQL, in parole; null se c'e' tutto. */
-export function motivoSql() {
+/**
+ * Cosa manca per usare la sorgente SQL, in parole; null se c'e' tutto.
+ * `file: false` = basta poter interrogare (pagina Estrazione SQL: il risultato diventa un file, nessun
+ * file del disco si apre), quindi la cartella dei file (TRAVASO_SQL_RADICI) non serve.
+ */
+export function motivoSql({ file = true } = {}) {
   const s = impostazioniSql();
   if (esecutore) return null;                         // test: database finto
   if (!s.server || !s.database) return 'mancano TRAVASO_SQL_SERVER e TRAVASO_SQL_DATABASE nel .env del Ponte';
   if (!s.utente) return 'manca TRAVASO_SQL_UTENTE nel .env del Ponte';
-  if (!radiciAmmesse().length) return 'manca la cartella da cui si possono leggere i file (TRAVASO_SQL_RADICI o TRAVASO_RADICE)';
+  if (file && !radiciAmmesse().length) return 'manca la cartella da cui si possono leggere i file (TRAVASO_SQL_RADICI o TRAVASO_RADICE)';
   return null;
 }
 
@@ -77,7 +90,44 @@ export function motivoSql() {
 export function statoSql() {
   const s = impostazioniSql();
   const motivo = motivoSql();
-  return { pronto: !motivo, motivo, server: s.server ? s.server + (s.istanza ? '\\' + s.istanza : '') : null, database: s.database || null };
+  const motivoQuery = motivoSql({ file: false });
+  return {
+    pronto: !motivo, motivo,
+    // per la sola interrogazione (Estrazione SQL) non serve la cartella dei file
+    interrogabile: !motivoQuery, motivoInterrogazione: motivoQuery,
+    server: s.server ? s.server + (s.istanza ? '\\' + s.istanza : '') : null,
+    database: databaseAttuale() || null,       // quello della richiesta (conDatabase) o il predefinito
+    databases: s.databases,
+  };
+}
+
+// ── quale database ────────────────────────────────────────────────────────
+// Il database della richiesta in corso, senza passarlo a ogni funzione: le rotte chiamano
+// conDatabase(nome, fn) e tutto cio' che gira dentro fn (anche dopo await) lo vede.
+const contesto = new AsyncLocalStorage();
+
+/**
+ * Il nome di database chiesto dalla pagina, se e' fra quelli di TRAVASO_SQL_DATABASE (maiuscole
+ * indifferenti); vuoto = il predefinito. Un nome fuori elenco e' un RangeError: dal browser non
+ * si raggiunge un database che il .env non elenca.
+ */
+export function databaseScelto(nome) {
+  const { databases } = impostazioniSql();
+  const chiesto = String(nome ?? '').trim();
+  if (!chiesto) return databases[0] || '';
+  const trovato = databases.find((d) => d.toLowerCase() === chiesto.toLowerCase());
+  if (!trovato) throw new RangeError(`database non ammesso: ${chiesto} (ammessi: ${databases.join(', ') || 'nessuno'})`);
+  return trovato;
+}
+
+/** Esegue fn con il database `nome` (controllato da databaseScelto). */
+export function conDatabase(nome, fn) {
+  return contesto.run({ database: databaseScelto(nome) }, fn);
+}
+
+/** Il database della richiesta in corso, o il predefinito. */
+export function databaseAttuale() {
+  return contesto.getStore()?.database || impostazioniSql().database;
 }
 
 /** Le cartelle sotto cui possono stare i file letti dal database, risolte (realpath) una volta per chiamata. */
@@ -91,20 +141,21 @@ function radiciAmmesse() {
 // esecutore: (testo, parametri) => Promise<righe>. In produzione e' il pool di mssql; i test ne
 // mettono uno finto con _usaEsecutore, cosi' non serve un SQL Server per provare la logica.
 let esecutore = null;
-let pool = null;
+/** Un collegamento (pool di mssql) per database: database -> Promise<ConnectionPool>. */
+const pools = new Map();
 
 /** Solo per i test: un database finto (null = di nuovo quello vero). */
 export function _usaEsecutore(fn) {
   esecutore = fn;
 }
 
-async function collegamento() {
-  if (pool) return pool;
+async function collegamento(database) {
+  if (pools.has(database)) return pools.get(database);
   const s = impostazioniSql();
   // import dinamico: senza il pacchetto mssql il Ponte parte lo stesso, manca solo questa sorgente
   const { default: mssql } = await import('mssql');
   const opzioni = {
-    server: s.server, database: s.database, port: s.porta,
+    server: s.server, database, port: s.porta,
     connectionTimeout: 15000, requestTimeout: 60000,
     pool: { max: 2, min: 0, idleTimeoutMillis: 60000 },
     options: { encrypt: s.cifra, trustServerCertificate: s.fidati, instanceName: s.istanza || undefined, appName: 'Ponte Trimble', readOnlyIntent: true },
@@ -112,9 +163,10 @@ async function collegamento() {
   if (s.dominio) Object.assign(opzioni, { authentication: { type: 'ntlm', options: { domain: s.dominio, userName: s.utente, password: s.password } } });
   else Object.assign(opzioni, { user: s.utente, password: s.password });
   const nuovo = new mssql.ConnectionPool(opzioni);
-  nuovo.on('error', (e) => { log.avviso('SQL: collegamento perso', { motivo: e.message }); pool = null; });
-  pool = nuovo.connect().catch((e) => { pool = null; throw e; });
-  return pool;
+  nuovo.on('error', (e) => { log.avviso('SQL: collegamento perso', { database, motivo: e.message }); pools.delete(database); });
+  const pronto = nuovo.connect().catch((e) => { pools.delete(database); throw e; });
+  pools.set(database, pronto);
+  return pronto;
 }
 
 /** Messaggi del driver tradotti per chi usa la pagina (il dettaglio tecnico va nel log). */
@@ -122,6 +174,7 @@ function motivoErrore(e) {
   const m = String(e?.message || e);
   if (/Login failed|ELOGIN/i.test(m) || e?.code === 'ELOGIN') return 'SQL Server rifiuta utente o password (TRAVASO_SQL_UTENTE / TRAVASO_SQL_PASSWORD)';
   if (e?.code === 'ESOCKET' || e?.code === 'ETIMEOUT' || /getaddrinfo|ECONNREFUSED|timeout/i.test(m)) return 'SQL Server non risponde: controllare TRAVASO_SQL_SERVER, la porta e il firewall';
+  if (/Cannot open database|Impossibile aprire il database/i.test(m)) return 'l\'utente SQL non può aprire questo database (manca l\'accesso o il nome è sbagliato)';
   if (/permission|autorizzazione|denied/i.test(m)) return 'l\'utente SQL non ha il permesso di leggere questa tabella';
   return 'errore del database: ' + m;
 }
@@ -142,15 +195,16 @@ function motivoErrore(e) {
  */
 async function esegui(testo, parametri = {}, tetto = 0) {
   const limite = Math.max(0, Math.floor(Number(tetto) || 0));
+  const database = databaseAttuale();
   if (esecutore) {
-    const righe = await esecutore(testo, parametri, limite);
+    const righe = await esecutore(testo, parametri, limite, database);
     const fuori = limite ? righe.slice(0, limite) : [...righe];
     fuori.colonne = righe.colonne || Object.keys(righe[0] || {});
     return fuori;
   }
   let transazione = null;
   try {
-    const p = await collegamento();
+    const p = await collegamento(database);
     const { default: mssql } = await import('mssql');
     transazione = new mssql.Transaction(p);
     await transazione.begin();
@@ -161,7 +215,7 @@ async function esegui(testo, parametri = {}, tetto = 0) {
     righe.colonne = esito.recordset?.columns ? Object.keys(esito.recordset.columns) : Object.keys(righe[0] || {});
     return righe;
   } catch (e) {
-    log.avviso('SQL: query non riuscita', { motivo: e.message, codice: e.code });
+    log.avviso('SQL: query non riuscita', { database, motivo: e.message, codice: e.code });
     throw new RangeError(motivoErrore(e));
   } finally {
     // sempre ROLLBACK, anche quando e' andata bene: niente di cio' che parte da qui resta nel database
@@ -329,6 +383,7 @@ export async function controllaScelta(scelta = {}) {
   if (cartelle.length > MAX_COLONNE_CARTELLE) throw new RangeError(`al massimo ${MAX_COLONNE_CARTELLE} colonne per le cartelle`);
   const filtro = scelta.filtro?.colonna ? { colonna: colonna(scelta.filtro.colonna, 'filtro'), valore: String(scelta.filtro.valore ?? '').slice(0, 200) } : null;
   return {
+    database: databaseAttuale(),        // la scelta vale per quel database (registro, ripresa)
     tabella: query ? '' : tabella.id,
     query,
     colonnaFile: colonna(scelta.colonnaFile, 'percorso del file'),
@@ -420,7 +475,7 @@ export function vociDaRighe(righe, s, { radici = radiciAmmesse(), base = imposta
 /** Chiave stabile di una scelta: tabella, colonne e filtro. Cambia uno di questi = altro registro. */
 export function chiaveScelta(s) {
   const st = impostazioniSql();
-  return [st.server, st.database, s.query ? 'query:' + s.query.replace(/\s+/g, ' ') : s.tabella, s.colonnaFile, s.colonneCartelle.join('|'), s.colonnaTitolo, s.filtro ? s.filtro.colonna + '=' + s.filtro.valore : ''].join('\n');
+  return [st.server, s.database || st.database, s.query ? 'query:' + s.query.replace(/\s+/g, ' ') : s.tabella, s.colonnaFile, s.colonneCartelle.join('|'), s.colonnaTitolo, s.filtro ? s.filtro.colonna + '=' + s.filtro.valore : ''].join('\n');
 }
 
 /**
@@ -436,14 +491,19 @@ export function fileRegistro(s, sistema = 'vfp') {
 
 /** Descrizione breve della scelta per la pagina e il registro dei lavori. */
 export function etichettaScelta(s) {
+  // con piu' database si dice anche da quale
+  if (s.database && impostazioniSql().databases.length > 1) return s.database + ' · ' + etichettaScelta({ ...s, database: '' });
   if (s.query) return 'query: ' + s.query.replace(/\s+/g, ' ').slice(0, 80) + (s.query.length > 80 ? '…' : '');
   return s.tabella + (s.filtro ? ' (' + s.filtro.colonna + ' = ' + s.filtro.valore + ')' : '');
 }
 
 /** Tutto insieme: scelta controllata, righe lette, voci pronte per il motore. */
 export async function preparaSorgenteSql(scelta, { limite, sistema = 'vfp' } = {}) {
-  const s = await controllaScelta(scelta);
-  const righe = await leggiRighe(s, limite);
-  const esito = vociDaRighe(righe, s);
-  return { scelta: s, ...esito, troncato: righe.length >= impostazioniSql().maxRighe, fileStato: fileRegistro(s, sistema), etichetta: etichettaScelta(s) };
+  // la scelta porta il suo database (scelta.database; vuoto = predefinito)
+  return conDatabase(scelta?.database, async () => {
+    const s = await controllaScelta(scelta);
+    const righe = await leggiRighe(s, limite);
+    const esito = vociDaRighe(righe, s);
+    return { scelta: s, ...esito, troncato: righe.length >= impostazioniSql().maxRighe, fileStato: fileRegistro(s, sistema), etichetta: etichettaScelta(s) };
+  });
 }

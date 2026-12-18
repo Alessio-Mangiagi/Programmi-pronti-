@@ -22,7 +22,7 @@ import {
   avviaLavoro, fermaLavoro, statoLavoro, righeLavoro,
 } from '../travaso.js';
 import {
-  statoSql, motivoSql, permessiUtente, elencaTabelle, elencaColonne, provaQuery, preparaSorgenteSql, MAX_COLONNE_CARTELLE,
+  statoSql, motivoSql, permessiUtente, conDatabase, elencaTabelle, elencaColonne, provaQuery, preparaSorgenteSql, MAX_COLONNE_CARTELLE,
 } from '../sorgenti/sql.js';
 
 export const rotteTravaso = express.Router();
@@ -149,13 +149,19 @@ rotteTravaso.get('/travaso/cartelle', async (req, res, next) => {
 
 /** La scelta SQL dal corpo: {tabella, colonnaFile, colonneCartelle[], colonnaTitolo?, filtro?} oppure {query, ...}. */
 const sceltaDa = (corpo) => (corpo && typeof corpo.scelta === 'object' && corpo.scelta) || {};
+// Il database della richiesta: ?database= (GET) o {database} (POST); vuoto = il predefinito.
+// conDatabase rifiuta (400) un nome che non e' in TRAVASO_SQL_DATABASE.
+const databaseDa = (req) => req.query?.database || req.body?.database || '';
 
 // Stato del collegamento e permessi dell'utente SQL (avviso se puo' scrivere: dovrebbe avere solo db_datareader).
 rotteTravaso.get('/travaso/sql/stato', async (req, res, next) => {
   try {
     if (!puoUsareSql(req)) throw new ErroreRichiesta('Accesso negato: ' + RISERVATO_SQL, 403);
-    const stato = statoSql();
-    res.json({ ...stato, permessi: stato.pronto ? await permessiUtente() : null, maxColonneCartelle: MAX_COLONNE_CARTELLE });
+    // ?database= : stato e permessi dell'utente SQL su quel database (i permessi cambiano da uno all'altro)
+    res.json(await conDatabase(databaseDa(req), async () => {
+      const stato = statoSql();
+      return { ...stato, permessi: stato.interrogabile ? await permessiUtente() : null, maxColonneCartelle: MAX_COLONNE_CARTELLE };
+    }));
   } catch (e) {
     next(daRichiesta(e));
   }
@@ -164,27 +170,27 @@ rotteTravaso.get('/travaso/sql/stato', async (req, res, next) => {
 rotteTravaso.get('/travaso/sql/tabelle', async (req, res, next) => {
   try {
     sqlPronto(req);
-    res.json({ tabelle: await elencaTabelle() });
+    res.json({ tabelle: await conDatabase(databaseDa(req), elencaTabelle) });
   } catch (e) {
     next(daRichiesta(e));
   }
 });
 
-// ?tabella=schema.nome
+// ?tabella=schema.nome&database=
 rotteTravaso.get('/travaso/sql/colonne', async (req, res, next) => {
   try {
     sqlPronto(req);
-    res.json({ colonne: await elencaColonne(String(req.query.tabella || '')) });
+    res.json({ colonne: await conDatabase(databaseDa(req), () => elencaColonne(String(req.query.tabella || ''))) });
   } catch (e) {
     next(daRichiesta(e));
   }
 });
 
-// {query} -> colonne e prime 20 righe. Solo SELECT/WITH: il resto e' rifiutato con 400 (controllaQuery).
+// {query, database?} -> colonne e prime 20 righe. Solo SELECT/WITH: il resto e' rifiutato con 400 (controllaQuery).
 rotteTravaso.post('/travaso/sql/query', async (req, res, next) => {
   try {
     sqlPronto(req);
-    res.json(await provaQuery(req.body?.query, 20));
+    res.json(await conDatabase(databaseDa(req), () => provaQuery(req.body?.query, 20)));
   } catch (e) {
     next(daRichiesta(e));
   }

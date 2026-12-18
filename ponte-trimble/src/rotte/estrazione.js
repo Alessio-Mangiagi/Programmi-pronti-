@@ -23,7 +23,7 @@ import path from 'node:path';
 import { CONFIG } from '../config.js';
 import { ErroreRichiesta } from './errori.js';
 import { puoUsareSql } from './travaso.js';
-import { motivoSql, eseguiQueryUtente, controllaQuery } from '../sorgenti/sql.js';
+import { motivoSql, eseguiQueryUtente, controllaQuery, conDatabase, databaseScelto } from '../sorgenti/sql.js';
 import { SISTEMI, sistema as prendiSistema } from '../destinazioni/index.js';
 import { rendi } from '../pipeline/rendi.js';
 import { log } from '../log.js';
@@ -37,12 +37,15 @@ const RIGHE_ANTEPRIMA = 500;
 /** Query salvate al massimo: e' un quaderno personale, non un archivio. */
 const MAX_SALVATE = 200;
 
+/** La query dell'utente sul database chiesto ({database}; vuoto = il predefinito, fuori elenco = 400). */
+const interroga = (req, limite) => conDatabase(req.body?.database, () => eseguiQueryUtente(req.body?.query, limite));
+
 const daRichiesta = (e) => (e instanceof RangeError ? new ErroreRichiesta(e.message) : e);
 
 /** Proprietario della suite e database configurato; altrimenti 403/503 con il motivo. */
 function pronto(req) {
   if (!puoUsareSql(req)) throw new ErroreRichiesta('Accesso negato: l\'estrazione SQL è riservata al proprietario della suite', 403);
-  const motivo = motivoSql();
+  const motivo = motivoSql({ file: false });     // l'estrazione non apre file: la cartella non serve
   if (motivo) throw new ErroreRichiesta('Database SQL non disponibile: ' + motivo, 503);
 }
 
@@ -68,7 +71,7 @@ function nomeFile(nome, formato) {
 }
 
 /** Dal risultato della query al file: una colonna del foglio per ogni colonna della query. */
-function fileDa(risultato, formato, query) {
+function fileDa(risultato, formato, query, database = '') {
   if (!FORMATI.includes(formato)) throw new RangeError('formato non valido: ' + formato + ' (validi: ' + FORMATI.join(', ') + ')');
   const colonne = risultato.colonne.map((c) => ({
     chiave: c, titolo: c,
@@ -76,7 +79,7 @@ function fileDa(risultato, formato, query) {
   }));
   return rendi(formato, {
     colonne, record: risultato.righe,
-    intestazione: { Estratto: new Date().toLocaleString('it-IT'), Righe: risultato.righe.length, Query: query.slice(0, 2000) },
+    intestazione: { Estratto: new Date().toLocaleString('it-IT'), ...(database ? { Database: database } : {}), Righe: risultato.righe.length, Query: query.slice(0, 2000) },
     meta: { origine: 'estrazione-sql', righe: risultato.righe.length, troncato: risultato.troncato },
   });
 }
@@ -101,7 +104,7 @@ rotteEstrazione.get('/estrazione/query', (req, res, next) => {
   }
 });
 
-// {id?, nome, query, formato?, destinazione?: {sistema?, tipo, id, sotto?, etichetta?}} -> salvata (stesso id = aggiornata). Si salva solo una
+// {id?, nome, query, database?, formato?, destinazione?: {sistema?, tipo, id, sotto?, etichetta?}} -> salvata (stesso id = aggiornata). Si salva solo una
 // query che passa il controllo di sola lettura: nel quaderno non entra niente che non si potrebbe eseguire.
 rotteEstrazione.post('/estrazione/query', (req, res, next) => {
   try {
@@ -118,7 +121,8 @@ rotteEstrazione.post('/estrazione/query', (req, res, next) => {
       ? { sistema: sistemaD, tipo: d.tipo, id: String(d.id), sotto: String(d.sotto || '').slice(0, 300), etichetta: String(d.etichetta || '').slice(0, 300) } : null;
     const elenco = leggiSalvate();
     const id = String(req.body?.id || '') || crypto.randomUUID();
-    const voce = { id, nome, query, formato, destinazione, aggiornata: new Date().toISOString(), da: req.cosedil?.username ?? null };
+    const database = databaseScelto(req.body?.database);     // si salva solo un database ammesso
+    const voce = { id, nome, query, database, formato, destinazione, aggiornata: new Date().toISOString(), da: req.cosedil?.username ?? null };
     const i = elenco.findIndex((q) => q.id === id);
     if (i >= 0) elenco[i] = voce; else {
       if (elenco.length >= MAX_SALVATE) throw new RangeError('troppe query salvate: eliminarne qualcuna');
@@ -146,11 +150,11 @@ rotteEstrazione.delete('/estrazione/query/:id', (req, res, next) => {
 
 // ── esegui, scarica, carica su Trimble ────────────────────────────────────
 
-// {query} -> colonne e prime 500 righe (il file avra' tutte quelle fino a TRAVASO_SQL_MAX_RIGHE)
+// {query, database?} -> colonne e prime 500 righe (il file avra' tutte quelle fino a TRAVASO_SQL_MAX_RIGHE)
 rotteEstrazione.post('/estrazione/esegui', async (req, res, next) => {
   try {
     pronto(req);
-    const r = await eseguiQueryUtente(req.body?.query, RIGHE_ANTEPRIMA);
+    const r = await interroga(req, RIGHE_ANTEPRIMA);
     res.json({ colonne: r.colonne, righe: r.righe, altre: r.troncato, mostrate: r.righe.length });
   } catch (e) {
     next(daRichiesta(e));
@@ -162,8 +166,8 @@ rotteEstrazione.post('/estrazione/file', async (req, res, next) => {
   try {
     pronto(req);
     const formato = String(req.body?.formato || 'xlsx');
-    const r = await eseguiQueryUtente(req.body?.query);
-    const f = fileDa(r, formato, String(req.body.query));
+    const r = await interroga(req);
+    const f = fileDa(r, formato, String(req.body.query), databaseScelto(req.body?.database));
     const nome = nomeFile(req.body?.nome, formato);
     res.setHeader('Content-Type', f.mime);
     res.setHeader('Content-Disposition', 'attachment; filename="' + encodeURIComponent(nome) + '"; filename*=UTF-8\'\'' + encodeURIComponent(nome));
@@ -190,9 +194,9 @@ rotteEstrazione.post('/estrazione/carica', async (req, res, next) => {
     if (tipo === 'progetto' && !sotto) throw new RangeError(`dentro ${livello === 'commessa' ? 'una commessa' : 'un progetto'} serve il nome di una cartella`);
     const formato = String(req.body?.formato || 'xlsx');
     const query = String(req.body?.query || '');
-    const r = await eseguiQueryUtente(query);
+    const r = await interroga(req);
     if (!r.righe.length) throw new RangeError('la query non restituisce righe: niente da caricare');
-    const f = fileDa(r, formato, query);
+    const f = fileDa(r, formato, query, databaseScelto(req.body?.database));
     const nome = nomeFile(req.body?.nome, formato);
     const client = s.per({ utente: req.cosedil?.username });
     const cartellaId = sotto ? await client.cartellaPerPercorso(tipo, id, sotto) : id;
