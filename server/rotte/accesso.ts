@@ -1,7 +1,9 @@
 /**
  * Accesso singolo e commessa di lavoro.
  *
- *   POST /auth/login             { username, password }
+ *   POST /auth/login             { username, password }   password del programma o del Portale della suite
+ *   GET  /accesso/portale?b=     ingresso dal Portale con il biglietto firmato (sicurezza/portale.ts)
+ *   POST /api/portale/utenti     { busta }  copia degli utenti consegnata dal Portale
  *   POST /auth/logout
  *   GET  /auth/me
  *   POST /auth/change-password   { currentPassword, newPassword }
@@ -17,6 +19,7 @@ import { db } from '../db/index';
 import { registra } from '../attivita';
 import { caricaUtente, commesseDi, eAdmin, ipDi, richiedeAccesso } from '../sicurezza/accesso';
 import { problemaPassword, verificaPassword } from '../sicurezza/password';
+import { accessoConBiglietto, accessoConPasswordPortale, apriBusta, portaleAttivo, salvaElenco, type Elenco } from '../sicurezza/portale';
 import { impostaPassword, normalizzaUsername, verificaCredenziali, type Utente } from '../sicurezza/utenti';
 import { azzera, bloccoResiduo, chiaveIp, chiaveUtente, MAX_IP, MAX_UTENTE, segnaErrore } from '../sicurezza/tentativi';
 
@@ -63,7 +66,10 @@ router.post('/auth/login', async (req: Request, res: Response) => {
     res.setHeader('Retry-After', String(Math.ceil(blocco / 1000)));
     return res.status(429).json({ error: `Troppi tentativi falliti. Riprova tra ${Math.ceil(blocco / 60000)} minuti.` });
   }
-  const u = await verificaCredenziali(d, username, password);
+  // Prima la password di questo programma; se non è quella, la password del Portale della suite (copia
+  // degli utenti firmata dal Portale, sicurezza/portale.ts): lì si entra anche con l'email. Chi sbaglia
+  // tutte e due conta un solo errore, con lo stesso freno di sempre.
+  const u = (await verificaCredenziali(d, username, password)) ?? (await accessoConPasswordPortale(d, username, password));
   if (!u) {
     await segnaErrore(d, chiavi[0], MAX_UTENTE);
     await segnaErrore(d, chiavi[1], MAX_IP);
@@ -85,6 +91,58 @@ router.post('/auth/login', async (req: Request, res: Response) => {
   req.utente = u;
   await registra(d, req, { programma: 'accesso', azione: 'login', utente: u.username });
   res.json(chiSono(u, req));
+});
+
+// ----------------------------------------------------------------------------- dal Portale della suite
+/** Pagina minima per un biglietto che non vale: niente dettagli sul perché, e la strada per entrare lo stesso. */
+const PAGINA_BIGLIETTO_NO = `<!doctype html><html lang="it"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Accesso dal Portale</title><body style="font:16px/1.5 system-ui,sans-serif;max-width:32rem;margin:15vh auto;padding:0 1.5rem;color:#1c2b3a">
+<h1 style="font-size:1.3rem">Ingresso dal Portale non riuscito</h1>
+<p>Il collegamento è scaduto o è già stato usato. Riapri il programma dal Portale, oppure entra qui con username e password del Portale.</p>
+<p><a href="/">Vai alla pagina di accesso</a></p></body></html>`;
+
+/**
+ * GET /accesso/portale?b=<biglietto>  — ingresso dal Portale della suite, già entrati.
+ * Il Portale (rotta /api/online/apri/ddt) manda qui il browser con un biglietto firmato che vale 60
+ * secondi e una volta sola. Se vale si apre la sessione dell'account con quello username (creato al
+ * primo ingresso) e si va alla pagina principale: l'indirizzo col biglietto non resta nella barra.
+ */
+router.get('/accesso/portale', async (req: Request, res: Response) => {
+  const d = await db();
+  const u = await accessoConBiglietto(d, req.query.b);
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  if (!u || !u.attivo) {
+    await registra(d, req, { programma: 'accesso', azione: 'portale_rifiutato', utente: u?.username });
+    return res.status(403).type('html').send(PAGINA_BIGLIETTO_NO);
+  }
+  await rigenera(req);
+  req.session.utenteId = u.id;
+  req.session.versione = u.versione_sessione;
+  await sceltaAutomatica(req, u);
+  await d.esegui('UPDATE utenti SET ultimo_accesso = now() WHERE id = $1', [u.id]);
+  req.utente = u;
+  await registra(d, req, { programma: 'accesso', azione: 'login_portale', utente: u.username });
+  res.redirect(302, '/');
+});
+
+/**
+ * POST /api/portale/utenti  { busta }  — il Portale consegna la copia degli utenti.
+ * Non serve una sessione né un segreto: vale solo quello che il Portale ha firmato per questo
+ * programma (apriBusta), e solo se è più recente dell'elenco già salvato.
+ *   200 { ok, utenti }   salvato
+ *   400                  busta non valida (firma, scadenza, altro programma)
+ *   409                  elenco più vecchio di quello già salvato
+ *   503                  chiave del Portale non configurata (PORTALE_CHIAVE_PUBBLICA)
+ */
+router.post('/api/portale/utenti', async (req: Request, res: Response) => {
+  if (!portaleAttivo()) return res.status(503).json({ ok: false, error: 'Chiave del Portale non configurata (PORTALE_CHIAVE_PUBBLICA)' });
+  const elenco = apriBusta<Elenco>(req.body?.busta, 'utenti');
+  if (!elenco) return res.status(400).json({ ok: false, error: 'Elenco non valido' });
+  const d = await db();
+  const quanti = await salvaElenco(d, elenco);
+  if (quanti === null) return res.status(409).json({ ok: false, error: 'Elenco più vecchio di quello già salvato' });
+  await registra(d, req, { programma: 'accesso', azione: 'portale_utenti', utente: 'portale', descrizione: `${quanti} utenti dal Portale` });
+  res.json({ ok: true, utenti: quanti });
 });
 
 router.post('/auth/logout', async (req: Request, res: Response) => {

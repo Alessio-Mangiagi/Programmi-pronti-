@@ -73,6 +73,24 @@ ALTER TABLE utenti ADD COLUMN IF NOT EXISTS magazzino_limitato boolean NOT NULL 
 ALTER TABLE richieste_account ADD COLUMN IF NOT EXISTS tipo text NOT NULL DEFAULT 'account' CHECK (tipo IN ('account','password'));
 ALTER TABLE richieste_account ADD COLUMN IF NOT EXISTS utente_id uuid;
 
+-- Accesso con le credenziali del Portale della suite (18/12/2026, server/sicurezza/portale.ts).
+-- utenti_portale: copia di chi nel Portale può usare questo programma, spedita e firmata dal Portale.
+-- salt e hash sono quelli di utenti.json del Portale: scrypt(password, salt) a 64 byte, in esadecimale.
+CREATE TABLE IF NOT EXISTS utenti_portale (
+  username text PRIMARY KEY,
+  nome text NOT NULL,
+  email text NOT NULL DEFAULT '',
+  admin boolean NOT NULL DEFAULT false,
+  salt text NOT NULL,
+  hash text NOT NULL
+);
+-- biglietti_portale: biglietti d'ingresso già usati (uno vale una volta sola); le righe scadute si
+-- tolgono a ogni ingresso.
+CREATE TABLE IF NOT EXISTS biglietti_portale (
+  jti text PRIMARY KEY,
+  scade timestamptz NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS commesse (
   codice text PRIMARY KEY,
   nome text NOT NULL DEFAULT '',
