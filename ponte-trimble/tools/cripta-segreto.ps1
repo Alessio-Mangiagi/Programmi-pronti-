@@ -20,9 +20,12 @@
 param(
   [Parameter(Position = 0)][string]$Chiave = 'TRAVASO_SQL_PASSWORD',
   [switch]$Macchina,
-  [string]$FileEnv = (Join-Path (Split-Path -Parent $PSScriptRoot) '.env')
+  [string]$FileEnv = ''
 )
 $ErrorActionPreference = 'Stop'
+# Predefinito: il .env nella cartella sopra tools\. Si calcola qui e non nel param(): in PowerShell 5.1
+# $PSScriptRoot e' vuoto mentre si valutano i valori predefiniti dei parametri (errore di Split-Path).
+if (-not $FileEnv) { $FileEnv = Join-Path (Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)) '.env' }
 if ($Chiave -notmatch '^[A-Za-z_][A-Za-z0-9_]*$') { Write-Host "Nome di variabile non valido: $Chiave" -ForegroundColor Red; exit 1 }
 Add-Type -AssemblyName System.Security
 

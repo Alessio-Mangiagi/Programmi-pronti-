@@ -18,7 +18,12 @@ const SCRIPT = path.join(QUI, '..', 'tools', 'cripta-segreto.ps1');
 const suWindows = { skip: process.platform !== 'win32' && 'DPAPI solo su Windows' };
 
 test('cripta-segreto.ps1 scrive la password cifrata nel .env e il Ponte la decifra', suWindows, () => {
+  // copia dello script in <tmp>/tools/: cosi' si prova anche il .env predefinito (cartella sopra tools\),
+  // senza -FileEnv, come quando lo lancia cripta-segreto.bat (in PowerShell 5.1 era rotto)
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ponte-dpapi-'));
+  fs.mkdirSync(path.join(tmp, 'tools'));
+  const copia = path.join(tmp, 'tools', 'cripta-segreto.ps1');
+  fs.copyFileSync(SCRIPT, copia);
   const fileEnv = path.join(tmp, '.env');
   // .env con a capo Windows, un commento e la chiave vuota come in .env.example
   fs.writeFileSync(fileEnv, 'TRAVASO_SQL_SERVER=192.168.100.5\r\nTRAVASO_SQL_PASSWORD=           # vuota\r\nALTRA=1\r\n');
@@ -26,10 +31,10 @@ test('cripta-segreto.ps1 scrive la password cifrata nel .env e il Ponte la decif
   // la password arriva dall'ambiente del processo, non dalla riga di comando
   const comando = [
     "function Read-Host { param($Prompt, [switch]$AsSecureString) ConvertTo-SecureString $env:SEGRETO_DI_PROVA -AsPlainText -Force }",
-    '& $env:SCRIPT_DI_PROVA -Chiave TRAVASO_SQL_PASSWORD -FileEnv $env:ENV_DI_PROVA | Out-Null',
+    '& $env:SCRIPT_DI_PROVA -Chiave TRAVASO_SQL_PASSWORD | Out-Null',
   ].join('; ');
   execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', comando], {
-    env: { ...process.env, SEGRETO_DI_PROVA: segreto, SCRIPT_DI_PROVA: SCRIPT, ENV_DI_PROVA: fileEnv }, windowsHide: true, encoding: 'utf8',
+    env: { ...process.env, SEGRETO_DI_PROVA: segreto, SCRIPT_DI_PROVA: copia }, windowsHide: true, encoding: 'utf8',
   });
   const scritto = fs.readFileSync(fileEnv, 'utf8');
   try {
