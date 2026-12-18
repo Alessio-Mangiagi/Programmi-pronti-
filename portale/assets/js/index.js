@@ -39,14 +39,36 @@ const schedaGrandeHtml = (a) => `
       <span class="tip" role="tooltip" id="tip-${esc(a.id)}">${esc(a.guida || a.desc)}<em>Clic per aprire ${esc(a.nome)}. Se è spenta parte da sola in qualche secondo.</em></span>
     </button>`;
 
+// Scheda della versione online di un programma (campo `online` di /api/apps, vedi portale/online.js):
+// stesso aspetto delle altre, con data-online che dice al clic di passare da /api/online/apri/<id>.
+// data-id resta l'id del programma: il filtro in alto la trova con le stesse parole della scheda normale.
+const schedaOnlineHtml = (a) => `
+    <button type="button" class="t" data-id="${esc(a.id)}" data-online="1" aria-describedby="tipon-${esc(a.id)}">
+      <span class="ic">${icona(a.id)}</span>
+      <span><b>${esc(a.nome)} online</b><small>da casa o dal cantiere · entri con il tuo account del portale</small></span>
+      <span class="fr">${FRECCIA}</span>
+      <span class="tip" role="tooltip" id="tipon-${esc(a.id)}">La versione su internet di ${esc(a.nome)}: funziona anche fuori dalla rete dell'ufficio.<em>Clic per aprirla già entrato. Da fuori ufficio si entra con username e password del portale.</em></span>
+    </button>`;
+
 function render() {
   const principali = apps.filter((a) => a.principale);
   const altre = apps.filter((a) => !a.principale);
+  const conOnline = apps.filter((a) => a.online);
   elTask.innerHTML =
     (principali.length ? `<div class="principali" id="principali"><p class="sez">In evidenza</p>${principali.map(schedaGrandeHtml).join('')}</div>` : '') +
     (principali.length && altre.length ? '<p class="sez" id="sezAltre">Tutti gli strumenti</p>' : '') +
-    altre.map(schedaHtml).join('');
-  elTask.querySelectorAll('.t').forEach((b) => b.addEventListener('click', () => apriApp(b.dataset.id)));
+    altre.map(schedaHtml).join('') +
+    // Versioni online (18/12/2026): in fondo, dopo le schede di sempre, così l'ordine in ufficio non cambia.
+    (conOnline.length ? `<p class="sez" id="sezOnline">Da fuori ufficio · versioni online</p>${conOnline.map(schedaOnlineHtml).join('')}` : '');
+  elTask.querySelectorAll('.t').forEach((b) => b.addEventListener('click',
+    () => (b.dataset.online ? apriOnline(b.dataset.id) : apriApp(b.dataset.id))));
+}
+
+// Apre la versione online passando dal portale: /api/online/apri/<id> firma un biglietto d'ingresso e
+// rimanda al programma su internet, dove si è già entrati con il proprio account del portale.
+// Niente avvio né attesa: il programma online è sempre acceso.
+function apriOnline(id) {
+  window.open('/api/online/apri/' + encodeURIComponent(id), '_blank', 'noopener');
 }
 
 // ---------------------------------------------------------------- apertura
