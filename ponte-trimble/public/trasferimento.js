@@ -164,8 +164,14 @@ async function caricaSql() {
     const p = st.permessi;
     const avviso = !p ? 'Non riesco a verificare i permessi dell\'utente SQL. Il Ponte legge soltanto, ma conviene un utente con il solo ruolo db_datareader.'
       : !p.soloLettura ? 'L\'utente SQL «' + p.utente + '» può anche scrivere nel database. Il Ponte legge soltanto e annulla ogni interrogazione, ma chiedi all\'IT un utente con il solo ruolo db_datareader.' : '';
-    $('#sqlAvviso').hidden = !avviso;
-    $('#sqlAvviso').innerHTML = avviso ? icona('avviso') + '<div>' + esc(avviso) + '</div>' : '';
+    // si puo' scegliere tutto anche senza la cartella dei file: il trasferimento vero la chiede, e qui lo si dice subito
+    // Il database dice QUALI file e DOVE metterli; i file veri stanno su disco (il DMS di TeamSystem li tiene
+    // nel suo archivio, non nel database): per leggerli serve la cartella dell'archivio, TRAVASO_SQL_RADICI.
+    const avvisi = [avviso, !st.pronto && st.motivo ? 'Puoi già scegliere database, tabella o query, colonne e destinazione e vedere l\'anteprima. '
+      + 'Per trasferire serve anche la cartella dell\'archivio dei file: il database dice quali documenti e dove metterli, ma i file stanno su disco, '
+      + 'non nel database. Va indicata in TRAVASO_SQL_RADICI (chiedi all\'IT il percorso di rete dell\'archivio del DMS).' : ''].filter(Boolean);
+    $('#sqlAvviso').hidden = !avvisi.length;
+    $('#sqlAvviso').innerHTML = avvisi.length ? icona('avviso') + '<div>' + avvisi.map(esc).join('<br>') + '</div>' : '';
     const { tabelle } = await api(conDb('/api/travaso/sql/tabelle'));
     $('#sqlTabella').innerHTML = '<option value="">Scegli…</option>' + tabelle.map((t) =>
       `<option value="${esc(t.id)}">${esc(t.id)}${t.tipo === 'vista' ? ' (vista)' : ''}</option>`).join('');
@@ -697,8 +703,9 @@ function scegliSistema(id) {
   // la destinazione dell'ultima volta, se si puo' usare; altrimenti la prima pronta
   sistema = (sistemi.find((x) => x.id === preferito && x.pronto) || sistemi.find((x) => x.pronto) || { id: 'vfp' }).id;
   disegnaSistemi();
-  // Da dove: l'interruttore Cartella / Database SQL c'e' solo se sono pronte tutte e due
-  $('#origineRiga').hidden = !(stato.cartellaPronta && stato.sql?.pronto);
+  // Da dove: l'interruttore Cartella / Database SQL c'e' solo se si possono usare tutte e due. Il database
+  // si puo' usare per scegliere appena si interroga (la cartella dei file serve solo per trasferire).
+  $('#origineRiga').hidden = !(stato.cartellaPronta && (stato.sql?.interrogabile ?? stato.sql?.pronto));
   if (stato.cartellaPronta) apriSorgente('');
   else scegliOrigine('sql');
   apriDestinazione([]);
