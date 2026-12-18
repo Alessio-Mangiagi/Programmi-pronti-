@@ -143,6 +143,8 @@ function radiciAmmesse() {
 let esecutore = null;
 /** Un collegamento (pool di mssql) per database: database -> Promise<ConnectionPool>. */
 const pools = new Map();
+/** Database in cui l'accesso e' gia' riuscito: servono a dire perche' fallisce un altro (vedi motivoErrore). */
+const entrati = new Set();
 
 /** Solo per i test: un database finto (null = di nuovo quello vero). */
 export function _usaEsecutore(fn) {
@@ -164,15 +166,21 @@ async function collegamento(database) {
   else Object.assign(opzioni, { user: s.utente, password: s.password });
   const nuovo = new mssql.ConnectionPool(opzioni);
   nuovo.on('error', (e) => { log.avviso('SQL: collegamento perso', { database, motivo: e.message }); pools.delete(database); });
-  const pronto = nuovo.connect().catch((e) => { pools.delete(database); throw e; });
+  const pronto = nuovo.connect().then((p) => { entrati.add(database); return p; }, (e) => { pools.delete(database); throw e; });
   pools.set(database, pronto);
   return pronto;
 }
 
 /** Messaggi del driver tradotti per chi usa la pagina (il dettaglio tecnico va nel log). */
-function motivoErrore(e) {
+function motivoErrore(e, database = '') {
   const m = String(e?.message || e);
-  if (/Login failed|ELOGIN/i.test(m) || e?.code === 'ELOGIN') return 'SQL Server rifiuta utente o password (TRAVASO_SQL_UTENTE / TRAVASO_SQL_PASSWORD)';
+  if (/Login failed|ELOGIN/i.test(m) || e?.code === 'ELOGIN') {
+    // SQL Server da' lo stesso "accesso non riuscito" (18456) per password sbagliata e per utente che
+    // non e' abilitato su quel database: se con le stesse credenziali si e' entrati in un altro, e' il secondo.
+    const altri = [...entrati].filter((d) => d !== database);
+    if (database && altri.length) return `l'utente SQL entra in ${altri.join(', ')} ma non in ${database}: va abilitato su quel database (ruolo db_datareader)`;
+    return 'SQL Server rifiuta l\'accesso' + (database ? ' a ' + database : '') + ': utente o password sbagliati (TRAVASO_SQL_UTENTE / TRAVASO_SQL_PASSWORD), oppure l\'utente non è abilitato su questo database';
+  }
   if (e?.code === 'ESOCKET' || e?.code === 'ETIMEOUT' || /getaddrinfo|ECONNREFUSED|timeout/i.test(m)) return 'SQL Server non risponde: controllare TRAVASO_SQL_SERVER, la porta e il firewall';
   if (/Cannot open database|Impossibile aprire il database/i.test(m)) return 'l\'utente SQL non può aprire questo database (manca l\'accesso o il nome è sbagliato)';
   if (/permission|autorizzazione|denied/i.test(m)) return 'l\'utente SQL non ha il permesso di leggere questa tabella';
@@ -216,7 +224,7 @@ async function esegui(testo, parametri = {}, tetto = 0) {
     return righe;
   } catch (e) {
     log.avviso('SQL: query non riuscita', { database, motivo: e.message, codice: e.code });
-    throw new RangeError(motivoErrore(e));
+    throw new RangeError(motivoErrore(e, database));
   } finally {
     // sempre ROLLBACK, anche quando e' andata bene: niente di cio' che parte da qui resta nel database
     if (transazione) await transazione.rollback().catch(() => {});
