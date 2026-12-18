@@ -1,6 +1,7 @@
 // Configurazione unica dell'app. Legge .env (parser minimale: niente dipendenza
 // dotenv, il file ha solo CHIAVE=valore) e poi l'ambiente reale, che vince sempre:
 // avvia.bat e i servizi passano le variabili dall'esterno.
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 // "><(((º> sabusabu <º)))><"
@@ -23,6 +24,65 @@ function caricaEnv(file) {
   }
 }
 caricaEnv(path.join(RADICE, '.env'));
+
+/**
+ * Segreti cifrati nel .env (18/12/2026, per non tenere le password in chiaro): un valore
+ * "dpapi:utente:<base64>" o "dpapi:macchina:<base64>" scritto da cripta-segreto.bat
+ * (tools/cripta-segreto.ps1) si decifra qui, all'avvio, con DPAPI di Windows, e da li' in poi il
+ * resto del programma vede il valore normale in process.env. Una sola chiamata a PowerShell per
+ * tutti i segreti; senza valori "dpapi:" non parte niente.
+ * Il testo decifrato torna da PowerShell in base64 (niente problemi di codifica della console) e
+ * non viene mai scritto nel log. Un valore che non si decifra (altro utente Windows, altro PC,
+ * testo rovinato) diventa vuoto: il Ponte parte e dice che manca quella chiave.
+ * @param {Record<string,string|undefined>} ambiente  di solito process.env (modificato sul posto)
+ * @returns {{decifrate: string[], fallite: {chiave: string, motivo: string}[]}}
+ */
+export function decifraSegreti(ambiente = process.env) {
+  const voci = Object.fromEntries(Object.entries(ambiente).filter(([, v]) => typeof v === 'string' && v.startsWith('dpapi:')));
+  const esito = { decifrate: [], fallite: [] };
+  if (!Object.keys(voci).length) return esito;
+  const fallisci = (chiave, motivo) => { ambiente[chiave] = ''; esito.fallite.push({ chiave, motivo }); };
+  if (process.platform !== 'win32') {
+    for (const k of Object.keys(voci)) fallisci(k, 'i valori dpapi: si decifrano solo su Windows');
+    return esito;
+  }
+  // Stessa entropia di tools/cripta-segreto.ps1. Lo script legge le voci (JSON) da stdin.
+  const script = [
+    "$ErrorActionPreference='Stop'",
+    'Add-Type -AssemblyName System.Security',
+    '$voci = [Console]::In.ReadToEnd() | ConvertFrom-Json',
+    "$entropia = [Text.Encoding]::UTF8.GetBytes('PonteTrimble/Cosedil')",
+    '$fuori = @{}',
+    'foreach ($p in $voci.PSObject.Properties) {',
+    "  $parti = $p.Value -split ':', 3",
+    "  $ambito = if ($parti[1] -eq 'macchina') { 'LocalMachine' } else { 'CurrentUser' }",
+    '  try { $b = [Security.Cryptography.ProtectedData]::Unprotect([Convert]::FromBase64String($parti[2]), $entropia, $ambito); $fuori[$p.Name] = @{ ok = $true; b64 = [Convert]::ToBase64String($b) } }',
+    '  catch { $fuori[$p.Name] = @{ ok = $false; errore = $_.Exception.InnerException.Message + $_.Exception.Message } }',
+    '}',
+    '[Console]::Out.Write(($fuori | ConvertTo-Json -Compress))',
+  ].join('\n');
+  let risposta;
+  try {
+    const uscita = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script], {
+      input: JSON.stringify(voci), encoding: 'utf8', timeout: 30000, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'],
+    });
+    risposta = JSON.parse(uscita || '{}');
+  } catch (e) {
+    for (const k of Object.keys(voci)) fallisci(k, 'PowerShell non ha decifrato: ' + String(e.message).split('\n')[0]);
+    return esito;
+  }
+  for (const k of Object.keys(voci)) {
+    const r = risposta[k];
+    if (r?.ok) { ambiente[k] = Buffer.from(r.b64, 'base64').toString('utf8'); esito.decifrate.push(k); }
+    else fallisci(k, 'non si decifra con questo utente Windows su questo PC (' + String(r?.errore || 'risposta mancante').trim() + ')');
+  }
+  return esito;
+}
+{
+  const { fallite } = decifraSegreti();
+  // config.js non usa il log del Ponte (lo importa lui): l'avviso va sulla console, senza valori
+  for (const f of fallite) console.error(`[AVVISO] ${f.chiave} cifrata nel .env: ${f.motivo}. Rilanciare cripta-segreto.bat ${f.chiave}.`);
+}
 
 const num = (v, def) => (Number.isFinite(Number(v)) && v !== '' && v != null ? Number(v) : def);
 
