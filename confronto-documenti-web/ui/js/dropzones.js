@@ -11,7 +11,10 @@ import { state } from './state.js';
 //   .tsd / .m7m = la stessa busta con la marca temporale accanto (Dike, ArubaSign).
 // I PDF firmati DENTRO (PAdES) sono normali .pdf: la firma la trova il server.
 export const ALLOWED = ['.pdf', '.png', '.jpg', '.jpeg', '.tif', '.tiff', '.bmp',
-                        '.webp', '.gif', '.docx', '.txt', '.md', '.csv', '.p7m', '.tsd', '.m7m'];
+                        '.webp', '.gif', '.docx', '.txt', '.md', '.csv', '.p7m', '.tsd', '.m7m',
+                        // Excel: .xlsx/.xlsm si confrontano (un foglio = una pagina); gli altri si lasciano
+                        // passare perché il server dica cosa fare (salvarli come .xlsx)
+                        '.xlsx', '.xlsm', '.xls', '.xlsb', '.ods'];
 
 export const isAllowed = f => !!f && ALLOWED.some(ext => f.name.toLowerCase().endsWith(ext));
 

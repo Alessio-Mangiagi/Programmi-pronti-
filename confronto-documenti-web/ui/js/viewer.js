@@ -1,7 +1,15 @@
-// viewer.js — visualizzatore immagini a schermo intero delle pagine.
+// viewer.js — visualizzatore a schermo intero delle pagine.
 // Due modalità: 'side' (A e B affiancati, scroll sincronizzato) e 'overlay'
 // (B sopra A con uno slider che ne svela una porzione, per sovrapporre i due).
 // Le immagini pagina arrivano da /api/jobs/<id>/page/<n>/<lato> (server.py).
+//
+// Documenti SENZA immagine delle pagine (Word, Excel, testo, CSV; 18/12/2026): il server non ha una pagina
+// da disegnare e prima il riquadro restava con l'immagine rotta. Ora quel lato mostra il TESTO della pagina,
+// ricostruito dalle righe del confronto (p.ops): per A le righe uguali, tolte e la metà «prima» di quelle
+// cambiate; per B le uguali, aggiunte e la metà «dopo». Le differenze sono colorate come nel report e quella
+// cliccata viene portata in vista. Il server dice quali lati sono così (job.testo_a / job.testo_b); per i
+// confronti salvati prima, che non lo dicono, vale l'immagine che non si carica (vedi renderPane).
+// Con un lato a testo «Sovrapponi» non ha senso (non ci sono due immagini) e il pulsante sparisce.
 import { $, esc, pageLabel } from './dom.js';
 import { state, viewer } from './state.js';
 
@@ -19,6 +27,8 @@ function applyZoom() {
   document.querySelectorAll('.page-wrap, .ov-wrap').forEach(w => {
     w.style.width = (zoom * 100) + '%';
   });
+  // il testo non si allarga: si ingrandisce il carattere
+  document.querySelectorAll('.text-page').forEach(w => { w.style.fontSize = (zoom * 100) + '%'; });
   $('#vZoomReset').textContent = Math.round(zoom * 100) + '%';
 }
 
@@ -65,17 +75,66 @@ function scrollToY(pane, y) {
   if (img && !img.complete) img.addEventListener('load', go, { once: true }); else go();
 }
 
-function renderPane(paneId, side, page, boxes, missingName, y) {
+// Segmenti di una riga cambiata: le parole diverse evidenziate (stesse classi del report, render.js).
+function segsHtml(list, cls) {
+  return (list || []).map(s => s.eq ? esc(s.s) : '<mark class="' + cls + '">' + esc(s.s) + '</mark>').join(' ');
+}
+
+// Una riga del confronto vista da un lato ('a' o 'b'): '' se da quel lato non c'è (una riga aggiunta non
+// esiste in A, una tolta non esiste in B). `qui` = è la differenza cliccata nel report.
+function rigaTesto(op, side, qui) {
+  const f = qui ? ' focus' : '';
+  if (op.type === 'equal') return '<div class="line equal">' + esc(op.text) + '</div>';
+  if (op.type === 'moved') return '<div class="line moved' + f + '"><span class="inc-tag">spostata</span>' + esc(op.text) + '</div>';
+  if (op.type === 'change') {
+    const cls = op.incerta ? 'incerta' : (side === 'a' ? 'del' : 'add');
+    const m = op.incerta ? 'winc' : (side === 'a' ? 'wdel' : 'wadd');
+    return '<div class="line ' + cls + f + '">' + segsHtml(side === 'a' ? op.a : op.b, m) + '</div>';
+  }
+  if (op.type === 'del') return side === 'a' ? '<div class="line del' + f + '">' + esc(op.text) + '</div>' : (qui ? '<div class="line vuota focus">— qui in A c’è una riga che in B manca —</div>' : '');
+  if (op.type === 'add') return side === 'b' ? '<div class="line add' + f + '">' + esc(op.text) + '</div>' : (qui ? '<div class="line vuota focus">— qui in B c’è una riga che in A manca —</div>' : '');
+  return '';
+}
+
+// Riquadro di un lato senza immagine: il testo della pagina, dalle righe del confronto.
+function renderTesto(pane, side, p, focus) {
+  const righe = (p.ops || []).map(op => rigaTesto(op, side, op === focus)).join('');
+  pane.innerHTML = '<div class="text-page">' +
+    (righe || '<div class="line equal">— nessun testo —</div>') + '</div>';
+  pane.querySelector('.text-page').style.fontSize = (zoom * 100) + '%';
+  portaSulFocus(pane);
+}
+
+// Porta il riquadro di testo sulla differenza cliccata (o in cima). Si misura la posizione vera della riga
+// dentro il riquadro che scorre; a visualizzatore ancora chiuso le misure sono zero, per questo openViewer
+// lo richiama dopo averlo aperto.
+function portaSulFocus(pane) {
+  if (!pane.querySelector('.text-page')) return;
+  const qui = pane.querySelector('.focus');
+  pane.scrollTop = qui
+    ? Math.max(0, qui.getBoundingClientRect().top - pane.getBoundingClientRect().top + pane.scrollTop - pane.clientHeight / 2)
+    : 0;
+}
+
+// `testo` = questo lato non ha immagini (job.testo_a / testo_b): si mostra il testo. Se l'immagine c'è ma non
+// si carica (confronto salvato prima che il server lo dicesse, o anteprima non più nello store) si ripiega
+// sul testo allo stesso modo, invece di lasciare il riquadro con l'immagine rotta.
+function renderPane(paneId, side, page, boxes, missingName, y, p, focus, testo) {
   const pane = $(paneId);
   if (missingName) {
     pane.innerHTML = '<div class="pane-empty">Pagina non presente in<br><b>' + esc(missingName) + '</b></div>';
     return;
   }
+  if (testo) { renderTesto(pane, side, p, focus); return; }
   pane.innerHTML =
     '<div class="page-wrap">' +
       '<img src="' + pageUrl(page, side) + '" alt="pagina ' + page + '">' +
       boxesHtml(boxes) + bandHtml(y) +
     '</div>';
+  pane.querySelector('img').addEventListener('error', () => {
+    renderTesto(pane, side, p, focus);
+    $('#vMode').style.display = 'none';        // senza l'immagine non c'è niente da sovrapporre
+  }, { once: true });
   scrollToY(pane, y);
 }
 
@@ -131,15 +190,18 @@ export function openViewer(idx, focus) {
   $('#vNameB').textContent = state.job.name_b;
 
   const missing = p.status === 'missing';
-  $('#vMode').style.display = missing ? 'none' : '';
-  $('#vProc').style.display = missing ? 'none' : '';
-  if (missing && viewer.mode === 'overlay') setMode('side');
+  // lati senza immagine (Word, Excel, testo): niente sovrapposizione, e la vista OCR solo se c'è un'immagine
+  const testoA = !!state.job.testo_a, testoB = !!state.job.testo_b;
+  const senzaSovrapponi = missing || testoA || testoB;
+  $('#vMode').style.display = senzaSovrapponi ? 'none' : '';
+  $('#vProc').style.display = (missing || (testoA && testoB)) ? 'none' : '';
+  if (senzaSovrapponi && viewer.mode === 'overlay') setMode('side');
 
   if (viewer.mode === 'overlay') {
     renderOverlay(p, focus?.ya, pageB);
   } else {
-    renderPane('#vPaneA', 'a', p.page_a, p.boxes, p.page_a == null ? state.job.name_a : null, focus?.ya);
-    renderPane('#vPaneB', 'b', pageB, boxesB, pageB == null ? state.job.name_b : null, focus?.yb);
+    renderPane('#vPaneA', 'a', p.page_a, p.boxes, p.page_a == null ? state.job.name_a : null, focus?.ya, p, focus, testoA);
+    renderPane('#vPaneB', 'b', pageB, boxesB, pageB == null ? state.job.name_b : null, focus?.yb, p, focus, testoB);
   }
   applyZoom();
 
@@ -147,6 +209,9 @@ export function openViewer(idx, focus) {
   $('#vNext').disabled = viewer.idx === state.job.results.length - 1;
   $('#viewer').classList.add('open');
   document.body.style.overflow = 'hidden';
+  // i riquadri di testo si portano sulla differenza adesso che il visualizzatore è visibile (prima non si misura)
+  portaSulFocus($('#vPaneA'));
+  portaSulFocus($('#vPaneB'));
 }
 
 function closeViewer() {

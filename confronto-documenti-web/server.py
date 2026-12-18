@@ -798,7 +798,9 @@ BATTITO_S = 8.0
 _STATI_REVISIONE = {"vista": "vista", "ok": "accettata", "dubbio": "da chiarire"}
 
 ALLOWED_EXTS = {".pdf", ".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp",
-                ".webp", ".gif", ".docx", ".txt", ".md", ".csv"}
+                ".webp", ".gif", ".docx", ".txt", ".md", ".csv",
+                ".xlsx", ".xlsm",         # Excel (18/12/2026): un foglio = una pagina di testo, confronta_pdf._xlsx_text
+                ".xls", ".xlsb", ".ods"}  # accettati per dire COSA fare (salvare come .xlsx) invece di «formato non supportato»
 # Buste firmate col documento dentro: "contratto.pdf.p7m" (CAdES), "contratto.pdf.p7m.tsd" (RFC 5544: il .p7m, o
 # il documento solo marcato, con la marca temporale accanto), "contratto.pdf.m7m" (messaggio MIME di Dike/ArubaSign
 # col .p7m e la marca). Si accettano se dentro c'è un formato di ALLOWED_EXTS (o se il nome non lo dice: lo
@@ -1141,7 +1143,7 @@ def _apri_busta_col_documento(path: Path, nome: str, avvisa) -> tuple[Path, dict
     ext = Path(nome_doc).suffix.lower()
     if ext not in ALLOWED_EXTS:
         raise DocumentError(f"«{nome}» contiene un file {ext or 'senza estensione'} che il confronto non legge "
-                            "(ammessi PDF, immagini, Word .docx, testo).")
+                            "(ammessi PDF, immagini, Word .docx, Excel .xlsx, testo).")
     estratto = path.with_name(f"{path.stem}_contenuto{ext}")
     estratto.write_bytes(contenuto)
     return estratto, _riassunto_firma(rapporto)
@@ -1463,6 +1465,10 @@ def run_compare(job_id: str, path1: Path, path2: Path, name1: str, name2: str,
         uncertain_count = 0   # pagine con sole differenze "incerte" (probabile rumore OCR)
         visual_count = 0      # pagine con testo uguale ma grafica diversa (PDF nativi)
         ripetute_tolte = 0
+        # Intestazioni e piè di pagina esistono sui fogli stampati. Se NESSUNO dei due documenti ha pagine vere
+        # (Excel contro Excel, testo contro testo) non c'è niente da togliere, e le prime righe uguali di ogni
+        # foglio di Excel (le intestazioni delle colonne, le prime voci) sono dati (18/12/2026).
+        ripetute = ripetute and (doc1.has_images or doc2.has_images)
         riepilogo = []        # numeri e date cambiati, per il riquadro in cima al report
         forma_diversa = False  # solo testo: almeno una pagina impaginata in un altro modo nei due documenti
 
@@ -1590,6 +1596,9 @@ def run_compare(job_id: str, path1: Path, path2: Path, name1: str, name2: str,
         update_job(job_id, results=results, diff_count=diff_count,
                    uncertain_count=uncertain_count, visual_count=visual_count,
                    riepilogo=riepilogo, message=message, creato=stato["creato"],
+                   # documenti senza immagine delle pagine (Word, Excel, testo): l'anteprima (ui/js/viewer.js) ne
+                   # mostra il testo invece di chiedere un'immagine che non c'è (18/12/2026)
+                   testo_a=not doc1.has_images, testo_b=not doc2.has_images,
                    total_pages=tot_scansionate, current_page=tot_scansionate)
         with JOBS_LOCK:
             snap = {k: v for k, v in JOBS.get(job_id, {}).items() if k != "stato"}
@@ -2596,7 +2605,7 @@ def compare():
         d["ext"] = _estensione_ammessa(d["nome"])
         if d["ext"] is None:
             return jsonify({"error": "Formato non supportato. Ammessi: PDF (anche firmati: .p7m, .tsd, .m7m o firma "
-                                     "dentro il PDF), immagini, Word (.docx), testo."}), 400
+                                     "dentro il PDF), immagini, Word (.docx), Excel (.xlsx), testo."}), 400
 
     # Tutti i valori delle opzioni sono validati/whitelistati lato server: la UI ne
     # offre di fissi, ma una POST artigianale potrebbe inviarne di arbitrari.

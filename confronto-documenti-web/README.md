@@ -301,3 +301,10 @@ Non usano lo store: senza `BLOB_READ_WRITE_TOKEN` tutto finisce su disco.
 - Velocità: circa 5 s per pagina scansionata. Un confronto da 10 + 10 pagine scansionate impiega circa 2 minuti e
   mezzo, caricamento compreso. Sopra i 4 minuti di lavoro il confronto passa a giri, e l'utente vede soltanto
   l'avanzamento continuare.
+
+## Excel e anteprima dei documenti senza pagine (18/12/2026)
+
+- **Excel (.xlsx, .xlsm)** si confronta come gli altri documenti: un foglio = una pagina, una riga del foglio = una riga, celle in fila (`confronta_pdf._xlsx_text`). Delle formule si legge il risultato salvato nel file, non la formula; i fogli vuoti si saltano, quelli nascosti si leggono; il nome del foglio non fa parte del testo. I vecchi `.xls`, `.xlsb` e `.ods` non si leggono: il confronto risponde di salvarli come `.xlsx`.
+- **Anteprima («Confronto visuale») di Word, Excel, testo e CSV**: questi documenti non hanno un'immagine delle pagine, e prima il riquadro restava con l'immagine rotta. Ora mostra il testo della pagina con le differenze colorate come nel report, e si porta sulla differenza cliccata (`ui/js/viewer.js`, `job.testo_a` / `job.testo_b`). Per i confronti già nello storico vale lo stesso: se l'immagine non c'è si ripiega sul testo. «Sovrapponi» c'è solo quando tutti e due i lati hanno l'immagine.
+- **Intestazioni ripetute**: una riga è «ripetuta» solo se sta su almeno due pagine di ciascun documento (prima, con documenti di due pagine, bastava una: sparivano righe vere dei bordi e una quantità cambiata lì dentro non si vedeva). Fra due documenti senza pagine vere (Excel con Excel, testo con testo) non si toglie niente.
+- Limite: nell'anteprima le celle di Excel sono in fila separate da spazi, non incolonnate.

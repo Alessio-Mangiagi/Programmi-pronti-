@@ -527,6 +527,11 @@ footer {
 .page-wrap { position: relative; width: 100%; }
 .page-wrap img { display: block; width: 100%; height: auto; }
 .page-wrap .box { position: absolute; pointer-events: none; border: 2px solid var(--del); background: rgba(192,57,43,.1); border-radius: 2px; }
+/* Anteprima di un lato senza immagine (Word, Excel, testo): il testo della pagina, vedi viewer.js renderTesto */
+.text-page { padding: 1rem 1.1rem 2rem; background: #fff; min-height: 100%; }
+.text-page .line { cursor: default; }
+.text-page .line.focus { outline: 2px solid var(--b); outline-offset: 1px; }
+.text-page .line.vuota { color: var(--dim); font-style: italic; text-align: center; }
 .pane-empty { flex: 1; display: grid; place-items: center; font-size: .85rem; color: var(--dim); text-align: center; padding: 3rem 1rem; }
 
 /* ---------- sovrapposizione (onion skin) ---------- */

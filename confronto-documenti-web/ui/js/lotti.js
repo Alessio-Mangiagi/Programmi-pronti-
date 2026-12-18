@@ -170,7 +170,7 @@ export function initLotti() {
   });
   $('#lottiAltra').addEventListener('click', () => secondaria.click());
   secondaria.addEventListener('change', () => {
-    const b = [...secondaria.files].filter(f => fileCartella().length && /\.(pdf|png|jpe?g|tiff?|bmp|webp|gif|docx|txt|md|csv)$/i.test(f.name));
+    const b = [...secondaria.files].filter(f => fileCartella().length && /\.(pdf|png|jpe?g|tiff?|bmp|webp|gif|docx|txt|md|csv|xlsx|xlsm)$/i.test(f.name));
     secondaria.value = '';
     if (!b.length) return;
     const { coppie, soli } = coppieCartelle(fileCartella(), b);

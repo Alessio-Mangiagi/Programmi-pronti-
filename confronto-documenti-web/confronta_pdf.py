@@ -63,6 +63,10 @@ IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp", ".webp", ".gif"}
 PDF_EXTS = {".pdf"}
 DOCX_EXTS = {".docx"}
 TEXT_EXTS = {".txt", ".md", ".csv"}
+# Excel (ONLINE, 18/12/2026): un foglio = una pagina di testo, una riga del foglio = una riga, le celle
+# separate da una tabulazione (vedi _xlsx_text). Il vecchio .xls non si legge: va salvato come .xlsx.
+XLSX_EXTS = {".xlsx", ".xlsm"}
+XLS_VECCHI = {".xls", ".xlsb", ".ods"}
 
 
 def app_dir() -> Path:
@@ -217,7 +221,7 @@ class ImageDocument(Document):
 
 
 class TextDocument(Document):
-    """Word (.docx) o testo semplice: pagine di solo testo, niente OCR."""
+    """Word (.docx), Excel (.xlsx) o testo semplice: pagine di solo testo, niente OCR."""
     has_images = False
 
     def __init__(self, path: Path):
@@ -226,6 +230,8 @@ class TextDocument(Document):
         try:
             if ext in DOCX_EXTS:
                 text = _docx_text(path)
+            elif ext in XLSX_EXTS:
+                text = _xlsx_text(path)
             else:
                 text = path.read_text(encoding="utf-8", errors="replace")
         except DocumentError:
@@ -281,6 +287,61 @@ def _docx_text(path: Path) -> str:
     return "\n".join(parts)
 
 
+def _xlsx_cella(v) -> str:
+    """Il valore di una cella come testo da confrontare. I numeri senza zeri inutili (1250.0 → "1250",
+    0.1+0.2 → "0.3"), le date all'italiana, i valori logici come li scrive Excel in italiano."""
+    import datetime as _dt
+    if v is None:
+        return ""
+    if isinstance(v, bool):
+        return "VERO" if v else "FALSO"
+    if isinstance(v, int):
+        return str(v)
+    if isinstance(v, float):
+        if v != v or v in (float("inf"), float("-inf")):
+            return str(v)
+        if v == int(v) and abs(v) < 1e15:
+            return str(int(v))
+        return repr(round(v, 10)).rstrip("0").rstrip(".") if "e" not in repr(round(v, 10)) else repr(v)
+    if isinstance(v, _dt.datetime):
+        return v.strftime("%d/%m/%Y" if (v.hour, v.minute, v.second) == (0, 0, 0) else "%d/%m/%Y %H:%M")
+    if isinstance(v, _dt.date):
+        return v.strftime("%d/%m/%Y")
+    if isinstance(v, _dt.time):
+        return v.strftime("%H:%M")
+    # dentro una cella gli a capo e le tabulazioni diventano spazi: la riga del foglio resta UNA riga
+    return " ".join(str(v).split())
+
+
+def _xlsx_text(path: Path) -> str:
+    """Excel (.xlsx, .xlsm) come testo: i fogli nell'ordine del file, separati da un salto pagina (un foglio =
+    una pagina del confronto); una riga del foglio = una riga, celle separate da una tabulazione; righe vuote e
+    celle vuote in coda tolte. Delle formule si legge il RISULTATO salvato nel file (quello che si vede aprendo
+    il foglio), non la formula. I fogli senza niente dentro si saltano; quelli nascosti si leggono (un dato
+    cambiato lì è comunque una differenza). Il nome del foglio non entra nel testo: contro il PDF dello stesso
+    foglio sarebbe una differenza che non c'è."""
+    try:
+        from openpyxl import load_workbook
+    except ImportError as exc:
+        raise DocumentError("Modulo 'openpyxl' mancante: pip install openpyxl") from exc
+    wb = load_workbook(str(path), read_only=True, data_only=True)
+    try:
+        fogli = []
+        for ws in wb.worksheets:
+            righe = []
+            for riga in ws.iter_rows(values_only=True):
+                celle = [_xlsx_cella(v) for v in riga]
+                while celle and not celle[-1]:
+                    celle.pop()
+                if any(celle):
+                    righe.append("\t".join(celle))
+            if righe:
+                fogli.append("\n".join(righe))
+    finally:
+        wb.close()
+    return "\f".join(fogli)
+
+
 def _docx_maiuscolo(run, paragrafo) -> bool:
     """True se Word mostra questo pezzo TUTTO MAIUSCOLO (o in maiuscoletto) per
     via del formato del carattere: nel file le lettere restano minuscole, ma nel
@@ -329,8 +390,11 @@ def open_document(path: Path) -> Document:
         return PdfDocument(path)
     if ext in IMAGE_EXTS:
         return ImageDocument(path)
-    if ext in DOCX_EXTS or ext in TEXT_EXTS:
+    if ext in DOCX_EXTS or ext in TEXT_EXTS or ext in XLSX_EXTS:
         return TextDocument(path)
+    if ext in XLS_VECCHI:
+        raise DocumentError(f"«{path.name}»: questo formato di foglio di calcolo ({ext}) non si legge. "
+                            "Aprirlo in Excel e salvarlo come .xlsx, poi rifare il confronto.")
     # fallback: prova come PDF (a volte l'estensione manca)
     try:
         return PdfDocument(path)
@@ -995,8 +1059,13 @@ def righe_ripetute(pagine_a: list[list[str]], pagine_b: list[list[str]]) -> set[
     if len(pagine_a) + len(pagine_b) < RIPETUTE_MIN_PAGINE:
         return set()
     ca, cb = _conta_bordi(pagine_a), _conta_bordi(pagine_b)
-    sa = RIPETUTE_QUOTA * len(pagine_a)
-    sb = RIPETUTE_QUOTA * len(pagine_b)
+    # «Ricorrente» vuol dire almeno su DUE pagine di ciascun documento (18/12/2026). Prima bastava la quota: con
+    # un documento di due pagine la metà è una, quindi ogni riga dei bordi presente una volta sola in A e in B
+    # passava per intestazione e spariva dal confronto; e siccome nella chiave i numeri corti valgono come numero
+    # di pagina, una quantità cambiata (142 → 148) in una di quelle righe non si vedeva più. Un documento di
+    # una pagina sola fa eccezione (lì una volta è tutto): conta che l'altro la ripeta davvero.
+    sa = max(min(2, len(pagine_a)), RIPETUTE_QUOTA * len(pagine_a))
+    sb = max(min(2, len(pagine_b)), RIPETUTE_QUOTA * len(pagine_b))
     return {k for k in ca.keys() & cb.keys() if ca[k] >= sa and cb[k] >= sb}
 
 
