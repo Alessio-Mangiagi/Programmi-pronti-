@@ -307,16 +307,19 @@ const APPS = [
     sottotitolo: 'Da PDF a file su Trimble',
     fai: 'Caricare un PDF su Trimble',
     guida: 'Per PCQ, computi e SAL: estrae le voci riga per riga, segnala gli scostamenti e carica il file su Trimble Connect.',
-    desc: 'Converte PCQ, computi economici e SAL da PDF a file strutturati e li carica su Trimble via API. Riservato agli amministratori.',
+    desc: 'Converte PCQ, computi economici e SAL da PDF a file strutturati e li carica su Trimble via API. Riservato al proprietario della suite.',
     porta: 3011,
     dir: 'ponte-trimble',
     launch: 'avvia.vbs',
     tipo: 'Node.js',
-    adminOnly: true,   // parla col tenant Trimble aziendale: visibile e avviabile solo agli admin
+    adminOnly: true,   // parla col tenant Trimble aziendale: mai assegnabile con le spunte
+    // Dal 18/12/2026 solo il proprietario della suite (scelta dell'utente: "il ponte lo uso io e
+    // soltanto io"): neanche gli altri amministratori lo vedono, lo avviano o passano /api/verify.
+    soloProprietario: true,
     kw: ['ponte trimble', 'ponte', 'traduttore', 'trimble', 'pcq', 'piano controllo qualita', 'piano di controllo qualità', 'economico',
       'economici', 'computo', 'sal', 'stato avanzamento', 'stato avanzamento lavori',
       'caricare su trimble', 'upload', 'connect', 'xlsx', 'csv', 'api'],
-    dettaglio: 'Prende un PDF (piani di controllo qualità, computi economici, SAL), ne estrae le voci riga per riga e produce un file xlsx, csv o json che carica su Trimble via API. Segnala gli scostamenti di quadratura prima del caricamento. Riservata agli amministratori del portale.',
+    dettaglio: 'Prende un PDF (piani di controllo qualità, computi economici, SAL), ne estrae le voci riga per riga e produce un file xlsx, csv o json che carica su Trimble via API. Segnala gli scostamenti di quadratura prima del caricamento. Riservata al proprietario della suite.',
   },
   {
     id: 'auguri',
@@ -1901,6 +1904,10 @@ function accessoApp(app, session) {
 }
 function accessoDiretto(app, session) {
   if (!app || !session) return false;
+  // soloProprietario (Ponte Trimble, 18/12/2026): solo il proprietario della suite, prima di ogni altra
+  // regola — l'amministratore del portale o di quell'app non basta. Letto da utenti.json a ogni
+  // richiesta, non dal cookie: togliere il proprietario vale subito.
+  if (app.soloProprietario) return eProprietario(loadUtenti(), session.username);
   if (isAdminForApp(session, 'portale')) return true;
   if (app.adminOnly) return false;
   // Admin di quella specifica app (regola per-IP): entra anche senza spunta.

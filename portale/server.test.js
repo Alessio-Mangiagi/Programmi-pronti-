@@ -991,6 +991,26 @@ test('verifica-password: username o email + password giusta → chi è, con l\'e
   assert.equal(c.body.username, 'cpappa', 'email impostata dall\'admin');
 }));
 
+test('Ponte Trimble solo per il proprietario della suite: gli altri admin no, né dalla tessera né da /api/verify', () => {
+  const file = path.join(DATA_TMP, 'utenti.json');
+  const prima = fs.readFileSync(file, 'utf8');
+  fs.writeFileSync(file, JSON.stringify([...JSON.parse(prima),
+    { username: 'boss', nome: 'Proprietario', ruolo: 'admin', proprietario: true },
+    { username: 'capo', nome: 'Capo Cantiere', ruolo: 'admin' }]));
+  try {
+    const trimble = APPS.find((a) => a.id === 'trimble');
+    assert.equal(trimble.soloProprietario, true);
+    assert.equal(accessoApp(trimble, { username: 'boss', ruolo: 'admin', adm: [] }), true);
+    assert.equal(accessoApp(trimble, { username: 'capo', ruolo: 'admin', adm: [] }), false, 'un altro admin del portale non entra');
+    assert.equal(accessoApp(trimble, { username: 'capo', ruolo: 'admin', adm: ['trimble', 'portale', '*'] }), false, 'neanche admin per regola IP');
+    assert.equal(accessoApp(trimble, { username: 'mrossi', ruolo: 'utente', adm: [] }), false);
+    // le altre app riservate agli admin restano agli admin
+    assert.equal(accessoApp(APPS.find((a) => a.id === 'auguri'), { username: 'capo', ruolo: 'admin', adm: [] }), true);
+  } finally {
+    fs.writeFileSync(file, prima);
+  }
+});
+
 test('verifica-password: password sbagliata o utente inesistente → 401, stesso messaggio', () => conUtentiPassword(() => {
   const a = chiedi('lbianchi', 'sbagliata', 'incampo', '10.9.9.1');
   const b = chiedi('nessuno', 'sbagliata', 'incampo', '10.9.9.1');
