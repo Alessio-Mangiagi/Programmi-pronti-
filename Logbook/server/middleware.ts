@@ -99,9 +99,18 @@ export function dipendenteAmmesso(req: Request, richiesto?: number): number | un
  * `X-Logbook: 1`, che il nostro frontend aggiunge sempre (src/api.ts). Un sito
  * esterno non può aggiungerla senza un permesso CORS, che il server non concede:
  * così un link o un form malevolo non può agire con il cookie dell'utente.
+ *
+ * In più (revisione di sicurezza del 18/12/2026): una richiesta che modifica dati e che il browser
+ * dichiara partita da un altro sito (Sec-Fetch-Site: cross-site, lo mandano tutti i browser recenti e una
+ * pagina non lo può falsificare) si rifiuta subito, qualunque intestazione porti. Copre anche il login,
+ * dove non c'è ancora un cookie da proteggere ma un altro sito potrebbe far contare tentativi sbagliati a
+ * nome di un collega. Gli script (curl, il Portale) non mandano quell'intestazione e non sono toccati.
  */
 export function controlloCsrf(req: Request, _res: Response, next: NextFunction) {
   const sicuro = req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS';
+  if (!sicuro && req.get('Sec-Fetch-Site') === 'cross-site') {
+    throw vietato('Richiesta rifiutata: arriva da un altro sito');
+  }
   if (!sicuro && req.get('X-Logbook') !== '1') {
     throw vietato('Richiesta rifiutata: intestazione di sicurezza mancante');
   }

@@ -99,10 +99,11 @@ async function leggiCopia(prisma: PrismaClient): Promise<Copia> {
  * di quello già salvato (serie più bassa o uguale): un elenco di ieri non deve rimettere dentro chi è
  * stato tolto oggi. Della copia si tiene solo quello che serve a Copilota: nome utente e impronta.
  */
-export async function salvaElenco(prisma: PrismaClient, elenco: Elenco): Promise<number | null> {
+export async function salvaElenco(prisma: PrismaClient, elenco: Elenco, proprietarioCopilota: string | null = null): Promise<number | null> {
   const serie = Number(elenco.serie);
   if (!Number.isFinite(serie) || !Array.isArray(elenco.utenti)) return null;
-  if (serie <= (await leggiCopia(prisma)).serie) return null;
+  const prima = await leggiCopia(prisma);
+  if (serie <= prima.serie) return null;
   const utenti: UtentePortale[] = [];
   for (const u of elenco.utenti as Record<string, unknown>[]) {
     const username = String(u?.username ?? '').trim().toLowerCase();
@@ -114,8 +115,39 @@ export async function salvaElenco(prisma: PrismaClient, elenco: Elenco): Promise
   }
   const valore = JSON.stringify({ serie, utenti } satisfies Copia);
   await prisma.impostazione.upsert({ where: { chiave: CHIAVE_COPIA }, create: { chiave: CHIAVE_COPIA, valore }, update: { valore } });
+  await chiudiSessioniDiChiECambiato(prisma, prima.utenti, utenti, proprietarioCopilota);
   return utenti.length;
 }
+
+/**
+ * Revisione di sicurezza del 18/12/2026: quando nel Portale una persona cambia password, o viene tolta
+ * dall'elenco (disattivata, Copilota non più fra i suoi programmi), le sue sessioni di Copilota si chiudono
+ * e i suoi PC fidati si dimenticano, come quando cambia la password di Copilota (rotte/auth.ts). Prima una
+ * sessione aperta con la password vecchia, magari da chi l'aveva rubata, restava valida.
+ * L'account è quello con lo stesso nome utente; per il proprietario della suite è quello del proprietario
+ * di Copilota. Chi nell'elenco di prima non c'era non è toccato: la prima copia non butta fuori nessuno.
+ */
+async function chiudiSessioniDiChiECambiato(prisma: PrismaClient, prima: UtentePortale[], dopo: UtentePortale[], proprietarioCopilota: string | null) {
+  const adesso = new Map(dopo.map((u) => [u.username, u]));
+  const nomi = new Set<string>();
+  for (const p of prima) {
+    const d = adesso.get(p.username);
+    if (d && d.hash === p.hash && d.salt === p.salt) continue;
+    nomi.add(p.username);
+    if (p.proprietario && proprietarioCopilota) nomi.add(proprietarioCopilota);
+  }
+  if (!nomi.size) return;
+  const account = await prisma.utente.findMany({ where: { username: { in: [...nomi] } }, select: { id: true } });
+  const id = account.map((a) => a.id);
+  if (!id.length) return;
+  await prisma.sessione.deleteMany({ where: { utenteId: { in: id } } });
+  await prisma.dispositivoFidato.deleteMany({ where: { utenteId: { in: id } } });
+}
+
+// Impronta finta per i nomi che nella copia non ci sono: il calcolo si fa lo stesso, così dal tempo di
+// risposta non si capisce chi è fra gli utenti del Portale (revisione di sicurezza del 18/12/2026).
+const SALT_FINTO = crypto.randomBytes(16).toString('hex');
+const HASH_FINTO = '0'.repeat(128);
 
 /** La password è quella del Portale? Stesso calcolo di hashPw in portale/server.js, a tempo costante. */
 function passwordDelPortale(password: string, salt: string, hash: string): Promise<boolean> {
@@ -142,7 +174,9 @@ export function verificaPortaleDaCopia(prisma: PrismaClient, proprietarioCopilot
     // i casi la password che conta è la sua del Portale e l'account che si apre è quello del proprietario.
     const voce = utenti.find((u) => u.username === nome)
       ?? (proprietarioCopilota && nome === proprietarioCopilota ? utenti.find((u) => u.proprietario) : undefined);
-    if (!voce || !(await passwordDelPortale(password, voce.salt, voce.hash))) return null;
+    // senza voce si calcola lo stesso (su un'impronta finta, sempre falso): stessa durata in tutti i casi
+    const giusta = await passwordDelPortale(password, voce?.salt ?? SALT_FINTO, voce?.hash ?? HASH_FINTO);
+    if (!voce || !giusta) return null;
     return { username: voce.username, ...(voce.proprietario && proprietarioCopilota ? { account: proprietarioCopilota } : {}) };
   };
 }
@@ -215,7 +249,7 @@ export function rottePortaleOnline(prisma: PrismaClient, opzioni: { codiceAmmini
       if (!portaleOnlineAttivo()) return res.status(503).json({ ok: false, error: 'Chiave del Portale non configurata (PORTALE_CHIAVE_PUBBLICA)' });
       const elenco = apriBusta<Elenco>(req.body?.busta, 'utenti');
       if (!elenco) return res.status(400).json({ ok: false, error: 'Elenco non valido' });
-      const quanti = await salvaElenco(prisma, elenco);
+      const quanti = await salvaElenco(prisma, elenco, opzioni.proprietarioCopilota ?? null);
       if (quanti === null) return res.status(409).json({ ok: false, error: 'Elenco più vecchio di quello già salvato' });
       res.json({ ok: true, utenti: quanti });
     },

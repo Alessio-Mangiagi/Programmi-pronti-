@@ -261,3 +261,44 @@ describe('Copilota con più proprietari', () => {
     expect((await prova('giulia.bianchi')).stato).toBe(403);     // non è fra i proprietari
   });
 });
+
+describe('revisione di sicurezza del 18/12/2026', () => {
+  const sessioneValida = async (cookie: string) => (await fetch(`${server.base}/api/auth/io`, { headers: { Cookie: cookie } })).status === 200;
+
+  it('password cambiata nel Portale, o persona tolta dall\'elenco: le sue sessioni di Copilota si chiudono', async () => {
+    const mario = voce('mario.rossi', 'Betoniera-Prima-7788');
+    const anna = voce('anna.bianchi', 'Betoniera-Anna-7788');
+    expect((await consegna(elenco([mario, anna]))).status).toBe(200);
+    const sMario = (await ingresso(biglietto('mario.rossi'))).cookie;
+    const sAnna = (await ingresso(biglietto('anna.bianchi'))).cookie;
+    expect(await sessioneValida(sMario)).toBe(true);
+    // la stessa copia, come ogni 15 minuti: nessuno viene buttato fuori
+    expect((await consegna(elenco([mario, anna]))).status).toBe(200);
+    expect(await sessioneValida(sMario)).toBe(true);
+    // Mario cambia password nel Portale: fuori lui, non Anna
+    expect((await consegna(elenco([voce('mario.rossi', 'Betoniera-Dopo-7788'), anna]))).status).toBe(200);
+    expect(await sessioneValida(sMario)).toBe(false);
+    if (sAnna) {
+      expect(await sessioneValida(sAnna)).toBe(true);
+      // Anna tolta dall'elenco: fuori anche lei
+      expect((await consegna(elenco([]))).status).toBe(200);
+      expect(await sessioneValida(sAnna)).toBe(false);
+    }
+  });
+
+  it('una richiesta che il browser dichiara partita da un altro sito è rifiutata, anche il login', async () => {
+    const r = await fetch(`${server.base}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Logbook': '1', 'Sec-Fetch-Site': 'cross-site' },
+      body: JSON.stringify({ username: 'mario.rossi', password: 'qualunque-cosa-1' }),
+    });
+    expect(r.status).toBe(403);
+    // dallo stesso sito passa (e qui la password è sbagliata: 401)
+    const stesso = await fetch(`${server.base}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Logbook': '1', 'Sec-Fetch-Site': 'same-origin' },
+      body: JSON.stringify({ username: 'mario.rossi', password: 'qualunque-cosa-1' }),
+    });
+    expect(stesso.status).toBe(401);
+  });
+});
