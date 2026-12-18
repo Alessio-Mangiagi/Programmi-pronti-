@@ -450,7 +450,7 @@ Cosa fa ogni programma con la persona:
 |---|---|---|
 | DDT e Magazzino cloud | lo crea al primo ingresso (`creato_da = 'portale'`), admin se lo è nel portale | le commesse le abilita l'amministratore; tolto dall'elenco = account disattivato |
 | Confronto Documenti online | utente `portale: true` in `utenti.json` dello store | admin se lo è nel portale (vede tutti i confronti), altrimenti utente normale; il principale delle variabili resta, e se ha lo stesso username del portale la sua password arriva con la copia |
-| Copilota | **non ne crea**: serve un account con lo stesso nome utente | ruolo e permessi di Copilota; un amministratore da un PC non fidato passa comunque dal codice via email |
+| Copilota | **non ne crea**: serve un account con lo stesso nome utente. Eccezione: il proprietario della suite (`proprietario: true`) entra nell'account del proprietario di Copilota (`LOGBOOK_PROPRIETARIO`, se è uno solo), con qualunque nome | ruolo e permessi di Copilota; un amministratore da un PC non fidato passa comunque dal codice via email |
 
 Le password proprie dei programmi restano valide. Il portale va riavviato perché parta la copia.
 

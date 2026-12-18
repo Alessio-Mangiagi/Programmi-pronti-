@@ -53,7 +53,9 @@ beforeAll(async () => {
   server = await avviaServer(db.prisma, {
     oggi: () => OGGI_PROVA,
     // come su Vercel: la password del Portale si controlla sulla copia consegnata dal Portale
-    verificaPortale: verificaPortaleDaCopia(db.prisma),
+    // (Copilota ha un proprietario solo, "admin": è l'account in cui entra il proprietario della suite)
+    verificaPortale: verificaPortaleDaCopia(db.prisma, CREDENZIALI_DEMO.admin.username),
+    proprietario: { username: CREDENZIALI_DEMO.admin.username, tutti: [{ username: CREDENZIALI_DEMO.admin.username }] },
     codiceAccesso: true,
     inviaEmail: async (m) => { spedite.push(m); },
   });
@@ -187,5 +189,55 @@ describe('copia degli utenti e login con la password del Portale', () => {
     } finally {
       process.env.PORTALE_CHIAVE_PUBBLICA = PUBBLICA;
     }
+  });
+});
+
+describe('il proprietario della suite è il proprietario di Copilota', () => {
+  // Nel Portale si chiama a.mangiagi, in Copilota "admin": nomi diversi, stessa persona (decisione del 18/12/2026).
+  const PROPRIETARIO = CREDENZIALI_DEMO.admin.username;
+  const PASSWORD = 'Portale-Proprietario-2026';
+  const io = async (cookie: string) => (await (await fetch(`${server.base}/api/auth/io`, { headers: { Cookie: cookie } })).json()) as { username: string; ruolo: string };
+
+  it('biglietto del proprietario: entra nell\'account del proprietario di Copilota (dal PC fidato; altrove serve il codice)', async () => {
+    const b = () => biglietto('a.mangiagi', { admin: true, proprietario: true });
+    const senzaPc = await ingresso(b());
+    expect(senzaPc.stato).toBe(403);
+    expect(senzaPc.testo).toContain('codice via email');
+    const id = (await db.prisma.utente.findUniqueOrThrow({ where: { username: PROPRIETARIO } })).id;
+    let cookiePc = '';
+    await fidatiDelPc(db.prisma, { append: (_n: string, v: string) => { cookiePc = v.split(';')[0]; }, req: { secure: false } } as never, id);
+    const r = await ingresso(b(), cookiePc);
+    expect(r.stato).toBe(302);
+    expect(await io(r.cookie)).toMatchObject({ username: PROPRIETARIO, ruolo: 'ADMIN' });
+  });
+
+  it('stesso nome ma non proprietario nel Portale: nessun account, non entra', async () => {
+    const r = await ingresso(biglietto('a.mangiagi', { admin: true }));
+    expect(r.stato).toBe(403);
+    expect(r.testo).toContain('Chiedi a HR');
+  });
+
+  it('login con la password del Portale: vale il nome utente del Portale e quello di Copilota', async () => {
+    await consegna(elenco([{ ...voce('a.mangiagi', PASSWORD), admin: true, proprietario: true }]));
+    for (const nome of ['a.mangiagi', PROPRIETARIO]) {
+      const r = await login(nome, PASSWORD);
+      expect(r.stato).toBe(200);
+      // password giusta: sessione aperta, oppure (amministratore con un'email nota) codice mandato per email
+      expect(r.corpo.ok === true || r.corpo.codiceRichiesto === true).toBe(true);
+    }
+    expect((await login('a.mangiagi', 'sbagliata-del-tutto')).stato).toBe(401);
+    expect((await login(PROPRIETARIO, 'sbagliata-del-tutto')).stato).toBe(401);
+    // senza il segno di proprietario nell'elenco la stessa persona non ha un account qui
+    await consegna(elenco([{ ...voce('a.mangiagi', PASSWORD), admin: true }]));
+    expect((await login('a.mangiagi', PASSWORD)).stato).toBe(401);
+    expect((await login(PROPRIETARIO, PASSWORD)).stato).toBe(401);
+  });
+
+  it('Copilota con più proprietari: non si sceglie a caso, vale solo lo stesso nome utente', async () => {
+    await consegna(elenco([{ ...voce('a.mangiagi', PASSWORD), admin: true, proprietario: true }]));
+    const verifica = verificaPortaleDaCopia(db.prisma, null)!;
+    expect(await verifica('a.mangiagi', PASSWORD, '127.0.0.1')).toEqual({ username: 'a.mangiagi' });
+    expect(await verifica(PROPRIETARIO, PASSWORD, '127.0.0.1')).toBeNull();
+    expect(await verificaPortaleDaCopia(db.prisma, PROPRIETARIO)!('a.mangiagi', PASSWORD, '127.0.0.1')).toEqual({ username: 'a.mangiagi', account: PROPRIETARIO });
   });
 });

@@ -27,8 +27,13 @@ import { RADICE_APP } from '../database-url';
 /** Id di Copilota nel registro APPS del Portale (portale/server.js). */
 const ID_APP = 'logbook';
 
-/** Risposta utile del Portale: chi è la persona, se la password è giusta. */
-export type EsitoPortale = { username: string };
+/**
+ * Risposta utile del Portale: chi è la persona, se la password è giusta.
+ * `account` (18/12/2026, solo dalla copia di Copilota online, auth/portale-online.ts): il nome utente
+ * dell'account di Copilota da aprire quando non è lo stesso del Portale. Oggi vale per una persona sola:
+ * il proprietario della suite, che entra come proprietario di Copilota.
+ */
+export type EsitoPortale = { username: string; account?: string };
 
 /** Funzione che verifica login e password sul Portale: null se no (o Portale non raggiungibile). */
 export type VerificaPortale = (login: string, password: string, ip: string) => Promise<EsitoPortale | null>;

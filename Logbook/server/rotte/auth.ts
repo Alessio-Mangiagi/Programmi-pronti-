@@ -176,7 +176,7 @@ export function rotteAuth(prisma: PrismaClient, opzioni: OpzioniAuth = {}) {
       throw e;
     }
 
-    const utente = await prisma.utente.findUnique({ where: { username: nome }, include: { dipendente: { select: { email: true } } } });
+    let utente = await prisma.utente.findUnique({ where: { username: nome }, include: { dipendente: { select: { email: true } } } });
     // Stesso messaggio (e stesso tempo, con l'impronta finta) per utente inesistente e
     // password sbagliata: non si rivela quali nomi utente esistono.
     let ok = utente?.attivo ? await verificaPassword(password, utente.passwordHash) : (await verificaPassword(password, await improntaFinta), false);
@@ -186,7 +186,16 @@ export function rotteAuth(prisma: PrismaClient, opzioni: OpzioniAuth = {}) {
     let conPortale = false;
     if (!ok && opzioni.verificaPortale) {
       const esito = await opzioni.verificaPortale(nome, password, ip(req));
-      conPortale = !!(esito && utente?.attivo && esito.username === nome);
+      // Il proprietario della suite è il proprietario di Copilota (18/12/2026): il Portale lo riconosce e dice
+      // quale account di Copilota aprire (esito.account), anche se qui ha un altro nome utente. Per tutti gli
+      // altri resta la regola di sempre: stesso nome utente. Da qui in poi `utente` è l'account che si apre.
+      const nomeAccount = esito ? (esito.account ?? esito.username) : null;
+      if (esito?.account && esito.account !== nome) {
+        utente = await prisma.utente.findUnique({ where: { username: esito.account }, include: { dipendente: { select: { email: true } } } });
+      }
+      // l'account trovato deve essere proprio quello indicato dal Portale: se ha riconosciuto un'altra persona
+      // (nome diverso e nessun account indicato) non si entra
+      conPortale = !!(nomeAccount && utente?.attivo && utente.username === nomeAccount);
       ok = conPortale;
     }
     if (!ok || !utente) {

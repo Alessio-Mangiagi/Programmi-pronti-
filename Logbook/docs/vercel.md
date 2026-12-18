@@ -75,6 +75,10 @@ Regole che restano:
 
 - Il Portale non crea account: serve un account di Copilota con lo **stesso nome utente**. Ruolo e
   permessi sono quelli di Copilota.
+- Una sola eccezione: **il proprietario della suite è il proprietario di Copilota**. Chi nel Portale è
+  il proprietario entra nell'account di `LOGBOOK_PROPRIETARIO` anche se lì ha un altro nome utente, e
+  nella pagina di accesso può scrivere l'uno o l'altro nome, con la password del Portale. Vale solo
+  se `LOGBOOK_PROPRIETARIO` ha un nome solo.
 - La password propria di Copilota resta valida.
 - Un amministratore, la prima volta da ogni PC, entra dalla pagina di accesso con il codice via email.
   Dopo, da quel PC, entra direttamente dal Portale per 30 giorni.

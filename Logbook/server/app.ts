@@ -197,13 +197,17 @@ export function creaApp(prisma: PrismaClient, opzioni: OpzioniApp = {}) {
   // password nuova il blocco dell'account si toglie (limitatoreAccessi.sblocca).
   const limitatoreAccessi = (opzioni.limitatoreSuDatabase ?? suPostgres()) ? limitatoreSuDatabase(prisma, opzioni.adesso) : limitatoreInMemoria(opzioni.adesso);
   const codiceAccesso = opzioni.codiceAccesso ?? process.env.LOGBOOK_CODICE_ACCESSO?.trim() !== '0';
+  // "Il proprietario della suite è il proprietario di Copilota" (18/12/2026, auth/portale-online.ts): vale
+  // solo se Copilota ha un proprietario solo; con più nomi in LOGBOOK_PROPRIETARIO non si sa quale.
+  const proprietari = proprietariDi(proprietario).map((p) => p.username.toLowerCase()).filter(Boolean);
+  const proprietarioUnico = proprietari.length === 1 ? proprietari[0] : null;
   // Password del Portale nel login. Dentro la suite si chiede al Portale (verificaPortalePredefinita, serve
   // il token della suite); su Vercel, dove il Portale non si raggiunge, si guarda la copia degli utenti che
   // il Portale ha consegnato firmata (verificaPortaleDaCopia, serve PORTALE_CHIAVE_PUBBLICA). Nessuna delle
   // due = login di sempre. Nei test (VITEST) spenta, salvo che il test passi la sua.
   const verificaPortale = opzioni.verificaPortale !== undefined
     ? opzioni.verificaPortale
-    : (process.env.VITEST ? null : (verificaPortalePredefinita() ?? verificaPortaleDaCopia(prisma)));
+    : (process.env.VITEST ? null : (verificaPortalePredefinita() ?? verificaPortaleDaCopia(prisma, proprietarioUnico)));
   api.use(
     '/auth',
     rotteAuth(prisma, {
@@ -284,7 +288,7 @@ export function creaApp(prisma: PrismaClient, opzioni: OpzioniApp = {}) {
   // non manda l'intestazione X-Logbook (controlloCsrf la rifiuterebbe); a proteggerla è la firma del
   // Portale. L'ingresso col biglietto è una pagina, non un'API: su Vercel ci arriva per la regola
   // /accesso/portale di scripts/vercel-build.mjs. Il codice via email vale se è acceso e c'è la posta.
-  const portale = rottePortaleOnline(prisma, { codiceAmministratori: codiceAccesso && Boolean(inviaEmail), adesso: opzioni.adesso });
+  const portale = rottePortaleOnline(prisma, { codiceAmministratori: codiceAccesso && Boolean(inviaEmail), proprietarioCopilota: proprietarioUnico, adesso: opzioni.adesso });
   app.post('/api/portale/utenti', express.json({ limit: '1mb' }), portale.utenti);
   app.get('/accesso/portale', portale.ingresso);
 

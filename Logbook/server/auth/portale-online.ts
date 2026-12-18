@@ -21,6 +21,11 @@
  * esiste già un account di Copilota attivo con lo stesso nome utente; ruolo, scheda del dipendente e
  * permessi restano quelli di Copilota. La password propria di Copilota resta valida.
  *
+ * Una sola eccezione, decisa dall'utente il 18/12/2026: "il proprietario della suite è il proprietario di
+ * Copilota". Chi nel Portale è il proprietario (campo `proprietario` del biglietto e dell'elenco, uno solo)
+ * entra nell'account del proprietario di Copilota (LOGBOOK_PROPRIETARIO) anche se lì ha un altro nome
+ * utente. Vale solo se Copilota ha UN proprietario: con più nomi non si sa quale, e non si sceglie a caso.
+ *
  * La copia sta nella tabella Impostazione (chiave 'portale.utenti'): nessuna tabella nuova, quindi
  * nessuna migrazione del database. Le rotte delle impostazioni leggono solo le loro chiavi: le
  * impronte non arrivano mai al browser.
@@ -39,9 +44,9 @@ const CHIAVE_COPIA = 'portale.utenti';
 // intestazione fissa di una chiave pubblica Ed25519 nella forma SPKI: davanti ai 32 byte della chiave
 const SPKI_ED25519 = Buffer.from('302a300506032b6570032100', 'hex');
 
-type UtentePortale = { username: string; salt: string; hash: string };
+type UtentePortale = { username: string; salt: string; hash: string; proprietario?: boolean };
 type Copia = { serie: number; utenti: UtentePortale[] };
-type Biglietto = { tipo: 'biglietto'; jti: string; exp: number; sub: string };
+type Biglietto = { tipo: 'biglietto'; jti: string; exp: number; sub: string; proprietario?: boolean };
 type Elenco = { tipo: 'utenti'; serie: number; utenti: unknown[] };
 
 /** La chiave pubblica del Portale, o null se non è configurata. */
@@ -103,7 +108,9 @@ export async function salvaElenco(prisma: PrismaClient, elenco: Elenco): Promise
     const username = String(u?.username ?? '').trim().toLowerCase();
     const salt = String(u?.salt ?? '');
     const hash = String(u?.hash ?? '');
-    if (username && username.length <= 60 && /^[0-9a-f]{16,128}$/i.test(salt) && /^[0-9a-f]{128}$/i.test(hash)) utenti.push({ username, salt, hash });
+    if (username && username.length <= 60 && /^[0-9a-f]{16,128}$/i.test(salt) && /^[0-9a-f]{128}$/i.test(hash)) {
+      utenti.push({ username, salt, hash, ...(u?.proprietario === true ? { proprietario: true } : {}) });
+    }
   }
   const valore = JSON.stringify({ serie, utenti } satisfies Copia);
   await prisma.impostazione.upsert({ where: { chiave: CHIAVE_COPIA }, create: { chiave: CHIAVE_COPIA, valore }, update: { valore } });
@@ -126,13 +133,17 @@ function passwordDelPortale(password: string, salt: string, hash: string): Promi
  * (allora il login resta quello di sempre). rotte/auth.ts accetta l'esito solo se il nome utente del
  * Portale è quello di un account di Copilota attivo.
  */
-export function verificaPortaleDaCopia(prisma: PrismaClient): VerificaPortale | null {
+export function verificaPortaleDaCopia(prisma: PrismaClient, proprietarioCopilota: string | null = null): VerificaPortale | null {
   if (!portaleOnlineAttivo()) return null;
   return async (login, password) => {
     const nome = login.trim().toLowerCase();
-    const voce = (await leggiCopia(prisma)).utenti.find((u) => u.username === nome);
+    const utenti = (await leggiCopia(prisma)).utenti;
+    // Il proprietario può scrivere il nome utente del Portale oppure quello che ha in Copilota: in tutti e due
+    // i casi la password che conta è la sua del Portale e l'account che si apre è quello del proprietario.
+    const voce = utenti.find((u) => u.username === nome)
+      ?? (proprietarioCopilota && nome === proprietarioCopilota ? utenti.find((u) => u.proprietario) : undefined);
     if (!voce || !(await passwordDelPortale(password, voce.salt, voce.hash))) return null;
-    return { username: voce.username };
+    return { username: voce.username, ...(voce.proprietario && proprietarioCopilota ? { account: proprietarioCopilota } : {}) };
   };
 }
 
@@ -145,8 +156,10 @@ const pagina = (titolo: string, testo: string) => `<!doctype html><html lang="it
  * Le due rotte del Portale. `codiceAmministratori`: true se in questo Copilota gli amministratori
  * entrano con il codice via email da un PC non ancora fidato (rotte/auth.ts): allora un biglietto non
  * basta, altrimenti chi ha in mano la sessione del Portale di un amministratore salterebbe il codice.
+ * `proprietarioCopilota`: nome utente del proprietario di Copilota se è uno solo, altrimenti null; è
+ * l'account in cui entra il proprietario della suite (vedi in cima al file).
  */
-export function rottePortaleOnline(prisma: PrismaClient, opzioni: { codiceAmministratori: boolean; adesso?: () => number }) {
+export function rottePortaleOnline(prisma: PrismaClient, opzioni: { codiceAmministratori: boolean; proprietarioCopilota?: string | null; adesso?: () => number }) {
   const stato = statoTemporaneo(prisma, opzioni.adesso);
 
   return {
@@ -164,7 +177,10 @@ export function rottePortaleOnline(prisma: PrismaClient, opzioni: { codiceAmmini
       if (!b || !/^[0-9a-f]{16,64}$/.test(String(b.jti)) || !(await stato.prenota(`biglietto:${b.jti}`, (b.exp + 60) * 1000))) {
         return rifiuta('Ingresso dal Portale non riuscito', 'Il collegamento è scaduto o è già stato usato. Riapri Copilota dal Portale, oppure entra qui con il tuo nome utente e la password del Portale.');
       }
-      const nome = String(b.sub ?? '').trim().toLowerCase();
+      // il proprietario della suite entra nell'account del proprietario di Copilota, gli altri nel loro
+      const nome = b.proprietario === true && opzioni.proprietarioCopilota
+        ? opzioni.proprietarioCopilota
+        : String(b.sub ?? '').trim().toLowerCase();
       const utente = await prisma.utente.findUnique({ where: { username: nome } });
       if (!utente?.attivo) {
         void registra(prisma, { username: nome.slice(0, 60), azione: 'Ingresso dal Portale rifiutato: nessun account di Copilota', esito: 'NEGATO', ip: req.ip });
