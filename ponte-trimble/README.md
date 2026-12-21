@@ -345,9 +345,20 @@ elabora**: il server prende il file da Viewpoint e lo mette nella pipeline, come
 caricato a mano ([src/trimble/vfp.js](src/trimble/vfp.js), [src/rotte/vfp.js](src/rotte/vfp.js)).
 Senza credenziali resta l'avviso «scaricalo e trascinalo qui».
 
-- **Accesso**: STS con utente e password, come nell'SDK di riferimento; token solo in memoria.
-  Conviene un utente tecnico in sola lettura: il server scarica con i *suoi* permessi, non con
-  quelli di chi clicca.
+- **Accesso**, a scelta con `VFP_ACCESSO`:
+  - `sts`: utente e password di Viewpoint (`VFP_USERNAME`/`VFP_PASSWORD`), come nell'SDK di
+    riferimento; token solo in memoria. Conviene un utente tecnico: il server lavora con i *suoi*
+    permessi, non con quelli di chi clicca. Prova del 21/12/2026: l'STS vero risponde **400**
+    (non 401) anche a credenziali sbagliate, e il Ponte lo traduce in «credenziali rifiutate».
+  - `trimble`: per gli account che entrano da **Trimble Construction One / Trimble ID**, che
+    l'STS non accetta. Nel `.env` vanno `VFP_EMAIL` (la mail dell'account) e `VFP_CLIENT_ID`
+    (+ `VFP_CLIENT_SECRET` se rilasciato) dell'applicazione registrata presso Viewpoint
+    (support@4projects.com) con indirizzo di ritorno `VFP_REDIRECT_URI`
+    (predefinito `http://localhost:3011/api/vfp/ritorno`). Il login si fa una volta dal
+    pulsante «Accedi a Viewpoint» nelle pagine Trasferimento ed Estrazione (`/api/vfp/accesso`,
+    OAuth2 authorization code + PKCE, dallo Swagger di Viewpoint): la password di Trimble si
+    scrive solo nella pagina di Trimble. Il refresh token resta in `<DATA_DIR>/vfp-oauth.json`;
+    se scade, la pagina ripropone il pulsante.
 - **Percorso** (dallo Swagger pubblico, `<VFP_API_BASE>/swagger/docs/latest`): documento →
   revisione corrente → file principale (o il primo PDF) → indirizzo temporaneo → byte.
   Il token non viene mandato all'indirizzo temporaneo, che deve essere `https`.
