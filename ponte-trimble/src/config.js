@@ -124,7 +124,10 @@ export const CONFIG = {
     elementId: process.env.FIELDVIEW_ELEMENT_ID || '',
     timeoutMs: num(process.env.FIELDVIEW_TIMEOUT_MS, 30000),
     // Tetto per un file allegato a un form (AddFormDocument): viaggia in base64 dentro la busta SOAP.
-    maxDocByte: num(process.env.FIELDVIEW_MAX_DOC_MB, 20) * 1024 * 1024,
+    // 15 MB è il massimo dichiarato da Trimble per documentBytes in AddFormDocument e
+    // AddFormAnswerDocument (guida Field View API, pagine delle due operazioni): oltre, il servizio
+    // rifiuterebbe il file dopo averlo ricevuto tutto, quindi lo fermiamo prima.
+    maxDocByte: num(process.env.FIELDVIEW_MAX_DOC_MB, 15) * 1024 * 1024,
   },
   // Viewpoint For Projects: scarico diretto di un documento (pulsante dell'estensione).
   // Accesso con utente e password via STS, come nell'SDK di riferimento; percorsi dallo Swagger pubblico.

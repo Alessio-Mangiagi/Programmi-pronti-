@@ -407,7 +407,7 @@ credenziali Trimble. Senza credenziali l'app converte comunque, e il caricamento
 | `FIELDVIEW_JSON_URL` | `eu.fieldview.trimble.com/…/WebServices/JSON` | base dei servizi per le letture (elenco form, PDF) |
 | `FIELDVIEW_SOAP` | `1.1` | `1.1` (SOAPAction) o `1.2` |
 | `FIELDVIEW_*_ID` | — | valori predefiniti di AddForm |
-| `FIELDVIEW_MAX_DOC_MB` | `20` | tetto per un file allegato a un form |
+| `FIELDVIEW_MAX_DOC_MB` | `15` | tetto per un file allegato a un form (15 MB è il massimo dichiarato da Trimble) |
 | `VFP_USERNAME` / `VFP_PASSWORD` | — | utente di Viewpoint For Projects (per caricare deve poter scrivere) |
 | `VFP_FOLDER_ID` | — | cartella di Viewpoint usata se la richiesta non ne indica una |
 | `VFP_MAX_UPLOAD_MB` | `100` | tetto per un file caricato in Viewpoint |
