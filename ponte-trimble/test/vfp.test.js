@@ -61,6 +61,8 @@ const CARTELLA = fs.mkdtempSync(path.join(os.tmpdir(), 'trimble-vfp-test-'));
 process.env.COSEDIL_SSO = 'off';
 process.env.VFP_ATTESA_MS = '1';            // ritentativi senza attese vere: i test non devono durare minuti
 process.env.DATA_DIR = CARTELLA;
+process.env.VFP_ACCESSO = 'sts';                     // il .env vero potrebbe dire trimble: qui si prova l'STS finto
+process.env.VFP_EMAIL = '';
 process.env.VFP_USERNAME = 'utente.tecnico';
 process.env.VFP_PASSWORD = 'segreta';
 process.env.VFP_STS_URL = 'http://127.0.0.1:' + finto.address().port + '/STS';
@@ -107,7 +109,7 @@ async function attendiEsito(id) {
 }
 
 test('GET /api/vfp/stato: collegato', async () => {
-  assert.deepEqual(await (await fetch(base + '/api/vfp/stato')).json(), { configurato: true, motivo: null, cartellaPredefinita: null });
+  assert.deepEqual(await (await fetch(base + '/api/vfp/stato')).json(), { configurato: true, motivo: null, accesso: 'sts', email: null, login: null, cartellaPredefinita: null });
 });
 
 test('documento di Viewpoint -> lavoro pronto, con i riferimenti di Viewpoint', async () => {

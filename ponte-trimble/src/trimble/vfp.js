@@ -3,14 +3,20 @@
 // (aziende, sedi, progetti, cartelle) e caricamento di un file in una cartella.
 // Lo usano src/rotte/vfp.js (API) e src/destinazione.js (consegna del file prodotto).
 //
-// Accesso: STS con utente e password (flusso collaudato dall'SDK di riferimento,
-// FieldView_Viewpoint_Connect_POC/src/vfp). Token in memoria, mai su disco ne' nei log.
+// Accesso, a scelta con VFP_ACCESSO:
+//   sts      utente e password (flusso dell'SDK di riferimento, FieldView_Viewpoint_Connect_POC/src/vfp);
+//   trimble  login Trimble ID / Trimble Construction One dal browser (OAuth2 + PKCE), per chi
+//            non ha una password di Viewpoint: vedi "accesso con Trimble ID" qui sotto.
+// Token in memoria, mai nei log; con Trimble ID solo il refresh token sta su disco.
 // Scarico, dallo Swagger pubblico (<apiBase>/swagger/docs/latest):
 //   GET /vfp/api/v2/documents/{id}                                  -> revisione corrente, file
 //   GET /vfp/api/v1/documents/{id}/revisions/{rev}/files            -> elenco file, se serve
 //   GET /vfp/api/v1/documents/{id}/revisions/{rev}/files/{f}/bloburl -> indirizzo temporaneo
 //   GET <indirizzo temporaneo>                                       -> i byte (senza il nostro token)
+import crypto from 'node:crypto';
+import fs from 'node:fs';
 import fsp from 'node:fs/promises';
+import path from 'node:path';
 import http from 'node:http';
 import https from 'node:https';
 import { CONFIG } from '../config.js';
@@ -30,10 +36,34 @@ export class FileTroppoGrande extends Error {}
 
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/** Le voci del .env che mancano per il modo di accesso scelto (VFP_ACCESSO). */
 export function mancanzeVfp() {
+  if (CONFIG.vfp.accesso === 'trimble') return [!CONFIG.vfp.clientId && 'VFP_CLIENT_ID'].filter(Boolean);
   return [!CONFIG.vfp.username && 'VFP_USERNAME', !CONFIG.vfp.password && 'VFP_PASSWORD'].filter(Boolean);
 }
-export const vfpConfigurato = () => mancanzeVfp().length === 0;
+
+/** Con il login Trimble ID: vero se il login dal browser e' gia' stato fatto (c'e' il refresh token). */
+export const vfpAutorizzato = () => CONFIG.vfp.accesso !== 'trimble' || Boolean(refreshVfp());
+
+export const vfpConfigurato = () => mancanzeVfp().length === 0 && vfpAutorizzato();
+
+/**
+ * Perche' Viewpoint non e' utilizzabile, in una frase per la pagina; null se lo e'.
+ * Distingue le voci mancanti nel .env dal login Trimble ID non ancora fatto (che si fa dal
+ * browser con /api/vfp/accesso, non scrivendo nel .env).
+ */
+export function motivoVfp() {
+  const mancano = mancanzeVfp();
+  if (mancano.length) {
+    return CONFIG.vfp.accesso === 'trimble'
+      ? `manca ${mancano.join(' e ')} in .env (credenziali dell'applicazione, da chiedere a Viewpoint: support@4projects.com)`
+      : `manca ${mancano.join(' e ')} in .env`;
+  }
+  if (!vfpAutorizzato()) {
+    return 'manca il login a Viewpoint con Trimble ID' + (CONFIG.vfp.email ? ` (${CONFIG.vfp.email})` : '') + ': premere «Accedi a Viewpoint»';
+  }
+  return null;
+}
 
 /** Valore di un campo senza badare alle maiuscole (VFP non e' costante fra le versioni delle rotte). */
 function campo(dati, ...nomi) {
@@ -81,8 +111,120 @@ let accessoInCorso = null;
  */
 export function token({ forza = false } = {}) {
   if (!forza && tokenCache.valore && Date.now() < tokenCache.scadenza) return Promise.resolve(tokenCache.valore);
-  accessoInCorso ??= accedi({ forza }).finally(() => { accessoInCorso = null; });
+  const via = CONFIG.vfp.accesso === 'trimble' ? accediTrimble : accedi;
+  accessoInCorso ??= via({ forza }).finally(() => { accessoInCorso = null; });
   return accessoInCorso;
+}
+
+// ── accesso con Trimble ID (VFP_ACCESSO=trimble) ──────────────────────────
+// Chi entra in Viewpoint da Trimble Construction One non ha una password per l'STS: entra
+// dalla pagina di login di Trimble. Il Ponte allora fa come VFP Transfer: manda il browser
+// alla pagina di login (OAuth2 authorization code + PKCE), riceve un codice su /api/vfp/ritorno,
+// lo scambia con un token e un refresh token. Il refresh token vale come una password: sta solo
+// in <DATA_DIR>/vfp-oauth.json (permessi 600), mai nei log; con lui i token si rinnovano da soli.
+let refreshInMemoria = null;
+const fileAccessoVfp = () => path.join(CONFIG.cartellaDati, 'vfp-oauth.json');
+
+/** Il refresh token da usare: l'ultimo ricevuto, poi quello su disco. Stringa vuota se manca. */
+function refreshVfp() {
+  if (refreshInMemoria) return refreshInMemoria;
+  try {
+    const salvato = JSON.parse(fs.readFileSync(fileAccessoVfp(), 'utf8')).refresh_token;
+    if (typeof salvato === 'string' && salvato.trim()) return salvato.trim();
+  } catch { /* file assente o rovinato: serve il login */ }
+  return '';
+}
+
+/** Scrive il refresh token su disco (file temporaneo + rinomina: mai un file a meta'). */
+function salvaRefreshVfp(valore) {
+  refreshInMemoria = valore;
+  const file = fileAccessoVfp();
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file + '.tmp', JSON.stringify({ refresh_token: valore, email: CONFIG.vfp.email || null, salvato: new Date().toISOString() }, null, 2), { mode: 0o600 });
+  fs.renameSync(file + '.tmp', file);
+}
+
+/**
+ * Richiesta al servizio dei token di Viewpoint. Come VFP Transfer: client_id (e secret, se c'e')
+ * nel corpo del modulo. Il corpo della risposta non va mai nel log ne' nell'errore: ha i token.
+ */
+async function richiestaTokenVfp(modulo) {
+  const corpo = new URLSearchParams({ ...modulo, client_id: CONFIG.vfp.clientId });
+  if (CONFIG.vfp.clientSecret) corpo.set('client_secret', CONFIG.vfp.clientSecret);
+  const res = await richiesta(CONFIG.vfp.tokenUrl, {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
+    body: corpo,
+  }, 'accesso con Trimble ID');
+  let dati = null;
+  try { dati = JSON.parse(await res.text()); } catch { /* risposta non JSON: resta null */ }
+  if (!res.ok || dati?.error) {
+    // error / error_description sono codici del protocollo (es. invalid_grant), non segreti
+    const motivo = [dati?.error, dati?.error_description].filter(Boolean).join(': ') || 'HTTP ' + res.status;
+    throw new ErroreVfp('accesso a Viewpoint con Trimble ID rifiutato (' + motivo + ')', { stato: res.status });
+  }
+  if (typeof dati?.access_token !== 'string' || !dati.access_token) throw new ErroreVfp('accesso con Trimble ID: risposta senza access_token');
+  tokenCache = { valore: dati.access_token, scadenza: Date.now() + Math.max((Number(dati.expires_in) || 3600) - 60, 30) * 1000 };
+  if (typeof dati.refresh_token === 'string' && dati.refresh_token) salvaRefreshVfp(dati.refresh_token);
+  return tokenCache.valore;
+}
+
+/** Token con il refresh token del login Trimble ID. */
+async function accediTrimble({ forza = false } = {}) {
+  const manca = mancanzeVfp();
+  if (manca.length) throw new ErroreVfp(`Viewpoint non configurato: ${motivoVfp()}`);
+  if (!forza && tokenCache.valore && Date.now() < tokenCache.scadenza) return tokenCache.valore;
+  const refresh = refreshVfp();
+  if (!refresh) throw new ErroreVfp('Viewpoint: ' + motivoVfp());
+  try {
+    const valore = await richiestaTokenVfp({ grant_type: 'refresh_token', refresh_token: refresh });
+    log.info('token Viewpoint For Projects rinnovato (Trimble ID)');
+    return valore;
+  } catch (e) {
+    // invalid_grant = refresh token scaduto o revocato: si dimentica, cosi' la pagina chiede di nuovo il login
+    if (/invalid_grant/.test(e.message)) {
+      refreshInMemoria = null;
+      fs.rmSync(fileAccessoVfp(), { force: true });
+      throw new ErroreVfp('il login a Viewpoint con Trimble ID è scaduto: premere di nuovo «Accedi a Viewpoint»', { stato: e.stato });
+    }
+    throw e;
+  }
+}
+
+// state -> { scadenza, verifier }. `state` lega la risposta alla richiesta partita da qui (senza,
+// qualcuno potrebbe collegare il Ponte al proprio account); `verifier` e' il segreto PKCE.
+const loginInAttesa = new Map();
+
+/** Indirizzo della pagina di login di Trimble/Viewpoint a cui mandare il browser. */
+export function indirizzoAccessoVfp() {
+  if (CONFIG.vfp.accesso !== 'trimble') throw new ErroreVfp('il login dal browser serve solo con VFP_ACCESSO=trimble');
+  if (mancanzeVfp().length) throw new ErroreVfp(motivoVfp());
+  for (const [s, v] of loginInAttesa) if (v.scadenza < Date.now()) loginInAttesa.delete(s);
+  const state = crypto.randomBytes(24).toString('base64url');
+  const verifier = crypto.randomBytes(48).toString('base64url');
+  loginInAttesa.set(state, { scadenza: Date.now() + 10 * 60 * 1000, verifier });
+  const url = new URL(CONFIG.vfp.authUrl);
+  const parametri = {
+    response_type: 'code', client_id: CONFIG.vfp.clientId, redirect_uri: CONFIG.vfp.redirectUri, scope: CONFIG.vfp.scope, state,
+    code_challenge: crypto.createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256',
+  };
+  if (CONFIG.vfp.email) parametri.login_hint = CONFIG.vfp.email;
+  url.search = new URLSearchParams(parametri).toString();
+  return url.href;
+}
+
+/**
+ * Seconda meta' del login: scambia il codice ricevuto con i token e salva il refresh token.
+ * @throws {RangeError} state sconosciuto o scaduto, o codice mancante (richiesta non partita da qui)
+ */
+export async function completaAccessoVfp({ code, state }) {
+  const atteso = loginInAttesa.get(String(state || ''));
+  loginInAttesa.delete(String(state || ''));              // monouso, anche se poi lo scambio fallisce
+  if (!atteso || atteso.scadenza < Date.now()) throw new RangeError('login non valido o scaduto: ripartire da «Accedi a Viewpoint»');
+  if (!String(code || '').trim()) throw new RangeError('Viewpoint non ha restituito il codice di accesso');
+  await richiestaTokenVfp({ grant_type: 'authorization_code', code: String(code).trim(), redirect_uri: CONFIG.vfp.redirectUri, code_verifier: atteso.verifier });
+  if (!refreshVfp()) throw new ErroreVfp('accesso con Trimble ID: nessun refresh token ricevuto (lo scope deve comprendere offline_access)');
+  log.info('login a Viewpoint con Trimble ID completato');
 }
 
 async function accedi({ forza = false } = {}) {
@@ -710,4 +852,5 @@ export async function caricaDocumento({
 export function _svuotaCacheToken() {
   tokenCache = { valore: null, scadenza: 0 };
   accessoInCorso = null;
+  refreshInMemoria = null;
 }

@@ -15,7 +15,7 @@ import { CONFIG } from './config.js';
 import { caricaFile, connectAutorizzato, ErroreTrimble } from './trimble/client.js';
 import { aggiungiForm, fieldviewConfigurato, mancanzeFieldView, ErroreFieldView } from './trimble/fieldview.js';
 import { trimbleConfigurato } from './config.js';
-import { caricaDocumento, vfpConfigurato, mancanzeVfp } from './trimble/vfp.js';
+import { caricaDocumento, vfpConfigurato, motivoVfp } from './trimble/vfp.js';
 
 export const DESTINAZIONI = ['fieldview', 'connect', 'vfp', 'nessuna'];
 
@@ -47,7 +47,7 @@ export function statoDestinazione() {
     return {
       nome,
       configurata: vfpConfigurato(),
-      motivo: vfpConfigurato() ? null : `manca ${mancanzeVfp().join(' e ')} in .env`,
+      motivo: motivoVfp(),
       apiBase: CONFIG.vfp.apiBase,
       cartella: CONFIG.vfp.cartellaId || null,
     };

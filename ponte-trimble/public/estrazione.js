@@ -321,7 +321,10 @@ function disegnaSistemi() {
   scatola.hidden = sistemi.length < 2;
   scatola.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => scegliSistema(b.dataset.sistema)));
   const spenti = sistemi.filter((s) => !s.pronto);
-  $('#sistemiNota').textContent = spenti.map((s) => s.breve + ': ' + s.motivo).join(' · ');
+  // Una destinazione che aspetta solo il login dal browser (Viewpoint con Trimble ID) ha il
+  // pulsante per farlo: si apre in un'altra scheda, poi si ricarica questa pagina.
+  $('#sistemiNota').innerHTML = spenti.map((s) => esc(s.breve + ': ' + s.motivo)
+    + (s.login ? ` <a class="bottone bottone-secondario" href="${esc(s.login)}" target="_blank" rel="noopener">Accedi a ${esc(s.breve)}</a>` : '')).join(' · ');
   $('#sistemiNota').hidden = !spenti.length;
   disegnaPillola();
 }

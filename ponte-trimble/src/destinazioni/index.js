@@ -31,7 +31,9 @@ export const SISTEMI = {
     nome: 'Viewpoint For Projects',
     breve: 'Viewpoint',
     configurato: () => vfp.vfpConfigurato(),
-    motivo: () => (vfp.vfpConfigurato() ? null : 'manca ' + vfp.mancanzeVfp().join(' e ') + ' in .env'),
+    motivo: () => vfp.motivoVfp(),
+    // pulsante «Accedi a …» nella pagina: solo quando manca il login fatto dal browser (Trimble ID)
+    login: () => (vfp.mancanzeVfp().length === 0 && !vfp.vfpAutorizzato() ? '/api/vfp/accesso' : null),
     host: () => hostDi(CONFIG.vfp.apiBase),
     // Viewpoint vero non sta mai su questo PC: un indirizzo locale e' il finto di strumenti-prova/.
     prova: () => locale(hostDi(CONFIG.vfp.apiBase)),
@@ -68,6 +70,6 @@ export async function statoSistemi() {
     if (!motivo && s.raggiungibile && !(await s.raggiungibile().catch(() => false))) {
       motivo = `${s.nome} non risponde: è spenta? Aprila dal portale`;
     }
-    return { id, nome: s.nome, breve: s.breve, pronto: !motivo, motivo, host: s.host(), prova: Boolean(s.prova()) };
+    return { id, nome: s.nome, breve: s.breve, pronto: !motivo, motivo, host: s.host(), prova: Boolean(s.prova()), login: s.login?.() || null };
   }));
 }

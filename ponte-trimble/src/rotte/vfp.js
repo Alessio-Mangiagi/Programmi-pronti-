@@ -17,15 +17,15 @@ import { log } from '../log.js';
 import { eBustaFirmata } from '../firma.js';
 import { ErroreRichiesta } from './errori.js';
 import {
-  scaricaDocumento, caricaDocumento, cartellaPerPercorso, sfoglia, vfpConfigurato, mancanzeVfp, FileTroppoGrande, DocumentoEsistente, UUID,
+  scaricaDocumento, caricaDocumento, cartellaPerPercorso, sfoglia, vfpConfigurato, motivoVfp, indirizzoAccessoVfp, completaAccessoVfp, FileTroppoGrande, DocumentoEsistente, UUID,
 } from '../trimble/vfp.js';
 
 export const rotteVfp = express.Router();
 
-/** Senza utente e password la richiesta non parte nemmeno: 503, non un 502 "di Viewpoint". */
+/** Senza credenziali (o senza il login Trimble ID) la richiesta non parte nemmeno: 503, non un 502 "di Viewpoint". */
 function esigiConfigurato() {
   if (!vfpConfigurato()) {
-    throw new ErroreRichiesta('Viewpoint For Projects non è collegato: manca ' + mancanzeVfp().join(' e ') + ' in .env', 503);
+    throw new ErroreRichiesta('Viewpoint For Projects non è collegato: ' + motivoVfp(), 503);
   }
 }
 
@@ -39,10 +39,39 @@ function daRichiesta(e) {
 rotteVfp.get('/vfp/stato', (req, res) => {
   res.json({
     configurato: vfpConfigurato(),
-    motivo: vfpConfigurato() ? null : 'manca ' + mancanzeVfp().join(' e ') + ' in .env',
+    motivo: motivoVfp(),
+    // sts (utente e password) o trimble (login Trimble ID dal browser); con trimble, la mail
+    // dell'account e l'indirizzo che fa partire il login
+    accesso: CONFIG.vfp.accesso,
+    email: CONFIG.vfp.email || null,
+    login: CONFIG.vfp.accesso === 'trimble' ? '/api/vfp/accesso' : null,
     // cartella usata da POST /api/vfp/documenti e da DESTINAZIONE=vfp quando la richiesta non la indica
     cartellaPredefinita: CONFIG.vfp.cartellaId || null,
   });
+});
+
+// Login con Trimble ID (VFP_ACCESSO=trimble), una volta: /vfp/accesso manda il browser alla
+// pagina di login di Trimble/Viewpoint, che dopo il login lo rimanda a /vfp/ritorno con un codice.
+// Il Ponte lo scambia con il permesso e conserva il refresh token. La password di Trimble si
+// scrive solo nella pagina di Trimble: non passa mai dal Ponte.
+rotteVfp.get('/vfp/accesso', (req, res, next) => {
+  try {
+    res.redirect(indirizzoAccessoVfp());
+  } catch (e) {
+    next(new ErroreRichiesta(e.message, 503));
+  }
+});
+
+rotteVfp.get('/vfp/ritorno', async (req, res, next) => {
+  try {
+    // login annullato, o applicazione rifiutata: arriva con ?error=
+    if (req.query.error) throw new ErroreRichiesta('Viewpoint ha rifiutato il login: ' + String(req.query.error_description || req.query.error).slice(0, 200));
+    await completaAccessoVfp({ code: req.query.code, state: req.query.state });
+    log.info('Viewpoint collegato con Trimble ID', { utente: req.cosedil?.username ?? null });
+    res.type('text/plain; charset=utf-8').send('Viewpoint For Projects è collegato. Questa scheda si può chiudere e la pagina del Ponte ricaricare.');
+  } catch (e) {
+    next(daRichiesta(e));
+  }
 });
 
 // Albero dell'archivio, un livello per chiamata: senza parametri le aziende, poi
@@ -102,7 +131,7 @@ rotteVfp.post('/lavori/da-vfp', async (req, res, next) => {
     if (!FORMATI[formato]) throw new ErroreRichiesta('formato sconosciuto: ' + formato);
     if (opzioni && typeof opzioni !== 'object') throw new ErroreRichiesta('campo "opzioni" non valido');
     if (!vfpConfigurato()) {
-      throw new ErroreRichiesta('Viewpoint For Projects non è collegato: manca ' + mancanzeVfp().join(' e ') + ' in .env', 503);
+      throw new ErroreRichiesta('Viewpoint For Projects non è collegato: ' + motivoVfp(), 503);
     }
 
     const { dati, nome, tipo, documento } = await scaricaDocumento(documentId);

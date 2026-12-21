@@ -134,6 +134,28 @@ export const CONFIG = {
     username: process.env.VFP_USERNAME || '',
     password: process.env.VFP_PASSWORD || '',
     applicationId: process.env.VFP_APPLICATION_ID || 'CB4D600B-7363-496F-9DB7-2D0EE3FFDAF8',
+    // Come si entra in Viewpoint:
+    //   sts      utente e password di Viewpoint (VFP_USERNAME/VFP_PASSWORD), come nell'SDK di riferimento;
+    //   trimble  login di una persona con Trimble ID / Trimble Construction One, fatto nel browser
+    //            (OAuth2 authorization code + PKCE, dallo Swagger di Viewpoint): serve quando
+    //            l'account entra solo dalla pagina di Trimble e l'STS rifiuta la password.
+    // Vuota: trimble se c'e' VFP_CLIENT_ID, altrimenti sts.
+    accesso: ['sts', 'trimble'].includes(String(process.env.VFP_ACCESSO || '').trim().toLowerCase())
+      ? String(process.env.VFP_ACCESSO).trim().toLowerCase()
+      : (process.env.VFP_CLIENT_ID ? 'trimble' : 'sts'),
+    // Mail con cui la persona entra in Trimble Construction One: la pagina di login la trova
+    // gia' scritta (login_hint) e lo stato del Ponte dice con quale account si e' collegati.
+    // Non e' un segreto; la password di Trimble NON va nel .env: si scrive solo nella pagina di Trimble.
+    email: String(process.env.VFP_EMAIL || '').trim(),
+    // Credenziali dell'applicazione rilasciate da Viewpoint (support@4projects.com), con
+    // registrato l'indirizzo di ritorno qui sotto. Il secret e' facoltativo (con PKCE puo' mancare).
+    clientId: process.env.VFP_CLIENT_ID || '',
+    clientSecret: process.env.VFP_CLIENT_SECRET || '',
+    authUrl: process.env.VFP_AUTH_URL || 'https://identity-eu.team.viewpoint.com/connect/authorize',
+    tokenUrl: process.env.VFP_TOKEN_URL || 'https://api-eu.vfp.viewpoint.com/token',
+    // offline_access: senza, Viewpoint non da' il refresh token e il login andrebbe rifatto ogni ora
+    scope: process.env.VFP_SCOPE || 'vfp.fullaccess offline_access',
+    redirectUri: process.env.VFP_REDIRECT_URI || 'http://localhost:' + num(process.env.PORT, 3011) + '/api/vfp/ritorno',
     timeoutMs: num(process.env.VFP_TIMEOUT_MS, 30000),
     // Caricamento verso Viewpoint (POST /api/vfp/documenti e DESTINAZIONE=vfp).
     // VFP_FOLDER_ID: cartella usata quando la richiesta non ne indica una.
