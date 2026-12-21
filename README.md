@@ -146,12 +146,10 @@ Per vedere la demo un account deve avere le tre commesse abilitate.
 
 ## Lettura diretta dei DDT con Claude
 
-Con `ANTHROPIC_API_KEY` su Vercel, nella scheda Importa compare **Leggi il DDT con Claude**: si sceglie
-il tipo di documento, si trascina il PDF (massimo 3 MB), il server lo legge con l'API di Claude
-(`claude-opus-5-5`, stesso prompt dei bottoni) e si apre l'anteprima di sempre, da controllare prima di
-scaricare l'Excel. La chiave resta sul server. Tetti al giorno per persona (`LETTURE_GIORNO_UTENTE`,
-60) e per tutti (`LETTURE_GIORNO_TOTALE`, 400); ogni lettura va nel registro con i token e il costo
-stimato. Senza chiave il riquadro non compare e resta il flusso manuale con Gemini.
+Dal 21/12/2026 il riquadro **Leggi il DDT con Claude** non è più nella pagina: i DDT si leggono solo con
+Gemini, in copia e incolla. Sul server resta la rotta `POST /ddt/leggi` (API di Claude, attiva solo con
+`ANTHROPIC_API_KEY`, con i tetti `LETTURE_GIORNO_UTENTE` e `LETTURE_GIORNO_TOTALE`), che nessuna pagina
+chiama più: per rimetterla basta riportare il riquadro in `web/ddt/js/app.tsx`.
 
 ## Richieste di account
 

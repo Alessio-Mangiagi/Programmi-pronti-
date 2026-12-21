@@ -18,6 +18,8 @@ import { S } from './styles';
 import { computeDdtChecks, ddtNumbersFromParsed } from './ddtChecks';
 import { nomeExcelDalServer } from './nomeExport';
 import { promptPerGemini } from './promptGemini';
+import { soloJson } from './rispostaJson';
+import { ImportaLotti } from './components/ImportaLotti';
 
 declare const XLSX: any;
 
@@ -40,17 +42,9 @@ function esitoMagazzino(res: Response): { registrati: boolean; messaggio: string
 // Assistente del flusso «copia e incolla»: dal 18/12/2026 la finestra si apre su Gemini (prima su
 // Claude.ai, che esauriva i messaggi del periodo). I passi sono gli stessi: prompt copiato, PDF
 // allegato lì, risposta JSON incollata qui. Il prompt copiato è la versione estesa di promptGemini.ts.
-// La lettura diretta ⚡ (API sul server) resta su Claude.
+// Il riquadro della lettura diretta con Claude è stato tolto dalla pagina il 21/12/2026.
 // ============================================================
 const ASSISTENTE = { nome: 'Gemini', sito: 'Gemini', url: 'https://gemini.google.com/app', finestra: 'gemini-chat' } as const;
-
-/** Il JSON dentro la risposta incollata: via i ``` e il testo che l'assistente mette prima o dopo. */
-function soloJson(testo: string): string {
-  const pulito = testo.replace(/```(?:json)?/gi, '').trim();
-  const inizio = pulito.indexOf('{');
-  const fine = pulito.lastIndexOf('}');
-  return inizio >= 0 && fine > inizio ? pulito.slice(inizio, fine + 1) : pulito;
-}
 
 // ============================================================
 // ClaudeJsonBox — area di incolla della risposta JSON.
@@ -178,97 +172,8 @@ interface AppProps {
   onLogout?: () => void;
 }
 
-// Lettura diretta del DDT con Claude (20/11/2026): il PDF va al server, che lo legge con l'API di Claude
-// e restituisce il JSON; si apre l'anteprima di sempre. C'è solo se sul server c'è la chiave dell'API.
-// Fuori da App per lo stesso motivo di ClaudeJsonBox: dentro, a ogni render si rimonterebbe a metà lettura.
-type PromptBreve = { id: string; label: string; custom?: boolean };
-const LetturaDiretta = React.memo(function LetturaDiretta({
-  prompts, maxMb, onLetto, notify,
-}: {
-  prompts: PromptBreve[];
-  maxMb: number;
-  onLetto: (json: string, nomeFile: string) => void;
-  notify: (msg: string, tipo?: string) => void;
-}) {
-  const [tipo, setTipo] = useState(() => {
-    try { return localStorage.getItem('cosedil-tipo-lettura') || ''; } catch { return ''; }
-  });
-  const [stato, setStato] = useState<'' | 'lettura'>('');
-  const [file, setFile] = useState('');
-  const [sopra, setSopra] = useState(false);
-  const inputRef = useRef<HTMLInputElement>(null);
-  const scelto = prompts.find((p) => p.id === tipo) || prompts[0];
-
-  const leggi = async (f: File) => {
-    if (!scelto) { notify('Tipi di documento non ancora caricati: riprova tra un attimo', 'error'); return; }
-    if (!/\.pdf$/i.test(f.name)) { notify(/\.p7m$/i.test(f.name) ? 'I PDF firmati (.p7m) vanno prima estratti: carica il PDF non firmato' : 'Serve un file PDF', 'error'); return; }
-    if (f.size > maxMb * 1048576) { notify(`PDF troppo grande (${(f.size / 1048576).toFixed(1)} MB, massimo ${maxMb} MB): usa il flusso con Gemini qui sotto`, 'error'); return; }
-    setStato('lettura');
-    setFile(f.name);
-    try {
-      const base64 = await new Promise<string>((ok, ko) => {
-        const r = new FileReader();
-        r.onload = () => ok(String(r.result).replace(/^data:[^,]*,/, ''));
-        r.onerror = () => ko(new Error('PDF non leggibile dal browser'));
-        r.readAsDataURL(f);
-      });
-      const res = await fetch('/ddt/leggi', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({ pdf: base64, promptId: scelto.id, nomeFile: f.name }),
-      });
-      const d = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(d.error || `Errore ${res.status}`);
-      notify('✅ DDT letto: controlla l’anteprima prima di scaricare l’Excel', 'success');
-      onLetto(d.json, f.name);
-    } catch (e: any) {
-      notify('❌ ' + e.message, 'error');
-    } finally {
-      setStato('');
-    }
-  };
-
-  return (
-    <div style={{ ...S.card, borderLeft: '4px solid #65bc7b' }}>
-      <div style={S.cardTitle}>⚡ Leggi il DDT con Claude</div>
-      <p style={{ fontSize: 14, color: '#434549', margin: '0 0 14px', lineHeight: 1.6 }}>
-        Scegli il tipo di documento e trascina il PDF: Claude lo legge e si apre l’anteprima da controllare. Niente copia e incolla.
-      </p>
-      <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', marginBottom: 14 }}>
-        <label style={{ fontSize: 13, fontWeight: 600, color: '#434549' }} htmlFor="tipo-lettura">Tipo di documento</label>
-        <select
-          id="tipo-lettura"
-          value={scelto ? scelto.id : ''}
-          onChange={(e) => { setTipo(e.target.value); try { localStorage.setItem('cosedil-tipo-lettura', e.target.value); } catch {} }}
-          disabled={stato === 'lettura'}
-          style={{ padding: '8px 10px', borderRadius: 6, border: '1px solid #d2d2d2', fontSize: 14, minWidth: 240 }}
-        >
-          {prompts.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
-        </select>
-      </div>
-      <input ref={inputRef} type="file" accept=".pdf" style={{ display: 'none' }}
-        onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) leggi(f); }} />
-      <div
-        role="button"
-        tabIndex={0}
-        onClick={() => stato !== 'lettura' && inputRef.current?.click()}
-        onKeyDown={(e) => { if ((e.key === 'Enter' || e.key === ' ') && stato !== 'lettura') inputRef.current?.click(); }}
-        onDragOver={(e) => { e.preventDefault(); setSopra(true); }}
-        onDragLeave={() => setSopra(false)}
-        onDrop={(e) => { e.preventDefault(); setSopra(false); const f = e.dataTransfer.files?.[0]; if (f && stato !== 'lettura') leggi(f); }}
-        style={{
-          border: `2px dashed ${sopra ? '#3f8f55' : '#bfe3c8'}`, borderRadius: 10, padding: '22px 20px', textAlign: 'center',
-          background: sopra ? '#e4f3e8' : '#f6fbf7', cursor: stato === 'lettura' ? 'wait' : 'pointer', transition: 'all 0.15s ease',
-        }}
-      >
-        {stato === 'lettura'
-          ? <span style={{ fontSize: 14, color: '#3f8f55' }}>⏳ Claude sta leggendo <strong>{file}</strong>… (di solito 20-60 secondi)</span>
-          : <span style={{ fontSize: 14, color: '#3f8f55' }}>📄 Trascina qui il PDF, o clicca per sceglierlo (massimo {maxMb} MB)</span>}
-      </div>
-    </div>
-  );
-});
+// Il riquadro «Leggi il DDT con Claude» (lettura diretta con l'API) è stato tolto dalla pagina il
+// 21/12/2026: si lavora solo con Gemini. La rotta POST /ddt/leggi sul server resta, senza più chi la chiama.
 
 export default function App({ user, onLogout }: AppProps = {}) {
   const isUndoing = React.useRef(false);
@@ -289,11 +194,10 @@ export default function App({ user, onLogout }: AppProps = {}) {
   // Prompt preimpostati: arrivano dal server (/prompts, fonte unica condivisa
   // col batch) — la vecchia copia statica divergeva in silenzio.
   const [prompts, setPrompts] = useState<Array<{ id: string; label: string; description: string; text: string; custom?: boolean }>>([]);
-  const [lettura, setLettura] = useState<{ attiva: boolean; maxMb: number }>({ attiva: false, maxMb: 3 });
   const caricaPrompts = useCallback(() => {
     fetch('/prompts', { credentials: 'include' })
       .then(r => (r.ok ? r.json() : { prompts: [] }))
-      .then(d => { setPrompts(d.prompts || []); setLettura(d.letturaDiretta || { attiva: false, maxMb: 3 }); })
+      .then(d => { setPrompts(d.prompts || []); })
       .catch(() => setPrompts([]));
   }, []);
   useEffect(() => { caricaPrompts(); }, [caricaPrompts]);
@@ -359,6 +263,22 @@ export default function App({ user, onLogout }: AppProps = {}) {
   const [pdfFileName, setPdfFileName] = useState(() => {
     try { return localStorage.getItem('cosedil-last-pdf-name') || ""; } catch { return ""; }
   });
+  // Vista della scheda Importa: 'classica' (una casella per la risposta) o 'lotti' (elenco dei PDF, vedi
+  // components/ImportaLotti.tsx). Il pulsante in cima alla scheda passa dall'una all'altra; la scelta resta
+  // nel browser. Le due viste fanno le stesse cose con le stesse funzioni di questa pagina.
+  const [vistaImporta, setVistaImporta] = useState<'classica' | 'lotti'>(() => {
+    try { return localStorage.getItem('cosedil-vista-importa') === 'lotti' ? 'lotti' : 'classica'; } catch { return 'classica'; }
+  });
+  const scegliVista = (v: 'classica' | 'lotti') => {
+    setVistaImporta(v);
+    try { localStorage.setItem('cosedil-vista-importa', v); } catch {}
+  };
+  // Riga della vista a lotti da cui viene l'estrazione in anteprima ('' se viene dalla vista classica o
+  // dall'Archivio): a scarico o paniere riusciti la riga viene avvisata con l'evento 'lotto-esito'.
+  const rigaLottoRef = useRef('');
+  const avvisaLotto = (esito: 'scaricato' | 'paniere') => {
+    if (rigaLottoRef.current) window.dispatchEvent(new CustomEvent('lotto-esito', { detail: { id: rigaLottoRef.current, esito } }));
+  };
   const pdfFileInputRef = useRef(null);
   const pendingPromptRef = useRef(null);
   // Riga dell'Archivio da cui viene l'export in anteprima ('' se è una risposta incollata o letta ora).
@@ -639,6 +559,7 @@ export default function App({ user, onLogout }: AppProps = {}) {
       const parsed = JSON.parse(clean);
       if (!parsed.sheets || !Array.isArray(parsed.sheets)) throw new Error('Campo "sheets" mancante');
       nomeArchivioRef.current = ''; // risposta nuova: non è più l'export riaperto dall'Archivio
+      rigaLottoRef.current = ''; // la vista a lotti la reimposta subito dopo (anteprimaDalLotto)
       setClaudeResponse(clean); // al server va il JSON già ripulito dal testo attorno
       openPreviewWithChecks(parsed);
     } catch (e: any) {
@@ -646,11 +567,13 @@ export default function App({ user, onLogout }: AppProps = {}) {
     }
   }, [openPreviewWithChecks]);
 
-  // Lettura diretta riuscita: il nome del PDF diventa quello dell'export, poi l'anteprima di sempre
-  const letturaFatta = useCallback((json: string, nomeFile: string) => {
+  // Vista a lotti: anteprima della risposta di una riga. Il nome del PDF della riga diventa quello
+  // dell'export (senza file resta vuoto: vale il "fileName" che Gemini riporta nel JSON).
+  const anteprimaDalLotto = useCallback((json: string, nomeFile: string, idRiga: string) => {
     setPdfFileName(nomeFile);
     try { localStorage.setItem('cosedil-last-pdf-name', nomeFile); } catch {}
     handleClaudeToExcel(json);
+    rigaLottoRef.current = idRiga;
   }, [handleClaudeToExcel]);
 
   // Riapre un export archiviato in anteprima (tab Archivio). `nomeArchivio` è il nome della sua riga:
@@ -658,6 +581,7 @@ export default function App({ user, onLogout }: AppProps = {}) {
   // (gli export salvati prima dei nomi corti hanno ancora il nome lungo).
   const handleReopenExport = useCallback((parsed: any, name: string, nomeArchivio?: string) => {
     nomeArchivioRef.current = nomeArchivio || '';
+    rigaLottoRef.current = '';
     setClaudeResponse(JSON.stringify(parsed));
     setPdfFileName(name);
     openPreviewWithChecks(parsed);
@@ -687,6 +611,7 @@ export default function App({ user, onLogout }: AppProps = {}) {
       a.click();
       URL.revokeObjectURL(url);
       saveToHistory('ddt', excelName, { claudeJson: claudeResponse });
+      avvisaLotto('scaricato');
 
       // Log validation automatically on download (don't require user to click modal button)
       try {
@@ -731,6 +656,7 @@ export default function App({ user, onLogout }: AppProps = {}) {
         ? parsed.fileName.trim()
         : (pdfFileName || 'estrazione manuale');
       const count = await aggiungiAlPaniere({ label, source: 'chat', data: parsed });
+      avvisaLotto('paniere');
       setPreviewData(null);
       setPreviewWarnings([]);
       notify(`Messo nel paniere (${count} in tutto) · uniscili dalla scheda Importa`, 'success');
@@ -1059,13 +985,9 @@ export default function App({ user, onLogout }: AppProps = {}) {
         onChange={handlePdfFileSelected}
       />
 
-      {lettura.attiva && (
-        <LetturaDiretta prompts={prompts} maxMb={lettura.maxMb} notify={notify} onLetto={letturaFatta} />
-      )}
-
       {/* Scegli prompt e apri Gemini */}
       <div style={{ ...S.card, borderLeft: "4px solid #0c4577" }}>
-        <div style={S.cardTitle}>{lettura.attiva ? `🤖 Oppure con ${assistente.sito} (copia e incolla)` : `🤖 Analisi PDF con ${assistente.nome}`}</div>
+        <div style={S.cardTitle}>🤖 Analisi PDF con {assistente.nome}</div>
         <p style={{ fontSize: 14, color: "#434549", marginBottom: 14, lineHeight: 1.6 }}>
           Scegli il tipo di documento: il prompt viene copiato e {assistente.sito} si apre. Lì allega il PDF e incolla il prompt — l'export prenderà automaticamente il nome del PDF allegato.
         </p>
@@ -2337,7 +2259,27 @@ export default function App({ user, onLogout }: AppProps = {}) {
                 rimontato da capo e il JSON incollato nel paniere sparirebbe. */}
             {activeTab === "import" && (
               <>
-                <ImportTab />
+                {/* Le due viste della scheda Importa: stesse funzioni, disposizione diversa */}
+                <div role="radiogroup" aria-label="Vista della scheda Importa" style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 16, flexWrap: "wrap" }}>
+                  <span style={{ fontSize: 13, fontWeight: 600, color: "#434549" }}>Vista:</span>
+                  {([['classica', 'Classica'], ['lotti', 'A lotti (nuova)']] as const).map(([id, nome]) => (
+                    <button
+                      key={id}
+                      role="radio"
+                      aria-checked={vistaImporta === id}
+                      onClick={() => scegliVista(id)}
+                      style={{ ...S.btn(vistaImporta === id ? "primary" : "secondary"), fontSize: 13, padding: "7px 18px" }}
+                    >
+                      {nome}
+                    </button>
+                  ))}
+                  <span style={{ fontSize: 12, color: "#8a8d92" }}>
+                    {vistaImporta === 'lotti' ? 'Un elenco di PDF con lo stato di ognuno: per i PDF lunghi divisi in parti.' : 'Un documento alla volta, con una sola casella per la risposta.'}
+                  </span>
+                </div>
+                {vistaImporta === 'lotti'
+                  ? <ImportaLotti prompts={prompts} notify={notify} onLeggi={handleSelectAndOpen} onAnteprima={anteprimaDalLotto} onCostruisci={() => setCostruttorePrompt(true)} aperture={claudeOpenLog.length} />
+                  : <ImportTab />}
                 <PaniereTab notify={notify} isAdmin={!!user?.isAdmin} />
                 <ImportTabRest />
               </>

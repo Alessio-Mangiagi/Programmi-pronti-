@@ -63,6 +63,8 @@ export async function aggiungiAlPaniere(input: {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(input),
   });
+  // il riquadro del paniere è un componente a parte: così si aggiorna senza ricaricare la pagina
+  window.dispatchEvent(new Event('paniere-cambiato'));
   return body.count as number;
 }
 
@@ -108,6 +110,10 @@ export function PaniereTab({
 
   React.useEffect(() => {
     void carica();
+    // un'estrazione aggiunta da un'altra parte della pagina (anteprima, vista a lotti)
+    const aggiorna = () => { void carica(); };
+    window.addEventListener('paniere-cambiato', aggiorna);
+    return () => window.removeEventListener('paniere-cambiato', aggiorna);
   }, [carica]);
 
   // ── Caricamento di file .json dal PC ──
