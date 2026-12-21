@@ -52,6 +52,15 @@ const finto = http.createServer((req, res) => {
     if (url.pathname === '/tc/folders/RADICE/items') {
       return json(res, 200, [{ id: 'C1', name: 'Qualità', type: 'FOLDER', parentId: 'RADICE' }, { id: 'F9', name: 'nota.pdf', type: 'FILE', parentId: 'RADICE', versionId: 'V9' }]);
     }
+    // Forma della Core API v2 (eu.api.trimble.com/connect/v2): { items, links } a pagine.
+    if (url.pathname === '/tc/folders/PAGINE/items') {
+      if (url.searchParams.get('skipToken') === '2') return json(res, 200, { items: [{ id: 'F2', name: 'b.pdf', type: 'FILE', parentId: 'PAGINE' }], links: {} });
+      return json(res, 200, { items: [{ id: 'C2', name: 'Sotto', type: 'FOLDER', parentId: 'PAGINE' }], links: { next: { href: `${base}/tc/folders/PAGINE/items?skipToken=2` } } });
+    }
+    // pagina successiva che punta a un altro server: il Ponte non deve mandarci il token
+    if (url.pathname === '/tc/folders/FUORI/items') {
+      return json(res, 200, { items: [], links: { next: { href: 'https://altro.esempio.it/rubatoken' } } });
+    }
     if (url.pathname === '/tc/files/fs/upload' && req.method === 'POST') {
       return json(res, 202, { uploadId: 'U1', status: 'UPLOADABLE', contents: [{ url: `${base}/su/U1?firma=x`, type: 'SINGLEPART' }] });
     }
@@ -143,6 +152,14 @@ test('progetti e cartelle: dalla radice del progetto, con il tipo di ogni voce',
   const { cartelle } = await leggi('/api/trimble/cartelle?projectId=P1');
   assert.deepEqual(cartelle.map((c) => [c.id, c.type]), [['C1', 'FOLDER'], ['F9', 'FILE']]);
   assert.equal((await fetch(base + '/api/trimble/cartelle?parentId=' + encodeURIComponent('../projects'))).status, 400);   // l'id finisce nell'indirizzo
+});
+
+test('Core API v2: risposte { items, links } seguite pagina per pagina, mai fuori dal server', async () => {
+  const { cartelle } = await leggi('/api/trimble/cartelle?parentId=PAGINE');
+  assert.deepEqual(cartelle.map((c) => [c.id, c.type]), [['C2', 'FOLDER'], ['F2', 'FILE']]);
+  const fuori = await fetch(base + '/api/trimble/cartelle?parentId=FUORI');
+  assert.equal(fuori.status >= 500, true);
+  assert.match(JSON.stringify(await fuori.json()), /fuori da TRIMBLE_API_BASE|Trimble/);
 });
 
 test('riavvio: il refresh token si rilegge dal disco, e a ogni rinnovo si salva quello nuovo', async () => {

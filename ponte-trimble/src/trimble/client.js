@@ -153,7 +153,10 @@ export async function completaAccesso({ code, state }) {
 // ── chiamate ──────────────────────────────────────────────────────────────
 /** Chiamata autenticata alla Core API; su 401 rinnova il token una volta sola e riprova. */
 export async function chiamata(percorso, { metodo = 'GET', query, corpo, headers = {}, riprovato = false } = {}) {
-  const url = new URL(CONFIG.trimble.apiBase + percorso);
+  // `percorso` e' relativo a TRIMBLE_API_BASE; un indirizzo intero e' ammesso solo se sta sullo
+  // stesso server (le pagine successive della v2, links.next.href): il token non esce mai altrove.
+  const url = /^https?:\/\//i.test(percorso) ? new URL(percorso) : new URL(CONFIG.trimble.apiBase + percorso);
+  if (url.origin !== new URL(CONFIG.trimble.apiBase).origin) throw new ErroreTrimble('indirizzo fuori da TRIMBLE_API_BASE: richiesta non mandata');
   for (const [k, v] of Object.entries(query || {})) if (v != null && v !== '') url.searchParams.set(k, v);
 
   let res;
@@ -192,10 +195,30 @@ function idValido(id, cosa) {
   return valore;
 }
 
+/**
+ * Elenco completo da una rotta che elenca. Accetta le due forme della Core API:
+ *   - 2.0 legacy (app21.connect.trimble.com/tc/api/2.0): una lista semplice;
+ *   - v2 (eu.api.trimble.com/connect/v2, app create oggi nella Developer Console):
+ *     { items, links } a pagine, con la successiva in links.next.href (specifica core/v2.yaml,
+ *     letta il 21/12/2026). Si seguono le pagine fino in fondo, con un tetto per sicurezza.
+ */
+async function elencoCompleto(percorso, query, cosa) {
+  const tutti = [];
+  let risposta = await chiamata(percorso, { query });
+  for (let pagina = 1; ; pagina++) {
+    if (Array.isArray(risposta)) return tutti.concat(risposta);
+    if (!Array.isArray(risposta?.items)) throw new ErroreTrimble(`${cosa}: risposta in una forma non riconosciuta`);
+    tutti.push(...risposta.items);
+    const prossima = risposta.links?.next?.href;
+    if (!prossima || pagina >= 200) return tutti;
+    risposta = await chiamata(prossima);
+  }
+}
+
 /** Progetti visibili all'utente del login. `rootId` e' la cartella radice: da li' si scende con elencaCartelle. */
 export async function elencaProgetti() {
-  const elenco = await chiamata('/projects', { query: { fullyLoaded: 'false' } });
-  if (!Array.isArray(elenco)) throw new ErroreTrimble('elenco dei progetti: risposta in una forma non riconosciuta');
+  // fullyLoaded vale per la 2.0 legacy; la v2 lo ignora
+  const elenco = await elencoCompleto('/projects', { fullyLoaded: 'false' }, 'elenco dei progetti');
   return elenco.map((p) => ({ id: p.id, name: p.name, rootId: p.rootId ?? null, location: p.location ?? null }));
 }
 
@@ -210,8 +233,7 @@ export async function elencaCartelle(projectId = CONFIG.trimble.projectId, paren
     cartella = progetto?.rootId;
     if (!cartella) throw new ErroreTrimble('il progetto non indica la sua cartella radice (rootId)');
   }
-  const elenco = await chiamata('/folders/' + idValido(cartella, 'parentId') + '/items');
-  if (!Array.isArray(elenco)) throw new ErroreTrimble('contenuto della cartella: risposta in una forma non riconosciuta');
+  const elenco = await elencoCompleto('/folders/' + idValido(cartella, 'parentId') + '/items', undefined, 'contenuto della cartella');
   return elenco.map((v) => ({ id: v.id, name: v.name, type: v.type, parentId: v.parentId ?? null, versionId: v.versionId ?? null }));
 }
 
