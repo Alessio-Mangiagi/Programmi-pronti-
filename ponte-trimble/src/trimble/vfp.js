@@ -97,6 +97,14 @@ async function accedi({ forza = false } = {}) {
   const testo = await res.text();
   // Il corpo della risposta dell'STS non va mai nel log ne' nell'errore: puo' contenere il token.
   if (res.status === 401 || res.status === 403) throw new ErroreVfp('accesso: Viewpoint ha rifiutato utente o password', { stato: res.status });
+  // L'STS vero (servizio WCF) non risponde 401 a credenziali sbagliate: risponde 400 con il testo
+  // generico "The server encountered an error processing the request.", identico anche per un
+  // utente che non esiste (verificato il 21/12/2026). Lo si traduce in un motivo che chi legge
+  // possa usare: password, utente senza login diretto (solo Trimble ID/SSO) o senza accesso API.
+  if (res.status === 400) {
+    throw new ErroreVfp('accesso: Viewpoint ha rifiutato le credenziali (utente o password errati, '
+      + 'oppure utente che entra solo con Trimble ID/SSO o senza accesso alle API)', { stato: res.status });
+  }
   if (!res.ok) throw new ErroreVfp(`accesso -> HTTP ${res.status}`, { stato: res.status });
 
   let dati;

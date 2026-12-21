@@ -208,6 +208,21 @@ test('utente o password rifiutati: 502 con un messaggio leggibile, senza la pass
   scena.statoSts = 200;
 });
 
+// L'STS vero risponde 400 (errore generico WCF) a credenziali sbagliate, non 401:
+// il messaggio deve dire lo stesso che il problema sono le credenziali, non un "HTTP 400" muto.
+test('STS che risponde 400 a credenziali sbagliate: messaggio sulle credenziali, senza la password', async () => {
+  scena.documento = DOCUMENTO;
+  scena.statoSts = 400;
+  _svuotaCacheToken();
+  const res = await chiedi({ document_id: DOC });
+  assert.equal(res.status, 502);
+  const testo = JSON.stringify(await res.json());
+  assert.match(testo, /rifiutato le credenziali/);
+  assert.match(testo, /Trimble ID/);
+  assert.equal(testo.includes('segreta'), false);
+  scena.statoSts = 200;
+});
+
 test('senza credenziali: 503 e stato "non collegato"', async () => {
   const password = CONFIG.vfp.password;
   CONFIG.vfp.password = '';
