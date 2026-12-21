@@ -32,7 +32,7 @@ const indirizzo = 'http://127.0.0.1:' + porta;
 
 // Il client del Ponte legge la configurazione al caricamento: prima l'ambiente, poi l'import.
 Object.assign(process.env, {
-  VFP_STS_URL: indirizzo + '/STS', VFP_API_BASE: indirizzo, VFP_USERNAME: 'prova', VFP_PASSWORD: 'prova',
+  VFP_STS_URL: indirizzo + '/STS', VFP_API_BASE: indirizzo, VFP_ACCESSO: 'sts', VFP_USERNAME: 'prova', VFP_PASSWORD: 'prova',
   DATA_DIR: path.join(dati, 'ponte'),
 });
 const vfp = await import(pathToFileURL(path.join(QUI, '..', 'src', 'trimble', 'vfp.js')).href);

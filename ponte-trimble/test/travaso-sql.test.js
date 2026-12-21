@@ -28,6 +28,7 @@ const FUORI = path.join(TMP, 'altrove');           // un file che il database in
 process.env.COSEDIL_SSO = 'off';
 process.env.VFP_ATTESA_MS = '1';
 process.env.DATA_DIR = path.join(TMP, 'ponte');
+process.env.VFP_ACCESSO = 'sts';                     // il .env vero potrebbe dire trimble: qui si prova l'STS finto
 process.env.VFP_USERNAME = 'prova';
 process.env.VFP_PASSWORD = 'prova';
 process.env.VFP_STS_URL = indirizzo + '/STS';

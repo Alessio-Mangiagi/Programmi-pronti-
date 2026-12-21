@@ -20,7 +20,7 @@ const indirizzo = 'http://127.0.0.1:' + finto.server.address().port;
 
 Object.assign(process.env, {
   COSEDIL_SSO: 'off', DATA_DIR: path.join(TMP, 'ponte'),
-  VFP_USERNAME: 'prova', VFP_PASSWORD: 'prova', VFP_STS_URL: indirizzo + '/STS', VFP_API_BASE: indirizzo,
+  VFP_ACCESSO: 'sts', VFP_USERNAME: 'prova', VFP_PASSWORD: 'prova', VFP_STS_URL: indirizzo + '/STS', VFP_API_BASE: indirizzo,
   VFP_ATTESA_MS: '1', VFP_TENTATIVI: '4',
   // Soglia del caricamento a pezzi abbassata a 1 MB e pezzi da 5 MB (il minimo): cosi' i file a pezzi si provano con pochi MB.
   VFP_MULTIPART_MB: '1', VFP_PARTE_MB: '5',

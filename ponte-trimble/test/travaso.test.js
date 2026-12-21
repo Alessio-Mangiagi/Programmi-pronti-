@@ -20,6 +20,7 @@ const indirizzo = 'http://127.0.0.1:' + finto.server.address().port;
 process.env.COSEDIL_SSO = 'off';
 process.env.VFP_ATTESA_MS = '1';            // ritentativi senza attese vere: i test non devono durare minuti
 process.env.DATA_DIR = path.join(TMP, 'ponte');
+process.env.VFP_ACCESSO = 'sts';                     // il .env vero potrebbe dire trimble: qui si prova l'STS finto
 process.env.VFP_USERNAME = 'prova';
 process.env.VFP_PASSWORD = 'prova';
 process.env.VFP_STS_URL = indirizzo + '/STS';

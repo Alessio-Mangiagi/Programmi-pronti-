@@ -48,7 +48,7 @@ if (!skytowerVero) {
 Object.assign(process.env, {
   COSEDIL_SSO: 'off', DATA_DIR: path.join(dati, 'ponte'), TRAVASO_RADICE: archivio,
   TRAVASO_SQL_SERVER: 'sql-demo (finto)', TRAVASO_SQL_DATABASE: 'DMS_DEMO;ALYANTE_DEMO',   // due database come in azienda (DMS e Alyante); il finto risponde uguale
-  VFP_STS_URL: viewpoint + '/STS', VFP_API_BASE: viewpoint, VFP_USERNAME: 'prova', VFP_PASSWORD: 'prova',
+  VFP_STS_URL: viewpoint + '/STS', VFP_API_BASE: viewpoint, VFP_ACCESSO: 'sts', VFP_USERNAME: 'prova', VFP_PASSWORD: 'prova',
   // il token della suite solo per questo processo: quello vero (shared/suite/.token) non si tocca.
   // Con --skytower-vero indirizzo e token restano quelli della suite (ambiente o .token).
   ...(skytowerVero ? {} : { SUITE_URL_SKYTOWER: skytower, SUITE_TOKEN: tokenSuite, SKYTOWER_PROVA: '1' }),

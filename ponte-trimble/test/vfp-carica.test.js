@@ -110,6 +110,7 @@ process.env.COSEDIL_SSO = 'off';
 process.env.VFP_ATTESA_MS = '1';            // ritentativi senza attese vere: i test non devono durare minuti
 process.env.DATA_DIR = CARTELLA;
 process.env.DESTINAZIONE = 'vfp';
+process.env.VFP_ACCESSO = 'sts';                     // il .env vero potrebbe dire trimble: qui si prova l'STS finto
 process.env.VFP_USERNAME = 'utente.tecnico';
 process.env.VFP_PASSWORD = 'segreta';
 process.env.VFP_FOLDER_ID = '';

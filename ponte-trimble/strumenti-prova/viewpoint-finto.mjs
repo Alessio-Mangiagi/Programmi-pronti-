@@ -437,7 +437,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   server.listen(porta, '127.0.0.1', () => {
     console.log(`Viewpoint FINTO in ascolto su http://127.0.0.1:${porta}  (dati in ${dati})`);
     console.log('Per il Ponte Trimble, nel .env o nell\'ambiente:');
-    console.log(`  VFP_STS_URL=http://127.0.0.1:${porta}/STS  VFP_API_BASE=http://127.0.0.1:${porta}  VFP_USERNAME=prova  VFP_PASSWORD=prova`);
+    console.log(`  VFP_STS_URL=http://127.0.0.1:${porta}/STS  VFP_API_BASE=http://127.0.0.1:${porta}  VFP_ACCESSO=sts  VFP_USERNAME=prova  VFP_PASSWORD=prova`);
     console.log('Per VFP Transfer:');
     console.log(`  VFP_BASE_URL=http://127.0.0.1:${porta}  VFP_AUTH_URL=http://127.0.0.1:${porta}/connect/authorize  VFP_TOKEN_URL=http://127.0.0.1:${porta}/token`);
   });

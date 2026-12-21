@@ -119,7 +119,7 @@ process.on('SIGINT', () => { chiudi(); process.exit(130); });
 
 const indirizzo = 'http://127.0.0.1:' + porta;
 Object.assign(process.env, {
-  VFP_STS_URL: indirizzo + '/STS', VFP_API_BASE: indirizzo, VFP_USERNAME: 'prova', VFP_PASSWORD: 'prova',
+  VFP_STS_URL: indirizzo + '/STS', VFP_API_BASE: indirizzo, VFP_ACCESSO: 'sts', VFP_USERNAME: 'prova', VFP_PASSWORD: 'prova',
   DATA_DIR: path.join(BASE, 'ponte'), LOG_SILENZIOSO: '1',
 });
 if (valore('--paralleli')) process.env.TRAVASO_PARALLELI = valore('--paralleli');
