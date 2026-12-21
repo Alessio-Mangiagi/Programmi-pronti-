@@ -335,9 +335,9 @@ export default function App({ user, onLogout }: AppProps = {}) {
   const apriAssistente = () => {
     window.open(assistente.url, assistente.finestra, "width=1000,height=800,left=100,top=80,resizable=yes,scrollbars=yes");
   };
-  // Il testo che va negli appunti: la versione estesa per Gemini (vedi promptGemini.ts). In
-  // 'cosedil-last-prompt' resta il testo originale del server.
-  const testoDaCopiare = (promptText: string) => promptPerGemini(promptText, prompts.find((p) => p.text === promptText)?.id);
+  // Il testo che va negli appunti: i preset del server così come sono, i prompt personalizzati avvolti
+  // da metodo e formato comuni (vedi promptGemini.ts). In 'cosedil-last-prompt' resta il testo del server.
+  const testoDaCopiare = (promptText: string) => promptPerGemini(promptText);
   const [claudeLoading, setClaudeLoading] = useState(false);
   const [previewData, setPreviewData] = useState<any>(null);
   const [previewWarnings, setPreviewWarnings] = useState<{ level: 'ok'|'warn'|'error'; text: string }[]>([]);
