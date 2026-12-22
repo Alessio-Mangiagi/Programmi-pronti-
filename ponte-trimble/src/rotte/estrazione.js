@@ -9,6 +9,8 @@
 //                                                        e va su Trimble Viewpoint o su SkyTower
 //   o scaricala     -> POST /api/estrazione/file         lo stesso file, nel browser
 //   viste           -> GET  /api/estrazione/viste        query pronte per ogni progetto Viewpoint (src/viste.js)
+//   schema          -> GET  /api/estrazione/schema       tabelle e moduli spiegati (src/schema.js, pagina schema.html)
+//                      GET  /api/estrazione/schema/colonne   colonne di una tabella
 //
 // Il database resta SOLO IN LETTURA: le query passano da controllaQuery ed esegui di
 // src/sorgenti/sql.js (solo SELECT/WITH, transazione sempre annullata). Come il resto del Ponte
@@ -30,6 +32,7 @@ import { rendi } from '../pipeline/rendi.js';
 import { log } from '../log.js';
 import * as clientVfp from '../trimble/vfp.js';
 import { elencoViste } from '../viste.js';
+import { schemaDatabase, elencoColonne } from '../schema.js';
 
 export const rotteEstrazione = express.Router();
 
@@ -95,6 +98,28 @@ rotteEstrazione.get('/estrazione/viste', async (req, res, next) => {
     pronto(req);
     if (!clientVfp.vfpConfigurato()) throw new ErroreRichiesta('Viewpoint non è collegato: ' + clientVfp.motivoVfp(), 503);
     res.json(await elencoViste(clientVfp, { rifai: req.query.rifai === '1' }));
+  } catch (e) {
+    next(daRichiesta(e));
+  }
+});
+
+// ── schema dei database (pagina schema.html) ─────────────────────────────
+// ?database= uno di TRAVASO_SQL_DATABASE (vuoto = il predefinito); ?rifai=1 rilegge subito.
+rotteEstrazione.get('/estrazione/schema', async (req, res, next) => {
+  try {
+    pronto(req);
+    const database = databaseScelto(String(req.query.database || ''));
+    res.json(await schemaDatabase(database, { rifai: req.query.rifai === '1' }));
+  } catch (e) {
+    next(daRichiesta(e));
+  }
+});
+
+rotteEstrazione.get('/estrazione/schema/colonne', async (req, res, next) => {
+  try {
+    pronto(req);
+    const database = databaseScelto(String(req.query.database || ''));
+    res.json(await elencoColonne(database, String(req.query.tabella || '')));
   } catch (e) {
     next(daRichiesta(e));
   }

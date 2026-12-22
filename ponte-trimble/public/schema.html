@@ -1,0 +1,97 @@
+<!doctype html>
+<!-- "><(((º> sabusabu <º)))><" -->
+<!-- Pagina «Schema database» (22/12/2026): lo schema dei database SQL che il Ponte legge (Alyante e DMS),
+     con la spiegazione di ogni modulo e di ogni tabella, le colonne a richiesta e un pulsante per provare
+     la tabella in Estrazione SQL. Tutto letto dal vivo in sola lettura (src/schema.js, API
+     /api/estrazione/schema). Stile: trasferimento.css. Logica: schema.js. Niente script in linea (CSP). -->
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Schema database — Ponte Trimble</title>
+  <link rel="stylesheet" href="trasferimento.css">
+</head>
+<body>
+  <svg class="nascosto" aria-hidden="true">
+    <symbol id="i-database" viewBox="0 0 24 24"><ellipse cx="12" cy="5.5" rx="7.5" ry="2.5"/><path d="M4.5 5.5v13c0 1.4 3.4 2.5 7.5 2.5s7.5-1.1 7.5-2.5v-13"/><path d="M4.5 12c0 1.4 3.4 2.5 7.5 2.5s7.5-1.1 7.5-2.5"/></symbol>
+    <symbol id="i-avviso" viewBox="0 0 24 24"><path d="M12 4 2.8 19.5h18.4Z"/><path d="M12 10v4.5M12 17v.2"/></symbol>
+    <symbol id="i-fatto" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12.3 2.7 2.7L16 9.5"/></symbol>
+  </svg>
+
+  <header class="testata">
+    <div class="contenitore testata-riga">
+      <a class="marchio" href="index.html">
+        <span class="marchio-segno" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><path d="M2 17h20"/><path d="M4 17V9M20 17V9"/><path d="M4 9c2.5 4 5.5 5 8 5s5.5-1 8-5"/><path d="M9 17v-3.4M15 17v-3.4M12 17v-3"/></svg>
+        </span>
+        <span>
+          <span class="marchio-nome">Ponte Trimble</span>
+          <span class="marchio-sotto">Cosedil S.p.A.</span>
+        </span>
+      </a>
+      <span id="statoSchema" class="pillola pillola-neutra"><span class="punto"></span>Lettura…</span>
+    </div>
+    <nav class="schede" aria-label="Sezioni">
+      <div class="contenitore schede-riga">
+        <a href="index.html">Carica documenti</a>
+        <a href="fieldview.html">Scarica da Field View</a>
+        <a href="trasferimento.html">Trasferimento</a>
+        <a href="estrazione.html">Estrazione SQL</a>
+        <a href="schema.html" aria-current="page">Schema database</a>
+        <a href="protocollo.html">Protocollo automatico</a>
+      </div>
+    </nav>
+  </header>
+
+  <main class="contenitore">
+    <section class="apertura">
+      <p class="occhiello">Schema database</p>
+      <h1>Cosa c'è nei database</h1>
+      <p class="intro">Le tabelle di Alyante e del DMS raggruppate per modulo, con una spiegazione. Le spiegazioni
+        <strong>verificate</strong> sono state scritte guardando colonne e dati veri; quelle <strong>dal nome</strong> sono
+        ricavate dal nome della tabella e vanno prese come indicazione. Tutto si legge dal vivo, in sola lettura.</p>
+    </section>
+
+    <div id="errore" class="avviso avviso-errore" role="alert" hidden>
+      <svg class="icona"><use href="#i-avviso"/></svg><div id="erroreTesto"></div>
+    </div>
+
+    <section class="scheda scheda-larga" aria-labelledby="titoloModuli">
+      <header class="scheda-testa scheda-testa-larga">
+        <div>
+          <h2 id="titoloModuli">Moduli</h2>
+          <p class="scheda-sotto" id="riassunto">—</p>
+        </div>
+        <div id="databases" class="interruttore" role="radiogroup" aria-label="Database"></div>
+      </header>
+      <div id="moduli" class="sch-moduli"></div>
+    </section>
+
+    <section class="scheda scheda-larga" aria-labelledby="titoloTabelle">
+      <header class="scheda-testa scheda-testa-larga">
+        <div>
+          <h2 id="titoloTabelle">Tabelle <span id="conteggio" class="scheda-sotto"></span></h2>
+          <p class="scheda-sotto" id="moduloScelto">Tutti i moduli</p>
+        </div>
+        <div class="sch-filtri">
+          <input type="search" id="cerca" placeholder="Cerca tabella o parola (es. fattura, DO11)" aria-label="Cerca tabella">
+          <label class="sch-spunta"><input type="checkbox" id="soloDati" checked> solo con dati</label>
+          <label class="sch-spunta"><input type="checkbox" id="soloSpiegate"> solo spiegate</label>
+        </div>
+      </header>
+      <div class="tabella-avvolta sch-tabelle">
+        <table>
+          <thead><tr><th>Tabella</th><th>Modulo</th><th>Spiegazione</th><th class="destra">Righe</th><th class="destra">Colonne</th><th></th></tr></thead>
+          <tbody id="tabelle"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <footer class="piede">
+    <div class="contenitore">Ponte Trimble · Cosedil S.p.A. · Lo schema si legge soltanto: nessuna tabella viene modificata.</div>
+  </footer>
+
+  <script src="schema.js"></script>
+</body>
+</html>

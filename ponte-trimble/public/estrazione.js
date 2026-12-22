@@ -432,6 +432,13 @@ $('#formato').querySelectorAll('button').forEach((b) => b.addEventListener('clic
     disegnaSistemi();
     salvate = (await api('/api/estrazione/query')).query || [];
     disegnaSalvate('');
+    // arrivo dalla pagina Schema database: query e database gia' scritti nell'indirizzo
+    const dalLink = new URLSearchParams(location.search);
+    if (dalLink.get('query')) {
+      if (dalLink.get('database') && dalLink.get('database') !== database) await scegliDatabase(dalLink.get('database'), false);
+      $('#query').value = dalLink.get('query');
+      esegui();
+    }
     caricaViste();          // non si aspetta: Viewpoint puo' metterci qualche secondo
     apri([]);
     aggiornaPulsanti();

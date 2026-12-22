@@ -56,3 +56,37 @@ test('elenco dai progetti Viewpoint: ordinato, sedi Zz escluse, un progetto nuov
   assert.equal((await elencoViste(vfp)).progetti.length, 2);                 // ricordato per 2 minuti
   assert.equal((await elencoViste(vfp, { rifai: true })).progetti.length, 3); // rifai: subito
 });
+
+test('schema: moduli e spiegazioni dal database, colonne solo di tabelle che esistono', async () => {
+  const sql = await import('../src/sorgenti/sql.js');
+  const { schemaDatabase, elencoColonne, _dimenticaSchema } = await import('../src/schema.js');
+  const query = [];
+  sql._usaEsecutore(async (testo, _p, _l, database) => {
+    query.push(testo);
+    assert.equal(database, 'ALYCQ_COPIA');
+    if (/FROM sys\.tables/.test(testo)) return [
+      { schema_nome: 'dbo', nome: 'DO11_DOCTESTATA', righe: 190263, colonne: 100 },
+      { schema_nome: 'dbo', nome: 'DO99_VUOTA', righe: 0, colonne: 3 },
+      { schema_nome: 'dbo', nome: 'MG66_ANAGRART', righe: 55284, colonne: 80 },
+    ];
+    return [{ colonna: 'DO11_DITTA_CG18', tipo: 'decimal', lunghezza: 5, vuota_ammessa: 0, chiave: 1 }];
+  });
+  try {
+    _dimenticaSchema();
+    const s = await schemaDatabase('ALYCQ_COPIA');
+    assert.equal(s.tipo, 'alyante');
+    assert.deepEqual(s.moduli.map((m) => [m.codice, m.tabelle, m.conDati]), [['DO', 2, 1], ['MG', 1, 1]]);
+    assert.equal(s.moduli[0].nome, 'Documenti');
+    const do11 = s.tabelle.find((t) => t.nome === 'DO11_DOCTESTATA');
+    assert.equal(do11.verificata, true);
+    assert.match(s.tabelle.find((t) => t.nome === 'MG66_ANAGRART').spiegazione, /articoli/);
+
+    const c = await elencoColonne('ALYCQ_COPIA', 'DO11_DOCTESTATA');
+    assert.deepEqual(c.colonne[0], { nome: 'DO11_DITTA_CG18', tipo: 'decimal', lunghezza: 5, vuota: false, chiave: true });
+    assert.match(query.at(-1), /OBJECT_ID\(N'DO11_DOCTESTATA'\)/);
+    await assert.rejects(elencoColonne('ALYCQ_COPIA', "DO11'; DROP TABLE x --"), /tabella non trovata/);
+    for (const q of query) assert.doesNotThrow(() => sql.controllaQuery(q));   // tutte in sola lettura
+  } finally {
+    sql._usaEsecutore(null);
+  }
+});

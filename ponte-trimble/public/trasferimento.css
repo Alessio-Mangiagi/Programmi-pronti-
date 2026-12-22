@@ -331,6 +331,42 @@ td.destra { font-family: var(--font-numeri); font-size: 0.85rem; }
 .est-viste select:first-child { max-width: 30rem; }
 .est-viste select { max-width: 16rem; }
 
+/* ── pagina Schema database (schema.html, 22/12/2026) ─────────────────────
+   Moduli come schede cliccabili in griglia; tabelle con etichetta verificata / dal nome; colonne aperte sotto la riga. */
+.sch-moduli { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: 0.6rem; padding: 0 1.5rem; max-height: clamp(14rem, 34vh, 30rem); overflow: auto; }
+.sch-modulo {
+  display: grid; gap: 0.1rem; text-align: left; padding: 0.7rem 0.9rem; cursor: pointer; font: inherit; color: inherit;
+  background: var(--cosedil-surface); border: 1px solid var(--cosedil-border); border-radius: var(--radius);
+  transition: border-color 0.3s var(--ease-out), background-color 0.3s var(--ease-out);
+}
+.sch-modulo:hover { border-color: var(--cosedil-blue-light); background: var(--cosedil-ice); }
+.sch-modulo:focus-visible { outline: 2px solid var(--cosedil-blue-light); outline-offset: 1px; }
+.sch-modulo.scelto { border-color: var(--cosedil-blue); background: var(--cosedil-ice); box-shadow: inset 3px 0 0 var(--cosedil-blue); }
+.sch-modulo-codice { font: 600 0.95rem/1.3 var(--font-numeri); color: var(--cosedil-blue); }
+.sch-modulo-nome { font: 600 0.88rem/1.35 var(--font-ui); color: var(--cosedil-text-strong); }
+.sch-modulo-dati { font-size: 0.78rem; color: var(--cosedil-gray); }
+.sch-filtri { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 1rem; }
+.sch-filtri input[type=search] { min-width: 18rem; padding: 0.55rem 0.7rem; font: inherit; border: 1px solid #d2d2d2; border-radius: var(--radius-btn); }
+.sch-filtri input[type=search]:focus { outline: 2px solid var(--cosedil-blue-light); border-color: var(--cosedil-blue-light); }
+.sch-spunta { display: inline-flex; align-items: center; gap: 0.35rem; font: 600 0.85rem/1.3 var(--font-ui); color: var(--cosedil-gray); }
+.sch-tabelle { max-height: clamp(22rem, 65vh, 60rem); }
+.sch-tabelle td:first-child strong { font-family: var(--font-numeri); font-weight: 500; font-size: 0.85rem; color: var(--cosedil-text-strong); }
+.sch-etichetta { display: inline-block; margin-left: 0.3rem; padding: 0.05rem 0.45rem; border-radius: 999px; font: 600 0.7rem/1.4 var(--font-ui); background: var(--cosedil-bg-alt); color: var(--cosedil-gray); white-space: nowrap; }
+.sch-etichetta.sch-verificata { background: #edf7f0; color: var(--cosedil-green-text); }
+.sch-vuota { color: #9aa0a8; }
+.sch-azioni { white-space: nowrap; text-align: right; }
+.sch-link { border: 0; background: none; padding: 0.15rem 0.4rem; cursor: pointer; font: 600 0.82rem/1.4 var(--font-ui); color: var(--cosedil-blue); text-decoration: none; border-radius: var(--radius-btn); }
+.sch-link:hover { background: var(--cosedil-ice); color: var(--cosedil-blue-hover); }
+tr.sch-colonne td { background: var(--cosedil-bg); }
+.sch-elenco-colonne { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); gap: 0.2rem 1rem; font-size: 0.82rem; }
+.sch-elenco-colonne strong { font-family: var(--font-numeri); font-weight: 500; }
+.sch-elenco-colonne span { color: var(--cosedil-gray); }
+.sch-elenco-colonne li.chiave strong { color: var(--cosedil-blue); }
+@media (max-width: 768px) {
+  .sch-moduli { padding-inline: 1rem; }
+  .sch-filtri input[type=search] { min-width: 0; flex: 1 1 12rem; }
+}
+
 /* ── qualsiasi monitor ───────────────────────────────────────────────────
    Stessa scala di stile.css: la pagina e' tutta in rem, quindi cambiando il carattere della
    radice cresce tutto in proporzione sui monitor larghi (Full HD in su, 2K, 4K). */
