@@ -4,6 +4,7 @@
 // scrittura, e il Ponte legge soltanto. Sono query pronte, una per progetto e per argomento:
 //   - Anagrafica commessa   (Alyante, PD68_PROGETTI)
 //   - Documenti Alyante     (ordini, DDT, fatture, SAL, contratti della commessa: DO24 -> DO11)
+//   - Riepilogo documenti   (gli stessi documenti Alyante raggruppati per tipo, con conteggi e totali)
 //   - Protocollo DMS        (protocollo in entrata e in uscita della commessa, con i file)
 // I progetti sono quelli di Viewpoint il cui nome comincia col codice commessa, ricalcolati a ogni
 // richiesta (con 2 minuti di memoria): "le commesse su Viewpoint andranno aumentando", quindi un
@@ -27,7 +28,7 @@ export function databaseAlyante() {
   return (process.env.VISTE_DATABASE_ALYANTE || '').trim() || databases.find((d) => /aly/i.test(d)) || '';
 }
 
-// ── le tre query (il codice e' gia' controllato: solo cifre, trattini e "_") ──────────────────────
+// ── le quattro query (il codice e' gia' controllato: solo cifre, trattini e "_") ──────────────────────
 
 /** Scheda della commessa da Alyante; la stessa commessa puo' esistere in piu' ditte. */
 const queryAnagrafica = (cod) => `SELECT PD68_DITTA_CG18 AS Ditta, RTRIM(PD68_CODPROG) AS Commessa, RTRIM(PD68_DESCRPROG) AS Descrizione,
@@ -54,6 +55,26 @@ LEFT JOIN CG16_ANAGGEN a ON a.CG16_CODICE = c.CG44_CODICE_CG16
 WHERE RTRIM(p.DO24_CODPROGETTO) = '${cod}'
 ORDER BY d.DO11_DATADOC DESC, d.DO11_NUMDOC DESC`;
 
+/**
+ * Riepilogo dei documenti Alyante della commessa: una riga per tipo di documento (contratti, SAL,
+ * ordini, DDT, fatture...) con quanti sono, quanti clienti/fornitori diversi, il periodo e i totali.
+ * Stessi collegamenti di queryDocumenti; serve a leggere la commessa a colpo d'occhio invece che
+ * scorrere migliaia di righe (richiesta dell'utente del 22/12/2026). Ordinato per totale, dal piu' grande.
+ */
+const queryRiepilogo = (cod) => `SELECT RTRIM(d.DO11_DOCUM_MG36) AS [Cod. doc], RTRIM(MAX(t.MG36_DESCDOCUM)) AS Documento,
+  COUNT(*) AS [N. documenti], COUNT(DISTINCT a.CG16_RAGSOANAG) AS [N. clienti/fornitori],
+  CONVERT(date, MIN(d.DO11_DATADOC)) AS Primo, CONVERT(date, MAX(d.DO11_DATADOC)) AS Ultimo,
+  SUM(tot.DO13_TOTIMPONIBILE) AS [Imponibile totale], SUM(tot.DO13_TOTDOCUMENTO) AS [Totale documenti]
+FROM DO24_DOCTESTAPROGE p
+JOIN DO11_DOCTESTATA d ON d.DO11_DITTA_CG18 = p.DO24_DITTA_CG18 AND d.DO11_NUMREG_CO99 = p.DO24_NUMREG_CO99
+LEFT JOIN DO13_DOCTOTALI tot ON tot.DO13_DITTA_CG18 = d.DO11_DITTA_CG18 AND tot.DO13_NUMREG_CO99 = d.DO11_NUMREG_CO99
+LEFT JOIN MG36_DOCUMENTI t ON t.MG36_CODDOCUM = d.DO11_DOCUM_MG36
+LEFT JOIN CG44_CLIFOR c ON c.CG44_DITTA_CG18 = d.DO11_DITTACF_CG44 AND c.CG44_TIPOCF = d.DO11_TIPOCF_CG44 AND c.CG44_CLIFOR = d.DO11_CLIFOR_CG44
+LEFT JOIN CG16_ANAGGEN a ON a.CG16_CODICE = c.CG44_CODICE_CG16
+WHERE RTRIM(p.DO24_CODPROGETTO) = '${cod}'
+GROUP BY RTRIM(d.DO11_DOCUM_MG36)
+ORDER BY [Totale documenti] DESC`;
+
 /** Protocollo in entrata e in uscita della commessa dal DMS, un file per riga (solo l'ultima versione). */
 const queryProtocollo = (codice) => `SELECT
   CASE WHEN c.ClassName LIKE '%IN ENTRATA%' THEN 'Entrata' ELSE 'Uscita' END AS Direzione,
@@ -79,6 +100,7 @@ export function vistePerCodice(codice) {
   if (aly) {
     viste.push({ chiave: 'anagrafica', nome: 'Anagrafica commessa', database: aly, query: queryAnagrafica(cod) });
     viste.push({ chiave: 'documenti', nome: 'Documenti Alyante', database: aly, query: queryDocumenti(cod) });
+    viste.push({ chiave: 'riepilogo', nome: 'Riepilogo documenti Alyante', database: aly, query: queryRiepilogo(cod) });
   }
   if (dms && !/aly/i.test(dms)) viste.push({ chiave: 'protocollo', nome: 'Protocollo DMS', database: dms, query: queryProtocollo(codice) });
   return viste;

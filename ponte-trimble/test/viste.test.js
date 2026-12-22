@@ -17,16 +17,18 @@ test('codici: Viewpoint 195-137-4 diventa 195-137_4, 177-125 resta uguale, il re
   assert.throws(() => codiceAlyante("177-125'; --"), /non valido/);
 });
 
-test('tre viste per progetto, sui database giusti, tutte in sola lettura', () => {
+test('quattro viste per progetto, sui database giusti, tutte in sola lettura', () => {
   assert.equal(databaseAlyante(), 'ALYCQ_COPIA');
   const viste = vistePerCodice('195-137-4');
   assert.deepEqual(viste.map((v) => [v.chiave, v.database]), [
-    ['anagrafica', 'ALYCQ_COPIA'], ['documenti', 'ALYCQ_COPIA'], ['protocollo', 'TS_DMS_COPIA'],
+    ['anagrafica', 'ALYCQ_COPIA'], ['documenti', 'ALYCQ_COPIA'], ['riepilogo', 'ALYCQ_COPIA'], ['protocollo', 'TS_DMS_COPIA'],
   ]);
   for (const v of viste) assert.doesNotThrow(() => controllaQuery(v.query), v.chiave);
   assert.match(viste[0].query, /PD68_CODPROG\) = '195-137_4'/);
   assert.match(viste[1].query, /DO24_CODPROGETTO\) = '195-137_4'/);
-  assert.match(viste[2].query, /LIKE '195-137\[_\]4 %'/);
+  assert.match(viste[2].query, /GROUP BY RTRIM\(d\.DO11_DOCUM_MG36\)/);
+  assert.match(viste[2].query, /DO24_CODPROGETTO\) = '195-137_4'/);
+  assert.match(viste[3].query, /LIKE '195-137\[_\]4 %'/);
 });
 
 test('senza Alyante nell\'elenco dei database resta solo la vista del protocollo', () => {
@@ -50,7 +52,7 @@ test('elenco dai progetti Viewpoint: ordinato, sedi Zz escluse, un progetto nuov
   _dimenticaViste();
   const e = await elencoViste(vfp);
   assert.deepEqual(e.progetti.map((p) => p.codice), ['177-125', '195-137-4']);
-  assert.equal(e.progetti[1].viste.length, 3);
+  assert.equal(e.progetti[1].viste.length, 4);
 
   albero.sede1.push({ id: 'p3', nome: '212-152 - Point Blanche', tipo: 'progetto' });
   assert.equal((await elencoViste(vfp)).progetti.length, 2);                 // ricordato per 2 minuti
