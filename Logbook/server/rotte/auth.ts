@@ -43,7 +43,7 @@ import { ErroreHttp, richiestaNonValida } from '../errori';
 import { richiediLogin } from '../middleware';
 import { proprietarioCon, type ConfigProprietario } from './proprietario';
 import { puoImportMassivo } from '../servizi/import-massivo';
-import { DURATA_CODICE_MS, registroCodici } from '../servizi/codice-conferma';
+import { DURATA_CODICE_MS, MAX_CODICI_ORA, registroCodici } from '../servizi/codice-conferma';
 import { attesaLeggibile, ErroreTroppiTentativi, limitatoreInMemoria, TENTATIVI_PER_ACCOUNT, type Limitatore } from '../servizi/limitatore';
 import { statoTemporaneo } from '../servizi/stato-temporaneo';
 import { mascheraEmail, type InviaEmail } from '../servizi/email';
@@ -229,6 +229,7 @@ export function rotteAuth(prisma: PrismaClient, opzioni: OpzioniAuth = {}) {
         void registra(prisma, { utenteId: utente.id, username: nome, azione: 'Codice di accesso non inviato (posta non funzionante)', esito: 'ERRORE', ip: req.ip });
         throw new ErroreHttp(502, 'Invio del codice via email non riuscito: riprova fra poco. Se la posta non funziona, sul server si può mettere LOGBOOK_CODICE_ACCESSO=0 nel file .env');
       }
+      console.log(`[logbook] accesso ${JSON.stringify(nome)}: codice di accesso inviato a ${mascheraEmail(email)}`);
       const token = nuovoToken();
       await stato.scrivi(`attesa:${improntaToken(token)}`, { utenteId: utente.id }, nuovo.scade);
       scriviCookie(res, COOKIE_ATTESA, token, DURATA_CODICE_MS / 1000);
@@ -297,8 +298,18 @@ export function rotteAuth(prisma: PrismaClient, opzioni: OpzioniAuth = {}) {
     const lavoro = (async () => {
     const utente = await prisma.utente.findUnique({ where: { username: nome }, include: { dipendente: { select: { email: true } } } });
     const email = utente?.attivo ? emailDelCodice(utente) : undefined;
+    // Righe nel log del server (22/12/2026): la risposta è uguale in tutti i casi, quindi senza queste
+    // righe non si capiva perché una mail non arrivava (su Vercel: indirizzi dei proprietari scambiati
+    // nella variabile). Mai il codice, e l'indirizzo solo mascherato.
+    const chi = JSON.stringify(nome);
+    if (!utente?.attivo) console.log(`[logbook] password dimenticata ${chi}: nessun codice, account inesistente o disattivato`);
+    else if (!email) {
+      const manca = proprietarioCon(opzioni.proprietario, utente.username) ? 'è un proprietario senza indirizzo in LOGBOOK_PROPRIETARIO_EMAIL (stessa posizione del nome in LOGBOOK_PROPRIETARIO)' : "l'account non ha un'email in anagrafica";
+      console.log(`[logbook] password dimenticata ${chi}: nessun codice, ${manca}`);
+    }
     if (utente && email) {
       const nuovo = await codiciReimposta.nuovo(utente.id);
+      if (!nuovo) console.log(`[logbook] password dimenticata ${chi}: nessun codice, già ${MAX_CODICI_ORA} codici chiesti nell'ultima ora`);
       if (nuovo) {
         await inviaEmail({
             a: email,
@@ -309,6 +320,7 @@ export function rotteAuth(prisma: PrismaClient, opzioni: OpzioniAuth = {}) {
               `Il codice vale ${DURATA_CODICE_MS / 60000} minuti e una volta sola.\n\n` +
               `Se non sei stato tu non fare nulla: la password resta quella di prima.`,
           })
+          .then(() => console.log(`[logbook] password dimenticata ${chi}: codice inviato a ${mascheraEmail(email)}`))
           .catch(async (e) => {
             await codiciReimposta.annulla(utente.id);
             console.error('[logbook] invio del codice per la password nuova non riuscito:', e);
