@@ -111,7 +111,9 @@ def ha(cmd: str) -> bool:
     return shutil.which(cmd) is not None
 
 def ha_tesseract() -> bool:
-    return ha("tesseract") or Path(r"C:\Program Files\Tesseract-OCR\tesseract.exe").exists()
+    # anche l'installazione per il solo utente (winget senza diritti di amministratore, 17/12/2026)
+    per_utente = Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Tesseract-OCR" / "tesseract.exe"
+    return ha("tesseract") or Path(r"C:\Program Files\Tesseract-OCR\tesseract.exe").exists() or per_utente.exists()
 
 def gpu_nvidia() -> bool:
     return ha("nvidia-smi") and output_di("nvidia-smi -L").startswith("GPU")
@@ -258,45 +260,81 @@ def SENZA_DOMANDE_CREDENZIALI() -> bool:
     return AUTO_SI
 
 
-def chiedi_credenziali_admin() -> tuple[str, str] | None:
-    """Nome utente e password del primo amministratore di Logbook, che ne è il proprietario
-    (Giorno 34, 25/11/2026: "durante l'installazione venga creato il primo admin con le
-    credenziali inserite e poi solo lui possa dare quel ruolo").
+# Credenziali dell'amministratore chieste UNA volta per tutta l'installazione (17/12/2026, decisione
+# dell'utente: "le password inserite sul portale devono valere ovunque l'utente sia autorizzato ad
+# entrare. Così inserita all'avvio resta per tutti"). Le usano: credenziali (portale, Analista Dati,
+# DDT), Copilota (proprietario), InCampo (primo admin) e SkyTower (admin dell'organizzazione).
+# Restano solo in memoria e passano ai comandi per variabile d'ambiente, mai su file o riga di comando.
+_credenziali: dict | None = None
+_credenziali_chieste = False
+APP_CON_CREDENZIALI = ("credenziali", "logbook", "incampo", "skytower")
 
-    Si chiedono a chi installa (la password non compare mentre la si scrive, e va ripetuta).
-    Stesse regole di Logbook per un amministratore: almeno 12 caratteri, lettere e numeri.
-    Senza terminale o con le domande spente restituisce None: allora Logbook crea "admin"
-    con una password casuale, mostrata una volta sola e da cambiare al primo accesso. Per
-    un'installazione senza domande si possono passare LOGBOOK_ADMIN_USERNAME e
-    LOGBOOK_ADMIN_PASSWORD come variabili d'ambiente.
+
+def password_valida(password: str, username: str, email: str) -> str:
+    """Regole più strette fra quelle dei programmi (Copilota, SkyTower, InCampo, portale): '' se va bene."""
+    if len(password) < 12 or not re.search(r"[A-Za-z]", password) or not re.search(r"\d", password):
+        return "almeno 12 caratteri, con lettere e numeri"
+    if len(set(password)) < 6:
+        return "troppo ripetitiva (servono almeno 6 caratteri diversi)"
+    parti = {username.lower(), email.split("@")[0].lower() if email else ""} - {""}
+    if any(p in password.lower() for p in parti):
+        return "non deve contenere il nome utente o l'email"
+    return ""
+
+
+def credenziali_suite() -> dict | None:
+    """Username, email, nome e password dell'amministratore della suite, chiesti una volta sola.
+
+    Senza terminale si leggono SUITE_ADMIN_USERNAME, SUITE_ADMIN_EMAIL, SUITE_ADMIN_NOME e
+    SUITE_ADMIN_PASSWORD (per compatibilità anche LOGBOOK_ADMIN_USERNAME/LOGBOOK_ADMIN_PASSWORD).
+    None = nessuna credenziale: ogni programma fa come prima (Copilota crea "admin" con una password
+    provvisoria, InCampo e SkyTower stampano il comando da lanciare a mano).
     """
-    da_ambiente = (os.environ.get("LOGBOOK_ADMIN_USERNAME", "").strip().lower(), os.environ.get("LOGBOOK_ADMIN_PASSWORD", ""))
-    if da_ambiente[1]:
-        return (da_ambiente[0] or "admin", da_ambiente[1])
-    if SENZA_DOMANDE_CREDENZIALI() or not sys.stdin or not sys.stdin.isatty():
+    global _credenziali, _credenziali_chieste
+    if _credenziali_chieste:
+        return _credenziali
+    _credenziali_chieste = True
+    env = os.environ
+    password = env.get("SUITE_ADMIN_PASSWORD", "") or env.get("LOGBOOK_ADMIN_PASSWORD", "")
+    if password:
+        username = (env.get("SUITE_ADMIN_USERNAME", "") or env.get("LOGBOOK_ADMIN_USERNAME", "") or "admin").strip().lower()
+        email = env.get("SUITE_ADMIN_EMAIL", "").strip().lower()
+        errore = password_valida(password, username, email)
+        if errore:
+            say(f"    ATTENZIONE: SUITE_ADMIN_PASSWORD non valida ({errore}): credenziali ignorate.")
+            return None
+        _credenziali = {"username": username, "email": email,
+                        "nome": env.get("SUITE_ADMIN_NOME", "").strip() or username, "password": password}
+        return _credenziali
+    if DRY or SENZA_DOMANDE_CREDENZIALI() or not sys.stdin or not sys.stdin.isatty():
         return None
     import getpass
-    say("    Primo amministratore di Copilota (sarai il proprietario: solo tu potrai nominarne altri).")
-    while True:
-        try:
-            nome = input("    Nome utente [admin]: ").strip().lower() or "admin"
-        except EOFError:
-            return None
-        if re.fullmatch(r"[a-z0-9._-]{3,40}", nome):
-            break
-        say("    Da 3 a 40 caratteri: lettere minuscole, numeri, punto, trattino.")
-    while True:
-        try:
+    say()
+    say("  Amministratore della suite: le stesse credenziali valgono in tutti i programmi.")
+    say("  (Portale, Analista Dati, DDT, Copilota, InCampo, SkyTower; gli altri entrano dal portale.)")
+    try:
+        while True:
+            username = input("    Nome utente del portale [admin]: ").strip().lower() or "admin"
+            if re.fullmatch(r"[a-z0-9._-]{3,32}", username):
+                break
+            say("    Da 3 a 32 caratteri: lettere minuscole, numeri, punto, trattino, trattino basso.")
+        while True:
+            email = input("    Email (per InCampo e SkyTower, vuota = salta): ").strip().lower()
+            if not email or re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email):
+                break
+            say("    Email non valida.")
+        nome = input(f"    Nome e cognome [{username}]: ").strip() or username
+        while True:
             p1 = getpass.getpass("    Password (almeno 12 caratteri, lettere e numeri): ")
             p2 = getpass.getpass("    Ripeti la password: ")
-        except EOFError:
-            return None
-        if p1 != p2:
-            say("    Le due password sono diverse, riprova.")
-        elif len(p1) < 12 or not re.search(r"[A-Za-z]", p1) or not re.search(r"\d", p1):
-            say("    Troppo debole: almeno 12 caratteri, con lettere e numeri.")
-        else:
-            return (nome, p1)
+            errore = "le due password sono diverse" if p1 != p2 else password_valida(p1, username, email)
+            if not errore:
+                break
+            say(f"    Non va: {errore}. Riprova.")
+    except EOFError:
+        return None
+    _credenziali = {"username": username, "email": email, "nome": nome, "password": p1}
+    return _credenziali
 
 def installa_logbook(d: Path) -> str:
     """Logbook, ore e presenze (React + Express + Prisma/SQLite), aggiunto il 24/11/2026.
@@ -318,7 +356,8 @@ def installa_logbook(d: Path) -> str:
     # (il proprietario) e si crea subito il database con quelle. Passano solo a questo
     # comando, non finiscono nel .env.
     nuovo = not (d / "data" / "logbook.db").exists()
-    credenziali = chiedi_credenziali_admin() if nuovo and not DRY else None
+    cred = credenziali_suite() if nuovo and not DRY else None
+    credenziali = (cred["username"], cred["password"]) if cred else None
     proprietario = credenziali[0] if credenziali else "admin"
     envf = d / ".env"
     if not envf.exists() and (d / ".env.example").exists() and not DRY:
@@ -333,6 +372,9 @@ def installa_logbook(d: Path) -> str:
     if nuovo:
         run("npm run prestart", cwd=d, env={"LOGBOOK_ADMIN_USERNAME": credenziali[0], "LOGBOOK_ADMIN_PASSWORD": credenziali[1],
                                               "LOGBOOK_ADMIN_DEFINITIVA": "1"} if credenziali else None)
+    if not nuovo:
+        # Database già presente: utenti e password restano quelli di prima (prestart non è stato rifatto).
+        return "dipendenze installate. Porta 5210. Database già presente: account invariati"
     if credenziali:
         return f"dipendenze + database. Porta 5210. Si entra con l'utente '{credenziali[0]}' e la password scelta: è il proprietario"
     return ("dipendenze + database. Porta 5210. Database nuovo: utente 'admin' con la password provvisoria"
@@ -346,6 +388,16 @@ def installa_incampo(d: Path) -> str:
     run("npm run build", cwd=d / "web")                 # web/dist, servito da app.server
     run(f'"{vpy}" -m scripts.suite_env', cwd=d)         # .env: SQLite + chiave JWT casuale
     run(f'"{vpy}" -m alembic upgrade head', cwd=d)
+    cred = credenziali_suite()
+    if cred and cred["email"]:
+        # Password per variabile d'ambiente (ADMIN_PASSWORD), mai sulla riga di comando. Se l'email c'è
+        # già lo script esce con 1 senza toccare niente: va bene, la password del portale vale comunque.
+        try:
+            run(f'"{vpy}" -m scripts.create_admin {cred["email"]} "{cred["nome"]}"', cwd=d,
+                env={"ADMIN_PASSWORD": cred["password"]})
+            return f"venv + build web + database. Porta 5190. Admin: {cred['email']}"
+        except RuntimeError:
+            return f"venv + build web + database. Porta 5190. Admin {cred['email']} già presente"
     return ("venv + build web + database. Porta 5190. Primo admin: "
             r'.venv\Scripts\python.exe -m scripts.create_admin EMAIL "Nome Cognome"')
 
@@ -364,6 +416,20 @@ def installa_skytower(d: Path) -> str:
     richiedi_node("Il frontend di SkyTower")
     npm_install(d / "apps" / "web")
     run("npm run build", cwd=d / "apps" / "web")        # apps/web/dist, servito da vite preview
+    cred = credenziali_suite()
+    if cred and cred["email"]:
+        # Admin dell'organizzazione e dei progetti ma non della piattaforma: così entra anche dal portale
+        # (/auth/portale rifiuta i platform admin). Resta anche dopo i reset (.devdata/account-personali.json).
+        nome, _, cognome = cred["nome"].partition(" ")
+        try:
+            run(f'"{d / ".venv" / "Scripts" / "cde.exe"}" utente-dev --email {cred["email"]} --nome "{nome}"'
+                f' --cognome "{cognome or nome}" --org COM --solo-organizzazione', cwd=d,
+                env={"CDE_NUOVA_PWD": cred["password"]})
+            nota = f" Admin {cred['email']} pronto."
+        except RuntimeError:
+            nota = (f" ATTENZIONE: account {cred['email']} non creato: rilanciare con CDE_NUOVA_PWD"
+                    " .venv\\Scripts\\cde.exe utente-dev --solo-organizzazione.")
+        return "venv + build web. Porta 5195 (API interna 8100)." + nota + motore_firma()
     return ("venv + build web. Porta 5195 (API interna 8100). Al primo avvio crea il database"
             " con i dati demo: password Cantiere-2026! (vedi skytower/README.md)." + motore_firma())
 
@@ -401,6 +467,13 @@ def installa_trimble(d: Path) -> str:
     return "dipendenze installate. Porta 3011; credenziali Trimble nel .env." + motore_firma()
 
 def installa_credenziali(d: Path) -> str:
+    cred = credenziali_suite()
+    if cred:
+        # Stesso lavoro di installa-credenziali.bat, con le credenziali già chieste all'inizio.
+        run(f'node "{ROOT / "installa-credenziali.js"}"', cwd=ROOT,
+            env={"CRED_USER": cred["username"], "CRED_PASS": cred["password"],
+                 "CRED_NAME": cred["nome"], "CRED_EMAIL": cred["email"]})
+        return f"account admin '{cred['username']}' installato in portale, Analista Dati e DDT"
     bat = ROOT / "installa-credenziali.bat"
     if not bat.exists():
         raise RuntimeError("installa-credenziali.bat non trovato nella radice della suite")
@@ -523,6 +596,9 @@ def main() -> int:
         scelte.append("documenti")
     # ordine consigliato = ordine del registro APPS (credenziali per ultime)
     scelte = [i for i in ids if i in scelte]
+    # Credenziali dell'amministratore chieste una volta sola, prima di cominciare (17/12/2026).
+    if any(a in scelte for a in APP_CON_CREDENZIALI):
+        credenziali_suite()
     esiti: list[tuple[str, bool, str]] = []
     for app_id, nome, cartella, fn in APPS:
         if app_id not in scelte:

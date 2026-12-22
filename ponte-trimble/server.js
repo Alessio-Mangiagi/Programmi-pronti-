@@ -13,6 +13,14 @@ import { caricaTraduttori } from './src/pipeline/traduci.js';
 import { rotteLavori, ErroreRichiesta } from './src/rotte/lavori.js';
 import { rotteTrimble } from './src/rotte/trimble.js';
 import { rotteSkyTower } from './src/rotte/skytower.js';
+import { rotteFieldView } from './src/rotte/fieldview.js';
+import { rotteCollegamenti } from './src/rotte/collegamenti.js';
+import { rotteVfp } from './src/rotte/vfp.js';
+import { rotteTravaso } from './src/rotte/travaso.js';
+import { rotteEstrazione } from './src/rotte/estrazione.js';
+import { rotteProtocollo } from './src/rotte/protocollo.js';
+import { pianificaProtocollo } from './src/protocollo.js';
+import * as clientVfp from './src/trimble/vfp.js';
 import { ErroreTrimble } from './src/trimble/client.js';
 import { ErroreFieldView } from './src/trimble/fieldview.js';
 import { statoDestinazione } from './src/destinazione.js';
@@ -36,6 +44,27 @@ app.use(express.json({ limit: '1mb' }));
 // e' riservata agli admin del portale — che la nascondano o no le card della home,
 // qui il gate risponde 403 a chiunque altro arrivi per URL diretto.
 app.use(cosedilSSO({ app: 'trimble', adminOnly: true }));
+// Solo il proprietario della suite (scelta dell'utente del 18/12/2026: "il ponte lo uso io e soltanto
+// io"). Il portale lo impone gia' (soloProprietario in portale/server.js: tessera, avvio, /api/verify);
+// questa e' la seconda difesa, nel caso il portale cambi o lasci passare. Il flag `proprietario` arriva
+// dal portale in req.cosedil. PONTE_AMMESSI (username separati da virgole, vuota = nessuno) apre ad
+// altri senza toccare il codice. Con COSEDIL_SSO=off (sviluppo, demo, test) non c'e' login: passa.
+const SSO_ACCESO = String(process.env.COSEDIL_SSO || 'on').toLowerCase() !== 'off';
+const PONTE_AMMESSI = String(process.env.PONTE_AMMESSI || '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);
+export function ammessoAlPonte(req) {
+  if (!SSO_ACCESO) return true;
+  const u = req.cosedil;
+  return Boolean(u?.username && (u.proprietario || PONTE_AMMESSI.includes(String(u.username).toLowerCase())));
+}
+app.use((req, res, next) => {
+  if (ammessoAlPonte(req)) return next();
+  // senza identita' il gate SSO lascia passare solo gli asset statici (css, js, icone): idem qui
+  const documento = (req.headers.accept || '').includes('text/html');
+  if (!req.cosedil && req.method === 'GET' && !documento && !req.path.startsWith('/api')) return next();
+  res.status(403);
+  if (documento) return res.type('html').send('<!doctype html><meta charset="utf-8"><title>Accesso negato</title><p>Il Ponte Trimble è riservato al proprietario della suite.</p>');
+  return res.json({ errore: 'Il Ponte Trimble è riservato al proprietario della suite' });
+});
 app.use(express.static(path.join(RADICE, 'public')));
 
 app.get('/api/salute', (req, res) => {
@@ -52,6 +81,13 @@ app.get('/api/salute', (req, res) => {
 app.use('/api', rotteLavori);
 app.use('/api', rotteTrimble);
 app.use('/api', rotteSkyTower);     // documenti presi da SkyTower (shared/suite)
+
+app.use('/api', rotteFieldView);    // da Field View: elenco form e PDF (pagina fieldview.html)
+app.use('/api', rotteCollegamenti); // bottoni "Vai a" verso le altre app
+app.use('/api', rotteVfp);          // Viewpoint For Projects: scarico (estensione-vfp/) e caricamento
+app.use('/api', rotteTravaso);      // pagina Trasferimento: una cartella del server -> Viewpoint
+app.use('/api', rotteEstrazione);   // pagina Estrazione SQL: query in sola lettura -> file -> Trimble Viewpoint
+app.use('/api', rotteProtocollo);   // protocollo automatico: DMS (entrata/uscita) -> progetti Viewpoint, ogni mattina
 
 app.use('/api', (req, res) => res.status(404).json({ errore: 'rotta inesistente: ' + req.method + ' ' + req.originalUrl }));
 
@@ -96,6 +132,9 @@ async function avvia(tentativo = 0) {
     const dest = statoDestinazione();
     // "><(((º> sabusabu <º)))><"
     log.info('destinazione: ' + dest.nome + (dest.configurata ? '' : ' — NON configurata: ' + dest.motivo));
+    // Protocollo automatico: parte solo con PROTOCOLLO_AUTOMATICO=1 (src/protocollo.js). Solo qui,
+    // non all'import: i test importano server.js e non devono accendere timer.
+    pianificaProtocollo(() => clientVfp);
   });
 
   // Istanza precedente ancora in chiusura: qualche secondo di pazienza prima di arrendersi.

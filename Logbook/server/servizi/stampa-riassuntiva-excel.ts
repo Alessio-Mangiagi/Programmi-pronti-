@@ -178,7 +178,8 @@ function bloccoMeseDipendente(f: ExcelJS.Worksheet, r0: number, m: TimesheetMese
   const rPag = riga;
   f.getCell(riga, 1).value = '€';
   f.getCell(riga, 2).value = 'Pagamento del giorno (€)';
-  const prodotto = (col: number, da: number, a: number) => (a >= da ? `SUMPRODUCT(${qui(col, da)}:${qui(col, a)},$C$${da}:$C$${a})` : '0');
+  // Con una riga sola SUMPRODUCT su due celle singole, una vuota, in Excel dà #VALORE! (15/12/2026): prodotto semplice.
+  const prodotto = (col: number, da: number, a: number) => (a > da ? `SUMPRODUCT(${qui(col, da)}:${qui(col, a)},$C$${da}:$C$${a})` : a === da ? `N(${qui(col, da)})*N($C$${da})` : '0');
   m.giorni.forEach((g, i) => conFormula(f.getCell(riga, c0 + i), `${prodotto(c0 + i, primaPrj, ultimaPrj)}+${prodotto(c0 + i, primaAss, ultimaAss)}`, m.perGiorno[g.data].importo / 100, FORMATO_IMPORTO));
   conFormula(f.getCell(riga, cImp), `SUM(${qui(c0, riga)}:${qui(cTot - 1, riga)})`, euro(m.totali.importoTotale), FORMATO_EURO);
   riga++;

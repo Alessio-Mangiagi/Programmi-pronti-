@@ -12,6 +12,13 @@ process.env.COSEDIL_SSO = 'off';
 process.env.DATA_DIR = CARTELLA;
 process.env.TRIMBLE_CLIENT_ID = '';
 process.env.TRIMBLE_CLIENT_SECRET = '';
+// Il .env vero ora ha token Field View e utente Viewpoint: qui servono "non configurati".
+process.env.FIELDVIEW_TOKEN = '';
+process.env.VFP_ACCESSO = 'sts';
+process.env.VFP_USERNAME = '';
+process.env.VFP_PASSWORD = '';
+// Il protocollo automatico resta spento qui anche se il .env vero lo accende.
+process.env.PROTOCOLLO_AUTOMATICO = '0';
 
 const { app } = await import('../server.js');
 
@@ -222,4 +229,28 @@ test('un PDF illeggibile finisce in stato errore, non fa cadere il server', asyn
   assert.equal(lavoro.stato, 'errore');
   assert.ok(lavoro.errore);
   assert.equal((await (await fetch(base + '/api/lavori/' + lavoro.id + '/artefatto')).json()).errore.includes('errore'), true);
+});
+
+test('protocollo: stato senza giri, rapporto CSV solo per un UUID con rapporto scritto', async () => {
+  const stato = await (await fetch(base + '/api/protocollo/stato')).json();
+  assert.equal(stato.inCorso, null);
+  assert.equal(stato.ultimo, null);
+  assert.equal(stato.automatico, false);
+
+  // id non UUID: rifiutato prima di toccare il disco (niente "..", niente percorsi)
+  assert.equal((await fetch(base + '/api/protocollo/rapporto/..%2F..%2Fsegreti')).status, 400);
+  assert.equal((await fetch(base + '/api/protocollo/rapporto/abc')).status, 400);
+
+  const id = '0b8f4a52-1c3d-4e5f-8a9b-0c1d2e3f4a5b';
+  const mancante = await fetch(base + '/api/protocollo/rapporto/' + id);
+  assert.equal(mancante.status, 404);
+  assert.match((await mancante.json()).errore, /nessun rapporto/);
+
+  // il giro di prova scrive <id>-prova-rapporto.csv: lo si scarica con ?prova=1
+  fs.mkdirSync(path.join(CARTELLA, 'protocollo'), { recursive: true });
+  fs.writeFileSync(path.join(CARTELLA, 'protocollo', id + '-prova-rapporto.csv'), 'file;esito\r\na.pdf;da_fare\r\n');
+  const res = await fetch(base + '/api/protocollo/rapporto/' + id + '?prova=1');
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get('content-disposition'), /protocollo-0b8f4a52-prova\.csv/);
+  assert.match(await res.text(), /a\.pdf;da_fare/);
 });

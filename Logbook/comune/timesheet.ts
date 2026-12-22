@@ -26,8 +26,9 @@
  *
  * Colonne dei giorni: da lunedì a venerdì (come estratti e griglie, Giorno 25); un sabato o una domenica
  * compaiono solo se hanno dati (ore di prima del Giorno 16), così i totali sono sempre la somma della griglia.
- * Minuti interi; importi in centesimi (quelli per giorno con i decimali, arrotondati solo a vista, così il
- * progressivo dell'ultimo giorno coincide col totale).
+ * Minuti interi; importi in centesimi (quelli per giorno con i decimali, arrotondati solo a vista). Dal 15/12/2026 il
+ * totale del mese è l'importo esatto arrotondato una volta sola (chiudiMese), così il progressivo dell'ultimo giorno
+ * coincide davvero col totale e con i totali che Excel ricalcola.
  */
 import { z } from 'zod';
 import { schemaProtocollo } from './assenze';
@@ -369,25 +370,33 @@ export function chiudiMese(base: BaseMese, progetti: RigaMese[], assenze: RigaMe
     if (daContratto > 0) presenze[g.data] = daContratto;
   }
 
-  // Importo di un giorno con i decimali: minuti × tariffa di ogni riga.
-  const importoGiorno = (righe: RigaMese[], d: string) => righe.reduce((s, r) => s + (r.tariffaCent == null ? 0 : ((r.minuti[d] ?? 0) * r.tariffaCent) / 60), 0);
+  // Importo di un giorno con i decimali: minuti × tariffa di ogni riga. I conti si tengono in «minuti × centesimi»
+  // (numeri interi) e si dividono per 60 solo alla fine, così le somme sono esatte.
+  const minutiPerCent = (righe: RigaMese[], d: string) => righe.reduce((s, r) => s + (r.tariffaCent == null ? 0 : (r.minuti[d] ?? 0) * r.tariffaCent), 0);
   const perGiorno: Record<string, TotaliGiorno> = {};
-  let progressivo = 0;
+  let cumulato = 0;
   for (const { data } of base.giorni) {
     const pres = presenze[data] ?? 0;
     const prj = progetti.reduce((s, r) => s + (r.minuti[data] ?? 0), 0);
     const ass = minutiAssenze(data);
-    const imp = importoGiorno(progetti, data) + importoGiorno(assenze, data);
-    progressivo += imp;
-    perGiorno[data] = { presenze: pres, progetti: prj, quadratura: pres - prj, assenze: ass, generale: prj + ass, importo: imp, progressivo };
+    const delGiorno = minutiPerCent(progetti, data) + minutiPerCent(assenze, data);
+    cumulato += delGiorno;
+    perGiorno[data] = { presenze: pres, progetti: prj, quadratura: pres - prj, assenze: ass, generale: prj + ass, importo: delGiorno / 60, progressivo: cumulato / 60 };
   }
 
   const somma = (righe: RigaMese[], f: (r: RigaMese) => number) => righe.reduce((s, r) => s + f(r), 0);
   const totPres = Object.values(presenze).reduce((s, m) => s + m, 0);
   const totPrj = somma(progetti, (r) => r.totaleMinuti);
   const totAss = somma(assenze, (r) => r.totaleMinuti);
-  const impPrj = somma(progetti, (r) => r.importoCent ?? 0);
-  const impAss = somma(assenze, (r) => r.importoCent ?? 0);
+  // Totali del mese (15/12/2026): l'importo esatto (ore × tariffa di tutte le righe) arrotondato UNA volta, come fa
+  // Excel con le sue formule. Prima era la somma delle righe già arrotondate al centesimo, e il totale del mese
+  // poteva differire di un centesimo dal progressivo dell'ultimo giorno e dai totali ricalcolati dall'Excel.
+  // Ogni riga mostra ancora il suo importo arrotondato: la somma delle righe a vista può scostarsi di un centesimo
+  // dal totale, come in qualunque foglio di calcolo.
+  const esatto = (righe: RigaMese[]) => somma(righe, (r) => (r.tariffaCent == null ? 0 : r.totaleMinuti * r.tariffaCent));
+  const impPrj = Math.round(esatto(progetti) / 60);
+  const impAss = Math.round(esatto(assenze) / 60);
+  const impTotale = Math.round((esatto(progetti) + esatto(assenze)) / 60);
   return {
     ...base,
     presenze,
@@ -402,7 +411,7 @@ export function chiudiMese(base: BaseMese, progetti: RigaMese[], assenze: RigaMe
       generale: totPrj + totAss,
       importoProgetti: impPrj,
       importoAssenze: impAss,
-      importoTotale: impPrj + impAss,
+      importoTotale: impTotale,
       importiIncompleti: [...progetti, ...assenze].some((r) => r.totaleMinuti > 0 && r.tariffaCent == null),
     },
   };

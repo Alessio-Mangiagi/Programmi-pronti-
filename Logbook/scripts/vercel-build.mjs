@@ -119,6 +119,9 @@ fs.writeFileSync(
       routes: [
         // Tutte le API alla funzione (Express riceve l'indirizzo originale, es. /api/auth/login).
         { src: '^/api(?:/.*)?$', dest: '/api' },
+        // Ingresso dal Portale della suite con il biglietto firmato (server/auth/portale-online.ts): è
+        // una pagina ma la deve servire il server, che apre la sessione e rimanda alla pagina principale.
+        { src: '^/accesso/portale$', dest: '/api' },
         // File con l'impronta nel nome: in cache per sempre.
         { src: '^/assets/(.*)$', headers: { 'cache-control': 'public, max-age=31536000, immutable' }, continue: true },
         {

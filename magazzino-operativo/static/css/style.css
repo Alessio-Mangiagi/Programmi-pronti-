@@ -616,3 +616,18 @@ td.azioni > span.muto { display: block; font-size: 0.78rem; }
   .prelievo { grid-template-columns: minmax(0, 1fr); }
   .selettore { max-height: none; }
 }
+
+/* ------------------------------------------------------------------ sola lettura (17/12/2026)
+   body.sola-lettura la mette app.js quando /api/me dice sola_lettura (env MAGAZZINO_SOLA_LETTURA).
+   Si nascondono i pulsanti che scrivono; il blocco vero è sul server (gate_admin in app.py, 403):
+   un pulsante dimenticato qui dà solo il messaggio "sola lettura", non una modifica. */
+.sola-lettura [data-azione], .sola-lettura [data-mod], .sola-lettura [data-modifica],
+.sola-lettura [data-sposta], .sola-lettura [data-del], .sola-lettura [data-del-mov],
+.sola-lettura [data-foto-elimina], .sola-lettura [data-foto-principale],
+.sola-lettura [data-manut-nuova], .sola-lettura [data-manut-mod], .sola-lettura [data-manut-del],
+.sola-lettura [data-manut-excel], .sola-lettura [data-segnala],
+.sola-lettura #btn-nuovo, .sola-lettura #nuovo-art, .sola-lettura #nuovo-mezzo,
+.sola-lettura #btn-incampo, .sola-lettura #btn-vfp, .sola-lettura #btn-manut-excel,
+.sola-lettura #btn-segnala, .sola-lettura #btn-report, .sola-lettura #btn-riepilogo,
+.sola-lettura #imp-ddt, .sola-lettura #imp-ddt-forza, .sola-lettura #imp-mezzi, .sola-lettura #imp-mezzi-forza,
+.sola-lettura #registra { display: none !important; }

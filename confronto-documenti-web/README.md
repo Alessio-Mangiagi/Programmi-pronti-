@@ -35,7 +35,7 @@ server non tiene un elenco per utente, perché l'utente è uno solo.
 ## Entrare con le credenziali del Portale (dal 18/12/2026)
 
 Il Portale gira in ufficio e da Vercel non si raggiunge. È il Portale che consegna qui, firmati, chi può
-entrare e con quale impronta della password. Contratto: `shared/suite/CONTRATTI.md` § 13 (ramo `main`).
+entrare e con quale impronta della password. Contratto: `shared/suite/CONTRATTI.md` § 15.
 
 - **Variabile.** `PORTALE_CHIAVE_PUBBLICA` nel progetto Vercel: la chiave pubblica del Portale, che la scrive
   all'avvio e in `GET /api/online`. Senza, tutto questo è spento.

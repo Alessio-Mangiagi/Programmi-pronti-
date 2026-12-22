@@ -1,0 +1,276 @@
+<!-- "><(((º> sabusabu <º)))><" -->
+# Ponte Trimble — stato dei lavori al 15/12/2026
+
+Documento di passaggio: riassume cosa è stato aggiunto in questa sessione, cosa è stato
+provato e cosa no, e da dove ripartire. I dettagli d'uso sono nel [README](../README.md).
+
+## In una riga
+
+Il Ponte ora lavora nei due sensi (PDF → Field View, e Field View / Viewpoint For Projects →
+suite), ha una pagina semplice per gli utenti e un'estensione del browser che mette un
+pulsante dentro Viewpoint For Projects. **Niente di tutto questo è stato provato contro i
+servizi veri di Trimble**: mancano token e credenziali.
+
+## Cosa è stato aggiunto
+
+| Cosa | Dove | Stato |
+|---|---|---|
+| Lettura da Field View: elenco form, PDF del form, elenco progetti | `src/trimble/fieldview-lettura.js`, `src/rotte/fieldview.js` | test verdi su servizio finto |
+| Pagina utenti «Scarica da Field View» (progetto, periodo, spunte, Scarica PDF) | `public/fieldview.html`, `public/fieldview.js` | server la serve; aspetto mai controllato a schermo |
+| Barra a schede fra le due pagine | `public/index.html`, `public/fieldview.html`, `public/stile.css` | come sopra |
+| Bottoni «Vai a» verso le altre app, da `.env` | `src/rotte/collegamenti.js`, `public/collegamenti.js` | test verdi |
+| Estensione Edge/Chrome: pulsante accanto ai documenti di Viewpoint For Projects | `estensione-vfp/` | solo controllo di sintassi, mai caricata in un browser |
+| Avviso «Arrivi da Viewpoint…» nella pagina iniziale | fondo di `public/app.js` | non provato a schermo |
+| Scarico diretto del documento da Viewpoint For Projects | `src/trimble/vfp.js`, `src/rotte/vfp.js` | test verdi su Viewpoint finto |
+
+Rotte nuove: `/api/fieldview/stato`, `/api/fieldview/progetti`, `/api/fieldview/form`,
+`/api/fieldview/form/:id/pdf`, `/api/collegamenti`, `/api/vfp/stato`, `POST /api/lavori/da-vfp`.
+
+Variabili nuove in `.env.example`: `FIELDVIEW_JSON_URL`, `FIELDVIEW_JSON_NS`, `APP_COLLEGATE`,
+`APP_COLLEGATE_EXTRA`, `VFP_USERNAME`, `VFP_PASSWORD`, `VFP_STS_URL`, `VFP_API_BASE`,
+`VFP_APPLICATION_ID`, `VFP_TIMEOUT_MS`.
+
+## Test
+
+`npm test`: **146 test, 145 passano, 0 falliscono, 1 saltato** (firma digitale: richiede il
+motore `shared/firma`, non installato su questo PC; era così anche prima).
+
+File di test nuovi: `test/fieldview-lettura.test.js`, `test/collegamenti.test.js`,
+`test/vfp.test.js`. Tutti usano servizi finti in locale: nessuna chiamata esce verso Trimble.
+
+## Correzioni della seconda sessione (15/12/2026)
+
+Difetti trovati rileggendo il codice, senza credenziali:
+
+- **«Ultimi 3 mesi» a fine mese dava errore 400** (`public/fieldview.js`): il 30/11, il 28/02
+  e in altri giorni simili (20 in cinque anni) il periodo proposto dal bottone superava di un
+  giorno i tre mesi ammessi dal server. Ora il bottone usa la stessa regola del server.
+  Verificato a calcolo su tutti i giorni 2026–2030; non c'è un test automatico (è codice
+  della pagina).
+- **L'estensione lavorava a vuoto ogni 300 ms** (`estensione-vfp/contenuto.js`): il pulsante
+  fisso riscriveva il proprio testo a ogni passata, e la riscrittura risvegliava l'osservatore
+  della pagina. Corretto a lettura del codice: l'estensione non è ancora mai stata caricata
+  in un browser.
+- **Scarico da Viewpoint: limite di dimensione applicato mentre si scarica**
+  (`src/trimble/vfp.js`): prima, se Viewpoint non dichiarava la dimensione, il file veniva
+  letto tutto in memoria e scartato solo dopo. Test nuovo in `test/vfp.test.js`.
+- I test di Viewpoint aspettano la fine dei lavori prima di cancellare la cartella
+  temporanea: spariti gli `ENOENT` dal log dei test.
+- README: conteggio dei test aggiornato.
+
+## Terza sessione (15/12/2026): caricare file su Trimble
+
+Richiesta: far confluire in Trimble, nelle cartelle scelte, i documenti del DMS di
+TeamSystem CPM. Fatta la metà di arrivo, su tutti e tre i prodotti; dettagli nel README,
+sezione «Caricare file su Trimble», e per i non tecnici in
+[API-COSA-SI-PUO-FARE.md](API-COSA-SI-PUO-FARE.md).
+
+| Cosa | Dove | Stato |
+|---|---|---|
+| Viewpoint: scelta della cartella e caricamento (documento, revisione) | `src/trimble/vfp.js`, `src/rotte/vfp.js`, `test/vfp-carica.test.js` | test verdi su Viewpoint finto |
+| Field View: allegato a un form o a una risposta | `src/trimble/fieldview.js`, `src/rotte/fieldview.js` | test verdi su servizio finto |
+| Connect: login dal browser, rinnovo del permesso, cartelle, caricamento | `src/trimble/client.js` (riscritto), `src/rotte/trimble.js`, `test/connect.test.js` | test verdi su Trimble finto |
+| `DESTINAZIONE=vfp` per il file prodotto da un lavoro | `src/destinazione.js` | test verdi |
+
+Rotte nuove: `GET /api/vfp/cartelle`, `POST /api/vfp/documenti`,
+`POST /api/fieldview/form/:id/documenti`, `POST /api/fieldview/risposte/:id/documenti`,
+`GET /api/trimble/accesso`, `GET /api/trimble/ritorno`, `POST /api/trimble/file`.
+
+Variabili nuove: `VFP_FOLDER_ID`, `VFP_MAX_UPLOAD_MB`, `FIELDVIEW_MAX_DOC_MB`,
+`TRIMBLE_AUTH_URL`, `TRIMBLE_REDIRECT_URI`, `TRIMBLE_REFRESH_TOKEN`, `TRIMBLE_MAX_UPLOAD_MB`.
+Cambiati i predefiniti di `TRIMBLE_API_BASE` (ora regione Europa, `app21`) e
+`TRIMBLE_SCOPE` (`openid connect`).
+
+Scoperte utili, tutte da documentazione pubblica letta senza credenziali:
+
+- **Il WSDL di Field View è pubblico** (`<FIELDVIEW_URL>?WSDL`): 59 operazioni, fra cui la
+  scrittura delle risposte (`Edit...QuestionAnswer`) e `SetFormStatus`. Il punto 3 di
+  «Cosa manca» non dipende più da Trimble.
+- **Viewpoint scrive**: lo Swagger prevede documenti, revisioni, file, cartelle. Le
+  modifiche vogliono in `If-Match` l'`ETag` dell'ultima lettura del documento.
+- **Connect non accetta `client_credentials`**: il client di prima non avrebbe mai
+  funzionato. Ora c'è il login di una persona con refresh token salvato in
+  `data/trimble-oauth.json` (in `.gitignore`).
+
+Cosa manca per chiudere la richiesta:
+
+1. **La partenza**: come escono i documenti dal DMS di CPM (API, esportazione su cartella,
+   altro). Da chiedere a TeamSystem. Nel repo c'è già `vfp-transfer-DMS`, che ha un
+   concetto di sorgente DMS (`DMS_TIPO`): da guardare prima di scrivere un lettore nuovo.
+2. **Le regole**: quale documento va in quale cartella, e la memoria di ciò che è già
+   stato travasato.
+3. **Una pagina per gli utenti**: oggi il caricamento si usa solo dalle API.
+
+## Quarta sessione (15/12/2026): server di prova per il trasferimento
+
+Come provarlo: README, sezione «Provare il trasferimento senza credenziali».
+
+- **Viewpoint finto** (`strumenti-prova/viewpoint-finto.mjs`): server locale che imita le API
+  di Viewpoint e mostra in una pagina cosa riceve. Vale per il Ponte (accesso STS) e per
+  VFP Transfer (accesso OAuth).
+- **Travaso di una cartella** (`tools/travasa-cartella.mjs`, `npm run travasa`): riproduce in
+  Viewpoint l'albero di una cartella del disco, con registro delle impronte per non
+  ricaricare e per fare le revisioni. `cartellaPerPercorso()` in `src/trimble/vfp.js` crea le
+  cartelle che mancano; `POST /api/vfp/documenti` accetta `sottocartella`.
+- **Prova completa**: `npm run prova-trasferimento` — riuscita.
+- **VFP Transfer contro il finto**: `npm run prova-vfp-transfer` — riuscita, dopo aver
+  corretto in `vfp-transfer/vfp_transfer.py` un difetto vero: i documenti già presenti non
+  venivano riconosciuti (l'elenco arriva sotto `Documents`), quindi ogni revisione dava 409.
+
+Cose emerse:
+
+- **Nel repo c'è già VFP Transfer** (`../vfp-transfer-DMS/vfp-transfer`), che fa DMS →
+  Viewpoint in Python: caricamento a pezzi sopra i 100 MB, sorgenti SeedDMS / SkyTower /
+  vista SQL, ponte CPM e Alyante in sola lettura, proposta di regole documento → cartella
+  (`COLLEGAMENTO_CARTELLE_TRIMBLE.md`). Il caricamento in Viewpoint del Ponte ne è in parte
+  un doppione: **va deciso quale dei due fa il travaso**.
+- **I due programmi entrano in Viewpoint in modo diverso**: VFP Transfer con login OAuth sugli
+  indirizzi UK (`api-uk.vfp.viewpoint.com`), il Ponte con utente e password sugli indirizzi EU
+  dell'SDK (`eu-apiv2.vfp.trimble.com`). Solo una prova vera dice quale vale per il tenant.
+- **Due modi di ricordare i file**: VFP Transfer per percorso (migrazione una volta sola, le
+  revisioni passano dal manifest); il travaso del Ponte per contenuto (rilanciabile, un file
+  cambiato diventa una revisione).
+- **SkyTower riceve già documenti** con `POST /suite/commesse/{codice}/documenti`, ma in una
+  cartella fissa («Suite Cosedil») e senza nuove revisioni. Non è stato avviato su questo PC:
+  serve Python 3.12 con il suo ambiente e il database incorporato.
+
+## Sesta sessione (16/12/2026): prove di guasto e di carico
+
+Tutto in [PROVE-GUASTI-E-CARICO.md](PROVE-GUASTI-E-CARICO.md): misure prima e dopo, i 16
+problemi trovati e corretti, come organizzare il trasferimento massivo, **lista per la prova
+reale** (l'utente è amministratore di Viewpoint).
+
+In sintesi:
+
+- `src/trimble/vfp.js` ritenta da solo i guasti passeggeri, fa un solo accesso alla volta,
+  carica a pezzi i file sopra i 100 MB leggendoli dal disco, accorcia i campi ai limiti dello
+  Swagger e manda i byte con `node:http(s)` (con `fetch` la memoria cresceva).
+- `src/travaso.js` porta 4 file insieme, non rilegge i file invariati, scrive il registro ogni
+  2 secondi, riconosce i documenti già in Viewpoint se il registro manca, distingue gli omonimi.
+- Il Viewpoint finto ha `--guasti`, `--latenza`, `--leggero` e i limiti dei campi; `npm run
+  prova-carico` misura; `test/guasti.test.js` ha 15 test di guasto.
+- La pagina dice «Viewpoint di prova» quando parla con il finto (prima diceva «collegato»).
+
+## Settima sessione (16/12/2026): il trasferimento anche verso SkyTower
+
+- **Ponte**: le destinazioni del trasferimento sono intercambiabili (`src/destinazioni/`):
+  Viewpoint (`src/trimble/vfp.js`) e SkyTower (`src/destinazioni/skytower.js`). Pagina con
+  interruttore al passo 2; rotte `/api/travaso/*` con `sistema`; registro separato per
+  destinazione. SkyTower finto in `strumenti-prova/skytower-finto.mjs` (con guasti, compresa
+  la risposta persa dopo un salvataggio riuscito); 8 test in `test/travaso-skytower.test.js`.
+- **SkyTower** (`skytower/apps/api/cde_api/modules/suite.py`): rotte /suite nuove per cartelle
+  (elenco, creazione idempotente), documenti di una cartella per titolo, e `document_id` sul
+  caricamento per fare la nuova revisione. 2 test nuovi in `tests/test_api_suite.py`.
+  Contratto in `shared/suite/CONTRATTI.md` §5.
+- **Provati davvero i test di SkyTower** su questo PC per la prima volta: 69 test (suite,
+  documenti, naming) passano. Servono Python portabile con le dipendenze di SkyTower e un
+  Postgres 16 portabile (`%LOCALAPPDATA%\Programs\postgres-portabile`, avviato a mano sulla
+  porta 55432, solo 127.0.0.1): `CDE_TEST_SUPERUSER_URI=postgresql://postgres@127.0.0.1:55432/postgres`
+  e `PYTHONPATH=packages/iso19650/src;apps/api`. `pgserver` (il Postgres incorporato dei test)
+  non esiste per Python 3.14.
+- **Una prova di guasto di Viewpoint era instabile** (circa 1 volta su 4 nella suite completa):
+  con guasti fittissimi e 4 file in parallelo un file a volte esauriva i tentativi. Il
+  programma si comportava bene (file «non riuscito», completato al giro dopo); la prova ora
+  gira un file alla volta. 0 fallimenti su 13 giri completi.
+- Non provato: SkyTower vero acceso con il Ponte (solo il finto, e le rotte con i test di SkyTower).
+
+## Ottava sessione (17/12/2026): prova reale verso SkyTower
+
+Risultati in [PROVE-GUASTI-E-CARICO.md](PROVE-GUASTI-E-CARICO.md), «Prova reale verso SkyTower»:
+riuscita su tutta la linea (creazione, controllo indipendente, secondo giro, revisione, file
+da 150 MB, limite dei 200 MB, 98 file in 56 s).
+
+Cosa c'è ora su questo PC, per rifarla:
+
+- **Python 3.12.10** installato per l'utente in `%LOCALAPPDATA%\Programs\Python312` (installatore
+  ufficiale, firma verificata, senza PATH né associazioni; si toglie da Impostazioni → App).
+- **SkyTower installato** (`skytower\.venv`, interfaccia compilata). Avvio: `avvia.bat`, oppure
+  `.venv\Scripts\cde dev` con `CDE_SUITE_USER_EMAIL=ponte.trimble@cosedilspa.com` e l'interfaccia
+  con `apps\web\node_modules\.bin\vite preview`. I suoi dati stanno in `skytower\.devdata`,
+  **dentro OneDrive** (è la scelta di SkyTower): da tenere d'occhio se OneDrive si lamenta.
+- Progetto `PPT01` «Prova Ponte Trimble», commessa `PROVA-PONTE`; utente tecnico creato con
+  `cde utente-tecnico --email ponte.trimble@cosedilspa.com --progetto PPT01 --commessa PROVA-PONTE`.
+  Accesso al sito con l'amministratore dimostrativo `com.admin@com.example` (password dei dati
+  demo nel README di SkyTower).
+- Archivio di prova in `%LOCALAPPDATA%\ponte-trimble-prova\Archivio DMS`, dati del Ponte in
+  `%LOCALAPPDATA%\ponte-trimble-prova\dati-ponte`: fuori da OneDrive.
+
+Prossimo passo: la stessa prova verso Viewpoint vero (lista in PROVE-GUASTI-E-CARICO.md).
+
+## Da verificare con credenziali vere
+
+1. **Field View, letture** (`FIELDVIEW_TOKEN`, un id progetto): elenco form e PDF. Sono il
+   porting dell'SDK, che le dichiara collaudate.
+2. **Field View, menu dei progetti**: la forma della risposta di `GetProjectDetails` non è
+   documentata nell'SDK; la lettura è tollerante. Se fallisce, la pagina ripiega sul campo
+   dove scrivere il codice del progetto.
+3. **Field View, `AddForm`** (già presente prima): usa la variante XML del servizio, mai
+   provata sul tenant; le letture usano la variante JSON.
+4. **Viewpoint, accesso**: login STS con utente e password preso dall'SDK. Va confermato
+   che funzioni per l'account scelto (meglio un utente tecnico in sola lettura).
+5. **Viewpoint, codice del documento**: le API vogliono un UUID. Se nell'indirizzo della
+   pagina di Viewpoint il documento ha un altro codice, «Scarica ed elabora» non compare.
+6. **Viewpoint, percorso di scarico**: ricavato dallo Swagger pubblico
+   (`https://eu-apiv2.vfp.trimble.com/swagger/docs/latest`), non da una chiamata reale:
+   documento → `CurrentRevisionId` → file → `bloburl` → byte.
+8. **Viewpoint, caricamento**: che l'utente possa scrivere nella cartella; che la GET del
+   documento restituisca davvero l'intestazione `ETag` (lo dice solo la descrizione
+   dell'errore 412); come Viewpoint numera la revisione se non si indica la sigla; se il
+   filtro `name` della ricerca in cartella trova il documento appena creato.
+9. **Field View, allegati**: forma del risultato di `AddFormDocument` (nel WSDL è libera)
+   e dimensione massima accettata.
+10. **Connect**: se le credenziali valgono per la Core API 2.0 (`app21…`) o solo per la
+    generazione nuova (`eu.api.trimble.com/connect/v2`); lo `scope` giusto; che
+    `TRIMBLE_REDIRECT_URI` sia registrato; che lo stesso nome crei una nuova versione.
+7. **Estensione**: non ho mai visto la pagina reale di Viewpoint. Cerca i link
+   `…/Document/<Qualcosa>/<id>` (formato preso dalla configurazione di `vfp-transfer`).
+   Se i pulsanti non compaiono serve l'HTML di una riga dell'elenco per adattare il
+   selettore (opzioni dell'estensione → Avanzate) e, se serve, i siti in `manifest.json`.
+
+## Decisioni aperte
+
+- **Chi può entrare**: l'app è ancora riservata agli amministratori del portale
+  (`adminOnly: true` in `server.js`). Gli utenti normali non arrivano né alla pagina
+  «Scarica da Field View» né allo scarico da Viewpoint. Alla domanda se aprirla la risposta
+  è stata «no»: resta così finché non si decide diversamente.
+- **Quale app ad hoc collegare**: i bottoni «Vai a» mostrano SkyTower e Portale. Nome e
+  indirizzo dell'app sviluppata ad hoc non sono ancora stati indicati
+  (`APP_COLLEGATE_EXTRA=Nome|http://indirizzo`).
+- **Indirizzo del Ponte nell'estensione**: il default è `http://localhost:3011`, valido solo
+  sul PC dove gira il Ponte. Per gli altri PC va deciso il nome della macchina.
+- **Distribuzione dell'estensione**: per ora si carica a mano in modalità sviluppatore; per
+  tutti i PC va pacchettizzata e distribuita dall'IT.
+
+## Cosa manca, in ordine di utilità
+
+1. Prova sul vero dei punti qui sopra, appena ci sono token e credenziali.
+2. Archiviare in SkyTower i PDF scaricati da Field View (oggi si scaricano solo sul PC).
+3. Scrivere le risposte dentro un form di Field View: gli allegati sono fatti; per le
+   risposte le operazioni sono nel WSDL pubblico e vanno dichiarate in `OPERAZIONI`.
+4. OCR per i PCQ scansionati (già segnalato nel README: 10 file su 11 del corpus reale).
+5. ~~Allineare l'upload su Trimble Connect a host e login dell'SDK~~ fatto nella terza sessione.
+
+## Ambiente di questo PC
+
+- **Python 3.14.11** in versione portabile (pacchetto «embeddable» di python.org, senza
+  installazione) in `%LOCALAPPDATA%\Programs\python-portabile`, con `pip`, `requests` e
+  `pypdf`. Non è nel PATH: lo trova da solo `npm run prova-vfp-transfer`. Il file
+  `python314._pth` è stato rinominato in `.originale` per far funzionare `pip` e i test.
+  Con questo girano i 239 test di VFP Transfer. Per toglierlo basta cancellare la cartella.
+- **Node 26.15.0** installato in versione portabile in `%LOCALAPPDATA%\Programs\nodejs`
+  (l'installer normale chiede i permessi di amministratore). La cartella è nel PATH
+  dell'utente: i terminali aperti prima vanno riaperti.
+- `git` non è nel PATH di PowerShell ma c'è in Git Bash (`/ucrt64/bin/git`): i commit
+  si fanno da lì. Non ha un'identità configurata: va passata con `-c user.name= -c user.email=`.
+- Non esiste un `.env`: `avvia.bat` lo crea da `.env.example` al primo avvio.
+- Per provare senza il portale acceso: `COSEDIL_SSO=off` solo per quel processo
+  (in PowerShell: `$env:COSEDIL_SSO='off'; node server.js`), poi `http://localhost:3011`.
+  L'app ascolta solo su `127.0.0.1`. In questa sessione è stata avviata così; se la
+  sessione è stata chiusa, va riavviata.
+- `FieldView_Viewpoint_Connect_POC/` (l'SDK Python di riferimento) è in `.gitignore`.
+
+## Per ripartire in una nuova chat
+
+Indicare questo file (`docs/PASSAGGIO.md`) e dire da quale punto di «Da verificare» o
+«Cosa manca» si vuole continuare. Se nel frattempo si è provata l'estensione su Viewpoint,
+portare l'indirizzo della pagina e l'HTML di una riga dell'elenco documenti.

@@ -111,11 +111,14 @@ export function rotteDashboard(prisma: PrismaClient, oggi: () => string) {
       const assenzeIntere = assenzeMese.filter((a) => a.dipendenteId === d.id && a.tipo !== 'PERMESSO');
       const inAssenza = (g: string) => assenzeIntere.some((a) => a.dataInizio <= g && g <= a.dataFine);
       const lavorativiAOggi = inizio <= giorno ? giorniLavorativi(inizio, giorno, festivi).filter((g) => !inAssenza(g)) : [];
-      const permessi = assenzeMese
-        .filter((a) => a.dipendenteId === d.id && a.tipo === 'PERMESSO' && a.dataInizio <= giorno)
-        .reduce((s, a) => s + (a.minutiPermesso ?? 0), 0);
       const giorniConOre = new Set(fasce.filter((f) => f.dipendenteId === d.id).map((f) => f.data));
       const giorniAttesi = lavorativiAOggi.filter((g) => g <= ieri || giorniConOre.has(g));
+      // 15/12/2026: un permesso si toglie dalle ore attese solo se il suo giorno è fra quelli attesi. Prima il
+      // permesso di oggi (giorno non ancora contato) o di un giorno non lavorativo abbassava comunque il totale.
+      const attesi = new Set(giorniAttesi);
+      const permessi = assenzeMese
+        .filter((a) => a.dipendenteId === d.id && a.tipo === 'PERMESSO' && attesi.has(a.dataInizio))
+        .reduce((s, a) => s + (a.minutiPermesso ?? 0), 0);
       return {
         id: d.id,
         nome: nome(d.id, d),

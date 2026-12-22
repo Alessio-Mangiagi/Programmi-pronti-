@@ -1,0 +1,171 @@
+<!doctype html>
+<!-- "><(((º> sabusabu <º)))><" -->
+<!-- Pagina «Estrazione SQL» (18/12/2026): scrivi una query in SOLA LETTURA su SQL Server, guarda il
+     risultato, salvalo come query riusabile e caricalo su Trimble (Viewpoint For Projects) o su SkyTower
+     come file xlsx/csv/json. Riservata al proprietario della suite, come tutto il Ponte.
+     Stile: trasferimento.css (design system Cosedil). Logica: estrazione.js.
+     API: /api/estrazione/* (src/rotte/estrazione.js). Niente script né stili in linea (CSP). -->
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Estrazione SQL — Ponte Trimble</title>
+  <link rel="stylesheet" href="trasferimento.css">
+</head>
+<body>
+  <!-- Icone: un solo disegno per tipo, richiamato con <use>. Tratto 1.5, come da design system. -->
+  <svg class="nascosto" aria-hidden="true">
+    <symbol id="i-cartella" viewBox="0 0 24 24"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6h4.2a1.5 1.5 0 0 1 1.1.5l1 1.1a1.5 1.5 0 0 0 1.1.4h7.6A1.5 1.5 0 0 1 21 9.5v8A1.5 1.5 0 0 1 19.5 19h-15A1.5 1.5 0 0 1 3 17.5Z"/></symbol>
+    <symbol id="i-progetto" viewBox="0 0 24 24"><path d="M4 20V9l8-5 8 5v11"/><path d="M9 20v-6h6v6"/><path d="M2.5 20h19"/></symbol>
+    <symbol id="i-azienda" viewBox="0 0 24 24"><path d="M5 20V5.5A1.5 1.5 0 0 1 6.5 4h7A1.5 1.5 0 0 1 15 5.5V20"/><path d="M15 10h3.5A1.5 1.5 0 0 1 20 11.5V20"/><path d="M3 20h18"/><path d="M8.5 8h3M8.5 12h3M8.5 16h3"/></symbol>
+    <symbol id="i-freccia" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
+    <symbol id="i-verso" viewBox="0 0 24 24"><path d="M4 12h16"/><path d="M14 6l6 6-6 6"/></symbol>
+    <symbol id="i-documento" viewBox="0 0 24 24"><path d="M13.5 3H7.5A1.5 1.5 0 0 0 6 4.5v15A1.5 1.5 0 0 0 7.5 21h9a1.5 1.5 0 0 0 1.5-1.5V7.5Z"/><path d="M13.5 3v3a1.5 1.5 0 0 0 1.5 1.5h3"/></symbol>
+    <symbol id="i-avviso" viewBox="0 0 24 24"><path d="M12 4 2.8 19.5h18.4Z"/><path d="M12 10v4.5M12 17v.2"/></symbol>
+    <symbol id="i-database" viewBox="0 0 24 24"><ellipse cx="12" cy="5.5" rx="7.5" ry="2.5"/><path d="M4.5 5.5v13c0 1.4 3.4 2.5 7.5 2.5s7.5-1.1 7.5-2.5v-13"/><path d="M4.5 12c0 1.4 3.4 2.5 7.5 2.5s7.5-1.1 7.5-2.5"/></symbol>
+    <symbol id="i-fatto" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12.3 2.7 2.7L16 9.5"/></symbol>
+  </svg>
+
+  <header class="testata">
+    <div class="contenitore testata-riga">
+      <a class="marchio" href="index.html">
+        <span class="marchio-segno" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><path d="M2 17h20"/><path d="M4 17V9M20 17V9"/><path d="M4 9c2.5 4 5.5 5 8 5s5.5-1 8-5"/><path d="M9 17v-3.4M15 17v-3.4M12 17v-3"/></svg>
+        </span>
+        <span>
+          <span class="marchio-nome">Ponte Trimble</span>
+          <span class="marchio-sotto">Cosedil S.p.A.</span>
+        </span>
+      </a>
+      <span id="statoViewpoint" class="pillola pillola-neutra"><span class="punto"></span>Verifica…</span>
+    </div>
+    <nav class="schede" aria-label="Sezioni">
+      <div class="contenitore schede-riga">
+        <a href="index.html">Carica documenti</a>
+        <a href="fieldview.html">Scarica da Field View</a>
+        <a href="trasferimento.html">Trasferimento</a>
+        <a href="estrazione.html" aria-current="page">Estrazione SQL</a>
+        <a href="schema.html">Schema database</a>
+        <a href="protocollo.html">Protocollo automatico</a>
+      </div>
+    </nav>
+  </header>
+
+  <main class="contenitore">
+    <section class="apertura">
+      <p class="occhiello">Estrazione SQL</p>
+      <h1>Dal database a Trimble e SkyTower</h1>
+      <p class="intro">Scrivi la query per l'estrazione che ti serve, controlla il risultato e caricalo su Trimble Viewpoint o su SkyTower come
+        file Excel, CSV o JSON. Il database si legge soltanto: qualunque comando che scrive viene rifiutato.</p>
+    </section>
+
+    <div id="nonPronto" class="avviso avviso-errore" role="alert" hidden>
+      <svg class="icona"><use href="#i-avviso"/></svg>
+      <div><strong>L'estrazione non è disponibile.</strong> <span id="nonProntoMotivo"></span></div>
+    </div>
+    <div id="inProva" class="avviso avviso-attenzione" role="status" hidden>
+      <svg class="icona"><use href="#i-avviso"/></svg>
+      <div><strong>Ambiente di prova.</strong> <span id="inProvaTesto"></span></div>
+    </div>
+
+    <!-- ── 1. la query ─────────────────────────────────────────────── -->
+    <section id="schedaQuery" class="scheda scheda-larga" aria-labelledby="titoloQuery">
+      <header class="scheda-testa">
+        <span class="passo">1</span>
+        <div>
+          <h2 id="titoloQuery">La query</h2>
+          <p class="scheda-sotto" id="sqlDove">Solo lettura: SELECT o WITH, una istruzione.</p>
+        </div>
+      </header>
+      <div id="sqlAvviso" class="avviso avviso-attenzione sql-avviso" role="status" hidden></div>
+      <!-- Database: visibile solo se TRAVASO_SQL_DATABASE ne elenca piu' d'uno (es. TS_DMS_COPIA e ALYCO_COPIA) -->
+      <div id="rigaDatabase" class="campo" hidden>
+        <label for="database">Database</label>
+        <select id="database" class="est-database"></select>
+        <p class="aiuto">La query gira su questo database. Per unire dati di due database: <code>ALTRO_DB.dbo.TABELLA</code>.</p>
+        <p id="databaseNota" class="aiuto errore" hidden></p>
+      </div>
+      <!-- Viste per progetto (src/viste.js, GET /api/estrazione/viste): progetti Viewpoint ricalcolati a ogni
+           apertura, ciascuno con anagrafica, documenti Alyante, riepilogo dei documenti e protocollo DMS. Scelta una vista, la query si
+           compila e si esegue, e in «Dove caricarlo» si aprono le cartelle di quel progetto. -->
+      <div id="rigaViste" class="campo" hidden>
+        <label for="vistaProgetto">Viste per progetto</label>
+        <div class="sql-azioni est-viste">
+          <select id="vistaProgetto" aria-label="Progetto"><option value="">Scegli il progetto…</option></select>
+          <select id="vistaTipo" aria-label="Vista" disabled><option value="">Scegli la vista…</option></select>
+          <button type="button" id="vistaAggiorna" class="bottone bottone-secondario" title="Rilegge subito i progetti da Viewpoint">Aggiorna progetti</button>
+        </div>
+        <p id="vistaNota" class="aiuto">I progetti sono quelli di Viewpoint il cui nome comincia col codice commessa: quelli nuovi compaiono da soli.</p>
+      </div>
+      <div class="campo">
+        <label for="salvate">Query salvate</label>
+        <div class="sql-azioni est-salvate">
+          <select id="salvate"><option value="">Nuova query</option></select>
+          <input type="text" id="nomeQuery" maxlength="120" autocomplete="off" placeholder="Nome, es. Fornitori commessa 2464" aria-label="Nome della query">
+          <button type="button" id="salva" class="bottone bottone-secondario">Salva</button>
+          <button type="button" id="elimina" class="bottone bottone-secondario" hidden>Elimina</button>
+        </div>
+      </div>
+      <div class="campo">
+        <label for="query">Query</label>
+        <textarea id="query" class="est-query" rows="10" spellcheck="false" maxlength="20000"
+          placeholder="SELECT COMMESSA, FORNITORE, IMPORTO&#10;FROM dbo.ORDINI&#10;WHERE COMMESSA = '2464'&#10;ORDER BY FORNITORE"></textarea>
+        <div class="sql-azioni">
+          <button type="button" id="esegui" class="bottone bottone-primario">Esegui</button>
+          <span class="aiuto">Ctrl+Invio per eseguire</span>
+          <span id="esitoQuery" class="aiuto" aria-live="polite"></span>
+        </div>
+        <p class="aiuto">Comandi che scrivono (INSERT, UPDATE, DELETE, DROP, EXEC, SELECT … INTO…) vengono rifiutati e non arrivano
+          al database. Una colonna che si chiama come un comando va scritta fra [ ].</p>
+      </div>
+      <div id="risultato" class="sql-esempi est-risultato" hidden></div>
+    </section>
+
+    <!-- ── 2. dove caricarlo ───────────────────────────────────────────── -->
+    <section id="schedaTrimble" class="scheda scheda-larga" aria-labelledby="titoloTrimble">
+      <header class="scheda-testa">
+        <span class="passo">2</span>
+        <div>
+          <h2 id="titoloTrimble">Dove caricarlo</h2>
+          <p class="scheda-sotto">Il risultato diventa un file e va in <span id="sottoSistema">Viewpoint</span>, nella cartella che scegli</p>
+        </div>
+      </header>
+      <!-- Destinazione: Trimble Viewpoint o SkyTower (quelle di /api/travaso/stato); quella spenta si vede col motivo -->
+      <div class="interruttore-riga">
+        <div id="sistemi" class="interruttore" role="radiogroup" aria-label="Destinazione" hidden></div>
+        <div id="formato" class="interruttore" role="radiogroup" aria-label="Formato del file">
+          <button type="button" role="radio" aria-checked="true" data-formato="xlsx">Excel</button>
+          <button type="button" role="radio" aria-checked="false" data-formato="csv">CSV</button>
+          <button type="button" role="radio" aria-checked="false" data-formato="json">JSON</button>
+        </div>
+      </div>
+      <div class="campo">
+        <label for="nomeFile">Nome del file</label>
+        <input type="text" id="nomeFile" maxlength="120" autocomplete="off" placeholder="es. Fornitori 2464">
+        <p class="aiuto">Se nella cartella c'è già un documento con questo nome, il file diventa la sua nuova revisione.</p>
+        <p id="sistemiNota" class="aiuto" hidden></p>
+      </div>
+      <nav id="briciola" class="briciole" aria-label="Percorso nella destinazione"></nav>
+      <ul id="elenco" class="elenco est-elenco" aria-live="polite"></ul>
+      <footer id="scelta" class="scelta"></footer>
+      <div id="rigaSotto" class="campo" hidden>
+        <label for="sotto">Dentro la cartella <span class="facoltativo" id="sottoNota">(facoltativo)</span></label>
+        <input type="text" id="sotto" autocomplete="off" maxlength="120" placeholder="es. Estrazioni SQL">
+        <p class="aiuto">Viene creata se non esiste.</p>
+      </div>
+      <div class="azioni est-azioni">
+        <button type="button" id="carica" class="bottone bottone-primario" disabled>Carica su Viewpoint</button>
+        <button type="button" id="scarica" class="bottone bottone-secondario" disabled>Scarica il file</button>
+        <p id="messaggio" class="messaggio" aria-live="polite"></p>
+      </div>
+      <div id="esito"></div>
+    </section>
+  </main>
+
+  <footer class="piede">
+    <div class="contenitore">Ponte Trimble · Cosedil S.p.A. · Il database si legge soltanto; i file vanno a Trimble Viewpoint For Projects o a SkyTower.</div>
+  </footer>
+
+  <script src="estrazione.js"></script>
+</body>
+</html>

@@ -7,13 +7,17 @@
 //              il file prodotto ne' le risposte — con le operazioni note oggi il
 //              file resta scaricabile dall'app (o si deposita su Connect).
 //   connect    API REST di Trimble Connect: carica il file in una cartella.
+//   vfp        Viewpoint For Projects: carica il file come documento in una cartella
+//              (VFP_FOLDER_ID, o folderId nella richiesta); se il documento c'e' gia',
+//              aggiunge una revisione.
 //   nessuna    solo conversione: il file si scarica dall'app.
 import { CONFIG } from './config.js';
-import { caricaFile, ErroreTrimble } from './trimble/client.js';
+import { caricaFile, connectAutorizzato, ErroreTrimble } from './trimble/client.js';
 import { aggiungiForm, fieldviewConfigurato, mancanzeFieldView, ErroreFieldView } from './trimble/fieldview.js';
 import { trimbleConfigurato } from './config.js';
+import { caricaDocumento, vfpConfigurato, motivoVfp } from './trimble/vfp.js';
 
-export const DESTINAZIONI = ['fieldview', 'connect', 'nessuna'];
+export const DESTINAZIONI = ['fieldview', 'connect', 'vfp', 'nessuna'];
 
 /** Stato della destinazione attiva, senza chiamare niente all'esterno. */
 export function statoDestinazione() {
@@ -31,9 +35,21 @@ export function statoDestinazione() {
   if (nome === 'connect') {
     return {
       nome,
-      configurata: trimbleConfigurato(),
-      motivo: trimbleConfigurato() ? null : 'servono le credenziali TRIMBLE_* in .env',
+      // credenziali dell'applicazione + login fatto una volta dal browser (refresh token salvato)
+      configurata: connectAutorizzato(),
+      motivo: connectAutorizzato() ? null
+        : trimbleConfigurato() ? 'manca il login a Trimble: aprire /api/trimble/accesso dal browser'
+          : 'servono le credenziali TRIMBLE_* in .env',
       apiBase: CONFIG.trimble.apiBase,
+    };
+  }
+  if (nome === 'vfp') {
+    return {
+      nome,
+      configurata: vfpConfigurato(),
+      motivo: motivoVfp(),
+      apiBase: CONFIG.vfp.apiBase,
+      cartella: CONFIG.vfp.cartellaId || null,
     };
   }
   // "><(((º> sabusabu <º)))><"
@@ -71,12 +87,34 @@ export async function consegna(lavoro, contenuto, opzioni = {}) {
     };
   }
 
+  if (stato.nome === 'vfp') {
+    // La cartella viene dalla richiesta (folderId, come per Connect) o da VFP_FOLDER_ID.
+    // caricaDocumento lancia RangeError se manca o non e' un codice valido: qui e' un errore
+    // di configurazione o di chi chiama, e deve arrivare al client come tale (ErroreTrimble -> 502
+    // sarebbe fuorviante), quindi lo si lascia passare com'e': la rotta lo traduce in 400.
+    const esito = await caricaDocumento({
+      cartellaId: opzioni.folderId || CONFIG.vfp.cartellaId,
+      nomeFile: lavoro.risultato.nome,
+      contenuto,
+      note: 'Prodotto dal Ponte Trimble a partire da ' + lavoro.nomeFile,
+      seEsiste: 'revisione',
+    });
+    return {
+      tipo: 'vfp',
+      stato: 'caricato',
+      // fileId e' il campo che la UI mostra accanto a "caricato": qui e' il codice del documento
+      fileId: esito.documento.id,
+      documentId: esito.documento.id,
+      esito: esito.esito,
+      caricatoIl: new Date().toISOString(),
+      errore: null,
+    };
+  }
+
   const esito = await caricaFile({
     nome: lavoro.risultato.nome,
     contenuto,
-    mime: lavoro.risultato.mime,
-    projectId: opzioni.projectId,
-    folderId: opzioni.folderId,
+    folderId: opzioni.folderId || CONFIG.trimble.folderId,
   });
   return {
     tipo: 'connect',

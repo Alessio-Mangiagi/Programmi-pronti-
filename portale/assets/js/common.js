@@ -99,6 +99,8 @@ const AZIONI_PORTALE = {
   ferma: 'Arresto', chiudi: 'Chiusura', evento: 'Azione nel programma',
   'login-app': 'Accesso con la password del Portale', 'login-bloccato': 'Accesso bloccato (troppi tentativi)',
   'login-disattivato': 'Accesso rifiutato (account disattivato)',
+  // scritta da verificaPasswordApp (server.js) quando un programma supera il tetto di password sbagliate
+  'verifica-tetto': 'Password del Portale bloccata nel programma (troppi errori)',
   'richiesta-aiuto': 'Richiesta di aiuto', 'richiesta-gestita': 'Richiesta gestita',
   'reset-password': 'Password reimpostata', disattiva: 'Disattivazione', riattiva: 'Riattivazione',
   abilita: 'Abilitazioni', 'email-utente': 'Cambio email', commesse: 'Registro commesse',

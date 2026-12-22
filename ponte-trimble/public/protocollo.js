@@ -1,0 +1,164 @@
+// "><(((º> sabusabu <º)))><"
+// Pagina "Protocollo automatico" (protocollo.html). Legge GET /api/protocollo/stato e lo disegna:
+// impostazioni (acceso/spento, orario, prossimo giro, database), giro in corso o ultimo giro
+// progetto per progetto, e cosa resta fuori. I bottoni chiamano POST /api/protocollo/prova e
+// /api/protocollo/avvia: il server risponde subito (202) e il giro continua in sottofondo,
+// quindi mentre c'e' un giro in corso la pagina rilegge lo stato ogni 3 secondi.
+// Niente framework, JS in file esterno: la CSP del Ponte vieta gli script in linea.
+const $ = (sel) => document.querySelector(sel);
+const messaggio = $('#messaggio');
+let attesa = null;   // timer della rilettura mentre un giro e' in corso
+
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) =>
+  ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const numero = (n) => Number(n || 0).toLocaleString('it-IT');
+const quando = (iso) => (iso ? new Date(iso).toLocaleString('it-IT', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—');
+
+async function api(percorso, metodo = 'GET') {
+  const res = await fetch(percorso, { method: metodo });
+  const dati = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(dati.errore || res.status + ' ' + res.statusText);
+  return dati;
+}
+
+function avvisa(testo, errore = false) {
+  messaggio.textContent = testo;
+  messaggio.classList.toggle('errore', errore);
+}
+
+// Esiti di src/travaso.js (e di caricaDocumento in src/trimble/vfp.js) raggruppati in quattro colonne.
+// In prova esiste solo "da_fare": nuovo e nuova versione non si distinguono senza caricare.
+const GRUPPI = {
+  nuovi: ['creato', 'completato', 'da_fare'],
+  versioni: ['revisionato'],
+  presenti: ['uguale', 'identico', 'saltato', 'ignorato'],
+  errori: ['errore'],
+};
+const somma = (conteggi, gruppo) => GRUPPI[gruppo].reduce((t, k) => t + (conteggi?.[k] || 0), 0);
+
+// ── 1. impostazioni ─────────────────────────────────────────────────────
+function disegnaImpostazioni(s) {
+  const badge = $('#statoAutomatico');
+  badge.textContent = 'Automatico: ' + (s.automatico ? 'acceso' : 'spento');
+  badge.className = 'badge ' + (s.automatico ? 'badge-ok' : 'badge-neutro');
+  $('#valAutomatico').textContent = s.automatico ? 'Acceso' : 'Spento (si avvia solo a mano)';
+  $('#valOra').textContent = 'ogni giorno, appena possibile dopo le ' + s.ora;
+  // Il server dice "adesso" quando l'ora e' passata e oggi il giro non e' ancora fatto:
+  // parte al prossimo controllo, entro un minuto.
+  const subito = s.prossimo && new Date(s.prossimo) - Date.now() < 60_000;
+  $('#valProssimo').textContent = !s.automatico ? '—'
+    : s.inCorso ? 'in corso adesso'
+    : subito ? 'appena possibile (entro un minuto)'
+    : quando(s.prossimo) + (s.fattoOggi ? ' — oggi già fatto' : '');
+  $('#valDatabase').textContent = s.database || 'non trovato';
+  $('#percorso').textContent = s.cartella || '04_Segreteria';
+  $('#notaAccensione').hidden = s.automatico;
+  // Un giro alla volta: con un giro in corso i bottoni restano spenti.
+  $('#prova').disabled = !!s.inCorso;
+  $('#avvia').disabled = !!s.inCorso;
+}
+
+// ── 2. giro in corso / ultimo giro ──────────────────────────────────────
+function disegnaGiro(g, inCorso) {
+  const riquadro = $('#riquadroGiro');
+  if (!g) { riquadro.hidden = true; return; }
+  riquadro.hidden = false;
+
+  $('#titoloGiro').textContent = (inCorso ? 'Giro in corso' : 'Ultimo giro') + (g.prova ? ' — prova' : '');
+  const badge = $('#badgeGiro');
+  const etichette = { in_corso: ['in corso', 'badge-corso'], finito: ['finito', 'badge-ok'], errore: ['non riuscito', 'badge-errore'] };
+  const [testo, classe] = etichette[g.stato] || [g.stato, 'badge-neutro'];
+  badge.textContent = testo;
+  badge.className = 'badge ' + classe;
+
+  const tot = (k) => somma(g.conteggi, k);
+  const parti = ['Avviato ' + quando(g.avviato) + (g.motivo ? ' (' + g.motivo + ')' : '')];
+  if (g.finito) parti.push('finito ' + quando(g.finito));
+  if (g.progetti?.length) {
+    parti.push(g.progetti.length + ' progetti');
+    parti.push(numero(tot('nuovi')) + (g.prova ? ' file da portare' : ' file nuovi'));
+    if (tot('errori')) parti.push(numero(tot('errori')) + ' errori');
+  }
+  $('#riassuntoGiro').textContent = parti.join(' · ') + '.';
+  const err = $('#erroreGiro');
+  err.hidden = !g.errore;
+  err.textContent = g.errore || '';
+
+  // Tabella: un progetto per riga. Il CSV arriva solo dopo che il progetto e' finito.
+  const righe = (g.progetti || []).map((p) => {
+    const c = p.conteggi || {};
+    const fatto = !inCorso || Object.keys(c).length > 0;
+    const csv = p.id && fatto && !p.errore
+      ? `<a class="finto-link" href="/api/protocollo/rapporto/${encodeURIComponent(p.id)}${g.prova ? '?prova=1' : ''}" download>Rapporto CSV</a>`
+      : '';
+    return `<tr>
+      <td>${esc(p.progetto)}${p.errore ? `<span class="errore-riga">${esc(p.errore)}</span>` : ''}</td>
+      <td class="num">${numero(p.file)}</td>
+      <td class="num">${fatto ? numero(somma(c, 'nuovi')) : '…'}</td>
+      <td class="num">${g.prova ? '—' : fatto ? numero(somma(c, 'versioni')) : '…'}</td>
+      <td class="num">${fatto ? numero(somma(c, 'presenti')) : '…'}</td>
+      <td class="num${somma(c, 'errori') ? ' ko' : ''}">${fatto ? numero(somma(c, 'errori')) : '…'}</td>
+      <td>${csv}</td>
+    </tr>`;
+  });
+  $('#tabellaProgetti').innerHTML = righe.length
+    ? righe.join('')
+    : `<tr><td colspan="7" class="vuoto">${inCorso ? 'Lettura dei progetti Viewpoint e del DMS…' : 'Nessun progetto elaborato.'}</td></tr>`;
+}
+
+// ── 3. rimasti fuori ────────────────────────────────────────────────────
+function disegnaFuori(g) {
+  const riquadro = $('#riquadroFuori');
+  const fuori = g?.fuori;
+  if (!fuori) { riquadro.hidden = true; return; }
+  riquadro.hidden = false;
+
+  const commesse = Object.entries(fuori.commesseNonInViewpoint || {}).sort((a, b) => b[1] - a[1]);
+  const totale = commesse.reduce((t, [, n]) => t + n, 0) + (fuori.senzaCommessa || 0);
+  $('#totaleFuori').textContent = numero(totale) + ' protocolli';
+  $('#senzaCommessa').innerHTML = `<strong>${numero(fuori.senzaCommessa)}</strong> protocolli non hanno la commessa nel DMS (campo «Progetto» vuoto): non si sa in quale progetto metterli.`;
+
+  // Codici presenti in due progetti Viewpoint: nessuno dei due riceve, per non sbagliare.
+  const amb = $('#ambigui');
+  amb.hidden = !g.ambigui?.length;
+  amb.textContent = g.ambigui?.length ? 'Codici in più di un progetto Viewpoint, quindi saltati: ' + g.ambigui.join(', ') : '';
+
+  $('#tabellaFuori').innerHTML = commesse.length
+    ? commesse.map(([codice, n]) => `<tr><td>${esc(codice)}</td><td class="num">${numero(n)}</td></tr>`).join('')
+    : '<tr><td colspan="2" class="vuoto">Tutte le commesse del DMS hanno un progetto in Viewpoint.</td></tr>';
+}
+
+// ── stato e rilettura ───────────────────────────────────────────────────
+async function aggiorna() {
+  clearTimeout(attesa);
+  try {
+    const s = await api('/api/protocollo/stato');
+    disegnaImpostazioni(s);
+    const g = s.inCorso || s.ultimo;
+    disegnaGiro(g, !!s.inCorso);
+    disegnaFuori(g);
+    if (s.inCorso) attesa = setTimeout(aggiorna, 3000);
+    else if (messaggio.dataset.attesa) { avvisa(''); delete messaggio.dataset.attesa; }
+  } catch (e) {
+    avvisa('Non riesco a leggere lo stato: ' + e.message, true);
+    attesa = setTimeout(aggiorna, 10000);
+  }
+}
+
+async function lancia(prova) {
+  // Il giro vero carica davvero su Viewpoint: si chiede conferma, la prova no.
+  if (!prova && !confirm('Avviare adesso il giro vero?\n\nI documenti del protocollo verranno caricati nei progetti Viewpoint. Conviene fare prima una prova e controllarla.')) return;
+  try {
+    avvisa(prova ? 'Prova avviata: nessun file viene caricato.' : 'Giro avviato.');
+    messaggio.dataset.attesa = '1';
+    await api('/api/protocollo/' + (prova ? 'prova' : 'avvia'), 'POST');
+  } catch (e) {
+    avvisa(e.message, true);
+    delete messaggio.dataset.attesa;
+  }
+  aggiorna();
+}
+
+$('#prova').addEventListener('click', () => lancia(true));
+$('#avvia').addEventListener('click', () => lancia(false));
+aggiorna();

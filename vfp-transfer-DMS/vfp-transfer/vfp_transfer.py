@@ -222,11 +222,18 @@ class TokenManager:
 # --------------------------------------------------------------------------- client API
 
 def _items(data):
-    """Le liste possono arrivare come array o dentro un oggetto contenitore."""
+    """Le liste possono arrivare come array o dentro un oggetto contenitore.
+
+    "Documents" e' il contenitore dichiarato dallo Swagger per GET /documentfolders/{id}/documents
+    (PaginatedDocumentsResult: CurrentPage, Documents, TotalPages...). Senza, find_document non
+    vedeva mai i documenti gia' presenti: ogni nuova revisione diventava un tentativo di creare
+    un doppione, rifiutato con 409. Trovato il 15/12/2026 provando contro il Viewpoint finto del
+    Ponte Trimble (ponte-trimble/strumenti-prova/viewpoint-finto.mjs).
+    """
     if isinstance(data, list):
         return data
     if isinstance(data, dict):
-        for key in ("Items", "items", "Results", "results", "Data", "data", "Value", "value"):
+        for key in ("Documents", "documents", "Items", "items", "Results", "results", "Data", "data", "Value", "value"):
             if isinstance(data.get(key), list):
                 return data[key]
     return []

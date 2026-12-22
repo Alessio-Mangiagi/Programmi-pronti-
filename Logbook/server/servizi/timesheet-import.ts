@@ -66,7 +66,7 @@ import {
 import { caricaLibro, dataCella, stileIntestazione, testoCella, valoreGrezzo } from './excel';
 import { dataExcel, FORMATO_EURO, nuovoLibro } from './excel-formule';
 import { controllaMesiAperti, estremiMese } from './mesi-chiusi';
-import { caricaContestoOre, erroreTettoGiorno, erroriRegole, type ContestoOre } from './regole-ore';
+import { caricaContestoOre, chiavePermesso, erroreTettoGiorno, erroriRegole, type ContestoOre } from './regole-ore';
 import { caricaDatiTimesheet, type DipendenteTimesheet } from './timesheet';
 import { confermaSanitarie, NOTA_IMPORT_EXCEL, NOTA_TIMESHEET, pianoAssenzeTimesheet, type AssenzaEsistente, type CambioAssenza, type PianoAssenze } from './timesheet-assenze';
 import { F_TS, foglioTimesheet, lettera } from './timesheet-excel';
@@ -414,7 +414,10 @@ function leggiFoglioMese(f: ExcelJS.Worksheet, matricola: string): FoglioMese | 
       if (o.errore) letto.errori.push(`${posizione(foglio, g.col, r)}: ${o.errore}`);
       else if (o.minuti !== undefined) riga.minuti.set(g.data, o.minuti);
     }
-    const t = leggiTariffa(f.getCell(r, 3));
+    // 15/12/2026: nella riga PRES la colonna C non è una tariffa ma le ore da contratto, che con una ripartizione
+    // non uniforme sono il testo «5+5+6+7+7»: letto come importo bloccava tutto il file, anche riscaricato e
+    // ricaricato senza toccarlo.
+    const t: { cent?: number; errore?: string } = codice === 'PRES' ? {} : leggiTariffa(f.getCell(r, 3));
     if (t.errore) letto.errori.push(`${posizione(foglio, 3, r)}: ${t.errore}`);
     riga.tariffaCent = t.cent;
     if (!codice && !descrizione) {
@@ -742,7 +745,12 @@ function analizzaMeseCalendario(c0: Contesto, fm: FoglioMese, out: MeseAnalizzat
       dati = { ...c0.dati, assenze: esito.assenzeDopo };
       // le regole delle ore (ferie, malattia e infortunio: niente ore) con le assenze intere di dopo
       const intere = esito.assenzeDopo.filter((x) => x.tipo !== 'PERMESSO').map((x) => ({ ...x, dipendenteId: c0.dip.id }));
-      c = { ...c0, dati, ctx: { ...c0.ctx, assenzePerDipendente: new Map(c0.ctx.assenzePerDipendente).set(c0.dip.id, intere) } };
+      // e i permessi di dopo (15/12/2026: erroreTettoGiorno li toglie dal tetto del giorno), non quelli ancora nel database
+      const permessi = new Map<string, number>();
+      for (const x of esito.assenzeDopo) {
+        if (x.tipo === 'PERMESSO') permessi.set(chiavePermesso(c0.dip.id, x.dataInizio), (permessi.get(chiavePermesso(c0.dip.id, x.dataInizio)) ?? 0) + (x.minutiPermesso ?? 0));
+      }
+      c = { ...c0, dati, ctx: { ...c0.ctx, assenzePerDipendente: new Map(c0.ctx.assenzePerDipendente).set(c0.dip.id, intere), permessi } };
     }
   }
   const m = costruisciMese(dati, fm.mese);

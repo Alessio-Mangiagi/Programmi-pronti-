@@ -79,6 +79,12 @@ una regola IP del portale lo è se compare in `MAGAZZINO_ADMIN`, quando l'elenco
 impostato. Gli admin possono eliminare articoli, mezzi, ubicazioni e movimenti e vedono la vista
 **Amministrazione**. Tutti gli altri registrano movimenti e aggiornano le anagrafiche.
 
+**Sola lettura** (17/12/2026): gli username in `MAGAZZINO_SOLA_LETTURA` (separati da virgole;
+`*` = tutti i non admin) consultano tutto ma non scrivono. `gate_admin` risponde 403 a ogni
+richiesta `/api` che non sia GET/HEAD/OPTIONS, tranne il battito `/api/presenza` e le rotte
+`/api/suite/` delle altre app (token di servizio). `/api/me` dice `sola_lettura`; la pagina
+mostra il segno "sola lettura" e nasconde i pulsanti che modificano. Gli admin non sono mai in sola lettura.
+
 ### Registro attività e presenze
 
 Ogni azione (scansione, movimento, creazione/modifica/eliminazione di anagrafiche,
@@ -338,6 +344,7 @@ con i due motori di oggi (contratto in `shared/suite/CONTRATTI.md` § 11).
 | `MAGAZZINO_MEZZI_DIR` | `../vfp-transfer-DMS/vfp-transfer/moduli_compilati/mezzi` | pratiche mezzi |
 | `MAGAZZINO_IMPORT_SEC` | `120` | intervallo importazione automatica (0 = spenta) |
 | `MAGAZZINO_FOTO_DIR` | `foto/` | cartella delle foto dei mezzi |
+| `MAGAZZINO_SOLA_LETTURA` | vuoto | username in sola lettura, separati da virgole; `*` = tutti i non admin (gli admin scrivono sempre) |
 | `MAGAZZINO_ADMIN` | vuoto | se impostato, limita a questi username gli admin per regola IP del portale (gli amministratori del portale restano sempre admin) |
 | `MAGAZZINO_BACKUP_DIR` | `backup/` accanto al database | cartella delle copie del database (meglio un altro disco o il NAS) |
 | `MAGAZZINO_BACKUP_ORE` | `24` | ogni quante ore fare una copia (0 = backup automatico spento) |

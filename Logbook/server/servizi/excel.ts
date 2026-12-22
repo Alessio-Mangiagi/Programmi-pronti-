@@ -167,8 +167,9 @@ export function dataCella(cella: ExcelJS.Cell): string | null {
   const v = valoreGrezzo(cella);
   if (v instanceof Date) return daDateUtc(v);
   if (typeof v === 'number' && v > 20000 && v < 80000) {
-    // Numero seriale Excel: giorni dal 30/12/1899.
-    return daDateUtc(new Date(Date.UTC(1899, 11, 30) + Math.round(v) * 86_400_000));
+    // Numero seriale Excel: giorni dal 30/12/1899. La parte dopo la virgola è l'ora e si toglie (15/12/2026:
+    // arrotondando, una data con l'ora dal mezzogiorno in poi diventava il giorno dopo).
+    return daDateUtc(new Date(Date.UTC(1899, 11, 30) + Math.floor(v) * 86_400_000));
   }
   if (typeof v === 'string') {
     const t = v.trim();

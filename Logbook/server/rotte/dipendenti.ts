@@ -65,7 +65,8 @@ async function passwordPubblica(impronta: string): Promise<boolean> {
   return false;
 }
 
-export function rotteDipendenti(prisma: PrismaClient, proprietario?: string | string[], oggi: () => string = oggiIso) {
+/** `sbloccaAccessi`: toglie i blocchi di accesso di un nome utente quando HR gli dà una password nuova (app.ts). */
+export function rotteDipendenti(prisma: PrismaClient, proprietario?: string | string[], oggi: () => string = oggiIso, sbloccaAccessi?: (nomeUtente: string) => Promise<void>) {
   const router = Router();
   // dal 30/11/2026 i proprietari possono essere più d'uno (LOGBOOK_PROPRIETARIO a elenco)
   const proprietari = new Set((Array.isArray(proprietario) ? proprietario : [proprietario]).filter((p): p is string => !!p));
@@ -291,6 +292,12 @@ export function rotteDipendenti(prisma: PrismaClient, proprietario?: string | st
     if (impronta || !dati.attivo) await prisma.sessione.deleteMany({ where: { utenteId: account.id } });
     // Password reimpostata: i PC fidati si dimenticano (Giorno 34, codice via email).
     if (impronta) await prisma.dispositivoFidato.deleteMany({ where: { utenteId: account.id } });
+    // 15/12/2026: con la password nuova spariscono anche i blocchi per troppi tentativi sbagliati (nome di prima e
+    // di adesso), altrimenti il dipendente resta fuori anche con la password giusta e HR non ha modo di sbloccarlo.
+    if (impronta && sbloccaAccessi) {
+      await sbloccaAccessi(dati.username);
+      if (dipendente.utente && dipendente.utente.username !== dati.username) await sbloccaAccessi(dipendente.utente.username);
+    }
     res.json(account);
   });
 

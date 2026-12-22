@@ -85,7 +85,9 @@ export function rotteDocumentiProgetto(prisma: PrismaClient, cartella: string, o
         ...(progettoId ? { progettoId } : {}),
         ...(data ? { data } : {}),
         // Il dipendente vede solo il suo (risposta 2c); HR tutto.
-        ...(isAdmin(req) ? {} : { autoreId: req.utente!.id }),
+        // 15/12/2026: e solo quello che ha caricato da dipendente (daHr falso). Un amministratore tornato dipendente
+        // vedeva ancora la documentazione, con le note, che aveva scritto da HR.
+        ...(isAdmin(req) ? {} : { autoreId: req.utente!.id, daHr: false }),
         ...(daVedere ? { visto: false } : {}),
       },
       include: COLLEGATI,
@@ -101,7 +103,7 @@ export function rotteDocumentiProgetto(prisma: PrismaClient, cartella: string, o
     if (d.fileId) await fileCollegabile(prisma, d.fileId, req.utente!.id);
     // Caricato da HR: è già "visto" (nessuno deve rivederlo), resta riapribile con "Segna da vedere".
     const creato = await prisma.documentoProgetto.create({
-      data: { ...d, autoreId: req.utente!.id, visto: true, vistoIl: new Date(), vistoDaId: req.utente!.id },
+      data: { ...d, autoreId: req.utente!.id, daHr: true, visto: true, vistoIl: new Date(), vistoDaId: req.utente!.id },
       include: COLLEGATI,
     });
     res.status(201).json(vista(creato, isAdmin(req)));

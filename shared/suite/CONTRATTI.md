@@ -30,7 +30,7 @@ stesso host o stesso `SUITE_DOMINIO`) e lo verifica con
 * utente trovato (punto 1) → emette la sessione dell'app come dopo un login normale;
 * utente assente → lo **crea** attivo, senza password usabile, con nome ed email
   del portale e ruolo dal ruolo del portale:
-  * InCampo: `admin` → `admin`, altrimenti `INCAMPO_RUOLO_PORTALE` (default `manager`);
+  * InCampo: `admin` → `admin`, altrimenti `INCAMPO_RUOLO_PORTALE` (default `field` dal 17/12/2026);
   * SkyTower: organizzazione della suite `CDE_SUITE_ORG_ID` (altrimenti quella
     dell'utente tecnico `CDE_SUITE_USER_EMAIL`, altrimenti quella del primo platform
     admin), `admin` del portale → `is_org_admin`; membro dei **progetti di proprietà
@@ -72,6 +72,10 @@ restano valide come riserva.
   * la sessione ricorda chi l'ha aperta nel portale: se nel portale entra un'altra persona
     sullo stesso browser, la sessione dell'app si chiude. Un login a mano su un altro
     account dell'app, col portale aperto, resta valido finché c'è la stessa persona.
+* **Copilota (Logbook)**, dal 17/12/2026: stesso meccanismo, ma senza `shared/` (Copilota gira
+  anche fuori dalla suite): `server/auth/password-portale.ts` chiama la rotta qui sotto con
+  `app: "logbook"` e accetta solo se il portale riconosce lo stesso username dell'account di
+  Copilota. Ruoli e permessi restano quelli di Copilota. Senza token della suite è spenta.
 * **SkyTower, InCampo (anche l'app per telefono), VFP Transfer**: il loro login accetta
   anche la password del portale. Quando la loro password non coincide, il **backend**
   chiama `cosedil_sso.verifica_password(login, password, app_id, ip)`, cioè:
@@ -176,6 +180,21 @@ nella home come **Da fare oggi**, raggruppate per app, clic → `url`.
   del registro (`trova_commessa` su ogni pezzo dell'oggetto) vanno su SkyTower
   (`attributes` `{"origine":"posta","mittente":...,"oggetto":...}`).
 * I documenti caricati così nascono WIP nella cartella «Suite Cosedil», nome a norma.
+* **Ponte Trimble, pagina Trasferimento** (16/12/2026): porta in SkyTower intere cartelle di un
+  archivio (es. esportazione del DMS), ricreandone l'albero. Usa, oltre a `POST
+  /suite/commesse/{codice}/documenti`:
+  * `GET /suite/commesse/{codice}/cartelle?parent_id=` — cartelle un livello alla volta,
+    con `scrivibile`;
+  * `POST /suite/commesse/{codice}/cartelle` `{nome, parent_id?}` — crea; **idempotente**
+    (stesso nome sotto lo stesso padre, maiuscole a parte = 200 con quella che c'è);
+  * `GET /suite/cartelle/{id}/documenti?titolo=` — documenti della cartella in ogni stato,
+    con titolo esatto (maiuscole a parte), ultima revisione e `size_bytes`;
+  * `POST /suite/commesse/{codice}/documenti?document_id=` — il file diventa la **nuova
+    revisione** WIP di quel documento (stesso identificativo), non un documento nuovo;
+    `container_id` diverso dalla cartella del documento = 409.
+  Il documento si riconosce dal **titolo** (= nome del file senza estensione), perché il nome
+  del file diventa il codice a norma. Il file passa tutto in una richiesta: tetto
+  `CDE_SUITE_UPLOAD_MAX_BYTES` (200 MB), lato Ponte `SKYTOWER_MAX_FILE_MB`.
 
 ## 6. Scadenze automatiche (Scadenzario)
 
@@ -434,6 +453,68 @@ da fuori o dall'azienda, fa finire gli allegati nella cartella. Gli indirizzi so
 * Le librerie del ricevitore (aiosmtpd, dnspython, pyspf, dkimpy, tutte in puro Python) sono dipendenze di VFP
   Transfer, non della suite: la libreria standard non ha più un server SMTP (tolto in Python 3.12) né DNS e RSA per
   SPF/DKIM, e un protocollo esposto a Internet non si riscrive a mano.
+
+## 15. Programmi online: biglietto d'ingresso e copia degli utenti (18/12/2026)
+
+Decisione dell'utente: «tutto deve partire dal portale e le credenziali devono funzionare ovunque».
+I programmi pubblicati su Vercel non raggiungono il portale, che gira in ufficio: il § 2b lì non
+funziona. Il verso si capovolge: è il portale che va da loro, e loro accettano solo quello che il
+portale ha **firmato**. Codice: `portale/online.js`.
+
+| Id del registro | Programma online | Dove sta il codice |
+|---|---|---|
+| `confronta` | Confronto Documenti online | `confronto-documenti-web/`: `portale_online.py`, `utenti.applica_elenco_portale` |
+| `logbook` | Copilota | `Logbook/server/auth/portale-online.ts` |
+| `ddt` | DDT e Magazzino cloud | repository `ddt-magazzino-cloud`: `server/sicurezza/portale.ts` |
+
+Gli indirizzi predefiniti stanno in `PREDEFINITI` di `online.js`. Si cambiano o si spengono con
+`portale/data/online.json` (`{ "programmi": { "ddt": { "url": "https://..." }, "logbook": false } }`).
+`PORTALE_ONLINE=off` spegne tutto.
+
+**Chiave.** Il portale firma con una chiave Ed25519 creata al primo uso in
+`portale/data/online-chiave.pem` (fuori da git). I programmi hanno solo la metà pubblica, nella
+variabile `PORTALE_CHIAVE_PUBBLICA` (32 byte in base64url): verificano, non firmano. Il valore si legge
+all'avvio del portale e da `GET /api/online` (admin). Senza la variabile il programma ignora il portale.
+Se il file della chiave si perde o esce: cancellarlo, riavviare il portale, aggiornare la variabile nei
+tre progetti Vercel.
+
+**Busta.** `v1.<contenuto JSON in base64url>.<firma in base64url>`; la firma copre `v1.<contenuto>`.
+Ogni contenuto ha `tipo`, `aud` (id del programma), `iat` ed `exp` in secondi. Il programma rifiuta la
+busta se: firma non valida, `tipo` o `aud` diversi da quelli attesi, `exp` passato, `iat` oltre un
+minuto nel futuro. Non dice mai perché.
+
+**Biglietto d'ingresso** (`tipo: "biglietto"`, vale 60 secondi, una volta sola):
+
+* il portale: `GET /api/online/apri/<id>` (serve la sessione, il programma fra i propri, la password
+  già scelta) → `302 <programma>/accesso/portale?b=<busta>`;
+* contenuto: `jti`, `sub` (username), `nome`, `email`, `admin`, `proprietario`. `admin` è il ruolo di
+  `utenti.json`, mai l'elevazione per IP;
+* il programma apre la sessione e rimanda a `/`. Il `jti` si accetta una volta sola.
+
+**Copia degli utenti** (`tipo: "utenti"`):
+
+* il portale: `POST <programma>/api/portale/utenti` con `{ "busta": "..." }`, all'avvio, dopo ogni
+  `saveUtenti` (password, abilitazioni, disattivazioni) e ogni 15 minuti; a mano con
+  `POST /api/online/sincronizza` (admin);
+* contenuto: `serie` (millisecondi della firma) e `utenti: [{ username, nome, email, admin,
+  proprietario, salt, hash }]`. Dentro solo chi è attivo, ha già scelto la password e ha il programma
+  fra i suoi (`utentiPerOnline`, stesse regole di `verificaPasswordApp`). `salt` e `hash` sono quelli di
+  `utenti.json`: mai la password;
+* il programma risponde `200 { ok, utenti }`, `400` busta non valida, `409` se `serie` non è più alta
+  dell'ultima applicata, `503` senza chiave. Chi non è più nell'elenco resta fuori;
+* con la copia, la pagina di accesso del programma accetta username (o email) e password del portale,
+  anche a portale spento. Un cambio password arriva alla copia successiva: pochi secondi a portale
+  acceso.
+
+Cosa fa ogni programma con la persona:
+
+| Programma | Account | Note |
+|---|---|---|
+| DDT e Magazzino cloud | lo crea al primo ingresso (`creato_da = 'portale'`), admin se lo è nel portale | le commesse le abilita l'amministratore; tolto dall'elenco = account disattivato |
+| Confronto Documenti online | utente `portale: true` in `utenti.json` dello store | admin se lo è nel portale (vede tutti i confronti), altrimenti utente normale; il principale delle variabili resta, e se ha lo stesso username del portale la sua password arriva con la copia |
+| Copilota | **non ne crea**: serve un account con lo stesso nome utente. Eccezione: il proprietario della suite (`proprietario: true`) entra nell'account del proprietario di Copilota (`LOGBOOK_PROPRIETARIO`, se è uno solo), con qualunque nome | ruolo e permessi di Copilota; un amministratore da un PC non fidato passa comunque dal codice via email |
+
+Le password proprie dei programmi restano valide. Il portale va riavviato perché parta la copia.
 
 ## Regole per tutti
 

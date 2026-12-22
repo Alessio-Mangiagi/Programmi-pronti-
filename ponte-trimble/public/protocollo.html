@@ -1,0 +1,130 @@
+<!doctype html>
+<!-- "><(((º> sabusabu <º)))><" -->
+<!--
+  Pagina "Protocollo automatico": comanda e mostra il giro che porta i documenti del protocollo
+  in entrata e in uscita del DMS nei progetti Viewpoint della loro commessa
+  (src/protocollo.js, API in src/rotte/protocollo.js). Tre parti:
+    1. come e' impostato (acceso/spento, orario, cartella, database) + bottoni Prova e Avvia;
+    2. l'ultimo giro (o quello in corso) progetto per progetto, con il CSV di ogni progetto;
+    3. cosa e' rimasto fuori: protocolli senza commessa e commesse che in Viewpoint non ci sono.
+  Il JS sta in protocollo.js (la CSP vieta gli script in linea).
+-->
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Protocollo automatico — Ponte Trimble</title>
+  <link rel="stylesheet" href="stile.css">
+</head>
+<body>
+  <header>
+    <div class="marchio">
+      <span class="pittogramma" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18"/><path d="M8 3v4"/><path d="M16 3v4"/><path d="m9 15.5 2 2 4-4"/>
+        </svg>
+      </span>
+      <div>
+        <h1>Ponte Trimble</h1>
+        <p class="sottotitolo">Protocollo in entrata e in uscita dal DMS ai progetti Viewpoint, ogni mattina</p>
+      </div>
+    </div>
+    <span id="statoAutomatico" class="badge badge-neutro">Automatico: —</span>
+  </header>
+
+  <nav class="schede" aria-label="Sezioni">
+    <a href="index.html">Carica documenti</a>
+    <a href="fieldview.html">Scarica da Field View</a>
+    <a href="trasferimento.html">Trasferimento</a>
+    <a href="estrazione.html">Estrazione SQL</a>
+    <a href="schema.html">Schema database</a>
+    <a href="protocollo.html" aria-current="page">Protocollo automatico</a>
+    <!-- Bottoni verso le altre app: li riempie collegamenti.js da /api/collegamenti -->
+    <div id="collegamenti" class="collegamenti" hidden></div>
+  </nav>
+
+  <main>
+    <!-- 1. impostazioni e comandi -->
+    <section class="riquadro">
+      <div class="riquadro-testa">
+        <h2>Come funziona</h2>
+      </div>
+      <p class="spiega">
+        Ogni protocollo del DMS va nel progetto Viewpoint il cui nome comincia con lo stesso codice commessa,
+        in <strong id="percorso">04_Segreteria</strong> / Protocollo Entrata o Protocollo Uscita /
+        <em>numero - oggetto</em>, con lettera e allegati insieme. La prima volta porta tutto lo storico,
+        poi solo i protocolli nuovi e le nuove versioni.
+      </p>
+
+      <dl class="scheda-dati" id="impostazioni">
+        <div><dt>Giro automatico</dt><dd id="valAutomatico">—</dd></div>
+        <div><dt>Orario</dt><dd id="valOra">—</dd></div>
+        <div><dt>Prossimo giro</dt><dd id="valProssimo">—</dd></div>
+        <div><dt>Database DMS</dt><dd id="valDatabase">—</dd></div>
+      </dl>
+      <p class="sottile" id="notaAccensione" hidden>
+        Per accenderlo: <code>PROTOCOLLO_AUTOMATICO=1</code> nel file <code>.env</code> del Ponte, poi riavviare il Ponte.
+        Il giro parte una volta al giorno, appena possibile dopo l'orario: se il PC si accende più tardi, parte subito.
+        Per far partire il Ponte da solo con Windows: <code>installa-avvio-automatico.ps1</code> nella cartella del Ponte.
+      </p>
+
+      <div class="passo-azione senza-rientro">
+        <div class="azioni">
+          <button type="button" id="prova" class="grande">Prova (non carica niente)</button>
+          <button type="button" id="avvia" class="grande secondario">Avvia adesso</button>
+        </div>
+        <p id="messaggio" class="messaggio" aria-live="polite"></p>
+      </div>
+    </section>
+
+    <!-- 2. ultimo giro / giro in corso -->
+    <section class="riquadro" id="riquadroGiro" hidden>
+      <div class="riquadro-testa">
+        <h2 id="titoloGiro">Ultimo giro</h2>
+        <span id="badgeGiro" class="badge badge-neutro">—</span>
+      </div>
+      <p id="riassuntoGiro" class="spiega"></p>
+      <p id="erroreGiro" class="errore-riga" hidden></p>
+
+      <div class="tabella-scorrevole">
+        <table>
+          <thead>
+            <tr>
+              <th>Progetto</th>
+              <th class="num">File</th>
+              <th class="num">Nuovi</th>
+              <th class="num">Nuove versioni</th>
+              <th class="num">Già presenti</th>
+              <th class="num">Errori</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody id="tabellaProgetti"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 3. cosa resta fuori -->
+    <section class="riquadro" id="riquadroFuori" hidden>
+      <div class="riquadro-testa">
+        <h2>Rimasti fuori <span id="totaleFuori" class="sottile"></span></h2>
+      </div>
+      <p class="spiega">
+        Questi protocolli non vengono portati. Per farli arrivare basta creare in Viewpoint un progetto
+        il cui nome comincia con il codice della commessa (es. <em>284-072 - …</em>): dal giro successivo si riempie da solo.
+      </p>
+      <p id="senzaCommessa" class="spiega"></p>
+      <p id="ambigui" class="errore-riga" hidden></p>
+      <div class="tabella-scorrevole">
+        <table class="stretta">
+          <thead><tr><th>Commessa del DMS</th><th class="num">Protocolli</th></tr></thead>
+          <tbody id="tabellaFuori"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script src="protocollo.js"></script>
+  <script src="collegamenti.js"></script>
+</body>
+</html>

@@ -105,7 +105,8 @@ verifica con `/api/verify?app=incampo`. L'utente InCampo è quello **collegato**
 username del portale (`users.portale_username`, migrazione `2c3d4e5f6071`); la prima volta
 quello con la stessa email del portale (o lo username prima della `@`, mai un admin), che da
 lì resta collegato. Se manca viene **creato** attivo, collegato, senza password usabile:
-ruolo admin nel portale → `admin`, altrimenti `INCAMPO_RUOLO_PORTALE` (default `manager`).
+ruolo admin nel portale → `admin`, altrimenti `INCAMPO_RUOLO_PORTALE` (default `field` dal 17/12/2026: prima `manager`, che permetteva a
+chiunque nel portale di creare cantieri; chi fa l'ufficio lo promuove un admin di InCampo).
 
 **Il profilo del portale vale in InCampo** (regola della suite dell'11/11/2026, scelte
 dell'utente "gli admin li creo e li cancello solo io", 2b 3b 4a; `suite.allinea_profilo_dal_portale`):

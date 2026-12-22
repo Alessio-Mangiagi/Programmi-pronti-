@@ -220,7 +220,7 @@ def test_login_portale_crea_utente_e_entra(client, portale_finto):
     r = client.post("/auth/portale", headers={"Authorization": "", "Cookie": "sid=abc.def"})
     assert r.status_code == 200, r.text
     d = r.json()
-    assert d["user"]["email"] == "mario.rossi@cosedilspa.com" and d["user"]["role"] == "manager" and d["user"]["name"] == "Mario Rossi"
+    assert d["user"]["email"] == "mario.rossi@cosedilspa.com" and d["user"]["role"] == "field" and d["user"]["name"] == "Mario Rossi"
     assert portale_finto["chiamate"][0][0].endswith("/api/verify?app=incampo") and portale_finto["chiamate"][0][1] == "sid=abc.def"
     # il token funziona e il secondo accesso ritrova lo stesso utente (nessun doppione)
     me = client.get("/auth/me", headers={"Authorization": "Bearer " + d["access_token"]})
@@ -359,7 +359,7 @@ def test_login_con_password_del_portale_crea_e_ritrova_l_utente(client, password
     r = client.post("/auth/login", json={"email": "Mario.Rossi@cosedilspa.com", "password": "Portale-2026!"})
     assert r.status_code == 200, r.text
     d = r.json()
-    assert d["user"]["email"] == "mario.rossi@cosedilspa.com" and d["user"]["role"] == "manager"
+    assert d["user"]["email"] == "mario.rossi@cosedilspa.com" and d["user"]["role"] == "field"
     assert password_portale["chiamate"][0]["app"] == "incampo" and password_portale["chiamate"][0]["ip"]
     assert client.get("/auth/me", headers={"Authorization": "Bearer " + d["access_token"]}).status_code == 200
     # secondo login: stesso utente, nessun doppione; nel registro l'origine

@@ -69,7 +69,12 @@ export async function caricaRiepilogo(prisma: PrismaClient, filtri: FiltriReport
     };
     for (const x of base.assenze.filter((x) => x.dipendenteId === d.id)) {
       const giorni = giorniLavorativi(x.dataInizio < da ? da : x.dataInizio, x.dataFine > a ? a : x.dataFine, festivi);
-      for (const g of giorni) riga.assenzePerGiorno[g] = { tipo: x.tipo as TipoAssenzaGiorno, ...(x.tipo === 'PERMESSO' ? { minuti: x.minutiPermesso ?? 0 } : {}) };
+      for (const g of giorni) {
+        // due permessi nello stesso giorno si sommano (15/12/2026: il secondo sostituiva il primo)
+        const prima = riga.assenzePerGiorno[g];
+        const giaPermesso = x.tipo === 'PERMESSO' && prima?.tipo === 'PERMESSO' ? (prima.minuti ?? 0) : 0;
+        riga.assenzePerGiorno[g] = { tipo: x.tipo as TipoAssenzaGiorno, ...(x.tipo === 'PERMESSO' ? { minuti: giaPermesso + (x.minutiPermesso ?? 0) } : {}) };
+      }
       if (x.tipo === 'FERIE') riga.ferieGiorni += giorni.length;
       else if (x.tipo === 'MALATTIA') riga.malattiaGiorni += giorni.length;
       else if (x.tipo === 'INFORTUNIO') riga.infortunioGiorni += giorni.length;

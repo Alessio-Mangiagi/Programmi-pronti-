@@ -19,6 +19,8 @@ import { oggiItalia } from '../comune/date';
 import { gestoreErrori } from './errori';
 import { caricaUtente, controlloCsrf, richiediLogin, richiediPasswordCambiata } from './middleware';
 import { rotteAuth } from './rotte/auth';
+import { verificaPortalePredefinita, type VerificaPortale } from './auth/password-portale';
+import { rottePortaleOnline, verificaPortaleDaCopia } from './auth/portale-online';
 import { rotteAssenze } from './rotte/assenze';
 import { rotteCalendario } from './rotte/calendario';
 import { rotteDashboard } from './rotte/dashboard';
@@ -84,6 +86,13 @@ export type OpzioniApp = {
   percorso?: string;
   /** Nomi utente ammessi all'import massivo (default: servizi/import-massivo.ts#autorizzatiImportMassivo). */
   importMassivo?: string[];
+  /**
+   * Verifica della password del Portale della suite (auth/password-portale.ts). Default: accesa se c'è
+   * il token della suite, spenta nei test (VITEST) perché non chiamino un Portale vero; null = spenta.
+   */
+  verificaPortale?: VerificaPortale | null;
+  /** Account di Copilota del proprietario della suite quando i proprietari sono più d'uno (default: LOGBOOK_PROPRIETARIO_PORTALE). */
+  proprietarioDelPortale?: string;
 };
 
 export function creaApp(prisma: PrismaClient, opzioni: OpzioniApp = {}) {
@@ -185,19 +194,37 @@ export function creaApp(prisma: PrismaClient, opzioni: OpzioniApp = {}) {
     }
     res.json(await avvisi.giornaliero(oggi()));
   });
+  // Blocco dei tentativi di accesso. Senza memoria che dura (PostgreSQL = Vercel) sta nel database.
+  // Creato qui e non dentro rotteAuth (15/12/2026) perché serve anche alle rotte dei dipendenti: quando HR dà una
+  // password nuova il blocco dell'account si toglie (limitatoreAccessi.sblocca).
+  const limitatoreAccessi = (opzioni.limitatoreSuDatabase ?? suPostgres()) ? limitatoreSuDatabase(prisma, opzioni.adesso) : limitatoreInMemoria(opzioni.adesso);
+  const codiceAccesso = opzioni.codiceAccesso ?? process.env.LOGBOOK_CODICE_ACCESSO?.trim() !== '0';
+  // "Il proprietario della suite è il proprietario di Copilota" (18/12/2026, auth/portale-online.ts): vale
+  // solo se Copilota ha un proprietario solo; con più nomi in LOGBOOK_PROPRIETARIO non si sa quale.
+  const proprietari = proprietariDi(proprietario).map((p) => p.username.toLowerCase()).filter(Boolean);
+  // Con più proprietari lo dice LOGBOOK_PROPRIETARIO_PORTALE: il nome utente di Copilota (uno di quelli di
+  // LOGBOOK_PROPRIETARIO, altrimenti non vale) in cui entra il proprietario della suite.
+  const scelto = (opzioni.proprietarioDelPortale ?? process.env.LOGBOOK_PROPRIETARIO_PORTALE ?? '').trim().toLowerCase();
+  const proprietarioUnico = scelto && proprietari.includes(scelto) ? scelto : (proprietari.length === 1 ? proprietari[0] : null);
+  // Password del Portale nel login. Dentro la suite si chiede al Portale (verificaPortalePredefinita, serve
+  // il token della suite); su Vercel, dove il Portale non si raggiunge, si guarda la copia degli utenti che
+  // il Portale ha consegnato firmata (verificaPortaleDaCopia, serve PORTALE_CHIAVE_PUBBLICA). Nessuna delle
+  // due = login di sempre. Nei test (VITEST) spenta, salvo che il test passi la sua.
+  const verificaPortale = opzioni.verificaPortale !== undefined
+    ? opzioni.verificaPortale
+    : (process.env.VITEST ? null : (verificaPortalePredefinita() ?? verificaPortaleDaCopia(prisma, proprietarioUnico)));
   api.use(
     '/auth',
     rotteAuth(prisma, {
       proprietario, inviaEmail, adesso: opzioni.adesso, importMassivo,
-      // Senza memoria che dura (PostgreSQL = Vercel) il blocco dei tentativi sta nel database.
-      limitatore: opzioni.limitatoreSuDatabase ?? suPostgres() ? limitatoreSuDatabase(prisma, opzioni.adesso) : undefined, codiceAccesso: opzioni.codiceAccesso ?? process.env.LOGBOOK_CODICE_ACCESSO?.trim() !== '0' }),
+      limitatore: limitatoreAccessi, codiceAccesso, verificaPortale }),
   );
 
   // Da qui in poi serve il login, e una password non provvisoria (Giorno 24, risposta 1a).
   api.use(richiediLogin);
   api.use(richiediPasswordCambiata);
   // tutti i proprietari (LOGBOOK_PROPRIETARIO può essere un elenco dal 30/11/2026)
-  api.use('/dipendenti', rotteDipendenti(prisma, proprietariDi(proprietario).map((p) => p.username), oggi));
+  api.use('/dipendenti', rotteDipendenti(prisma, proprietariDi(proprietario).map((p) => p.username), oggi, (nome) => limitatoreAccessi.sblocca(nome)));
   api.use('/progetti', rotteProgetti(prisma, avvisi));
   api.use('/registrazioni', rotteRegistrazioni(prisma, oggi));
   api.use('/calendario', rotteCalendario(prisma));
@@ -260,6 +287,15 @@ export function creaApp(prisma: PrismaClient, opzioni: OpzioniApp = {}) {
   api.use((_req, res) => {
     res.status(404).json({ errore: 'Risorsa non trovata' });
   });
+
+  // Portale della suite → Copilota online (18/12/2026, auth/portale-online.ts). Stanno FUORI dal router
+  // delle API di proposito: la consegna degli utenti la fa il server del Portale, che non è un browser e
+  // non manda l'intestazione X-Logbook (controlloCsrf la rifiuterebbe); a proteggerla è la firma del
+  // Portale. L'ingresso col biglietto è una pagina, non un'API: su Vercel ci arriva per la regola
+  // /accesso/portale di scripts/vercel-build.mjs. Il codice via email vale se è acceso e c'è la posta.
+  const portale = rottePortaleOnline(prisma, { codiceAmministratori: codiceAccesso && Boolean(inviaEmail), proprietarioCopilota: proprietarioUnico, adesso: opzioni.adesso });
+  app.post('/api/portale/utenti', express.json({ limit: '1mb' }), portale.utenti);
+  app.get('/accesso/portale', portale.ingresso);
 
   app.use('/api', api);
 

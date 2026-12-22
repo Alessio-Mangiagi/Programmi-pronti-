@@ -252,7 +252,8 @@ export function rotteProprietario(
   router.put('/account/:id/ruolo', soloProprietario, async (req, res) => {
     const id = Number(req.params.id);
     const { ruolo } = z.object({ ruolo: z.enum(['ADMIN', 'DIPENDENTE']) }).parse(req.body);
-    const utente = Number.isInteger(id) ? await prisma.utente.findUnique({ where: { id } }) : null;
+    // tetto come idDaParametro (server/middleware.ts): un numero enorme non entra nella colonna e dava errore interno
+    const utente = Number.isInteger(id) && id > 0 && id <= 2147483647 ? await prisma.utente.findUnique({ where: { id } }) : null;
     if (!utente) throw new ErroreHttp(404, 'Account non trovato');
     if (proprietarioCon(proprietario, utente.username)) throw new ErroreHttp(409, 'Il proprietario resta sempre amministratore');
     if (ruolo === 'ADMIN' && !utente.attivo) throw new ErroreHttp(409, 'Account disattivato: riattivarlo prima di renderlo amministratore');

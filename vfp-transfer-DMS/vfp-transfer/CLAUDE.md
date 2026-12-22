@@ -173,6 +173,11 @@ Programma Python che trasferisce documenti da un altro DMS (esportato su disco) 
 ## Stato
 
 - Logica, GUI e posta provate solo con client VFP e caselle finti (mai contro VFP/Microsoft 365 reali).
+- 15/12/2026: `vfp_transfer.py` da riga di comando provato via HTTP contro il Viewpoint finto del Ponte Trimble
+  (`ponte-trimble/strumenti-prova/`, `npm run prova-vfp-transfer` da quella cartella: .env di prova con `--env`,
+  refresh token finto, niente browser). Cartelle, documenti, secondo giro e revisione da manifest: ok. Trovato e
+  corretto `_items` (mancava il contenitore `Documents` della ricerca in cartella). Non provati lì: login dal
+  browser, caricamento a pezzi sopra i 100 MB, GUI e posta.
 - Da verificare alla prima prova reale: formato delle risposte delle liste (gestito in `_items`),
   dettagli dello scambio token, disponibilita' dello scope `offline_access`.
 - Moduli: pagina e API fatte (01/12/2026) sui moduli di esempio; in attesa delle maschere vere dall'utente (basta

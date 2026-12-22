@@ -246,7 +246,9 @@ describe('Excel', () => {
 
     // Archivio mesi: la colonna di novembre è collegata al Timesheet.
     const arc = libro.getWorksheet('Archivio Mesi')!;
-    expect(formula(arc.getCell(6, 3 + 10))).toBe(`'Timesheet Mensile'!${ts.getColumn(cTot).letter}6`);
+    // 15/12/2026: le ore da contratto contano solo se il mese ha dati (riga TOTALE > 0), come nei conti di Copilota.
+    const colTot = ts.getColumn(cTot).letter;
+    expect(formula(arc.getCell(6, 3 + 10))).toBe(`IF('Timesheet Mensile'!${colTot}${riga('TOTALE').number}>0,'Timesheet Mensile'!${colTot}6,0)`);
 
     // 14/12/2026 («sui mesi che non abbiamo a sistema nel riepilogo annuale deve segnare 0»): nell'Andamento mensile
     // un mese senza dati vale 0 con un formato che lo scrive (FORMATO_EURO), non la cella vuota.

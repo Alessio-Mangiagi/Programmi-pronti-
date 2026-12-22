@@ -84,3 +84,8 @@ MANUT_IMPORT_MAX_RIGHE = 5000
 # Utenti admin del magazzino oltre agli admin del portale: lista separata da
 # virgole (username). Vuota = basta essere admin dell'app nel portale.
 ADMIN_UTENTI = {u.strip().lower() for u in os.environ.get("MAGAZZINO_ADMIN", "").split(",") if u.strip()}
+
+# Utenti in SOLA LETTURA (17/12/2026, scelta dell'utente): vedono tutto ma non registrano, non modificano
+# e non importano. Lista di username separata da virgole; "*" = tutti quelli che non sono admin del
+# Magazzino. Gli admin non sono mai in sola lettura. Vuota = nessuno (comportamento di prima).
+SOLA_LETTURA_UTENTI = {u.strip().lower() for u in os.environ.get("MAGAZZINO_SOLA_LETTURA", "").split(",") if u.strip()}

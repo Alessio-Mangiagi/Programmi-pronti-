@@ -183,15 +183,18 @@ export function rigaDipendenteConMinuti(r: RigaDipendente, minuti: Record<string
 /** Totali di ogni giorno (ore, costo, progressivo) e del mese dalle righe: lo stesso calcolo su server e interfaccia. */
 export function chiudiMeseProgetto(base: Pick<TimesheetMeseProgetto, 'mese' | 'giorni'>, righe: RigaDipendente[]): TimesheetMeseProgetto {
   const perGiorno: Record<string, TotaliGiornoProgetto> = {};
-  let progressivo = 0;
+  // conti in «minuti × centesimi» (interi), divisi per 60 solo alla fine: somme esatte (come comune/timesheet.ts)
+  let cumulato = 0;
   for (const { data } of base.giorni) {
     const minuti = righe.reduce((s, r) => s + (r.minuti[data] ?? 0), 0);
-    const imp = righe.reduce((s, r) => s + (r.tariffaCent == null ? 0 : ((r.minuti[data] ?? 0) * r.tariffaCent) / 60), 0);
-    progressivo += imp;
-    perGiorno[data] = { minuti, importo: imp, progressivo };
+    const delGiorno = righe.reduce((s, r) => s + (r.tariffaCent == null ? 0 : (r.minuti[data] ?? 0) * r.tariffaCent), 0);
+    cumulato += delGiorno;
+    perGiorno[data] = { minuti, importo: delGiorno / 60, progressivo: cumulato / 60 };
   }
   const minuti = righe.reduce((s, r) => s + r.totaleMinuti, 0);
-  const importoCent = righe.reduce((s, r) => s + (r.importoCent ?? 0), 0);
+  // 15/12/2026: totale del mese = importo esatto arrotondato una volta (non la somma delle righe già arrotondate),
+  // così coincide col progressivo dell'ultimo giorno e con i totali che Excel ricalcola.
+  const importoCent = Math.round(righe.reduce((s, r) => s + (r.tariffaCent == null ? 0 : r.totaleMinuti * r.tariffaCent), 0) / 60);
   return {
     ...base,
     righe,

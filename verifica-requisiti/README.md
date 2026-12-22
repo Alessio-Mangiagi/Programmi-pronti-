@@ -167,6 +167,20 @@ data/permessi.json    chi può modificare le checklist (oltre agli amministrator
 data/verifiche.json   storico esiti
 ```
 
+## OCR e sicurezza delle regole (17/12/2026)
+
+- **Confidenza per pagina.** Tesseract scrive anche il TSV parola per parola: la media delle parole
+  lette diventa la confidenza della pagina (0-1). Sotto `CONFIDENZA_MINIMA` (0,6, in `regole.ts`) un
+  requisito obbligatorio non trovato in una scansione diventa "dubbio" invece di "ko".
+- **Dove sta Tesseract.** `TESSERACT_EXE`, altrimenti Programmi, poi l'installazione per il solo
+  utente (`%LOCALAPPDATA%\Programs\Tesseract-OCR`, quella di winget senza diritti di amministratore),
+  poi il PATH. Servono le lingue `ita` e `eng` nella cartella `tessdata`, e `pdftoppm` (poppler) nel
+  PATH o in `PDFTOPPM_EXE`.
+- **Tempo massimo delle espressioni regolari.** Ogni regola regex, scadenza o numero gira con un limite
+  (`REQUISITI_REGEX_TIMEOUT_MS`, default 2000): oltre, la regola risulta "non applicabile" con il motivo
+  "troppo lenta" invece di bloccare il server per tutti. È la rete di sicurezza dietro il filtro dei
+  pattern pericolosi del form (revisione di sicurezza del 03/11/2026).
+
 ## Da fare (lo scheletro si ferma qui)
 
 - ~~collegare PaddleOCR~~ fatto il 01/12/2026 (voce 21): PaddleOCR via OCR Documenti, ripiego su
@@ -212,3 +226,5 @@ finta e il testo «estratto» si scrive col modello.
   su Tesseract quando OCR Documenti non si accende, risponde 503 o manca il modulo, errore che dice i due
   motivi se manca anche Tesseract, frase della riga di stato e motore effettivo (`motoreOcr`, `notaOcr`)
   salvato dall'estrazione, tolto alla rielaborazione riuscita.
+- `src/__tests__/regole.test.ts`, «regex con tempo massimo» (17/12/2026): `eseguiRegex` interrompe un
+  pattern catastrofico (`REQUISITI_REGEX_TIMEOUT_MS`, predefinito 2 s) e la regola risulta da riscrivere.

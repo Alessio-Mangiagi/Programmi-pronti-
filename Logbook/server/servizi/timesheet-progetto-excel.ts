@@ -141,7 +141,13 @@ export function bloccoMeseProgetto(f: ExcelJS.Worksheet, r0: number, m: Timeshee
   f.getCell(riga, 2).value = 'Costo del giorno (€)';
   const tariffe = vuoto ? '' : `$C$${prima}:$C$${ultima}`;
   m.giorni.forEach((g, i) =>
-    conFormula(f.getCell(riga, c0 + i), vuoto ? '0' : `SUMPRODUCT(${cella(c0 + i, prima)}:${cella(c0 + i, ultima)},${tariffe})`, m.perGiorno[g.data].importo / 100, FORMATO_EURO_SENZA_ZERO),
+    conFormula(
+      f.getCell(riga, c0 + i),
+      // Con una riga sola SUMPRODUCT su due celle singole, una vuota, in Excel dà #VALORE! (15/12/2026): prodotto semplice.
+      vuoto ? '0' : prima === ultima ? `N(${cella(c0 + i, prima)})*N($C$${prima})` : `SUMPRODUCT(${cella(c0 + i, prima)}:${cella(c0 + i, ultima)},${tariffe})`,
+      m.perGiorno[g.data].importo / 100,
+      FORMATO_EURO_SENZA_ZERO,
+    ),
   );
   conFormula(f.getCell(riga, cImp), `SUM(${cella(c0, riga)}:${cella(cTot - 1, riga)})`, euro(m.totali.importoCent), FORMATO_EURO);
   quota(riga, m.totali.importoCent);

@@ -3,7 +3,12 @@
 // Non e' REST e non usa OAuth2: l'autenticazione e' un apiToken dentro il corpo
 // della richiesta, e ogni operazione e' una busta SOAP. Qui c'e' l'involucro
 // generico; le operazioni sono DICHIARATE in OPERAZIONI, cosi' aggiungerne una
-// (quando arriva il resto del WSDL) e' scrivere qualche riga di dati, non codice.
+// e' scrivere qualche riga di dati, non codice.
+//
+// Il WSDL e' pubblico e si legge senza token: <FIELDVIEW_URL>?WSDL. Da li' (letto il
+// 15/12/2026) vengono nomi e ordine dei campi delle operazioni qui sotto. Ne elenca molte
+// altre non ancora dichiarate: Edit...QuestionAnswer (scrivere le risposte), SetFormStatus,
+// GetFormAttachments, GetProjectFormTemplates.
 //
 // SOAP e' posizionale: l'ordine dei campi in `campi` deve essere quello del WSDL,
 // altrimenti il servizio risponde con un fault poco chiaro.
@@ -27,6 +32,20 @@ export const OPERAZIONI = {
     involucro: 'formRequest',
     campi: ['FormTemplateID', 'OrganisationID', 'PersonID', 'ProjectID', 'ElementID'],
     risultato: 'AddFormResult',
+  },
+  // I due allegati: stessi campi, cambia a cosa si attacca il file. documentBytes e'
+  // xsd:base64Binary, quindi il file viaggia in base64 dentro la busta (un terzo in piu').
+  AddFormDocument: {
+    descrizione: 'Allega un file a un form esistente',
+    involucro: null,
+    campi: ['formId', 'documentBytes', 'fileName'],
+    risultato: 'AddFormDocumentResult',
+  },
+  AddFormAnswerDocument: {
+    descrizione: 'Allega un file a una singola risposta di un form',
+    involucro: null,
+    campi: ['formAnswerId', 'documentBytes', 'fileName'],
+    risultato: 'AddFormAnswerDocumentResult',
   },
 };
 
@@ -90,9 +109,10 @@ export function fieldviewConfigurato() {
 
 /**
  * Esegue un'operazione dichiarata in OPERAZIONI.
+ * @param {{timeoutMs?:number}} [opzioni]  attesa massima; gli allegati ne vogliono una piu' lunga
  * @returns {Promise<{risultato:string|null, xml:string}>}
  */
-export async function chiama(operazione, valori = {}) {
+export async function chiama(operazione, valori = {}, { timeoutMs = CONFIG.fieldview.timeoutMs } = {}) {
   if (!fieldviewConfigurato()) {
     throw new ErroreFieldView(`Field View non configurato: manca ${mancanzeFieldView().join(' e ')} in .env`);
   }
@@ -108,7 +128,7 @@ export async function chiama(operazione, valori = {}) {
     method: 'POST',
     headers: intestazioni,
     body: busta,
-    signal: AbortSignal.timeout(CONFIG.fieldview.timeoutMs),
+    signal: AbortSignal.timeout(timeoutMs),
   });
   const xml = await res.text();
 
@@ -142,4 +162,44 @@ export async function aggiungiForm(valori = {}) {
   const formId = /<(?:FormID|formId|ID)>(\d+)<\//i.exec(risultato || '')?.[1] || null;
   log.info('Field View AddForm eseguita', { template: dati.FormTemplateID, progetto: dati.ProjectID, formId });
   return { formId, risultato, xml, richiesta: dati };
+}
+
+/**
+ * Allega un file a un form (AddFormDocument) oppure a una sua risposta (AddFormAnswerDocument).
+ * E' l'unico modo, con le API, di far entrare un documento in Field View: il form deve
+ * esistere gia' (creato in cantiere o con AddForm).
+ *
+ * Il risultato del servizio e' XML libero (nel WSDL e' <s:any/>): non ne conosciamo la forma,
+ * quindi lo si restituisce com'e' e si tratta da errore solo un rifiuto esplicito.
+ *
+ * @param {object} p
+ * @param {string} [p.formId]        id del form (es. "F1.13338"); in alternativa a formAnswerId
+ * @param {string} [p.formAnswerId]  id della risposta a cui attaccare il file
+ * @param {string} p.nomeFile        nome del file, con l'estensione
+ * @param {Buffer} p.contenuto       i byte del file
+ * @returns {Promise<{operazione:string, formId:string|null, formAnswerId:string|null, file:{nome:string, byte:number}, risultato:string|null}>}
+ * @throws {RangeError} parametri sbagliati o file oltre FIELDVIEW_MAX_DOC_MB · {ErroreFieldView} errore del servizio
+ */
+export async function allegaDocumento({ formId, formAnswerId, nomeFile, contenuto }) {
+  const form = String(formId || '').trim();
+  const risposta = String(formAnswerId || '').trim();
+  if (Boolean(form) === Boolean(risposta)) throw new RangeError('serve l\'id del form oppure quello della risposta (uno solo dei due)');
+  // L'id finisce nella busta SOAP: solo i caratteri di un id vero (es. F1.13338).
+  if (!/^[\w.-]{1,64}$/.test(form || risposta)) throw new RangeError('id non valido');
+  const nome = String(nomeFile || '').replace(/[\\/:*?"<>|\r\n\t]+/g, '_').trim().slice(0, 200);
+  if (!nome) throw new RangeError('manca il nome del file');
+  if (!Buffer.isBuffer(contenuto) || !contenuto.length) throw new RangeError('il file è vuoto');
+  if (contenuto.length > CONFIG.fieldview.maxDocByte) throw new RangeError('il file supera il limite degli allegati di Field View (FIELDVIEW_MAX_DOC_MB)');
+
+  const operazione = form ? 'AddFormDocument' : 'AddFormAnswerDocument';
+  const { risultato } = await chiama(
+    operazione,
+    { [form ? 'formId' : 'formAnswerId']: form || risposta, documentBytes: contenuto.toString('base64'), fileName: nome },
+    { timeoutMs: Math.max(CONFIG.fieldview.timeoutMs, 120000) },      // il file viaggia tutto in una richiesta
+  );
+  if (/<(?:Success|IsSuccess)>\s*false\s*</i.test(risultato || '')) {
+    throw new ErroreFieldView(`${operazione}: Field View ha rifiutato l'allegato`, { corpo: String(risultato).slice(0, 600) });
+  }
+  log.info('Field View ' + operazione + ' eseguita', { form: form || null, risposta: risposta || null, byte: contenuto.length });
+  return { operazione, formId: form || null, formAnswerId: risposta || null, file: { nome, byte: contenuto.length }, risultato: risultato ? risultato.slice(0, 2000) : null };
 }

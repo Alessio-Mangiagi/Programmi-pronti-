@@ -19,6 +19,8 @@ const { spawn, execFile, execFileSync } = require('child_process');
 // Dialogo con le altre app della suite (token di servizio, registro commesse):
 // stesso modulo che usano Lettore DDT, Analista Dati e Ponte Trimble.
 const suite = require(path.join(__dirname, '..', 'shared', 'suite', 'suite_link.js'));
+// Programmi online (Vercel): biglietti d'ingresso firmati e copia degli utenti. Vedi online.js.
+const online = require('./online');
 
 const PORT = Number(process.env.PORT) || 8080;
 const HOST = process.env.HOST || '127.0.0.1';
@@ -307,16 +309,19 @@ const APPS = [
     sottotitolo: 'Da PDF a file su Trimble',
     fai: 'Caricare un PDF su Trimble',
     guida: 'Per PCQ, computi e SAL: estrae le voci riga per riga, segnala gli scostamenti e carica il file su Trimble Connect.',
-    desc: 'Converte PCQ, computi economici e SAL da PDF a file strutturati e li carica su Trimble via API. Riservato agli amministratori.',
+    desc: 'Converte PCQ, computi economici e SAL da PDF a file strutturati e li carica su Trimble via API. Riservato al proprietario della suite.',
     porta: 3011,
     dir: 'ponte-trimble',
     launch: 'avvia.vbs',
     tipo: 'Node.js',
-    adminOnly: true,   // parla col tenant Trimble aziendale: visibile e avviabile solo agli admin
+    adminOnly: true,   // parla col tenant Trimble aziendale: mai assegnabile con le spunte
+    // Dal 18/12/2026 solo il proprietario della suite (scelta dell'utente: "il ponte lo uso io e
+    // soltanto io"): neanche gli altri amministratori lo vedono, lo avviano o passano /api/verify.
+    soloProprietario: true,
     kw: ['ponte trimble', 'ponte', 'traduttore', 'trimble', 'pcq', 'piano controllo qualita', 'piano di controllo qualità', 'economico',
       'economici', 'computo', 'sal', 'stato avanzamento', 'stato avanzamento lavori',
       'caricare su trimble', 'upload', 'connect', 'xlsx', 'csv', 'api'],
-    dettaglio: 'Prende un PDF (piani di controllo qualità, computi economici, SAL), ne estrae le voci riga per riga e produce un file xlsx, csv o json che carica su Trimble via API. Segnala gli scostamenti di quadratura prima del caricamento. Riservata agli amministratori del portale.',
+    dettaglio: 'Prende un PDF (piani di controllo qualità, computi economici, SAL), ne estrae le voci riga per riga e produce un file xlsx, csv o json che carica su Trimble via API. Segnala gli scostamenti di quadratura prima del caricamento. Riservata al proprietario della suite.',
   },
   {
     id: 'auguri',
@@ -668,8 +673,14 @@ function loadUtenti() {
   try { return JSON.parse(fs.readFileSync(UTENTI_FILE, 'utf8')); }
   catch { return []; }
 }
+// Chi tiene allineati i programmi online (online.js): creato all'avvio del server, null nei test e
+// quando il file è importato come modulo, così una prova non spedisce niente su internet.
+let sincronizzatoreOnline = null;
 function saveUtenti(list) {
   writeFileAtomic(UTENTI_FILE, JSON.stringify(list, null, 2));
+  // Ogni modifica agli utenti (password, abilitazioni, disattivazione, eliminazione) deve arrivare anche
+  // ai programmi online: fra pochi secondi parte la copia aggiornata. Passano tutte da qui.
+  if (sincronizzatoreOnline) sincronizzatoreOnline.programma();
 }
 
 // Log accessi in formato NDJSON (una riga JSON per evento).
@@ -1926,6 +1937,31 @@ function profiloPerApp(corpo) {
   };
 }
 
+/**
+ * Utenti da copiare nel programma online `appId` (online.js, decisione del 18/12/2026: le credenziali
+ * del portale valgono anche nei programmi su Vercel). Stesse regole di verificaPasswordApp, applicate
+ * prima invece che al momento del login, perché online il portale non è raggiungibile:
+ *   - account attivo;
+ *   - password già scelta (chi ha ancora quella temporanea la cambia prima nel portale);
+ *   - programma fra i suoi (gli admin del portale li hanno tutti). L'elevazione per IP non conta:
+ *     vale solo per chi è davanti a quel PC.
+ * Chi esce da queste regole sparisce dall'elenco alla copia successiva, e il programma online lo chiude fuori.
+ * Ritorna [{ username, nome, email, admin, proprietario, salt, hash }]; [] se il programma non esiste.
+ */
+function utentiPerOnline(appId) {
+  const app = APPS.find((a) => a.id === appId);
+  if (!app) return [];
+  const lista = loadUtenti();
+  return lista
+    .filter((u) => u && u.username && u.salt && u.hash && !u.disattivato && !u.mustChange
+      && accessoApp(app, { username: u.username, ruolo: u.ruolo, adm: [] }))
+    .map((u) => ({
+      username: u.username, nome: u.nome || u.username, email: emailUtente(u),
+      admin: u.ruolo === 'admin', proprietario: eProprietario(lista, u.username),
+      salt: u.salt, hash: u.hash,
+    }));
+}
+
 // Sblocco di un account da parte di un admin: via i blocchi di quell'utente da
 // QUALUNQUE PC (le chiavi sono "utente|ip").
 function sbloccaUtente(username) {
@@ -2182,6 +2218,10 @@ function accessoApp(app, session) {
 }
 function accessoDiretto(app, session) {
   if (!app || !session) return false;
+  // soloProprietario (Ponte Trimble, 18/12/2026): solo il proprietario della suite, prima di ogni altra
+  // regola — l'amministratore del portale o di quell'app non basta. Letto da utenti.json a ogni
+  // richiesta, non dal cookie: togliere il proprietario vale subito.
+  if (app.soloProprietario) return eProprietario(loadUtenti(), session.username);
   if (isAdminForApp(session, 'portale')) return true;
   if (app.adminOnly) return false;
   // Admin di quella specifica app (regola per-IP): entra anche senza spunta.
@@ -3165,12 +3205,58 @@ async function handle(req, res) {
         porta: a.porta, tipo: a.tipo, url: appUrl(req, a),
         adminOnly: !!a.adminOnly,   // la home le raggruppa in "Area riservata"
         principale: !!a.principale,   // home utenti: in alto e in grande
+        // Ha anche una versione online (online.js): la home mostra «versione online», che passa da
+        // /api/online/apri/<id> e fa entrare senza un secondo login. Assente = solo in ufficio.
+        online: !!online.programmi(DATA_DIR)[a.id],
       })),
       // Nomi di TUTTI i programmi che l'utente può vedere, anche quelli senza tessera propria (il Magazzino
       // dentro "DDT e Magazzino"): la plancia li usa per le righe di attività e "ultima app", che
       // altrimenti mostrerebbero l'id ("magazzino") al posto del nome.
       nomi: Object.fromEntries(APPS.filter((a) => canSeeApp(a)).map((a) => [a.id, a.nome])),
     });
+  }
+
+  // ---- Programmi online: ingresso con il biglietto firmato (online.js, 18/12/2026) ----
+  // GET perché è una navigazione: la home apre questo indirizzo in una scheda nuova e il portale
+  // rimanda il browser al programma online con un biglietto che vale 60 secondi, per quel programma
+  // soltanto. Non cambia niente nel portale (a parte la riga nel registro), quindi niente CSRF.
+  if (p.startsWith('/api/online/apri/') && req.method === 'GET') {
+    const app = APPS.find((a) => a.id === p.split('/').pop());
+    const dove = app && online.programmi(DATA_DIR)[app.id];
+    if (!app || !dove || !canSeeApp(app)) return sendJson(res, 404, { ok: false, error: 'Programma online sconosciuto' });
+    const lista = loadUtenti();
+    const u = lista.find((x) => x.username === session.username);
+    if (!u) return sendJson(res, 401, { ok: false, error: 'Utente non più valido' }, { 'Set-Cookie': CLEAR_COOKIE });
+    // Password temporanea: prima se ne sceglie una propria, come per ogni altro programma.
+    if (u.mustChange) { res.writeHead(302, { Location: '/password' }); return res.end(); }
+    const busta = online.biglietto(app.id, {
+      username: u.username, nome: u.nome, email: emailUtente(u),
+      // solo il ruolo di utenti.json: l'elevazione per IP vale davanti a questo PC, non su internet
+      admin: u.ruolo === 'admin', proprietario: eProprietario(lista, u.username),
+    }, online.chiave(DATA_DIR).privata);
+    logAccesso({ ts: new Date().toISOString(), username: u.username, nome: u.nome, appId: app.id, appNome: app.nome, azione: 'apri-online', ip: clientIp(req) });
+    // no-store e no-referrer: il biglietto sta nell'indirizzo e non deve restare in una cache né
+    // arrivare ad altri siti nell'intestazione Referer.
+    res.writeHead(302, { Location: online.indirizzoIngresso(dove.url, busta), 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
+    return res.end();
+  }
+
+  // ---- Programmi online: stato della copia degli utenti e chiave pubblica (solo admin) ----
+  // chiavePubblica è il valore da mettere in PORTALE_CHIAVE_PUBBLICA nei programmi su Vercel: pubblica
+  // davvero, serve solo a verificare le firme.
+  if (p === '/api/online' && req.method === 'GET') {
+    if (!adminPortale) return sendJson(res, 403, { ok: false, error: 'Riservato agli amministratori' });
+    return sendJson(res, 200, {
+      ok: true, chiavePubblica: online.chiave(DATA_DIR).pubblica,
+      programmi: sincronizzatoreOnline ? sincronizzatoreOnline.stato() : [],
+    });
+  }
+  // «Sincronizza ora»: copia subito gli utenti a tutti i programmi online e dice com'è andata.
+  if (p === '/api/online/sincronizza' && req.method === 'POST') {
+    if (!adminPortale) return sendJson(res, 403, { ok: false, error: 'Riservato agli amministratori' });
+    if (!sincronizzatoreOnline) return sendJson(res, 503, { ok: false, error: 'Sincronizzazione non attiva' });
+    await sincronizzatoreOnline.adesso();
+    return sendJson(res, 200, { ok: true, programmi: sincronizzatoreOnline.stato() });
   }
 
   // ---- Assistente della suite ----
@@ -3768,6 +3854,26 @@ if (require.main === module) {
       console.log('               Dietro un reverse proxy che termina TLS: COOKIE_SECURE=1.');
       console.log('  --------------------------------------------');
     }
+    // Programmi online (online.js): copia degli utenti all'avvio, a ogni modifica e ogni 15 minuti.
+    const programmiOnline = online.programmi(DATA_DIR);
+    if (Object.keys(programmiOnline).length) {
+      sincronizzatoreOnline = online.creaSincronizzatore({
+        dataDir: DATA_DIR, utentiPer: utentiPerOnline, log: (riga) => console.log(riga),
+        nomeDi: (id) => (APPS.find((a) => a.id === id) || {}).nome || id,
+      });
+      sincronizzatoreOnline.avvia();
+      console.log('  [ONLINE] Programmi online: ' + Object.keys(programmiOnline).join(', '));
+      console.log('           Chiave pubblica (PORTALE_CHIAVE_PUBBLICA su Vercel): ' + online.chiave(DATA_DIR).pubblica);
+      // Revisione di sicurezza del 18/12/2026: la chiave privata (online-chiave.pem) e utenti.json non devono
+      // stare in una cartella che un servizio copia altrove: chi legge la chiave entra in ogni programma
+      // online come chiunque. Il portale non sposta niente da solo: lo dice, e si sposta con DATA_DIR.
+      if (/onedrive|dropbox|google ?drive|icloud/i.test(DATA_DIR)) {
+        console.log('  [ATTENZIONE] La cartella dei dati è dentro una cartella sincronizzata nel cloud:');
+        console.log('               ' + DATA_DIR);
+        console.log('               La chiave dei programmi online (online-chiave.pem) e utenti.json vengono copiati fuori dal PC.');
+        console.log('               Spostare la cartella "data" su un disco locale e avviare con DATA_DIR=<nuovo percorso>.');
+      }
+    }
     console.log('  Chiudi questa finestra per fermare il portale.');
     console.log('============================================');
     // Apre il browser solo se in ascolto in locale.
@@ -3791,6 +3897,7 @@ module.exports = {
   portalHostname, appUrl, isSuiteOrigin, daFarePerHost,   // URL/CORS in LAN, link del "da fare" con l'host giusto
   loginKey, loginBlockedMs, noteLoginFail, clearLoginFails, LOGIN_MAX_FAIL, LOGIN_MAX_FAIL_IP,   // freno al brute force
   verificaPasswordApp, trovaUtentePerLogin, ipValido, erroriVerificaApp, VERIFICA_MAX_ERRORI_APP, VERIFICA_FINESTRA_MS,   // password del portale negli altri programmi
+  utentiPerOnline,                                      // utenti copiati nei programmi online (online.js)
   fileDocumentazione,                              // guida e README per /doc
   descriviAbilitazioni, descriviUtente, descriviImport,   // dettaglio di abilitazioni e utenti nel registro
   parseNetstatPid,                                 // spegnimento app

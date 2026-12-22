@@ -64,6 +64,12 @@ chiusa in via preventiva, e qualche dipendenza da aggiornare. Il resto regge.
 
 ## Rimandato, e perché
 
+> **Aggiornamento del 17/12/2026.** Auguri: un nuovo `npm audit` ne contava 20 (1 critica, `cross-spawn`);
+> `npm audit fix` senza salti di versione le porta a 14, senza critiche (aggiornati `cross-spawn`, `ws`,
+> `engine.io`, `socket.io-adapter`, `semver`, `rimraf`; 14/14 test). Le 13 rimaste passano tutte da
+> `whatsapp-web.js`: anche la 1.34.8 resta su puppeteer 24.38.0, quindi vale ancora quanto scritto qui sotto.
+> La quattordicesima è ExcelJS, per cui npm propone solo un ritorno alla 1.x: non applicabile.
+
 - **Auguri: restano 7 vulnerabilità alte** (`extract-zip`, `zod` 3 dentro `chromium-bidi`,
   `@puppeteer/browsers`, `proxy-agent`). `whatsapp-web.js` 1.34.8 fissa `puppeteer` a 24.38.0 esatto; la
   correzione sta in puppeteer 25.12.1 o più, che whatsapp-web.js non ha ancora adottato. Forzare la
@@ -78,11 +84,15 @@ chiusa in via preventiva, e qualche dipendenza da aggiornare. Il resto regge.
   della suite può aggirare i blocchi per tentativi cambiando `ip` a ogni chiamata. È la conseguenza del
   token unico per tutta la suite (decisione aperta dal 3 novembre: un token per app). Rete di sicurezza
   possibile senza cambiare le regole: un tetto per programma chiamante, per esempio 500 errori in 15 minuti.
+  **Fatto il 17/12/2026**: `VERIFICA_MAX_ERRORI_APP` in `portale/server.js` (default 500, variabile
+  `PORTALE_VERIFICA_MAX_ERRORI_APP`): oltre il tetto la verifica per quel programma si sospende 15 minuti (429,
+  riga "verifica-sospesa" nel registro accessi); il token per app resta una decisione aperta.
 - **Cookie del portale nelle app** (area admin): invariato dal 3 novembre. Lo Scadenzario amministra gli
   utenti del portale inoltrando il cookie dell'amministratore; funziona perché il portale ricontrolla, ma
   un'app compromessa potrebbe fare lo stesso. Decisione aperta: secondo cookie o identità firmata per app.
 - **InCampo: ruolo predefinito `manager`** per chi entra dal portale la prima volta
   (`INCAMPO_RUOLO_PORTALE`): un utente qualunque del portale può creare cantieri. Valutare `field`.
+  **Fatto il 17/12/2026:** default `field`, scelta dell'utente.
 - **Magazzino dietro Caddy.** `prefisso.py` si fida di `X-Forwarded-Host`/`-Prefix` da loopback; Caddy
   riscrive `X-Forwarded-Host`, quindi dal browser non si falsifica; vale solo per processi locali, che
   possono già tutto. Nessuna azione.

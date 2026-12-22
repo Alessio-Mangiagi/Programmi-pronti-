@@ -109,10 +109,14 @@ oggi restano fuori due cose:
 
 - **creare il template**: nessun endpoint. Il template si costruisce nel Form Designer,
   ed e' li' che serve il formato `fieldview` prodotto dall'app (la spec del template);
-- **portare dentro le risposte e il file**: `AddForm` passa solo gli id
-  (template, organizzazione, persona, progetto, elemento). Se nel WSDL ci sono
-  operazioni per valorizzare i campi o allegare file, mandale e le aggiungo a
-  `OPERAZIONI`: il resto del percorso e' gia' pronto.
+- **portare dentro le risposte**: `AddForm` passa solo gli id (template,
+  organizzazione, persona, progetto, elemento). Il WSDL, che e' pubblico
+  (`<FIELDVIEW_URL>?WSDL`), elenca le operazioni per scrivere le risposte
+  (`Edit...QuestionAnswer`) e cambiare stato (`SetFormStatus`): non sono ancora
+  dichiarate in `OPERAZIONI`.
+
+**Allegare un file si puo'**: `AddFormDocument` (a un form) e `AddFormAnswerDocument`
+(a una risposta) sono dichiarate e hanno una rotta — vedi «Caricare file su Trimble».
 
 ### Scegliere la destinazione
 
@@ -122,13 +126,292 @@ oggi restano fuori due cose:
 | Valore | Cosa fa | Serve |
 |---|---|---|
 | `fieldview` (predefinito) | `AddForm`: crea il form dal template | `FIELDVIEW_TOKEN` (l'URL ha un default) + gli id |
-| `connect` | carica il file su Trimble Connect | credenziali `TRIMBLE_*` |
+| `connect` | carica il file in una cartella di Trimble Connect | credenziali `TRIMBLE_*`, login fatto una volta, `TRIMBLE_FOLDER_ID` o `folderId` |
+| `vfp` | carica il file come documento in una cartella di Viewpoint For Projects | `VFP_USERNAME`/`VFP_PASSWORD`, `VFP_FOLDER_ID` o `folderId` |
 | `nessuna` | solo conversione: il file si scarica dall'app | — |
 
 Gli id di `AddForm` si mettono nel `.env` (`FIELDVIEW_FORM_TEMPLATE_ID`,
 `FIELDVIEW_ORGANISATION_ID`, `FIELDVIEW_PERSON_ID`, `FIELDVIEW_PROJECT_ID`,
 `FIELDVIEW_ELEMENT_ID`) e si possono sovrascrivere nel corpo della richiesta:
 `{"formTemplateId": 12, "projectId": 99}`.
+
+## Caricare file su Trimble
+
+Tre rotte, una per prodotto, per far confluire in Trimble un file qualsiasi (non solo
+quello prodotto dalla conversione). Sono la porta per le altre app e per gli archivi
+esterni, per esempio il DMS di TeamSystem CPM. Tutte multipart con il campo `file`.
+
+| Prodotto | Rotta | Dove finisce il file | Se c'è già |
+|---|---|---|---|
+| Viewpoint For Projects | `POST /api/vfp/documenti` | documento nella cartella `cartella_id` | nuova revisione (`se_esiste`: `revisione` · `salta` · `errore`) |
+| Trimble Connect | `POST /api/trimble/file` | file nella cartella `cartella_id` | nuova versione |
+| Field View | `POST /api/fieldview/form/:id/documenti` | allegato di un form esistente | si aggiunge un altro allegato |
+
+**Scegliere la cartella.** Viewpoint: `GET /api/vfp/cartelle` senza parametri elenca le
+aziende; poi `?tipo=azienda&id=…` le sedi, `?tipo=sede…` i progetti, `?tipo=progetto…` le
+cartelle, `?tipo=cartella…` le sottocartelle. Connect: `GET /api/trimble/progetti` e
+`GET /api/trimble/cartelle?projectId=…` (poi `?parentId=…` per scendere).
+
+**Viewpoint** ([src/trimble/vfp.js](src/trimble/vfp.js)). Un file sta dentro un documento,
+che ha revisioni: il Ponte cerca nella cartella un documento con lo stesso titolo (predefinito:
+il nome del file senza estensione), lo crea o gli aggiunge una revisione, poi carica il file.
+Dopo il caricamento Viewpoint elabora il file per qualche minuto (risulta «Pending»). Se il
+caricamento si interrompe dopo la creazione resta un documento senza file: ripetere la
+richiesta lo completa. L'utente `VFP_USERNAME` deve poter **scrivere** nella cartella.
+
+**Connect** ([src/trimble/client.js](src/trimble/client.js)). Non basta client id e secret:
+Connect vuole il login di una persona. Si fa una volta, aprendo
+`http://localhost:3011/api/trimble/accesso` dal browser; il permesso viene salvato in
+`data/trimble-oauth.json` (fuori da git) e rinnovato da solo. `TRIMBLE_REDIRECT_URI` deve
+essere registrato fra gli indirizzi di ritorno dell'applicazione nella console di Trimble.
+
+**Field View** ([src/trimble/fieldview.js](src/trimble/fieldview.js)). Non ha cartelle: un file
+entra solo come allegato di un form che esiste già (`/form/:id/documenti`) o di una sua
+risposta (`/risposte/:id/documenti`). Il file viaggia in base64 dentro la richiesta: tetto
+`FIELDVIEW_MAX_DOC_MB`.
+
+**Nessuna delle tre è stata provata sui servizi veri.** I contratti vengono dalla
+documentazione pubblica letta il 15/12/2026: Swagger di Viewpoint
+(`<VFP_API_BASE>/swagger/docs/latest`), specifica della Core API di Connect
+(developer.trimble.com), WSDL di Field View.
+
+## Provare il trasferimento senza credenziali
+
+In [strumenti-prova/](strumenti-prova/) c'è un **Viewpoint For Projects finto**: un server
+locale che risponde come le API di Viewpoint (accesso, cartelle, documenti, revisioni,
+caricamento, scarico), salva su disco i file che riceve e li mostra in una pagina.
+
+| Comando | Cosa fa |
+|---|---|
+| `npm run prova-trasferimento` (o doppio clic su `strumenti-prova\prova-trasferimento.bat`) | prova completa: avvia il finto, crea documenti di esempio, li travasa tre volte (tutto nuovo · niente · una revisione e un documento nuovo), controlla il risultato e lascia la pagina aperta su `http://127.0.0.1:8790` |
+| `npm run viewpoint-finto` | solo il server finto, per provarci a mano il Ponte o un altro programma. `--sola-lettura` imita un utente senza permesso di scrittura, `--pulisci` riparte da un archivio vuoto |
+| `npm run prova-vfp-transfer` | fa girare contro il finto **VFP Transfer** (il programma Python della suite, `../vfp-transfer-DMS`). Serve Python con `requests` e `pypdf` |
+
+Per puntare il Ponte al finto: `VFP_STS_URL=http://127.0.0.1:8790/STS`,
+`VFP_API_BASE=http://127.0.0.1:8790`, `VFP_USERNAME=prova`, `VFP_PASSWORD=prova`.
+
+**Travasare una cartella vera** ([tools/travasa-cartella.mjs](tools/travasa-cartella.mjs)):
+
+```
+npm run travasa -- --sorgente "D:\export_dms" --progetto <UUID> --sotto "Archivio DMS"
+npm run travasa -- --sorgente "D:\export_dms" --cartella <UUID> --prova      # dice cosa farebbe
+```
+
+L'albero della cartella viene riprodotto in Viewpoint, un file per documento. Un registro
+(`travaso-stato.json` nella cartella di partenza) ricorda l'impronta di ogni file: rilanciando,
+i file uguali si saltano, quelli cambiati diventano una nuova revisione, e un giro interrotto
+riparte da dove era arrivato. Alla fine scrive `travaso-rapporto.csv`.
+
+**Pagina «Trasferimento»** ([public/trasferimento.html](public/trasferimento.html)): lo stesso
+travaso, per gli utenti, verso **Viewpoint For Projects o SkyTower** (interruttore al passo 2;
+`?sistema=skytower` nell'indirizzo la apre già su SkyTower). Tre passi — da dove (una cartella dentro `TRAVASO_RADICE`, sul
+server), dove (progetto o cartella di Viewpoint), controlla e avvia — poi l'avanzamento con
+barra, conteggi, «Ferma», «Riprendi» e rapporto da scaricare. Un trasferimento alla volta.
+Segue il design system Cosedil ([public/trasferimento.css](public/trasferimento.css)); i
+caratteri non si scaricano da Google perché la CSP del server lo vieta: valgono quelli del PC.
+Per vederla subito con dati finti: `npm run demo-interfaccia`, poi
+`http://127.0.0.1:3012/trasferimento.html`.
+
+**Chi lo usa: solo il proprietario della suite** (18/12/2026). Il portale mostra, avvia e
+lascia entrare nel Ponte solo il proprietario (`soloProprietario` in `portale/server.js`); il
+Ponte lo ricontrolla da sé (`ammessoAlPonte` in `server.js`, 403 a tutti gli altri, anche agli
+altri amministratori). Altri username si aprono con `PONTE_AMMESSI`. Con `COSEDIL_SSO=off`
+(sviluppo, demo) non c'è login.
+
+**Da un database SQL Server, solo in lettura** (18/12/2026, [src/sorgenti/sql.js](src/sorgenti/sql.js)).
+Al passo 1, «Database SQL»: si sceglie una tabella o vista, oppure si scrive una query, e poi
+le colonne — il **percorso del file** (obbligatoria), fino a **tre colonne per le cartelle** di
+destinazione in ordine (es. commessa › categoria), il **nome del documento** e, per le tabelle,
+un **filtro** colonna = valore. La pagina mostra come arriveranno le prime 20 righe. Il resto è
+lo stesso motore delle cartelle: registro delle impronte (in `<DATA_DIR>/travaso-sql/`, uno
+per scelta e destinazione), revisioni, ripresa, rapporto.
+**Solo il proprietario della suite** (flag `proprietario` del portale, oggi `a.mangiagi`; scelta
+dell'utente del 18/12/2026) vede e usa «Database SQL»: agli altri la pagina non la mostra e le rotte
+`/api/travaso/sql/*`, l'anteprima e l'avvio con `origine: 'sql'` rispondono `403`. Altri username
+si aggiungono con `TRAVASO_SQL_AMMESSI`. Con `COSEDIL_SSO=off` (sviluppo, demo) non c'è login e vale per tutti.
+Il database **non si scrive mai**, con tre difese indipendenti:
+1. `controllaQuery`: una sola istruzione, che comincia con `SELECT` o `WITH`, senza parole che
+   scrivono o eseguono (`INSERT`, `UPDATE`, `DELETE`, `MERGE`, `DROP`, `ALTER`, `CREATE`,
+   `TRUNCATE`, `EXEC`, `INTO`, `GRANT`, `OPENROWSET`, `sp_…`/`xp_…`, `SET`, `USE`…), fuori da
+   testi fra apici, commenti e nomi fra `[ ]`;
+2. ogni interrogazione, anche quelle del programma, gira in una **transazione sempre annullata**
+   (`ROLLBACK`), con intento di sola lettura e `SET ROWCOUNT` come tetto alle righe;
+3. la pagina **avvisa** se l'utente SQL può scrivere: va usato un utente con il solo `db_datareader`.
+Tabelle e colonne arrivano dal browser ma valgono solo se sono in `INFORMATION_SCHEMA`; il
+filtro passa come parametro. I file indicati dal database si aprono solo sotto
+`TRAVASO_SQL_RADICI` (o `TRAVASO_RADICE`); righe con percorso vuoto, fuori da lì, o doppione
+(stessa cartella e stesso nome) finiscono nel rapporto come «non riuscite». Variabili
+`TRAVASO_SQL_*` in `.env.example`. `npm run demo-interfaccia` ha anche un database finto.
+**Password non in chiaro.** Qualunque valore del `.env` può essere scritto cifrato con DPAPI di
+Windows: `cripta-segreto.bat` (password SQL) o `cripta-segreto.bat VFP_PASSWORD` chiede il valore
+senza mostrarlo e lo scrive come `dpapi:utente:<base64>` (`tools/cripta-segreto.ps1`); il Ponte lo
+decifra all'avvio (`decifraSegreti` in `src/config.js`). Si decifra solo con lo stesso utente Windows
+sullo stesso PC; con `-Macchina` (`dpapi:macchina:`) con ogni account del PC, per un servizio con un
+altro account. Copie del file, OneDrive e backup vedono solo il testo cifrato. Se non si decifra
+(altro utente o altro PC) il valore resta vuoto e all'avvio c'è un avviso: si rilancia lo script.
+
+**Più database sullo stesso server** (es. `TS_DMS_COPIA` del DMS e `ALYCO_COPIA` di Alyante):
+`TRAVASO_SQL_DATABASE=TS_DMS_COPIA;ALYCO_COPIA`, il primo è il predefinito. Le pagine mostrano un
+menu «Database»; ogni richiesta porta `database` (`?database=` o nel corpo, `scelta.database` per il
+trasferimento) e vale solo un nome dell'elenco (altrimenti `400`). Un collegamento per database; il
+registro del trasferimento è diverso per database. Una query può leggere anche dall'altro con
+`ALTRO_DB.dbo.TABELLA`, se l'utente SQL ha il permesso di lettura lì.
+Un database dove l'utente SQL non è abilitato non blocca gli altri: `/api/travaso/sql/stato` riporta
+`accessi` (una lettura minima per database, ricordata 60 secondi; `?verifica=1` la rifà subito), il
+menu lo mostra spento con il motivo («entra in X ma non in Y: va abilitato») e senza scelta si parte dal
+primo database che si apre. La scelta resta ricordata nel browser.
+
+**Pagina «Estrazione SQL»** (`/estrazione.html`, rotte in [src/rotte/estrazione.js](src/rotte/estrazione.js)).
+Per le estrazioni specifiche: si scrive la query (stesse regole e stesse tre difese di sopra,
+`eseguiQueryUtente` in `src/sorgenti/sql.js`), si guardano le prime 500 righe e il risultato
+diventa **un file Excel, CSV o JSON caricato su Trimble Viewpoint For Projects o su SkyTower**
+(interruttore come nel Trasferimento; in SkyTower si parte dalla commessa), nella cartella scelta
+(sottocartella creata se manca; stesso nome = nuova revisione), oppure scaricato.
+Per provarla con il database finto ma con lo SkyTower vero acceso su questo PC:
+`node strumenti-prova/demo-interfaccia.mjs --skytower-vero` (SkyTower va avviato con
+`CDE_SUITE_USER_EMAIL` = l'utente tecnico, vedi `cde utente-tecnico`).
+Le query si possono salvare con un nome: stanno in `<DATA_DIR>/estrazioni-sql.json` (al massimo
+200) e vengono ricontrollate a ogni salvataggio ed esecuzione. Riservata come «Database SQL»
+(`puoUsareSql`): proprietario della suite o `TRAVASO_SQL_AMMESSI`.
+
+**Verso SkyTower** ([src/destinazioni/skytower.js](src/destinazioni/skytower.js)). Stessa pagina e
+stesso motore: le destinazioni sono intercambiabili ([src/destinazioni/index.js](src/destinazioni/index.js)).
+In SkyTower si parte dalla **commessa** (il progetto con quel codice nella scheda Suite), le
+cartelle si creano dentro, il documento già portato si riconosce dal **titolo** e un file
+cambiato diventa la revisione successiva. Usa il token della suite (`SUITE_TOKEN` o
+`shared/suite/.token`, indirizzo `SUITE_URL_SKYTOWER`) e porta l'utente che ha avviato il
+trasferimento: SkyTower lavora con i suoi permessi. Le rotte di SkyTower usate sono in
+`shared/suite/CONTRATTI.md` §5. Limiti: un file passa tutto in una richiesta, fino a 200 MB
+(`SKYTOWER_MAX_FILE_MB`); i documenti arrivano in WIP. Ogni destinazione ha il suo registro
+nella cartella di partenza (`travaso-stato.json` per Viewpoint, `travaso-stato-skytower.json`).
+Per provarlo c'è anche uno SkyTower finto: `npm run skytower-finto`; `npm run
+demo-interfaccia` accende tutti e due.
+
+**Guasti e carico.** Il finto sa far andare storte le cose a comando (`--guasti`: errori
+del servizio, «troppe richieste», token scaduto, connessioni che cadono…) e simulare la
+distanza dalla rete (`--latenza`); `npm run prova-carico` misura tempi, memoria e reattività
+del server su migliaia di file e su file da 1 GB. Risultati, problemi trovati, come organizzare
+il trasferimento massivo e lista per la prova reale: [docs/PROVE-GUASTI-E-CARICO.md](docs/PROVE-GUASTI-E-CARICO.md).
+
+**Cosa prova e cosa no.** Il finto segue lo Swagger pubblico: prova la nostra logica (ordine
+dei passi, revisioni, nomi, ripresa, errori). Non dimostra che Viewpoint vero risponda allo
+stesso modo. Ha già trovato un difetto vero in VFP Transfer (documenti esistenti non
+riconosciuti), corretto il 15/12/2026.
+
+## Protocollo automatico: dal DMS ai progetti Viewpoint
+
+[src/protocollo.js](src/protocollo.js) porta ogni giorno, appena possibile dopo le `PROTOCOLLO_ORA` (predefinito 09:30),
+i documenti del protocollo in entrata e in uscita del DMS nei progetti Viewpoint, uno per commessa:
+
+```
+<progetto Viewpoint>/04_Segreteria/Protocollo Entrata/8233-26 - Trasm contratto CASTALDO SPA/<lettera e allegati>
+<progetto Viewpoint>/04_Segreteria/Protocollo Uscita/6267-26 - Com Fermo Produttivo…/<file>
+```
+
+- **Da dove** (sola lettura, database del DMS). Le classi «… COMUNICAZIONI IN ENTRATA/USCITA» di tutte
+  le società. Numero di protocollo e oggetto si leggono da `Object_Index`, la commessa dall'attributo
+  «Progetto» (`Object_Linkage`, IdAttr 53) e i file da `Object_Doc`, solo l'ultima versione. Restano
+  fuori «Protocollo Riservato» e le classi CG.
+- **Abbinamento commessa → progetto.** Il nome del progetto Viewpoint comincia col codice
+  (`195-137-4 - Morello 3`, `177-125_ANAS - CT 13_22`). Nel DMS il sotto-lotto si scrive `195-137_4`
+  e si confronta come `195-137-4`. Le sedi che cominciano con `Zz` (template, formazione) non contano.
+  Se due progetti hanno lo stesso codice, nessuno dei due riceve documenti, e lo si dice. I protocolli
+  senza commessa, o con una commessa che in Viewpoint non c'è, restano fuori e vengono contati.
+- **Storico e giorni successivi.** Il primo giro porta tutto lo storico. Il registro di ogni progetto
+  (`<DATA_DIR>/protocollo/<id progetto>.json`) ricorda cosa è arrivato, quindi dal giro dopo partono
+  solo i nuovi e le nuove versioni. Accanto al registro c'è il rapporto CSV di ogni giro.
+- **I file.** Nel DMS `FileName` è relativo: il file si apre sotto `TRAVASO_SQL_BASE`, dentro
+  `TRAVASO_SQL_RADICI`, cioè la cartella archivio del DMS. Senza quella cartella il giro si ferma e
+  dice perché.
+- **Quando parte.** Una volta al giorno, appena possibile dopo le `PROTOCOLLO_ORA`: PC acceso alle 8
+  → parte alle 9:30; PC acceso alle 11 → parte pochi secondi dopo l'avvio del Ponte. Il giorno fatto
+  si salva in `<DATA_DIR>/protocollo/giorno.json` (un riavvio non lo ripete); un giro non riuscito
+  riprova dopo 30 minuti. Il Ponte controlla ogni minuto, quindi regge anche la sospensione del PC.
+- **Avvio con Windows.** `installa-avvio-automatico.ps1` (una volta, senza privilegi di
+  amministratore) crea l'attività pianificata «Ponte Trimble Cosedil»: all'accesso a Windows e poi
+  ogni 5 minuti lancia `guardiano.vbs`, che avvia il Ponte nascosto se la porta 3011 non è in
+  ascolto (uscita in `data/avvio-automatico.log`). `-Remove` la toglie.
+- **Acceso solo con `PROTOCOLLO_AUTOMATICO=1`.** Prima si fa la prova, che non carica niente:
+
+```
+POST /api/protocollo/prova     giro di prova (202, continua in sottofondo)
+POST /api/protocollo/avvia     giro vero, subito
+GET  /api/protocollo/stato     impostazioni, prossimo giro, giro in corso, ultimo giro con i conteggi
+```
+
+Prova del 22/12/2026 su DMS e Viewpoint veri: 12 progetti abbinati e 26.522 file da portare. Tutti
+sono rimasti fermi perché la cartella dei file del DMS non è ancora raggiungibile da questo PC.
+
+## Da Field View alla suite: pagina «Scarica da Field View»
+
+Il percorso inverso: [public/fieldview.html](public/fieldview.html) è la pagina per gli
+utenti. Tre scelte — progetto, periodo, quali form (solo controlli qualità, solo aperti) —
+un bottone, e l'elenco dei form con **Scarica PDF** su ogni riga.
+
+Dietro c'è [src/trimble/fieldview-lettura.js](src/trimble/fieldview-lettura.js), porting in
+Node del client dell'SDK di riferimento (`FieldView_Viewpoint_Connect_POC/sdk`): stessi
+servizi ASMX ma nella **variante JSON** (`FIELDVIEW_JSON_URL`), con lo stesso
+`FIELDVIEW_TOKEN`. Operazioni: `GetProjectFormsList`, `GetFormPdf`, `GetProjectDetails`.
+
+- Field View vuole un intervallo di date completo e di **tre mesi al massimo**: il controllo
+  è fatto prima di chiamare (400 con un messaggio leggibile).
+- Un errore dell'API non diventa mai «nessun form»: `Success: false`, fault e risposte in
+  una forma non riconosciuta sono 502.
+- Il progetto è un menu se `GetProjectDetails` elenca i progetti del token; se la chiamata
+  non riesce resta il campo dove scrivere il codice (predefinito: `FIELDVIEW_PROJECT_ID`).
+  La forma di quella risposta non è documentata nell'SDK: va verificata sul tenant.
+
+Le stesse rotte servono alle altre app della suite (vedi tabella API).
+
+### Bottoni «Vai a» verso le altre app
+
+A destra nella barra delle pagine compaiono i collegamenti alle altre app, aperti in una
+nuova scheda. Si decidono nel `.env`, senza toccare il codice
+([src/rotte/collegamenti.js](src/rotte/collegamenti.js)):
+
+- `APP_COLLEGATE=skytower,portale` — app della suite, per id: nome e indirizzo arrivano da
+  `shared/suite` (`urlPubblico`, quindi sottodomini, porte e host della richiesta sono già giusti);
+- `APP_COLLEGATE_EXTRA=Nome|http://indirizzo; Altro|https://…` — app fuori dal registro,
+  come quelle sviluppate ad hoc. Solo indirizzi `http`/`https`.
+
+Le voci scritte male non bloccano le altre: finiscono in `scartati` di `GET /api/collegamenti`.
+
+### Pulsante dentro Viewpoint For Projects
+
+[estensione-vfp/](estensione-vfp/) è un'estensione per Edge/Chrome che aggiunge un pulsante
+accanto a ogni documento dell'elenco di Viewpoint For Projects e apre il Ponte (o un'altra
+app, dalle opzioni) con `?vfp_id=&vfp_nome=&vfp_url=`. La pagina iniziale del Ponte mostra
+il documento con cui si arriva. Installazione e limiti: [estensione-vfp/README.md](estensione-vfp/README.md).
+
+### Scarico diretto da Viewpoint For Projects
+
+Con `VFP_USERNAME` e `VFP_PASSWORD` nel `.env`, chi arriva dal pulsante trova **Scarica ed
+elabora**: il server prende il file da Viewpoint e lo mette nella pipeline, come un PDF
+caricato a mano ([src/trimble/vfp.js](src/trimble/vfp.js), [src/rotte/vfp.js](src/rotte/vfp.js)).
+Senza credenziali resta l'avviso «scaricalo e trascinalo qui».
+
+- **Accesso**, a scelta con `VFP_ACCESSO`:
+  - `sts`: utente e password di Viewpoint (`VFP_USERNAME`/`VFP_PASSWORD`), come nell'SDK di
+    riferimento; token solo in memoria. Conviene un utente tecnico: il server lavora con i *suoi*
+    permessi, non con quelli di chi clicca. Prova del 21/12/2026: l'STS vero risponde **400**
+    (non 401) anche a credenziali sbagliate, e il Ponte lo traduce in «credenziali rifiutate».
+  - `trimble`: per gli account che entrano da **Trimble Construction One / Trimble ID**, che
+    l'STS non accetta. Nel `.env` vanno `VFP_EMAIL` (la mail dell'account) e `VFP_CLIENT_ID`
+    (+ `VFP_CLIENT_SECRET` se rilasciato) dell'applicazione registrata presso Viewpoint
+    (support@4projects.com) con indirizzo di ritorno `VFP_REDIRECT_URI`
+    (predefinito `http://localhost:3011/api/vfp/ritorno`). Il login si fa una volta dal
+    pulsante «Accedi a Viewpoint» nelle pagine Trasferimento ed Estrazione (`/api/vfp/accesso`,
+    OAuth2 authorization code + PKCE, dallo Swagger di Viewpoint): la password di Trimble si
+    scrive solo nella pagina di Trimble. Il refresh token resta in `<DATA_DIR>/vfp-oauth.json`;
+    se scade, la pagina ripropone il pulsante.
+- **Percorso** (dallo Swagger pubblico, `<VFP_API_BASE>/swagger/docs/latest`): documento →
+  revisione corrente → file principale (o il primo PDF) → indirizzo temporaneo → byte.
+  Il token non viene mandato all'indirizzo temporaneo, che deve essere `https`.
+- **Limiti**: solo PDF e `.p7m`, entro `MAX_PDF_MB`; il codice del documento deve essere
+  quello delle API (un UUID). Lo scarico parte solo dal clic, mai dal solo indirizzo.
+- **Non provato su Viewpoint vero**: i test girano contro un servizio finto. Da verificare
+  alla prima prova: che l'STS accetti l'utente scelto e che il codice nell'indirizzo della
+  pagina di Viewpoint sia lo stesso UUID delle API.
 
 ## Da fare prima della produzione
 
@@ -141,9 +424,9 @@ Gli id di `AddForm` si mettono nel `.env` (`FIELDVIEW_FORM_TEMPLATE_ID`,
    fotocopia 5/6 (PaddleOCR non vede il numero POS. «1»). **Manca la prova sui PCQ scansionati
    veri** (il corpus non è su questo PC: il percorso lo dà l'utente): copertine con firme e
    timbri, celle spuntate a mano, fotocopie sbiadite sono i casi da guardare.
-2. **Il resto del WSDL di Field View**: oggi e' implementata `AddForm`. Per portare in
-   Field View anche le risposte dei controlli servono le operazioni corrispondenti
-   (se esistono): si aggiungono a `OPERAZIONI` senza toccare altro.
+2. **Le risposte dei controlli in Field View**: oggi sono dichiarate `AddForm` e i due
+   allegati. Le operazioni per scrivere le risposte esistono nel WSDL
+   (`Edit...QuestionAnswer`): vanno aggiunte a `OPERAZIONI` con i loro campi.
 3. **Token e id reali** (`FIELDVIEW_*`), da provare sul tenant: finora nessuna chiamata
    e' uscita verso Trimble — i test girano contro un finto servizio locale.
 
@@ -168,12 +451,26 @@ credenziali Trimble. Senza credenziali l'app converte comunque, e il caricamento
 | `FORMATO_DEFAULT` | `fieldview` | formato usato se la richiesta non lo dice |
 | `CONCORRENZA` | `2` | lavori elaborati insieme |
 | `PONTE_OCR` | `1` | `0` = OCR automatico delle pagine scansionate spento (restano con l'avviso «serve OCR») |
-| `DESTINAZIONE` | `fieldview` | `fieldview` (SOAP) · `connect` (REST) · `nessuna` |
+| `DESTINAZIONE` | `fieldview` | `fieldview` (SOAP) · `connect` (REST) · `vfp` · `nessuna` |
 | `FIELDVIEW_URL` | `eu.fieldview.trimble.com/…/API_FormsServices.asmx` | endpoint SOAP |
 | `FIELDVIEW_TOKEN` | — | apiToken del servizio |
+| `FIELDVIEW_JSON_URL` | `eu.fieldview.trimble.com/…/WebServices/JSON` | base dei servizi per le letture (elenco form, PDF) |
 | `FIELDVIEW_SOAP` | `1.1` | `1.1` (SOAPAction) o `1.2` |
 | `FIELDVIEW_*_ID` | — | valori predefiniti di AddForm |
-| `TRIMBLE_*` | — | Connect: token URL, base API, client id/secret, progetto, cartella |
+| `FIELDVIEW_MAX_DOC_MB` | `15` | tetto per un file allegato a un form (15 MB è il massimo dichiarato da Trimble) |
+| `VFP_USERNAME` / `VFP_PASSWORD` | — | utente di Viewpoint For Projects (per caricare deve poter scrivere) |
+| `VFP_FOLDER_ID` | — | cartella di Viewpoint usata se la richiesta non ne indica una |
+| `VFP_MAX_UPLOAD_MB` | `100` | tetto per un file caricato in Viewpoint |
+| `SKYTOWER_MAX_FILE_MB` | `200` | peso massimo di un file trasferito in SkyTower (uguale al limite di SkyTower per la suite) |
+| `TRAVASO_PARALLELI` | `4` | quanti file il trasferimento porta insieme (1-16) |
+| `VFP_MAX_FILE_MB` / `VFP_MULTIPART_MB` / `VFP_PARTE_MB` | `5000` / `100` / `32` | trasferimento: peso massimo di un file, soglia del caricamento a pezzi, peso di un pezzo |
+| `VFP_TENTATIVI` / `VFP_ATTESA_MS` | `4` / `500` | guasti passeggeri di Viewpoint: tentativi in tutto e prima attesa (raddoppia) |
+| `TRAVASO_RADICE` | — | cartella del server che la pagina Trasferimento può sfogliare e travasare; vuota = pagina spenta |
+| `TRIMBLE_CLIENT_ID` / `TRIMBLE_CLIENT_SECRET` | — | applicazione registrata per Connect |
+| `TRIMBLE_REDIRECT_URI` | `http://localhost:3011/api/trimble/ritorno` | indirizzo di ritorno del login, da registrare da Trimble |
+| `TRIMBLE_API_BASE` | `app21.connect.trimble.com/tc/api/2.0` | regione dei progetti (Europa) |
+| `TRIMBLE_FOLDER_ID` | — | cartella di Connect usata se la richiesta non ne indica una |
+| `TRIMBLE_MAX_UPLOAD_MB` | `100` | tetto per un file caricato in Connect |
 | `COSEDIL_SSO*` | vedi `shared/sso/README.md` | gate di accesso della suite |
 
 ## API
@@ -191,8 +488,30 @@ credenziali Trimble. Senza credenziali l'app converte comunque, e il caricamento
 | `POST` | `/api/lavori/:id/carica` | consegna alla destinazione attiva; body `{formTemplateId?, projectId?, folderId?, forza?}` |
 | `GET` | `/api/destinazione` | destinazione attiva e se e' configurata |
 | `GET` | `/api/fieldview/operazioni` | operazioni SOAP note di Field View |
+| `GET` | `/api/fieldview/stato` | letture da Field View configurate o no, progetto predefinito |
+| `GET` | `/api/fieldview/progetti` | progetti visibili al token (`id`, `nome`) |
+| `GET` | `/api/fieldview/form?progetto=&dal=&al=&criterio=&soloNc=&soloAperti=` | form del progetto nel periodo (date `AAAA-MM-GG`, max 3 mesi; `criterio`: `creato` · `stato` · `modificato`) → `{totale, form[]}` con `id`, `tipo`, `stato`, `dataStato`, `posizione`, `wbs[]`, `nonConformita`, `aperto` |
+| `GET` | `/api/fieldview/form/:id/pdf` | PDF completo del form (azioni, commenti, allegati, storia degli stati) |
+| `GET` | `/api/vfp/stato` | scarico da Viewpoint For Projects configurato o no |
+| `POST` | `/api/lavori/da-vfp` | JSON `{document_id, traduttore?, formato?, opzioni?}`: scarica il file del documento da Viewpoint e crea il lavoro → `202`; `415` non PDF, `413` troppo grande, `503` senza credenziali |
+| `GET` | `/api/vfp/cartelle?tipo=&id=` | un livello dell'archivio di Viewpoint: `{tipo, voci[{id, nome, tipo, destinazione}]}` |
+| `POST` | `/api/vfp/documenti` | multipart `file` + `cartella_id?`, `sottocartella?` (percorso sotto la cartella, creato se manca), `titolo?`, `descrizione?`, `revisione?`, `note?`, `se_esiste?` → `201` `{esito, documento, file}` (`esito`: `creato` · `revisionato` · `completato`), `200` se `saltato`, `409` se c'è già e `se_esiste=errore` |
+| `GET` | `/api/travaso/stato` · `/api/travaso/sorgente?percorso=&sistema=` | pagina Trasferimento: pronta o no, destinazioni (`sistemi[]`: pronta, motivo, finta) e lavoro in corso; sottocartelle di `TRAVASO_RADICE` con quanti documenti contengono |
+| `GET` | `/api/travaso/cartelle?sistema=&tipo=&id=` | un livello della destinazione, per sceglierla (Viewpoint: aziende > sedi > progetti > cartelle; SkyTower: commesse > cartelle) |
+| `POST` | `/api/travaso/anteprima` · `/api/travaso/avvia` · `/api/travaso/ferma` | JSON `{sistema?: vfp|skytower, sorgente, tipo: progetto|cartella, id, sotto?}`: cosa partirebbe (nuovi, cambiati, già trasferiti) · avvia (`202`, `409` se ce n'è già uno) · ferma dopo il file in corso |
+| `GET` | `/api/travaso/rapporto.csv` | rapporto dell'ultimo trasferimento |
+| `GET` | `/api/travaso/sql/stato` · `/api/travaso/sql/tabelle` · `/api/travaso/sql/colonne?tabella=` | origine «Database SQL» (solo lettura): server, database, permessi dell'utente SQL (`soloLettura`) · tabelle e viste · colonne |
+| `POST` | `/api/travaso/sql/query` · `/api/travaso/sql/anteprima` | `{query}`: colonne e prime 20 righe di una query `SELECT`/`WITH` (il resto → `400`) · `{scelta}`: come arrivano le prime righe e quante hanno problemi. Anteprima e avvio del trasferimento accettano `{origine: 'sql', scelta: {tabella | query, colonnaFile, colonneCartelle[], colonnaTitolo?, filtro?}}` al posto di `sorgente` |
+| `GET` · `POST` · `DELETE` | `/api/estrazione/query` · `/api/estrazione/query/:id` | query salvate della pagina «Estrazione SQL»: elenco · `{id?, nome, query, formato}` salva (solo `SELECT`/`WITH`, il resto → `400`) · elimina |
+| `POST` | `/api/estrazione/esegui` · `/api/estrazione/file` | `{query}`: colonne e prime 500 righe · `{query, formato: xlsx|csv|json, nome}`: il file da scaricare |
+| `POST` | `/api/estrazione/carica` | `{sistema?: vfp|skytower, query, formato, nome, tipo: progetto|cartella, id, sotto?}`: il risultato come file su Viewpoint For Projects (predefinito) o SkyTower → `201 {sistema, esito, documento, file, righe, troncato}` |
+| `GET` | `/api/estrazione/cartelle?sistema=&tipo=&id=` | un livello della destinazione per scegliere dove caricare (Viewpoint: aziende > sedi > progetti > cartelle; SkyTower: commesse > cartelle) |
+| `POST` | `/api/fieldview/form/:id/documenti` · `/api/fieldview/risposte/:id/documenti` | multipart `file`: allega il file al form o alla risposta → `201` |
+| `GET` | `/api/trimble/accesso` · `/api/trimble/ritorno` | login a Trimble Connect dal browser (una volta) |
+| `POST` | `/api/trimble/file` | multipart `file` + `cartella_id?` → `201` `{fileId, versionId, uploadId, stato}` |
+| `GET` | `/api/collegamenti` | bottoni «Vai a»: `{collegamenti[{id, nome, url}], scartati[]}` da `APP_COLLEGATE` e `APP_COLLEGATE_EXTRA` |
 | `GET` | `/api/trimble/stato` | credenziali Connect valide o no, senza caricare niente |
-| `GET` | `/api/trimble/progetti` · `/api/trimble/cartelle` | destinazioni per la UI |
+| `GET` | `/api/trimble/progetti` · `/api/trimble/cartelle?projectId=&parentId=` | progetti (`id`, `name`, `rootId`) e contenuto di una cartella (`type`: `FOLDER` · `FILE`) |
 | `GET` | `/api/skytower/commesse` | commesse del registro della suite unite a quelle di SkyTower (`skytower: true/false`, `avviso` se SkyTower non risponde) |
 | `GET` | `/api/skytower/documenti?commessa=&q=&area=` | documenti pubblicati della commessa in SkyTower, con `pdf: true/false` e `firmato` (busta `.p7m` / `.tsd` / `.m7m`, conta come PDF; `.p7s` escluso) |
 | `POST` | `/api/lavori/da-skytower` | JSON `{revision_id, traduttore?, formato?, opzioni?, filename?, revision_code?, identifier?}`: scarica il file della revisione da SkyTower e crea il lavoro come con l'upload → `202` |
@@ -331,7 +650,8 @@ src/pipeline/ocr.js    pagine scansionate: ponte verso OCR Documenti (accensione
 src/firma.js           PDF firmati (.p7m, .tsd, .m7m, PAdES): ponte verso shared/firma (apre la busta, verifica la firma)
 src/destinazione.js    dove va il file: fieldview | connect | nessuna
 src/trimble/fieldview.js  client SOAP di Field View (operazioni dichiarate)
-src/trimble/client.js  Trimble Connect: OAuth2 + chiamate + upload
+src/trimble/client.js  Trimble Connect: login, rinnovo del permesso, cartelle, caricamento file
+src/trimble/vfp.js     Viewpoint For Projects: scarico, navigazione, caricamento in cartella
 src/rotte/             API HTTP
 public/                UI: trascinamento multiplo, barra per file, stato dei lavori
 ```
@@ -346,7 +666,7 @@ rinomina fallisce se qualcuno tiene il file aperto anche solo in lettura (EPERM)
 ## Test
 
 ```
-npm test                             # node --test: 90 test (12 sui PDF firmati, test/firma.test.js; 11 sull'OCR, test/ocr.test.js)
+npm test                             # node --test: 198 test (12 sui PDF firmati, test/firma.test.js; 11 sull'OCR, test/ocr.test.js)
 npm run verifica-traduttore -- <file.js> [pdf]   # collaudo di un traduttore consegnato
 ```
 

@@ -120,14 +120,22 @@ async function chiamaSkytower<T>(c: CollegamentoSkytower, metodo: 'GET' | 'POST'
     throw new ErroreHttp(502, `SkyTower ha rifiutato l'accesso (${r.status}): controlla il token di servizio e l'email dell'utente in Impostazioni. ${messaggioDa(testo, c.token)}`.trim());
   }
   if (!r.ok) throw new ErroreHttp(502, `SkyTower ha risposto ${r.status}: ${messaggioDa(testo, c.token)}`);
-  return (testo ? JSON.parse(testo) : null) as T;
+  // 15/12/2026: un indirizzo sbagliato che risponde 200 con una pagina web (non JSON) dava un errore interno.
+  try {
+    return (testo ? JSON.parse(testo) : null) as T;
+  } catch {
+    throw new ErroreHttp(502, `SkyTower ha risposto con un contenuto che non si riesce a leggere: l'indirizzo ${c.url} è quello giusto?`);
+  }
 }
 
 type CommessaSkytower = { code: string; name: string; commessa: string; url?: string };
 
 /** Commesse di SkyTower (anche per la prova del collegamento e il menu nella scheda progetto). */
-export function commesseSkytower(c: CollegamentoSkytower) {
-  return chiamaSkytower<CommessaSkytower[]>(c, 'GET', '/suite/commesse');
+export async function commesseSkytower(c: CollegamentoSkytower) {
+  const commesse = await chiamaSkytower<unknown>(c, 'GET', '/suite/commesse');
+  // Una risposta che non è un elenco non è SkyTower: senza questo controllo la prova diceva «ok» o dava errore interno.
+  if (!Array.isArray(commesse)) throw new ErroreHttp(502, `SkyTower non ha risposto con l'elenco delle commesse: l'indirizzo ${c.url} è quello giusto?`);
+  return commesse as CommessaSkytower[];
 }
 
 /** Invia un file come documento WIP della commessa. Restituisce identificativo e link. */

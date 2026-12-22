@@ -2,7 +2,9 @@
 /**
  * Rotte di accesso: /api/auth/login, /codice, /logout, /io, /password.
  *
- * Login con username e password propri di Copilota (scelta 1c).
+ * Login con username e password propri di Copilota (scelta 1c). Dentro la suite vale anche la
+ * password del Portale (17/12/2026, auth/password-portale.ts): se quella di Copilota non coincide,
+ * si chiede al Portale; l'account e i suoi permessi restano quelli di Copilota.
  *
  * Blocco progressivo dei tentativi (Giorno 34, 25/11/2026: "dopo 10 tentativi fai aspettare
  * 5 minuti e dopo sali a 10 e così via"): per la stessa coppia indirizzo+utente, dopo 10
@@ -35,15 +37,16 @@ import { Router, type Request } from 'express';
 import { z } from 'zod';
 import type { PrismaClient } from '../../generated/prisma/client';
 import { controllaPasswordNuova, creaImpronta, verificaPassword } from '../auth/password';
+import type { VerificaPortale } from '../auth/password-portale';
 import { apriSessione, chiudiSessione, COOKIE_PC_FIDATO, fidatiDelPc, improntaToken, leggiCookie, nuovoToken, pcFidato, scriviCookie } from '../auth/sessioni';
 import { ErroreHttp, richiestaNonValida } from '../errori';
 import { richiediLogin } from '../middleware';
 import { proprietarioCon, type ConfigProprietario } from './proprietario';
 import { puoImportMassivo } from '../servizi/import-massivo';
-import { DURATA_CODICE_MS, registroCodici } from '../servizi/codice-conferma';
+import { DURATA_CODICE_MS, MAX_CODICI_ORA, registroCodici } from '../servizi/codice-conferma';
 import { attesaLeggibile, ErroreTroppiTentativi, limitatoreInMemoria, TENTATIVI_PER_ACCOUNT, type Limitatore } from '../servizi/limitatore';
 import { statoTemporaneo } from '../servizi/stato-temporaneo';
-import { mascheraEmail, type InviaEmail } from '../servizi/email';
+import { emailAccountDaAmbiente, mascheraEmail, type InviaEmail } from '../servizi/email';
 import { registra } from '../servizi/registro';
 import { tieniVivo } from '../vercel';
 import { isCaposquadra } from './squadra';
@@ -74,6 +77,8 @@ type OpzioniAuth = {
   /** Proprietario dal .env: il suo indirizzo riceve il codice di accesso. */
   proprietario?: ConfigProprietario;
   inviaEmail?: InviaEmail | null;
+  /** Indirizzi degli account senza scheda dipendente (default: LOGBOOK_EMAIL_ACCOUNT, servizi/email.ts). */
+  emailAccount?: Map<string, string>;
   /** false = niente codice via email all'accesso degli amministratori. */
   codiceAccesso?: boolean;
   adesso?: () => number;
@@ -81,6 +86,8 @@ type OpzioniAuth = {
   importMassivo?: string[];
   /** Blocco progressivo dei tentativi: in memoria (default) o sul database (Vercel, app.ts). */
   limitatore?: Limitatore;
+  /** Verifica della password del Portale (auth/password-portale.ts); null o assente = spenta. */
+  verificaPortale?: VerificaPortale | null;
 };
 
 export function rotteAuth(prisma: PrismaClient, opzioni: OpzioniAuth = {}) {
@@ -93,6 +100,7 @@ export function rotteAuth(prisma: PrismaClient, opzioni: OpzioniAuth = {}) {
   const codici = registroCodici(stato, 'accesso', adesso);
   // Giorno 40: codici per scegliere una password nuova quando si è dimenticata quella vecchia.
   const codiciReimposta = registroCodici(stato, 'reimposta', adesso);
+  const emailAccount = opzioni.emailAccount ?? emailAccountDaAmbiente();
   /** Tentativi falliti per indirizzo nella finestra di 15 minuti; `segnalato`: blocco già scritto nel registro. */
   const perIndirizzo = new Map<string, { conta: number; dal: number; segnalato?: boolean }>();
   /** Impronta di una password casuale: si verifica contro questa quando l'utente non esiste. */
@@ -134,12 +142,18 @@ export function rotteAuth(prisma: PrismaClient, opzioni: OpzioniAuth = {}) {
     void registra(prisma, { username: nome, azione: 'Accesso bloccato per troppi tentativi', dettaglio: e instanceof Error ? e.message : null, esito: 'NEGATO', ip: req.ip });
   }
 
-  /** Indirizzo a cui mandare il codice di accesso di un amministratore, se lo si conosce. */
-  function emailDelCodice(utente: { username: string; dipendente: { email: string | null } | null }): string | undefined {
+  /**
+   * Indirizzo a cui mandare un codice a questo account, se lo si conosce.
+   * `uso`: 'accesso' = codice dopo la password da un PC nuovo; 'reimposta' = «Password dimenticata».
+   * Gli indirizzi di LOGBOOK_EMAIL_ACCOUNT valgono solo per 'reimposta' (22/12/2026): un amministratore
+   * senza scheda entra con la sola password, ma può rifarsela da solo se la dimentica.
+   */
+  function emailDelCodice(utente: { username: string; dipendente: { email: string | null } | null }, uso: 'accesso' | 'reimposta'): string | undefined {
     // un proprietario (anche uno dei tanti di LOGBOOK_PROPRIETARIO) riceve il codice alla sua email del .env
     const p = proprietarioCon(opzioni.proprietario, utente.username);
     if (p) return p.email || undefined;
-    return utente.dipendente?.email || undefined;
+    // la scheda dipendente prima; per chi non ne ha una, l'indirizzo scritto in LOGBOOK_EMAIL_ACCOUNT
+    return utente.dipendente?.email || (uso === 'reimposta' ? emailAccount.get(utente.username) : undefined) || undefined;
   }
 
   const ip = (req: Request) => req.ip ?? 'sconosciuto';
@@ -171,10 +185,28 @@ export function rotteAuth(prisma: PrismaClient, opzioni: OpzioniAuth = {}) {
       throw e;
     }
 
-    const utente = await prisma.utente.findUnique({ where: { username: nome }, include: { dipendente: { select: { email: true } } } });
+    let utente = await prisma.utente.findUnique({ where: { username: nome }, include: { dipendente: { select: { email: true } } } });
     // Stesso messaggio (e stesso tempo, con l'impronta finta) per utente inesistente e
     // password sbagliata: non si rivela quali nomi utente esistono.
-    const ok = utente?.attivo ? await verificaPassword(password, utente.passwordHash) : (await verificaPassword(password, await improntaFinta), false);
+    let ok = utente?.attivo ? await verificaPassword(password, utente.passwordHash) : (await verificaPassword(password, await improntaFinta), false);
+    // Password del Portale (17/12/2026): se quella di Copilota non coincide si chiede al Portale, anche per
+    // un nome che qui non esiste (stesso comportamento, non si rivela chi ha un account). Vale solo se il
+    // Portale riconosce la stessa persona: il suo username deve essere quello dell'account di Copilota.
+    let conPortale = false;
+    if (!ok && opzioni.verificaPortale) {
+      const esito = await opzioni.verificaPortale(nome, password, ip(req));
+      // Il proprietario della suite è il proprietario di Copilota (18/12/2026): il Portale lo riconosce e dice
+      // quale account di Copilota aprire (esito.account), anche se qui ha un altro nome utente. Per tutti gli
+      // altri resta la regola di sempre: stesso nome utente. Da qui in poi `utente` è l'account che si apre.
+      const nomeAccount = esito ? (esito.account ?? esito.username) : null;
+      if (esito?.account && esito.account !== nome) {
+        utente = await prisma.utente.findUnique({ where: { username: esito.account }, include: { dipendente: { select: { email: true } } } });
+      }
+      // l'account trovato deve essere proprio quello indicato dal Portale: se ha riconosciuto un'altra persona
+      // (nome diverso e nessun account indicato) non si entra
+      conPortale = !!(nomeAccount && utente?.attivo && utente.username === nomeAccount);
+      ok = conPortale;
+    }
     if (!ok || !utente) {
       void registra(prisma, { utenteId: utente?.id, username: nome, azione: 'Accesso fallito', esito: 'NEGATO', ip: req.ip });
       throw new ErroreHttp(401, 'Nome utente o password non corretti');
@@ -186,7 +218,7 @@ export function rotteAuth(prisma: PrismaClient, opzioni: OpzioniAuth = {}) {
     if (t) t.conta -= 1;
 
     // Amministratore da un PC non ancora fidato: serve anche il codice via email.
-    const email = utente.ruolo === 'ADMIN' && opzioni.codiceAccesso !== false && opzioni.inviaEmail ? emailDelCodice(utente) : undefined;
+    const email = utente.ruolo === 'ADMIN' && opzioni.codiceAccesso !== false && opzioni.inviaEmail ? emailDelCodice(utente, 'accesso') : undefined;
     if (email && !(await pcFidato(prisma, req, utente.id))) {
       const nuovo = await codici.nuovo(utente.id);
       if (!nuovo) throw new ErroreHttp(429, 'Hai chiesto troppi codici nell\'ultima ora: riprova più tardi');
@@ -206,6 +238,7 @@ export function rotteAuth(prisma: PrismaClient, opzioni: OpzioniAuth = {}) {
         void registra(prisma, { utenteId: utente.id, username: nome, azione: 'Codice di accesso non inviato (posta non funzionante)', esito: 'ERRORE', ip: req.ip });
         throw new ErroreHttp(502, 'Invio del codice via email non riuscito: riprova fra poco. Se la posta non funziona, sul server si può mettere LOGBOOK_CODICE_ACCESSO=0 nel file .env');
       }
+      console.log(`[logbook] accesso ${JSON.stringify(nome)}: codice di accesso inviato a ${mascheraEmail(email)}`);
       const token = nuovoToken();
       await stato.scrivi(`attesa:${improntaToken(token)}`, { utenteId: utente.id }, nuovo.scade);
       scriviCookie(res, COOKIE_ATTESA, token, DURATA_CODICE_MS / 1000);
@@ -215,7 +248,7 @@ export function rotteAuth(prisma: PrismaClient, opzioni: OpzioniAuth = {}) {
     }
 
     await apriSessione(prisma, res, utente.id);
-    void registra(prisma, { utenteId: utente.id, username: nome, azione: 'Accesso riuscito', ip: req.ip });
+    void registra(prisma, { utenteId: utente.id, username: nome, azione: conPortale ? 'Accesso riuscito con la password del Portale' : 'Accesso riuscito', ip: req.ip });
     res.json({ ok: true });
   });
 
@@ -273,9 +306,19 @@ export function rotteAuth(prisma: PrismaClient, opzioni: OpzioniAuth = {}) {
     // anonimo quali nomi utente esistono.
     const lavoro = (async () => {
     const utente = await prisma.utente.findUnique({ where: { username: nome }, include: { dipendente: { select: { email: true } } } });
-    const email = utente?.attivo ? emailDelCodice(utente) : undefined;
+    const email = utente?.attivo ? emailDelCodice(utente, 'reimposta') : undefined;
+    // Righe nel log del server (22/12/2026): la risposta è uguale in tutti i casi, quindi senza queste
+    // righe non si capiva perché una mail non arrivava (su Vercel: indirizzi dei proprietari scambiati
+    // nella variabile). Mai il codice, e l'indirizzo solo mascherato.
+    const chi = JSON.stringify(nome);
+    if (!utente?.attivo) console.log(`[logbook] password dimenticata ${chi}: nessun codice, account inesistente o disattivato`);
+    else if (!email) {
+      const manca = proprietarioCon(opzioni.proprietario, utente.username) ? 'è un proprietario senza indirizzo in LOGBOOK_PROPRIETARIO_EMAIL (stessa posizione del nome in LOGBOOK_PROPRIETARIO)' : "l'account non ha un'email in anagrafica né in LOGBOOK_EMAIL_ACCOUNT";
+      console.log(`[logbook] password dimenticata ${chi}: nessun codice, ${manca}`);
+    }
     if (utente && email) {
       const nuovo = await codiciReimposta.nuovo(utente.id);
+      if (!nuovo) console.log(`[logbook] password dimenticata ${chi}: nessun codice, già ${MAX_CODICI_ORA} codici chiesti nell'ultima ora`);
       if (nuovo) {
         await inviaEmail({
             a: email,
@@ -286,6 +329,7 @@ export function rotteAuth(prisma: PrismaClient, opzioni: OpzioniAuth = {}) {
               `Il codice vale ${DURATA_CODICE_MS / 60000} minuti e una volta sola.\n\n` +
               `Se non sei stato tu non fare nulla: la password resta quella di prima.`,
           })
+          .then(() => console.log(`[logbook] password dimenticata ${chi}: codice inviato a ${mascheraEmail(email)}`))
           .catch(async (e) => {
             await codiciReimposta.annulla(utente.id);
             console.error('[logbook] invio del codice per la password nuova non riuscito:', e);

@@ -3,7 +3,7 @@
  * o no, quindi ogni tipo di regola ha almeno un caso a favore e uno contro.
  */
 import { Documento, Requisito } from '../tipi';
-import { esitoComplessivo, leggiData, valutaRequisito } from '../services/regole';
+import { eseguiRegex, esitoComplessivo, leggiData, valutaRequisito } from '../services/regole';
 
 function documento(testo: string, extra: Partial<Documento> = {}): Documento {
   return {
@@ -146,4 +146,34 @@ describe('esitoComplessivo', () => {
   it('tutto ok è ok', () => {
     expect(esitoComplessivo([r('ok'), r('ok')])).toBe('ok');
   });
+});
+
+// Tempo massimo delle espressioni regolari (17/12/2026, revisione di sicurezza del 03/11).
+describe('regex con tempo massimo', () => {
+  // backtracking catastrofico: passa solo da un import, il form lo rifiuterebbe
+  const lenta = '(a+)+b';
+  const testoLungo = 'a'.repeat(40);
+
+  it('eseguiRegex interrompe un pattern catastrofico entro il limite', () => {
+    const inizio = Date.now();
+    expect(eseguiRegex(new RegExp(lenta, 'gi'), testoLungo, 200)).toBe('tempo');
+    expect(Date.now() - inizio).toBeLessThan(2000);
+  });
+
+  it('eseguiRegex si comporta come exec, sempre dall\'inizio del testo', () => {
+    const re = /n\. (\d+)/gi;
+    const m1 = eseguiRegex(re, 'posizione n. 42');
+    const m2 = eseguiRegex(re, 'posizione n. 42');
+    expect(m1 && m1 !== 'tempo' ? m1[1] : null).toBe('42');
+    expect(m2 && m2 !== 'tempo' ? m2[1] : null).toBe('42');
+    expect(eseguiRegex(re, 'niente numeri')).toBeNull();
+  });
+
+  it('una regola troppo lenta diventa non-applicabile, non blocca il server', () => {
+    for (const tipo of ['regex', 'scadenza', 'numero'] as const) {
+      const esito = valutaRequisito(requisito({ tipo, pattern: lenta }), documento(testoLungo));
+      expect(esito.esito).toBe('non-applicabile');
+      expect(esito.motivo).toMatch(/troppo lenta/);
+    }
+  }, 30000);
 });

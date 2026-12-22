@@ -169,11 +169,17 @@ export function rotteSquadra(prisma: PrismaClient, oggi: () => string) {
       }
     }
     const nuove = g.fasce.map((f) => ({ ...f, progettoId: g.progettoId }));
-    const oltre = superamentiMassimo([...altre, ...nuove], new Map([[progetto.id, progetto.maxMinutiGiorno]]));
-    if (oltre.length) throw richiestaNonValida(messaggioMassimo(progetto.codice, oltre[0].minuti, oltre[0].massimo));
-    // Tetto da contratto (11/12/2026): anche il caposquadra non fa superare le ore del giorno su tutti i progetti.
-    const tetto = erroreTettoGiorno(ctx, g.dipendenteId, g.data, [...altre, ...nuove]);
-    if (tetto) throw richiestaNonValida(tetto);
+    // 15/12/2026: i due massimi valgono solo se il salvataggio AGGIUNGE ore. Togliere ore o lasciarle uguali è sempre
+    // possibile, anche in un giorno già oltre il massimo (contratto abbassato dopo, dati più vecchi della regola):
+    // prima il caposquadra non riusciva nemmeno a togliere le sue fasce da un giorno così.
+    const minutiDi = (fasce: { oraInizio: string; oraFine: string }[]) => fasce.reduce((s, f) => s + durataMinuti(f.oraInizio, f.oraFine), 0);
+    if (minutiDi(nuove) > minutiDi(sue)) {
+      const oltre = superamentiMassimo([...altre, ...nuove], new Map([[progetto.id, progetto.maxMinutiGiorno]]));
+      if (oltre.length) throw richiestaNonValida(messaggioMassimo(progetto.codice, oltre[0].minuti, oltre[0].massimo));
+      // Tetto da contratto (11/12/2026): anche il caposquadra non fa superare le ore del giorno su tutti i progetti.
+      const tetto = erroreTettoGiorno(ctx, g.dipendenteId, g.data, [...altre, ...nuove]);
+      if (tetto) throw richiestaNonValida(tetto);
+    }
 
     // Sostituzione atomica delle sole fasce del caposquadra. Quelle rimaste uguali (stesso
     // orario) non si cancellano e ricreano: tengono id, nota e data di creazione.
