@@ -52,7 +52,7 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-.contenitore { width: 100%; max-width: 1400px; margin-inline: auto; padding-inline: clamp(1rem, 4vw, 3rem); }
+.contenitore { width: 100%; max-width: 105rem; margin-inline: auto; padding-inline: clamp(1rem, 4vw, 3rem); }
 main { flex: 1; padding-block: clamp(1.5rem, 3vw, 2.5rem) 3rem; display: grid; gap: 1.5rem; align-content: start; }
 
 .nascosto { position: absolute; width: 0; height: 0; overflow: hidden; }
@@ -134,7 +134,8 @@ h1 { margin: 0; font: 400 clamp(2rem, 4vw, 3.25rem)/1.12 var(--font-display); le
 .briciole .icona { width: 0.85rem; height: 0.85rem; color: var(--cosedil-gray); }
 
 /* ── elenco delle cartelle ────────────────────────────────────────────── */
-.elenco { list-style: none; margin: 0; padding: 0; height: 19rem; overflow-y: auto; }
+/* altezze che seguono lo schermo: piu' righe visibili sui monitor alti, niente pagina infinita su quelli bassi */
+.elenco { list-style: none; margin: 0; padding: 0; height: clamp(14rem, 38vh, 34rem); overflow-y: auto; }
 .elenco li + li { border-top: 1px solid var(--cosedil-border); }
 .voce {
   width: 100%; display: flex; align-items: center; gap: 0.75rem; padding: 0.7rem 1.5rem;
@@ -239,7 +240,7 @@ progress.finita::-moz-progress-bar { background: var(--cosedil-green); }
 .barra-testo strong { color: var(--cosedil-text-strong); font-weight: 600; }
 
 /* ── tabella ──────────────────────────────────────────────────────────── */
-.tabella-avvolta { margin-top: 1.5rem; border-top: 1px solid var(--cosedil-border); max-height: 24rem; overflow: auto; }
+.tabella-avvolta { margin-top: 1.5rem; border-top: 1px solid var(--cosedil-border); max-height: clamp(18rem, 55vh, 48rem); overflow: auto; }
 table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
 th { position: sticky; top: 0; text-align: left; padding: 0.6rem 1.5rem; background: var(--cosedil-bg-alt); font: 600 0.75rem/1.3 var(--font-ui); letter-spacing: 0.06em; text-transform: uppercase; color: var(--cosedil-gray); }
 td { padding: 0.55rem 1.5rem; border-top: 1px solid var(--cosedil-border); vertical-align: top; overflow-wrap: anywhere; }
@@ -297,7 +298,7 @@ td.destra { font-family: var(--font-numeri); font-size: 0.85rem; }
 .sql-tre select { max-width: none; }
 .sql-filtro { display: flex; align-items: center; gap: 0.5rem; }
 .sql-filtro select, .sql-filtro input { max-width: 13rem; }
-.sql-esempi { margin: 0 1.5rem 1.2rem; max-height: 19rem; overflow: auto; border: 1px solid var(--cosedil-border); border-radius: var(--radius-btn); }
+.sql-esempi { margin: 0 1.5rem 1.2rem; max-height: clamp(14rem, 40vh, 32rem); overflow: auto; border: 1px solid var(--cosedil-border); border-radius: var(--radius-btn); }
 .sql-esempi th { position: sticky; top: 0; }
 .sql-esempi table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
 .sql-esempi th { text-align: left; font: 600 0.72rem/1.3 var(--font-ui); letter-spacing: 0.06em; text-transform: uppercase; color: var(--cosedil-gray); background: var(--cosedil-bg-alt); padding: 0.45rem 0.6rem; }
@@ -315,9 +316,9 @@ td.destra { font-family: var(--font-numeri); font-size: 0.85rem; }
 .est-query { min-height: 12rem; }
 .est-salvate select { max-width: 18rem; }
 .est-salvate input { flex: 1; min-width: 12rem; max-width: 22rem; padding: 0.55rem 0.7rem; font: inherit; border: 1px solid #d2d2d2; border-radius: var(--radius-btn); }
-.est-risultato { max-height: 26rem; }
+.est-risultato { max-height: clamp(18rem, 60vh, 54rem); }
 .est-risultato td.num { text-align: right; font-family: var(--font-numeri); }
-.est-elenco { height: 14rem; }
+.est-elenco { height: clamp(12rem, 30vh, 26rem); }
 .est-azioni { margin-top: 1rem; }
 #esito { padding: 0 1.5rem; }
 #esito .avviso { margin-top: 1rem; }
@@ -325,3 +326,20 @@ td.destra { font-family: var(--font-numeri); font-size: 0.85rem; }
 
 /* Estrazione SQL: interruttore della destinazione e del formato sulla stessa riga, staccati */
 #schedaTrimble .interruttore-riga { display: flex; flex-wrap: wrap; gap: 0.75rem; }
+
+/* ── qualsiasi monitor ───────────────────────────────────────────────────
+   Stessa scala di stile.css: la pagina e' tutta in rem, quindi cambiando il carattere della
+   radice cresce tutto in proporzione sui monitor larghi (Full HD in su, 2K, 4K). */
+html { font-size: 100%; }
+@media (min-width: 1800px) { html { font-size: 106.25%; } }
+@media (min-width: 2300px) { html { font-size: 118.75%; } }
+@media (min-width: 3000px) { html { font-size: 137.5%; } }
+/* schermi bassi (portatili 1366x768, finestre affiancate): la testata non resta fissa in alto,
+   altrimenti si mangia un terzo dello spazio utile */
+@media (max-height: 760px) { .testata { position: static; } }
+/* telefoni: numeri e titolo piu' compatti */
+@media (max-width: 480px) {
+  .numero { padding: 0.8rem 1rem; }
+  .numero-valore { font-size: 1.5rem; }
+  .marchio-sotto { display: none; }
+}
