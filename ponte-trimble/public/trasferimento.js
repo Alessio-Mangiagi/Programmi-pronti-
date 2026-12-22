@@ -449,9 +449,14 @@ async function aggiornaControllo() {
     $('#riepilogo').hidden = false;
 
     const daFare = esito.nuovi + esito.cambiati;
+    // "Già tutto trasferito" solo se qualcosa è stato davvero trovato e risulta già portato:
+    // con zero file leggibili (colonna sbagliata, cartella dei file non raggiungibile) il
+    // vecchio messaggio faceva credere che il lavoro fosse fatto, mentre non era partito nulla.
     $('#controlloSotto').textContent = daFare
       ? `«${nomeOrigine()}» → ${dati.etichetta}`
-      : 'È già tutto trasferito: non c\'è niente di nuovo da portare.';
+      : esito.illeggibili.length && !esito.uguali
+        ? 'Nessun file da trasferire: il Ponte non riesce a leggere i file indicati (vedi sotto il motivo).'
+        : 'È già tutto trasferito: non c\'è niente di nuovo da portare.';
     const avvisi = [];
     if (esito.troppoGrandi.length) {
       avvisi.push(`<div class="avviso avviso-attenzione">${icona('avviso')}<div><strong>${numero(esito.troppoGrandi.length)} file superano i ${numero(esito.maxFileMB)} MB</strong> che ${esc(nomeSistema())} accetta, e non verranno caricati:
@@ -459,7 +464,7 @@ async function aggiornaControllo() {
     }
     if (esito.illeggibili.length) {
       avvisi.push(`<div class="avviso avviso-attenzione">${icona('avviso')}<div><strong>${numero(esito.illeggibili.length)} file non si riescono a leggere</strong>:
-        <ul>${esito.illeggibili.slice(0, 5).map((f) => '<li>' + esc(f.file) + '</li>').join('')}</ul></div></div>`);
+        <ul>${esito.illeggibili.slice(0, 5).map((f) => '<li>' + esc(f.file) + (f.dettaglio ? ' — ' + esc(f.dettaglio) : '') + '</li>').join('')}</ul></div></div>`);
     }
     if (esito.vuoti) {
       avvisi.push(`<div class="avviso avviso-attenzione">${icona('avviso')}<div><strong>${numero(esito.vuoti)} file sono vuoti</strong> (0 byte) e verranno saltati.</div></div>`);
