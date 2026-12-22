@@ -297,6 +297,42 @@ dei passi, revisioni, nomi, ripresa, errori). Non dimostra che Viewpoint vero ri
 stesso modo. Ha già trovato un difetto vero in VFP Transfer (documenti esistenti non
 riconosciuti), corretto il 15/12/2026.
 
+## Protocollo automatico: dal DMS ai progetti Viewpoint
+
+[src/protocollo.js](src/protocollo.js) porta ogni giorno, alle `PROTOCOLLO_ORA` (predefinito 09:30),
+i documenti del protocollo in entrata e in uscita del DMS nei progetti Viewpoint, uno per commessa:
+
+```
+<progetto Viewpoint>/04_Segreteria/Protocollo Entrata/8233-26 - Trasm contratto CASTALDO SPA/<lettera e allegati>
+<progetto Viewpoint>/04_Segreteria/Protocollo Uscita/6267-26 - Com Fermo Produttivo…/<file>
+```
+
+- **Da dove** (sola lettura, database del DMS). Le classi «… COMUNICAZIONI IN ENTRATA/USCITA» di tutte
+  le società. Numero di protocollo e oggetto si leggono da `Object_Index`, la commessa dall'attributo
+  «Progetto» (`Object_Linkage`, IdAttr 53) e i file da `Object_Doc`, solo l'ultima versione. Restano
+  fuori «Protocollo Riservato» e le classi CG.
+- **Abbinamento commessa → progetto.** Il nome del progetto Viewpoint comincia col codice
+  (`195-137-4 - Morello 3`, `177-125_ANAS - CT 13_22`). Nel DMS il sotto-lotto si scrive `195-137_4`
+  e si confronta come `195-137-4`. Le sedi che cominciano con `Zz` (template, formazione) non contano.
+  Se due progetti hanno lo stesso codice, nessuno dei due riceve documenti, e lo si dice. I protocolli
+  senza commessa, o con una commessa che in Viewpoint non c'è, restano fuori e vengono contati.
+- **Storico e giorni successivi.** Il primo giro porta tutto lo storico. Il registro di ogni progetto
+  (`<DATA_DIR>/protocollo/<id progetto>.json`) ricorda cosa è arrivato, quindi dal giro dopo partono
+  solo i nuovi e le nuove versioni. Accanto al registro c'è il rapporto CSV di ogni giro.
+- **I file.** Nel DMS `FileName` è relativo: il file si apre sotto `TRAVASO_SQL_BASE`, dentro
+  `TRAVASO_SQL_RADICI`, cioè la cartella archivio del DMS. Senza quella cartella il giro si ferma e
+  dice perché.
+- **Acceso solo con `PROTOCOLLO_AUTOMATICO=1`.** Prima si fa la prova, che non carica niente:
+
+```
+POST /api/protocollo/prova     giro di prova (202, continua in sottofondo)
+POST /api/protocollo/avvia     giro vero, subito
+GET  /api/protocollo/stato     impostazioni, prossimo giro, giro in corso, ultimo giro con i conteggi
+```
+
+Prova del 22/12/2026 su DMS e Viewpoint veri: 12 progetti abbinati e 26.522 file da portare. Tutti
+sono rimasti fermi perché la cartella dei file del DMS non è ancora raggiungibile da questo PC.
+
 ## Da Field View alla suite: pagina «Scarica da Field View»
 
 Il percorso inverso: [public/fieldview.html](public/fieldview.html) è la pagina per gli
