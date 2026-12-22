@@ -64,7 +64,7 @@ sessione per riprendere da dove si era rimasti.
 - **15/12:** correzioni dalla caccia ai bug (ore e permessi, assenze, timesheet, Excel, accessi) ✅
 - **17-18/12:** password del Portale valida anche in Copilota (in locale chiedendo al Portale, online con biglietto d'ingresso e copia degli utenti firmati); proprietario della suite = proprietario di Copilota; revisione di sicurezza dell'accesso ✅ (561 test)
 - **22/12:** log dei codici via email e `LOGBOOK_EMAIL_ACCOUNT` per gli account senza scheda dipendente ✅
-- **Dal 15/12 si lavora su `main`** (i commit di Copilota non sono sul ramo `feat/estrazione-dms`)
+- **Dal 15/12 si lavora su `main`**; il 22/12 `main` è stato unito nel ramo `feat/estrazione-dms` (merge `656b86b`), per Logbook vale la versione di `main`
 - **Pacchetto da consegnare** (`Documenti\Copilota - distribuzione`, `scripts/crea-distribuzione.py`): rigenerato il 14/12 sera, non ancora rifatto con il lavoro dal 15/12
 - **Ultimo aggiornamento:** 22/12/2026
 
@@ -2234,8 +2234,8 @@ Esporta).
 - **Verifica**: `server/__tests__/metriche-dipendenti.test.ts` (8 test); typecheck; 72 file, 523 test; prova dal
   vivo 22/22 (Excel ricalcolati con LibreOffice: 0 differenze, 0 errori). Pubblicato online (main b640657).
 
-> Dal 15/12 il lavoro su Copilota è fatto direttamente su `main` (il ramo che pubblica su Vercel): i commit qui sotto
-> non sono sul ramo `feat/estrazione-dms`. Questo file è uguale sui due rami fino al 14/12.
+> Dal 15/12 il lavoro su Copilota è fatto direttamente su `main` (il ramo che pubblica su Vercel). Il 22/12 `main` è
+> stato unito nel ramo `feat/estrazione-dms` (merge `656b86b`): i commit qui sotto ora ci sono anche lì.
 
 ### Correzioni dalla caccia ai bug (15/12/2026)
 
