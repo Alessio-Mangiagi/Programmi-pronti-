@@ -113,10 +113,17 @@ test('HTTP 500 senza fault: si vede lo stato e un pezzo di corpo', async () => {
 });
 
 test('AddForm senza gli id: dice quali mancano e dove metterli', async () => {
-  await assert.rejects(
-    () => aggiungiForm({ formTemplateId: 1 }),
-    /mancano OrganisationID, PersonID, ProjectID, ElementID.*FIELDVIEW_\*/s,
-  );
+  // Il .env vero puo' avere FIELDVIEW_PROJECT_ID: qui deve mancare, quindi lo si toglie e rimette.
+  const progetto = CONFIG.fieldview.projectId;
+  CONFIG.fieldview.projectId = '';
+  try {
+    await assert.rejects(
+      () => aggiungiForm({ formTemplateId: 1 }),
+      /mancano OrganisationID, PersonID, ProjectID, ElementID.*FIELDVIEW_\*/s,
+    );
+  } finally {
+    CONFIG.fieldview.projectId = progetto;
+  }
 });
 
 // Risposta di un'operazione qualsiasi (RISPOSTA_OK qui sopra e' fissa su AddForm).

@@ -12,6 +12,11 @@ process.env.COSEDIL_SSO = 'off';
 process.env.DATA_DIR = CARTELLA;
 process.env.TRIMBLE_CLIENT_ID = '';
 process.env.TRIMBLE_CLIENT_SECRET = '';
+// Il .env vero ora ha token Field View e utente Viewpoint: qui servono "non configurati".
+process.env.FIELDVIEW_TOKEN = '';
+process.env.VFP_ACCESSO = 'sts';
+process.env.VFP_USERNAME = '';
+process.env.VFP_PASSWORD = '';
 
 const { app } = await import('../server.js');
 
