@@ -18,6 +18,9 @@ import { rotteCollegamenti } from './src/rotte/collegamenti.js';
 import { rotteVfp } from './src/rotte/vfp.js';
 import { rotteTravaso } from './src/rotte/travaso.js';
 import { rotteEstrazione } from './src/rotte/estrazione.js';
+import { rotteProtocollo } from './src/rotte/protocollo.js';
+import { pianificaProtocollo } from './src/protocollo.js';
+import * as clientVfp from './src/trimble/vfp.js';
 import { ErroreTrimble } from './src/trimble/client.js';
 import { ErroreFieldView } from './src/trimble/fieldview.js';
 import { statoDestinazione } from './src/destinazione.js';
@@ -84,6 +87,7 @@ app.use('/api', rotteCollegamenti); // bottoni "Vai a" verso le altre app
 app.use('/api', rotteVfp);          // Viewpoint For Projects: scarico (estensione-vfp/) e caricamento
 app.use('/api', rotteTravaso);      // pagina Trasferimento: una cartella del server -> Viewpoint
 app.use('/api', rotteEstrazione);   // pagina Estrazione SQL: query in sola lettura -> file -> Trimble Viewpoint
+app.use('/api', rotteProtocollo);   // protocollo automatico: DMS (entrata/uscita) -> progetti Viewpoint, ogni mattina
 
 app.use('/api', (req, res) => res.status(404).json({ errore: 'rotta inesistente: ' + req.method + ' ' + req.originalUrl }));
 
@@ -128,6 +132,9 @@ async function avvia(tentativo = 0) {
     const dest = statoDestinazione();
     // "><(((º> sabusabu <º)))><"
     log.info('destinazione: ' + dest.nome + (dest.configurata ? '' : ' — NON configurata: ' + dest.motivo));
+    // Protocollo automatico: parte solo con PROTOCOLLO_AUTOMATICO=1 (src/protocollo.js). Solo qui,
+    // non all'import: i test importano server.js e non devono accendere timer.
+    pianificaProtocollo(() => clientVfp);
   });
 
   // Istanza precedente ancora in chiusura: qualche secondo di pazienza prima di arrendersi.
