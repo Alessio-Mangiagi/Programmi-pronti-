@@ -199,6 +199,14 @@ aggiornamenti — Dependabot li propone come per le altre — si applicano in un
 decisa, con l'app ferma. Per lo stesso motivo la CI, su quell'app, si limita a
 controllare che il codice sia sintatticamente valido.
 
+Nel repository le dipendenze si aggiornano con l'app ferma solo nella copia in uso: il
+22/12/2026 express è passato a 5.3.0 qui (`auguri/package.json` e lock, 14 test passati).
+Per installare in sviluppo senza scaricare Chrome: `PUPPETEER_SKIP_DOWNLOAD=1 npm ci`.
+La copia che gira (in `Documents\suite cosedil`) prende l'aggiornamento solo quando la si
+ricopia ad app ferma. Restano 9 vulnerabilità alte e 5 medie, tutte nella catena
+`whatsapp-web.js` → puppeteer 24: si chiudono con una release di whatsapp-web.js che passi a
+puppeteer 25.12.1 o successivo (`npm audit --omit=dev` a ogni release).
+
 ## Note
 
 - Dipendenze (`node_modules/`, `.venv/`), build (`dist/`) e dati locali (utenti, sessioni,
