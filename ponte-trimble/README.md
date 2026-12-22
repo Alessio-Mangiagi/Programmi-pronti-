@@ -299,7 +299,7 @@ riconosciuti), corretto il 15/12/2026.
 
 ## Protocollo automatico: dal DMS ai progetti Viewpoint
 
-[src/protocollo.js](src/protocollo.js) porta ogni giorno, alle `PROTOCOLLO_ORA` (predefinito 09:30),
+[src/protocollo.js](src/protocollo.js) porta ogni giorno, appena possibile dopo le `PROTOCOLLO_ORA` (predefinito 09:30),
 i documenti del protocollo in entrata e in uscita del DMS nei progetti Viewpoint, uno per commessa:
 
 ```
@@ -322,6 +322,14 @@ i documenti del protocollo in entrata e in uscita del DMS nei progetti Viewpoint
 - **I file.** Nel DMS `FileName` è relativo: il file si apre sotto `TRAVASO_SQL_BASE`, dentro
   `TRAVASO_SQL_RADICI`, cioè la cartella archivio del DMS. Senza quella cartella il giro si ferma e
   dice perché.
+- **Quando parte.** Una volta al giorno, appena possibile dopo le `PROTOCOLLO_ORA`: PC acceso alle 8
+  → parte alle 9:30; PC acceso alle 11 → parte pochi secondi dopo l'avvio del Ponte. Il giorno fatto
+  si salva in `<DATA_DIR>/protocollo/giorno.json` (un riavvio non lo ripete); un giro non riuscito
+  riprova dopo 30 minuti. Il Ponte controlla ogni minuto, quindi regge anche la sospensione del PC.
+- **Avvio con Windows.** `installa-avvio-automatico.ps1` (una volta, senza privilegi di
+  amministratore) crea l'attività pianificata «Ponte Trimble Cosedil»: all'accesso a Windows e poi
+  ogni 5 minuti lancia `guardiano.vbs`, che avvia il Ponte nascosto se la porta 3011 non è in
+  ascolto (uscita in `data/avvio-automatico.log`). `-Remove` la toglie.
 - **Acceso solo con `PROTOCOLLO_AUTOMATICO=1`.** Prima si fa la prova, che non carica niente:
 
 ```
