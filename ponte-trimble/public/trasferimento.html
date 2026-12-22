@@ -120,6 +120,8 @@
               placeholder="SELECT PERCORSO, COMMESSA, CATEGORIA, DESCRIZIONE&#10;FROM dbo.DOCUMENTI&#10;WHERE COMMESSA = '2464'"></textarea>
             <div class="sql-azioni">
               <button type="button" id="sqlProva" class="bottone bottone-secondario">Prova la query</button>
+              <!-- Modello pronto: protocollo in entrata e in uscita del DMS (TS_DMS), vedi QUERY_PROTOCOLLO in trasferimento.js -->
+              <button type="button" id="sqlModelloProtocollo" class="bottone bottone-secondario">Modello: protocollo entrata/uscita</button>
               <span id="sqlProvaEsito" class="aiuto" aria-live="polite"></span>
             </div>
             <p class="aiuto">Comandi che scrivono (INSERT, UPDATE, DELETE, DROP, EXEC, SELECT … INTO…) vengono rifiutati.

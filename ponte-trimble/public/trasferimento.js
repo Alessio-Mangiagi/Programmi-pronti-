@@ -245,6 +245,55 @@ async function provaQuerySql() {
   }
 }
 
+/**
+ * Modello «protocollo entrata/uscita» del DMS (database TS_DMS). Nel DMS ogni documento è un
+ * oggetto (Object_Object) di una classe (Class_Class): il protocollo sta nelle classi
+ * «<società> - COMUNICAZIONI IN ENTRATA/USCITA». Gli attributi sono in Object_Index
+ * (varchar_35 = Protocollo, datetime_01 = Data documento, letti da Class_Attr/Attr_Attr) e i file in
+ * Object_Doc: d.IdDoc = d.CurrentVersion tiene solo l'ultima versione di ogni file.
+ * Restano fuori «Protocollo Riservato» e le classi CG (pignoramenti, civile...), che non sono
+ * comunicazioni. Il nome del file del DMS (es. «0000293852_0002) LT261221-…pdf») è relativo:
+ * il Ponte lo cerca sotto TRAVASO_SQL_BASE / TRAVASO_SQL_RADICI, cioè la cartella dei file del DMS.
+ */
+const QUERY_PROTOCOLLO = `-- Protocollo del DMS: comunicazioni in entrata e in uscita, solo l'ultima versione di ogni file.
+-- Cambia anno e società qui sotto (righe "AND ..."); togli una riga per prenderle tutte.
+SELECT
+  d.FileName AS [File],
+  p.Societa,
+  CASE WHEN c.ClassName LIKE '%IN ENTRATA%' THEN 'Entrata' ELSE 'Uscita' END AS Direzione,
+  YEAR(i.datetime_01) AS Anno,
+  i.varchar_35 AS Protocollo,
+  i.datetime_01 AS [Data documento],
+  d.FileSize AS Byte
+FROM Object_Object o
+JOIN Class_Class c ON c.IdClass = o.IdClass
+JOIN Object_Index i ON i.IdObject = o.IdObject
+JOIN Object_Doc d ON d.IdObject = o.IdObject AND d.IdDoc = d.CurrentVersion
+CROSS APPLY (SELECT LTRIM(RTRIM(LEFT(c.ClassName, CHARINDEX('COMUNICAZIONI', c.ClassName) - 1))) AS grezza) g
+CROSS APPLY (SELECT CASE WHEN RIGHT(g.grezza, 1) = '-' THEN RTRIM(LEFT(g.grezza, LEN(g.grezza) - 1)) ELSE g.grezza END AS Societa) p
+WHERE (c.ClassName LIKE '%COMUNICAZIONI IN ENTRATA%' OR c.ClassName LIKE '%COMUNICAZIONI IN USCITA%')
+  AND YEAR(i.datetime_01) = 2026
+  AND p.Societa LIKE '02 - COSEDIL%'
+ORDER BY i.datetime_01 DESC, d.FileName`;
+
+/** Riempie la query con il modello del protocollo, la prova e sceglie cartelle Società › Entrata/Uscita › Anno. */
+async function modelloProtocollo() {
+  if (sqlDatabase && !/dms/i.test(sqlDatabase)) {
+    $('#sqlProvaEsito').textContent = 'Il modello vale per il database del DMS: sceglilo sopra in «Database».';
+    return;
+  }
+  scegliModoSql('query');
+  $('#sqlTesto').value = QUERY_PROTOCOLLO;
+  await provaQuerySql();
+  if (!sqlQueryProvata) return;
+  $('#sqlFile').value = 'File';
+  ['Societa', 'Direzione', 'Anno'].forEach((c, n) => { $(['#sqlCartella1', '#sqlCartella2', '#sqlCartella3'][n]).value = c; });
+  // Nome del documento = nome del file: più file dello stesso protocollo hanno lo stesso oggetto,
+  // e con lo stesso nome Viewpoint li tratterebbe come revisioni dello stesso documento.
+  $('#sqlTitolo').value = '';
+  aggiornaSql();
+}
+
 /** La scelta come la vuole il server, o null se manca qualcosa. */
 function sceltaSql() {
   if (!$('#sqlFile').value || $('#sqlColonne').hidden) return null;
@@ -313,6 +362,7 @@ $('#sqlDatabase').addEventListener('change', () => {
   caricaSql();
 });
 $('#sqlProva').addEventListener('click', provaQuerySql);
+$('#sqlModelloProtocollo').addEventListener('click', modelloProtocollo);
 $('#sqlTesto').addEventListener('input', () => {
   // testo cambiato dopo la prova: le colonne nei menu potrebbero non esserci piu'
   if (sqlQueryProvata && $('#sqlTesto').value.trim() !== sqlQueryProvata) { sqlQueryProvata = ''; $('#sqlColonne').hidden = true; $('#sqlProvaEsito').textContent = 'Query cambiata: provala di nuovo.'; invalidaSql(); }
