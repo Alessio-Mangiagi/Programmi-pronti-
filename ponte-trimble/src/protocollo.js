@@ -190,7 +190,8 @@ export async function eseguiProtocollo({ vfp, prova = false, motivo = 'a mano' }
 
     for (const { progetto, righe: sue } of perProgetto.values()) {
       const { voci } = vociDaRighe(sue, scelta);
-      const riga = { progetto: progetto.nome, file: voci.length, conteggi: {}, errore: null };
+      // id: serve alla pagina per scaricare il rapporto CSV del progetto (/api/protocollo/rapporto/:id)
+      const riga = { id: progetto.id, progetto: progetto.nome, file: voci.length, conteggi: {}, errore: null };
       mio.progetti.push(riga);
       try {
         const esito = await travasa({

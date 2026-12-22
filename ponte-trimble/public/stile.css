@@ -413,3 +413,16 @@ button.grande:hover:not([disabled]) { background: #35814a; }
 .da-vfp { margin: 0; padding: 12px 16px; background: var(--blu-tenue); border: 1px solid #c9dbea; border-radius: var(--raggio); font-size: 14px; }
 .da-vfp a { color: var(--blu); white-space: nowrap; }
 .da-vfp button { margin: 0 4px; }
+
+/* ── pagina Protocollo automatico (protocollo.html) ──────────────────── */
+.spiega { margin: 0 0 12px; font-size: 14px; max-width: 80ch; }
+/* impostazioni in griglia: etichetta piccola sopra, valore sotto */
+.scheda-dati { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px 18px; margin: 0 0 12px; }
+.scheda-dati div { padding: 10px 12px; background: var(--sfondo); border-radius: 8px; }
+.scheda-dati dt { font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--grigio); font-weight: 600; }
+.scheda-dati dd { margin: 2px 0 0; font-size: 14.5px; }
+/* qui non ci sono passi numerati da cui rientrare */
+.passo-azione.senza-rientro { padding-left: 0; }
+td.ko { color: var(--rosso); font-weight: 500; }
+table.stretta { min-width: 0; max-width: 480px; }
+code { font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; background: var(--sfondo); padding: 1px 5px; border-radius: 4px; }
