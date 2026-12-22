@@ -42,8 +42,14 @@ function disegnaImpostazioni(s) {
   badge.textContent = 'Automatico: ' + (s.automatico ? 'acceso' : 'spento');
   badge.className = 'badge ' + (s.automatico ? 'badge-ok' : 'badge-neutro');
   $('#valAutomatico').textContent = s.automatico ? 'Acceso' : 'Spento (si avvia solo a mano)';
-  $('#valOra').textContent = 'ogni giorno alle ' + s.ora;
-  $('#valProssimo').textContent = s.automatico ? quando(s.prossimo) : '—';
+  $('#valOra').textContent = 'ogni giorno, appena possibile dopo le ' + s.ora;
+  // Il server dice "adesso" quando l'ora e' passata e oggi il giro non e' ancora fatto:
+  // parte al prossimo controllo, entro un minuto.
+  const subito = s.prossimo && new Date(s.prossimo) - Date.now() < 60_000;
+  $('#valProssimo').textContent = !s.automatico ? '—'
+    : s.inCorso ? 'in corso adesso'
+    : subito ? 'appena possibile (entro un minuto)'
+    : quando(s.prossimo) + (s.fattoOggi ? ' — oggi già fatto' : '');
   $('#valDatabase').textContent = s.database || 'non trovato';
   $('#percorso').textContent = s.cartella || '04_Segreteria';
   $('#notaAccensione').hidden = s.automatico;

@@ -164,3 +164,22 @@ test('orario: il prossimo giro e\' oggi se l\'ora non e\' passata, altrimenti do
   assert.deepEqual(protocollo.prossimoOrario('09:30', alle(9, 30)), domani);
   assert.deepEqual(protocollo.prossimoOrario('09:30', alle(18, 0)), domani);
 });
+
+test('giro automatico: appena possibile dopo le 09:30, una volta al giorno, riprova dopo un errore', () => {
+  const alle = (h, m, g = 22) => new Date(2026, 11, g, h, m);
+  const { eOraDelGiro, prossimoGiro, RIPROVA_MS } = protocollo;
+  // PC acceso alle 8: si aspetta le 9:30
+  assert.equal(eOraDelGiro('09:30', alle(8, 0), null), false);
+  assert.deepEqual(prossimoGiro('09:30', alle(8, 0), null), alle(9, 30));
+  // alle 9:30 in punto, o PC acceso alle 11: si parte subito
+  assert.equal(eOraDelGiro('09:30', alle(9, 30), null), true);
+  assert.equal(eOraDelGiro('09:30', alle(11, 0), '2026-12-21'), true);
+  assert.deepEqual(prossimoGiro('09:30', alle(11, 0), '2026-12-21'), alle(11, 0));
+  // gia' fatto oggi: niente fino a domani alle 9:30, anche dopo un riavvio
+  assert.equal(eOraDelGiro('09:30', alle(15, 0), '2026-12-22'), false);
+  assert.deepEqual(prossimoGiro('09:30', alle(15, 0), '2026-12-22'), alle(9, 30, 23));
+  // dopo un tentativo non riuscito si aspetta RIPROVA_MS
+  const tentativo = alle(10, 0).getTime();
+  assert.equal(eOraDelGiro('09:30', alle(10, 10), null, tentativo), false);
+  assert.equal(eOraDelGiro('09:30', new Date(tentativo + RIPROVA_MS), null, tentativo), true);
+});

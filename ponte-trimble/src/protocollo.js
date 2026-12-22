@@ -6,6 +6,10 @@
 //   <progetto Viewpoint> / 04_Segreteria / Protocollo Entrata|Uscita / «8233-26 - oggetto» / <file>
 //
 // Lettera e allegati di un protocollo stanno nella stessa cartella (scelta dell'utente, 22/12/2026).
+// Quando parte: una volta al giorno, appena possibile dopo PROTOCOLLO_ORA. Se il PC si accende dopo
+// quell'ora il giro parte subito (pochi secondi dopo l'avvio del Ponte); il giorno fatto si salva in
+// <DATA_DIR>/protocollo/giorno.json, cosi' un riavvio non lo ripete. Un giro non riuscito riprova
+// dopo RIPROVA_MS. Il Ponte parte da solo all'accesso a Windows: installa-avvio-automatico.ps1.
 // Si parte da tutto lo storico: il registro di ogni progetto (<DATA_DIR>/protocollo/<id>.json) ricorda
 // cosa e' gia' arrivato, quindi dal secondo giro in poi si portano solo i nuovi e le nuove versioni.
 //
@@ -124,15 +128,35 @@ export function databaseDms() {
 // ── stato del giro (uno solo alla volta) ─────────────────────────────────
 let giro = null;          // { avviato, finito, prova, stato, progetti: [...], fuori: {...}, errore }
 let ultimo = null;        // l'ultimo giro finito
-let prossimo = null;      // Date del prossimo giro automatico
-let timer = null;
+let timer = null;         // controllo periodico (setInterval) del giro automatico
+let primo = null;         // primo controllo, poco dopo l'avvio del Ponte
+let ultimoTentativo = 0;  // ms dell'ultimo giro automatico tentato (per la pausa dopo un errore)
+
+const CONTROLLO_MS = 60_000;          // ogni quanto si guarda se e' ora di partire
+const PRIMO_CONTROLLO_MS = 20_000;    // all'avvio: il tempo che rete e disco di rete siano pronti
+export const RIPROVA_MS = 30 * 60_000; // dopo un giro non riuscito si riprova fra 30 minuti
+
+/** Giorno locale AAAA-MM-GG (non toISOString: di notte l'UTC e' gia' un altro giorno). */
+export const giornoDi = (d = new Date()) =>
+  d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+
+const fileGiorno = () => path.join(CONFIG.cartellaDati, 'protocollo', 'giorno.json');
+/** L'ultimo giorno in cui il giro automatico e' finito (null se mai). */
+function giornoFatto() {
+  try { return JSON.parse(fs.readFileSync(fileGiorno(), 'utf8')).giorno || null; } catch { return null; }
+}
+function segnaGiorno(giorno) {
+  fs.mkdirSync(path.dirname(fileGiorno()), { recursive: true });
+  fs.writeFileSync(fileGiorno(), JSON.stringify({ giorno, quando: new Date().toISOString() }, null, 2));
+}
 
 export const statoProtocollo = () => ({
   automatico: CONFIG.protocollo.automatico,
   ora: CONFIG.protocollo.ora,
   cartella: CONFIG.protocollo.cartella,
   database: databaseDms(),
-  prossimo: prossimo ? prossimo.toISOString() : null,
+  prossimo: CONFIG.protocollo.automatico ? prossimoGiro(CONFIG.protocollo.ora, new Date(), giornoFatto()).toISOString() : null,
+  fattoOggi: giornoFatto() === giornoDi(),
   inCorso: giro,
   ultimo,
 });
@@ -233,29 +257,71 @@ export function prossimoOrario(ora, da = new Date()) {
   return quando;
 }
 
-/**
- * Accende il giro automatico (solo se PROTOCOLLO_AUTOMATICO=1). Un timer per volta, ricalcolato
- * dopo ogni giro: cosi' un PC rimasto in sospensione non accumula giri arretrati.
- * @param {() => object} prendiVfp  restituisce il client Viewpoint al momento del giro
- */
-export function pianificaProtocollo(prendiVfp) {
-  if (timer) clearTimeout(timer);
-  timer = null;
-  prossimo = null;
-  if (!CONFIG.protocollo.automatico) return null;
-  prossimo = prossimoOrario(CONFIG.protocollo.ora);
-  timer = setTimeout(async () => {
-    try { await eseguiProtocollo({ vfp: prendiVfp(), motivo: 'automatico' }); } catch (e) { log.avviso('protocollo automatico saltato: ' + e.message); }
-    pianificaProtocollo(prendiVfp);
-  }, prossimo - Date.now());
-  timer.unref?.();       // il timer da solo non tiene acceso il processo (test, chiusura)
-  log.info('protocollo automatico: prossimo giro ' + prossimo.toLocaleString('it-IT'));
-  return prossimo;
+/** Le HH:MM (PROTOCOLLO_ORA; se scritta male, 09:30) dello stesso giorno di `giorno`. */
+export function orarioDelGiorno(ora, giorno) {
+  const [h, m] = /^(\d{1,2}):(\d{2})$/.exec(String(ora).trim())?.slice(1).map(Number) ?? [9, 30];
+  const quando = new Date(giorno);
+  quando.setHours(h, m, 0, 0);
+  return quando;
 }
 
-/** Per i test: spegne il timer. */
+/**
+ * Va fatto il giro automatico adesso? Si' se sono passate le HH:MM di oggi, oggi non e' ancora
+ * finito un giro automatico e dall'ultimo tentativo sono passati almeno RIPROVA_MS.
+ * Funzione pura (niente orologio, niente disco): la provano i test.
+ */
+export function eOraDelGiro(ora, adesso, fatto, tentativo = 0) {
+  const soglia = orarioDelGiorno(ora, adesso);
+  return adesso >= soglia && fatto !== giornoDi(adesso) && adesso - tentativo >= RIPROVA_MS;
+}
+
+/** Quando partira' il prossimo giro: adesso (appena possibile), oggi alle HH:MM o domani alle HH:MM. */
+export function prossimoGiro(ora, adesso, fatto) {
+  const oggiAlle = orarioDelGiorno(ora, adesso);
+  if (fatto === giornoDi(adesso)) {           // oggi gia' fatto: domani alle HH:MM
+    oggiAlle.setDate(oggiAlle.getDate() + 1);
+    return oggiAlle;
+  }
+  return adesso >= oggiAlle ? adesso : oggiAlle;
+}
+
+/** Un controllo: se e' ora, fa il giro e, se finisce, segna il giorno come fatto. */
+async function controlla(prendiVfp) {
+  const adesso = new Date();
+  if (giro || !eOraDelGiro(CONFIG.protocollo.ora, adesso, giornoFatto(), ultimoTentativo)) return;
+  ultimoTentativo = adesso.getTime();
+  try {
+    const esito = await eseguiProtocollo({ vfp: prendiVfp(), motivo: 'automatico' });
+    if (esito.stato === 'finito') segnaGiorno(giornoDi(adesso));
+    else log.avviso('protocollo automatico non riuscito, si riprova fra ' + RIPROVA_MS / 60_000 + ' minuti: ' + esito.errore);
+  } catch (e) {
+    log.avviso('protocollo automatico saltato, si riprova fra ' + RIPROVA_MS / 60_000 + ' minuti: ' + e.message);
+  }
+}
+
+/**
+ * Accende il giro automatico (solo se PROTOCOLLO_AUTOMATICO=1): un primo controllo pochi secondi
+ * dopo l'avvio del Ponte, poi uno al minuto. Un controllo al minuto, e non un timer lungo fino alle
+ * HH:MM, regge anche il PC messo in sospensione: al risveglio il giro parte entro un minuto.
+ * @param {() => object} prendiVfp  restituisce il client Viewpoint al momento del giro
+ * @returns {Date|null} quando partira' il prossimo giro
+ */
+export function pianificaProtocollo(prendiVfp) {
+  _fermaPianificazione();
+  if (!CONFIG.protocollo.automatico) return null;
+  primo = setTimeout(() => controlla(prendiVfp), PRIMO_CONTROLLO_MS);
+  timer = setInterval(() => controlla(prendiVfp), CONTROLLO_MS);
+  primo.unref?.();       // i timer da soli non tengono acceso il processo (test, chiusura)
+  timer.unref?.();
+  const quando = prossimoGiro(CONFIG.protocollo.ora, new Date(), giornoFatto());
+  log.info('protocollo automatico acceso: ogni giorno appena possibile dopo le ' + CONFIG.protocollo.ora + ', prossimo giro ' + quando.toLocaleString('it-IT'));
+  return quando;
+}
+
+/** Spegne i controlli (anche per i test). */
 export function _fermaPianificazione() {
-  if (timer) clearTimeout(timer);
+  if (primo) clearTimeout(primo);
+  if (timer) clearInterval(timer);
+  primo = null;
   timer = null;
-  prossimo = null;
 }
