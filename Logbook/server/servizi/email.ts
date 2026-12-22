@@ -97,6 +97,7 @@ export function invioDaAmbiente(env: NodeJS.ProcessEnv = process.env): InviaEmai
  * dimenticata» per lui non mandava niente. Sta nell'ambiente e non nell'interfaccia apposta: chi potesse
  * cambiare l'indirizzo di un altro account dal programma potrebbe farsi mandare il suo codice.
  * L'email della scheda, quando c'è, viene prima (vedi emailDelCodice in rotte/auth.ts).
+ * Serve solo a «Password dimenticata»: il codice di accesso da un PC nuovo a questi account non parte.
  */
 export function emailAccountDaAmbiente(env: NodeJS.ProcessEnv = process.env): Map<string, string> {
   const mappa = new Map<string, string>();

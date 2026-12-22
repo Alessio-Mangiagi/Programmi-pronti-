@@ -5,6 +5,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { semina } from '../../prisma/seed';
+import { creaImpronta } from '../auth/password';
 import { emailAccountDaAmbiente, type Email } from '../servizi/email';
 import { avviaServer, OGGI_PROVA } from './client-prova';
 import { creaDbProva, type DbProva } from './db-prova';
@@ -26,7 +27,7 @@ describe('codice per un amministratore senza scheda dipendente', () => {
   beforeAll(async () => {
     db = await creaDbProva();
     await semina(db.prisma, OGGI_PROVA);
-    await db.prisma.utente.create({ data: { username: 'capo.cantiere', passwordHash: 'x', ruolo: 'ADMIN' } });
+    await db.prisma.utente.create({ data: { username: 'capo.cantiere', passwordHash: await creaImpronta('Cantiere-Prova-2026!'), ruolo: 'ADMIN' } });
     await db.prisma.utente.create({ data: { username: 'altro.admin', passwordHash: 'x', ruolo: 'ADMIN' } });
     process.env.LOGBOOK_EMAIL_ACCOUNT = 'capo.cantiere:capo@prova.it';
     server = await avviaServer(db.prisma, { oggi: () => OGGI_PROVA, inviaEmail: async (e) => void posta.push(e), proprietario: { username: 'admin', email: 'titolare@prova.it' } });
@@ -45,5 +46,14 @@ describe('codice per un amministratore senza scheda dipendente', () => {
     for (let i = 0; i < 100 && posta.length < 1; i++) await new Promise((ok) => setTimeout(ok, 20));
     await new Promise((ok) => setTimeout(ok, 200));
     expect(posta.map((e) => e.a)).toEqual(['capo@prova.it']);
+  });
+
+  it('all’accesso entra con la sola password: l’indirizzo di LOGBOOK_EMAIL_ACCOUNT non serve al codice di accesso', async () => {
+    const prima = posta.length;
+    const r = await server.anonimo.chiama('POST', '/api/auth/login', { username: 'capo.cantiere', password: 'Cantiere-Prova-2026!' });
+    expect(r.stato).toBe(200);
+    expect((r.corpo as { codiceRichiesto?: boolean }).codiceRichiesto).toBeUndefined();
+    await new Promise((ok) => setTimeout(ok, 200));
+    expect(posta.length).toBe(prima);
   });
 });

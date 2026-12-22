@@ -142,13 +142,18 @@ export function rotteAuth(prisma: PrismaClient, opzioni: OpzioniAuth = {}) {
     void registra(prisma, { username: nome, azione: 'Accesso bloccato per troppi tentativi', dettaglio: e instanceof Error ? e.message : null, esito: 'NEGATO', ip: req.ip });
   }
 
-  /** Indirizzo a cui mandare il codice di accesso di un amministratore, se lo si conosce. */
-  function emailDelCodice(utente: { username: string; dipendente: { email: string | null } | null }): string | undefined {
+  /**
+   * Indirizzo a cui mandare un codice a questo account, se lo si conosce.
+   * `uso`: 'accesso' = codice dopo la password da un PC nuovo; 'reimposta' = «Password dimenticata».
+   * Gli indirizzi di LOGBOOK_EMAIL_ACCOUNT valgono solo per 'reimposta' (22/12/2026): un amministratore
+   * senza scheda entra con la sola password, ma può rifarsela da solo se la dimentica.
+   */
+  function emailDelCodice(utente: { username: string; dipendente: { email: string | null } | null }, uso: 'accesso' | 'reimposta'): string | undefined {
     // un proprietario (anche uno dei tanti di LOGBOOK_PROPRIETARIO) riceve il codice alla sua email del .env
     const p = proprietarioCon(opzioni.proprietario, utente.username);
     if (p) return p.email || undefined;
     // la scheda dipendente prima; per chi non ne ha una, l'indirizzo scritto in LOGBOOK_EMAIL_ACCOUNT
-    return utente.dipendente?.email || emailAccount.get(utente.username) || undefined;
+    return utente.dipendente?.email || (uso === 'reimposta' ? emailAccount.get(utente.username) : undefined) || undefined;
   }
 
   const ip = (req: Request) => req.ip ?? 'sconosciuto';
@@ -213,7 +218,7 @@ export function rotteAuth(prisma: PrismaClient, opzioni: OpzioniAuth = {}) {
     if (t) t.conta -= 1;
 
     // Amministratore da un PC non ancora fidato: serve anche il codice via email.
-    const email = utente.ruolo === 'ADMIN' && opzioni.codiceAccesso !== false && opzioni.inviaEmail ? emailDelCodice(utente) : undefined;
+    const email = utente.ruolo === 'ADMIN' && opzioni.codiceAccesso !== false && opzioni.inviaEmail ? emailDelCodice(utente, 'accesso') : undefined;
     if (email && !(await pcFidato(prisma, req, utente.id))) {
       const nuovo = await codici.nuovo(utente.id);
       if (!nuovo) throw new ErroreHttp(429, 'Hai chiesto troppi codici nell\'ultima ora: riprova più tardi');
@@ -301,7 +306,7 @@ export function rotteAuth(prisma: PrismaClient, opzioni: OpzioniAuth = {}) {
     // anonimo quali nomi utente esistono.
     const lavoro = (async () => {
     const utente = await prisma.utente.findUnique({ where: { username: nome }, include: { dipendente: { select: { email: true } } } });
-    const email = utente?.attivo ? emailDelCodice(utente) : undefined;
+    const email = utente?.attivo ? emailDelCodice(utente, 'reimposta') : undefined;
     // Righe nel log del server (22/12/2026): la risposta è uguale in tutti i casi, quindi senza queste
     // righe non si capiva perché una mail non arrivava (su Vercel: indirizzi dei proprietari scambiati
     // nella variabile). Mai il codice, e l'indirizzo solo mascherato.
