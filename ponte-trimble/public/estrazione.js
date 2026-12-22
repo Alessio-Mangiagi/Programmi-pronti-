@@ -341,6 +341,61 @@ function scegliSistema(id, sfoglia = true) {
 }
 
 // ── avvio ─────────────────────────────────────────────────────────────────
+// ── viste per progetto (GET /api/estrazione/viste) ───────────────────────
+let viste = { progetti: [] };
+
+/** Riempie il menu dei progetti; `rifai` rilegge subito Viewpoint invece dei dati ricordati (2 minuti). */
+async function caricaViste(rifai = false) {
+  const nota = $('#vistaNota');
+  try {
+    viste = await api('/api/estrazione/viste' + (rifai ? '?rifai=1' : ''));
+    const scelto = $('#vistaProgetto').value;
+    $('#vistaProgetto').innerHTML = '<option value="">Scegli il progetto… (' + viste.progetti.length + ')</option>' + viste.progetti
+      .map((p) => `<option value="${esc(p.codice)}">${esc(p.nome)}${p.sede ? ' — ' + esc(p.sede) : ''}</option>`).join('');
+    if (viste.progetti.some((p) => p.codice === scelto)) $('#vistaProgetto').value = scelto;
+    $('#rigaViste').hidden = false;
+    nota.classList.remove('errore');
+    nota.textContent = 'Progetti letti da Viewpoint alle ' + new Date(viste.aggiornato).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })
+      + ': quelli nuovi compaiono da soli.' + (viste.ambigui?.length ? ' Codici in più progetti, esclusi: ' + viste.ambigui.join(', ') + '.' : '');
+  } catch (e) {
+    // senza Viewpoint le viste non ci sono, ma il resto della pagina funziona
+    $('#rigaViste').hidden = false;
+    nota.classList.add('errore');
+    nota.textContent = 'Viste non disponibili: ' + e.message;
+  }
+  disegnaVisteTipo();
+}
+
+function disegnaVisteTipo() {
+  const p = viste.progetti.find((x) => x.codice === $('#vistaProgetto').value);
+  $('#vistaTipo').disabled = !p;
+  $('#vistaTipo').innerHTML = '<option value="">Scegli la vista…</option>' + (p?.viste || [])
+    .map((v) => `<option value="${esc(v.chiave)}">${esc(v.nome)} · ${esc(v.database)}</option>`).join('');
+}
+
+/** Applica la vista: query e database, nome del file, cartelle del progetto in «Dove caricarlo», poi esegue. */
+async function apriVista() {
+  const p = viste.progetti.find((x) => x.codice === $('#vistaProgetto').value);
+  const v = p?.viste.find((x) => x.chiave === $('#vistaTipo').value);
+  if (!v) return;
+  $('#salvate').value = '';
+  $('#elimina').hidden = true;
+  $('#nomeQuery').value = v.nome + ' ' + p.codice;
+  $('#query').value = v.query;
+  $('#nomeFile').value = v.nome + ' ' + p.codice;
+  if (v.database !== database) await scegliDatabase(v.database, false);
+  // in Viewpoint si apre il progetto: l'elenco mostra le sue cartelle, dove caricare il risultato
+  if (sistema === 'vfp' && statoSistema().pronto) {
+    $('#sotto').value = 'Estrazioni SQL';
+    apri([{ tipo: 'progetto', id: p.id, nome: p.nome }], false);
+  }
+  esegui();
+}
+
+$('#vistaProgetto').addEventListener('change', () => { disegnaVisteTipo(); });
+$('#vistaTipo').addEventListener('change', apriVista);
+$('#vistaAggiorna').addEventListener('click', () => caricaViste(true));
+
 $('#esegui').addEventListener('click', esegui);
 $('#query').addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); esegui(); } });
 $('#query').addEventListener('input', aggiornaPulsanti);
@@ -377,6 +432,7 @@ $('#formato').querySelectorAll('button').forEach((b) => b.addEventListener('clic
     disegnaSistemi();
     salvate = (await api('/api/estrazione/query')).query || [];
     disegnaSalvate('');
+    caricaViste();          // non si aspetta: Viewpoint puo' metterci qualche secondo
     apri([]);
     aggiornaPulsanti();
   } catch (e) {

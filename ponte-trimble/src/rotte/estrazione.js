@@ -8,6 +8,7 @@
 //   caricala        -> POST /api/estrazione/carica       il risultato diventa un file xlsx/csv/json
 //                                                        e va su Trimble Viewpoint o su SkyTower
 //   o scaricala     -> POST /api/estrazione/file         lo stesso file, nel browser
+//   viste           -> GET  /api/estrazione/viste        query pronte per ogni progetto Viewpoint (src/viste.js)
 //
 // Il database resta SOLO IN LETTURA: le query passano da controllaQuery ed esegui di
 // src/sorgenti/sql.js (solo SELECT/WITH, transazione sempre annullata). Come il resto del Ponte
@@ -27,6 +28,8 @@ import { motivoSql, eseguiQueryUtente, controllaQuery, conDatabase, databaseScel
 import { SISTEMI, sistema as prendiSistema } from '../destinazioni/index.js';
 import { rendi } from '../pipeline/rendi.js';
 import { log } from '../log.js';
+import * as clientVfp from '../trimble/vfp.js';
+import { elencoViste } from '../viste.js';
 
 export const rotteEstrazione = express.Router();
 
@@ -83,6 +86,19 @@ function fileDa(risultato, formato, query, database = '') {
     meta: { origine: 'estrazione-sql', righe: risultato.righe.length, troncato: risultato.troncato },
   });
 }
+
+// ── viste per progetto ────────────────────────────────────────────────────
+// Menu «Viste per progetto»: progetti Viewpoint (ricalcolati, cosi' i nuovi compaiono da soli) con le
+// query pronte di anagrafica, documenti Alyante e protocollo DMS. ?rifai=1 rilegge subito Viewpoint.
+rotteEstrazione.get('/estrazione/viste', async (req, res, next) => {
+  try {
+    pronto(req);
+    if (!clientVfp.vfpConfigurato()) throw new ErroreRichiesta('Viewpoint non è collegato: ' + clientVfp.motivoVfp(), 503);
+    res.json(await elencoViste(clientVfp, { rifai: req.query.rifai === '1' }));
+  } catch (e) {
+    next(daRichiesta(e));
+  }
+});
 
 // ── query salvate ─────────────────────────────────────────────────────────
 const fileSalvate = () => path.join(CONFIG.cartellaDati, 'estrazioni-sql.json');

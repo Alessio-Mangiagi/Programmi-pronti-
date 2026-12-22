@@ -84,6 +84,18 @@
         <p class="aiuto">La query gira su questo database. Per unire dati di due database: <code>ALTRO_DB.dbo.TABELLA</code>.</p>
         <p id="databaseNota" class="aiuto errore" hidden></p>
       </div>
+      <!-- Viste per progetto (src/viste.js, GET /api/estrazione/viste): progetti Viewpoint ricalcolati a ogni
+           apertura, ciascuno con anagrafica, documenti Alyante e protocollo DMS. Scelta una vista, la query si
+           compila e si esegue, e in «Dove caricarlo» si aprono le cartelle di quel progetto. -->
+      <div id="rigaViste" class="campo" hidden>
+        <label for="vistaProgetto">Viste per progetto</label>
+        <div class="sql-azioni est-viste">
+          <select id="vistaProgetto" aria-label="Progetto"><option value="">Scegli il progetto…</option></select>
+          <select id="vistaTipo" aria-label="Vista" disabled><option value="">Scegli la vista…</option></select>
+          <button type="button" id="vistaAggiorna" class="bottone bottone-secondario" title="Rilegge subito i progetti da Viewpoint">Aggiorna progetti</button>
+        </div>
+        <p id="vistaNota" class="aiuto">I progetti sono quelli di Viewpoint il cui nome comincia col codice commessa: quelli nuovi compaiono da soli.</p>
+      </div>
       <div class="campo">
         <label for="salvate">Query salvate</label>
         <div class="sql-azioni est-salvate">

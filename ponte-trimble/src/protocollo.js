@@ -70,7 +70,7 @@ export async function progettiViewpoint(vfp, { escluse = CONFIG.protocollo.sediE
 // Pezzo comune delle query: protocollo in entrata e in uscita, legato a una commessa (attributo 53).
 // `altreJoin` aggiunge le tabelle che servono a una query sola. Solo letture; passa comunque da
 // controllaQuery come ogni altra query del Ponte.
-const daDove = (altreJoin = '') => `
+export const daDove = (altreJoin = '') => `
 FROM Object_Object o
 JOIN Class_Class c ON c.IdClass = o.IdClass
 JOIN Object_Linkage l ON l.IdParent = o.IdObject AND l.IdAttr = 53
@@ -85,7 +85,7 @@ const CODICE_SQL = "LEFT(LTRIM(CAST(ip.Title AS nvarchar(200))), CHARINDEX(' ', 
  * I codici sono gia' controllati (solo cifre e trattini), quindi si possono scrivere nel testo; in LIKE
  * il trattino basso e' un jolly e va scritto [_].
  */
-function condizioneCodici(codici) {
+export function condizioneCodici(codici) {
   const pezzi = [];
   for (const codice of codici) {
     if (!/^\d{3}-\d{3}(-\d+)?$/.test(codice)) throw new RangeError('codice commessa non valido: ' + codice);

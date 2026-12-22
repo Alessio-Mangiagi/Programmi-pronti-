@@ -327,6 +327,10 @@ td.destra { font-family: var(--font-numeri); font-size: 0.85rem; }
 /* Estrazione SQL: interruttore della destinazione e del formato sulla stessa riga, staccati */
 #schedaTrimble .interruttore-riga { display: flex; flex-wrap: wrap; gap: 0.75rem; }
 
+/* Estrazione SQL: viste per progetto, due menu affiancati (progetto piu' largo) */
+.est-viste select:first-child { max-width: 30rem; }
+.est-viste select { max-width: 16rem; }
+
 /* ── qualsiasi monitor ───────────────────────────────────────────────────
    Stessa scala di stile.css: la pagina e' tutta in rem, quindi cambiando il carattere della
    radice cresce tutto in proporzione sui monitor larghi (Full HD in su, 2K, 4K). */
