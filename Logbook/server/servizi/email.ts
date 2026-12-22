@@ -88,6 +88,29 @@ export function invioDaAmbiente(env: NodeJS.ProcessEnv = process.env): InviaEmai
 }
 
 /**
+ * Indirizzi degli account che non hanno una scheda dipendente (22/12/2026): variabile
+ * LOGBOOK_EMAIL_ACCOUNT, coppie `nome-utente:indirizzo` separate da virgola, punto e virgola o a-capo
+ * (es. `gaetano.petracca:g.petracca@azienda.it`).
+ *
+ * Perché esiste: il codice via email va all'indirizzo di chi sta entrando o cambiando la password, cioè
+ * l'email della sua scheda dipendente; un amministratore senza scheda non ne aveva nessuno e «Password
+ * dimenticata» per lui non mandava niente. Sta nell'ambiente e non nell'interfaccia apposta: chi potesse
+ * cambiare l'indirizzo di un altro account dal programma potrebbe farsi mandare il suo codice.
+ * L'email della scheda, quando c'è, viene prima (vedi emailDelCodice in rotte/auth.ts).
+ */
+export function emailAccountDaAmbiente(env: NodeJS.ProcessEnv = process.env): Map<string, string> {
+  const mappa = new Map<string, string>();
+  for (const voce of (env.LOGBOOK_EMAIL_ACCOUNT ?? '').split(/[,;\r\n]+/)) {
+    const i = voce.indexOf(':');
+    if (i < 1) continue;
+    const nome = voce.slice(0, i).trim().toLowerCase();
+    const indirizzo = voce.slice(i + 1).trim();
+    if (nome && /^[^\s@:]+@[^\s@:]+\.[^\s@:]+$/.test(indirizzo)) mappa.set(nome, indirizzo);
+  }
+  return mappa;
+}
+
+/**
  * Indirizzo mostrato a video senza scriverlo per intero (a.m•••••i@dominio.it): chi guarda
  * lo schermo capisce dove è andato il codice, ma l'indirizzo completo resta nel .env.
  */

@@ -46,7 +46,7 @@ import { puoImportMassivo } from '../servizi/import-massivo';
 import { DURATA_CODICE_MS, MAX_CODICI_ORA, registroCodici } from '../servizi/codice-conferma';
 import { attesaLeggibile, ErroreTroppiTentativi, limitatoreInMemoria, TENTATIVI_PER_ACCOUNT, type Limitatore } from '../servizi/limitatore';
 import { statoTemporaneo } from '../servizi/stato-temporaneo';
-import { mascheraEmail, type InviaEmail } from '../servizi/email';
+import { emailAccountDaAmbiente, mascheraEmail, type InviaEmail } from '../servizi/email';
 import { registra } from '../servizi/registro';
 import { tieniVivo } from '../vercel';
 import { isCaposquadra } from './squadra';
@@ -77,6 +77,8 @@ type OpzioniAuth = {
   /** Proprietario dal .env: il suo indirizzo riceve il codice di accesso. */
   proprietario?: ConfigProprietario;
   inviaEmail?: InviaEmail | null;
+  /** Indirizzi degli account senza scheda dipendente (default: LOGBOOK_EMAIL_ACCOUNT, servizi/email.ts). */
+  emailAccount?: Map<string, string>;
   /** false = niente codice via email all'accesso degli amministratori. */
   codiceAccesso?: boolean;
   adesso?: () => number;
@@ -98,6 +100,7 @@ export function rotteAuth(prisma: PrismaClient, opzioni: OpzioniAuth = {}) {
   const codici = registroCodici(stato, 'accesso', adesso);
   // Giorno 40: codici per scegliere una password nuova quando si è dimenticata quella vecchia.
   const codiciReimposta = registroCodici(stato, 'reimposta', adesso);
+  const emailAccount = opzioni.emailAccount ?? emailAccountDaAmbiente();
   /** Tentativi falliti per indirizzo nella finestra di 15 minuti; `segnalato`: blocco già scritto nel registro. */
   const perIndirizzo = new Map<string, { conta: number; dal: number; segnalato?: boolean }>();
   /** Impronta di una password casuale: si verifica contro questa quando l'utente non esiste. */
@@ -144,7 +147,8 @@ export function rotteAuth(prisma: PrismaClient, opzioni: OpzioniAuth = {}) {
     // un proprietario (anche uno dei tanti di LOGBOOK_PROPRIETARIO) riceve il codice alla sua email del .env
     const p = proprietarioCon(opzioni.proprietario, utente.username);
     if (p) return p.email || undefined;
-    return utente.dipendente?.email || undefined;
+    // la scheda dipendente prima; per chi non ne ha una, l'indirizzo scritto in LOGBOOK_EMAIL_ACCOUNT
+    return utente.dipendente?.email || emailAccount.get(utente.username) || undefined;
   }
 
   const ip = (req: Request) => req.ip ?? 'sconosciuto';
@@ -304,7 +308,7 @@ export function rotteAuth(prisma: PrismaClient, opzioni: OpzioniAuth = {}) {
     const chi = JSON.stringify(nome);
     if (!utente?.attivo) console.log(`[logbook] password dimenticata ${chi}: nessun codice, account inesistente o disattivato`);
     else if (!email) {
-      const manca = proprietarioCon(opzioni.proprietario, utente.username) ? 'è un proprietario senza indirizzo in LOGBOOK_PROPRIETARIO_EMAIL (stessa posizione del nome in LOGBOOK_PROPRIETARIO)' : "l'account non ha un'email in anagrafica";
+      const manca = proprietarioCon(opzioni.proprietario, utente.username) ? 'è un proprietario senza indirizzo in LOGBOOK_PROPRIETARIO_EMAIL (stessa posizione del nome in LOGBOOK_PROPRIETARIO)' : "l'account non ha un'email in anagrafica né in LOGBOOK_EMAIL_ACCOUNT";
       console.log(`[logbook] password dimenticata ${chi}: nessun codice, ${manca}`);
     }
     if (utente && email) {
