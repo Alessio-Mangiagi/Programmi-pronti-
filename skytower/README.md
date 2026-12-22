@@ -69,6 +69,9 @@ diventano la WIP successiva del documento, con `REVISION_STAMPED` nel registro a
 buste `.p7m`; un PDF con firma PAdES solo con conferma. Variabili: `CDE_TIMBRI_PDF_MAX_BYTES` (100 MB),
 `CDE_TIMBRO_IMMAGINE_MAX_BYTES` (8 MB).
 
+Avvio lento del Postgres embedded (recovery dopo una chiusura forzata, cartella sotto OneDrive o antivirus):
+`cde dev` lo aspetta fino a `CDE_PG_ATTESA_SEC` secondi (180) invece di fermarsi ai 10 di pgserver.
+
 `cde dev --reset` ricrea il database. `--data-dir` e `--s3-port` avviano un'istanza separata accanto a quella
 in uso (lo fanno i test e2e). Dati demo: password `Cantiere-2026!` per tutti gli utenti, ad esempio
 

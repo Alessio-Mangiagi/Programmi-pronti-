@@ -6,7 +6,10 @@ in Secrets Manager (bootstrap_to_secrets): le password non passano mai da termin
 """
 from __future__ import annotations
 
+import os
 import secrets
+import subprocess
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import quote, urlsplit, urlunsplit
@@ -29,12 +32,69 @@ class DbUrls:
     worker: str
 
 
+def _attesa_avvio_sec() -> float:
+    """Secondi concessi al Postgres embedded per diventare pronto (`CDE_PG_ATTESA_SEC`, predefinito 180)."""
+    try:
+        return max(0.0, float(os.environ.get("CDE_PG_ATTESA_SEC", "180")))
+    except ValueError:
+        return 180.0
+
+
+def _attendi_postgres_pronto(pgdata: Path, attesa_sec: float, *, leggi=None, dormi=time.sleep,
+                             orologio=time.monotonic) -> bool:
+    """Aspetta che il Postgres già lanciato su `pgdata` dichiari `ready` in `postmaster.pid`.
+
+    Restituisce True appena è pronto; False se il processo non c'è più (avvio fallito davvero) o se
+    `attesa_sec` scade. `leggi`, `dormi` e `orologio` si sostituiscono nei test: di norma `leggi` è
+    `pgserver.utils.PostmasterInfo.read_from_pgdata`, che dà None finché il file non è scritto per intero.
+    """
+    if leggi is None:
+        from pgserver.utils import PostmasterInfo
+        leggi = PostmasterInfo.read_from_pgdata
+    scadenza = orologio() + attesa_sec
+    visto = False  # il postmaster si è fatto vedere almeno una volta
+    while True:
+        try:
+            info = leggi(pgdata)
+        except (OSError, ValueError, IndexError, KeyError):
+            info = None  # postmaster.pid letto a metà scrittura, o tenuto aperto da antivirus/OneDrive
+        if info is not None and info.is_running():
+            visto = True
+            if info.status == "ready":
+                return True
+        elif visto:
+            return False  # era partito e non c'è più: inutile aspettare la scadenza
+        if orologio() >= scadenza:
+            return False
+        dormi(1.0)
+
+
 def start_embedded(data_dir: Path, cleanup_mode: str | None = "stop") -> str:
-    """Avvia (o riaggancia) un Postgres 16 embedded e restituisce l'URI superuser."""
+    """Avvia (o riaggancia) un Postgres 16 embedded e restituisce l'URI superuser.
+
+    pgserver concede a `pg_ctl start` 10 secondi fissi. Dopo una chiusura forzata (libera-porta.bat e la
+    chiusura della finestra uccidono l'albero dei processi) Postgres rifà il recovery e l'fsync di tutta la
+    cartella dati; in una cartella sincronizzata da OneDrive o sorvegliata dall'antivirus bastano le
+    "sharing violation" sui file per portarlo a 30-40 secondi. In quel caso pgserver alza TimeoutExpired,
+    ma Postgres resta acceso e finisce di partire da solo: prima `cde dev` moriva lì, lasciando la SPA
+    senza API (500 "Internal Server Error" su ogni chiamata) finché non la si rilanciava una seconda volta.
+    Qui si aspetta che diventi pronto (`CDE_PG_ATTESA_SEC`, 180 s) e ci si riaggancia.
+    """
     import pgserver  # dipendenza solo di sviluppo
 
     data_dir.parent.mkdir(parents=True, exist_ok=True)
-    server = pgserver.get_server(str(data_dir), cleanup_mode=cleanup_mode)
+    try:
+        server = pgserver.get_server(str(data_dir), cleanup_mode=cleanup_mode)
+    except subprocess.TimeoutExpired:
+        pgdata = data_dir.expanduser().resolve()
+        # pgserver registra l'istanza prima di avviare Postgres: quella rimasta a metà va tolta, altrimenti
+        # get_server la restituirebbe così com'è (senza dati del postmaster) invece di riagganciarsi.
+        pgserver.PostgresServer._instances.pop(pgdata, None)
+        print(f"Postgres embedded lento a partire (recovery dopo una chiusura forzata?): "
+              f"attendo fino a {_attesa_avvio_sec():.0f} s ...", flush=True)
+        if not _attendi_postgres_pronto(pgdata, _attesa_avvio_sec()):
+            raise
+        server = pgserver.get_server(str(data_dir), cleanup_mode=cleanup_mode)
     return server.get_uri()
 
 
