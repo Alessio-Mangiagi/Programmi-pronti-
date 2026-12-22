@@ -61,8 +61,12 @@ sessione per riprendere da dove si era rimasti.
 - **10-11/12:** verifica prima del collaudo online, guida per gli amministratori dentro Copilota, stampa del progetto, presenze dal progetto con orario generale e massimo da contratto ✅
 - **12/12:** timesheet e pagamenti per dipendente (griglia, maschera, import da Excel), timesheet del progetto, stampa riassuntiva, malattia e infortunio con la password di HR, due controlli di sicurezza ✅
 - **14/12:** password di HR anche da Assenze e import massivo, «Costo lordo», percentuali sul mese, 0 nei mesi senza dati, ore da contratto da lunedì a venerdì, riepilogo per anno dal 2020, totale per anno nel progetto, PDF ed Excel delle metriche dei dipendenti ✅ (tutto pubblicato online; 523 test)
-- **Pacchetto da consegnare** (`Documenti\Copilota - distribuzione`, `scripts/crea-distribuzione.py`): rigenerato il 14/12 sera
-- **Ultimo aggiornamento:** 14/12/2026
+- **15/12:** correzioni dalla caccia ai bug (ore e permessi, assenze, timesheet, Excel, accessi) ✅
+- **17-18/12:** password del Portale valida anche in Copilota (in locale chiedendo al Portale, online con biglietto d'ingresso e copia degli utenti firmati); proprietario della suite = proprietario di Copilota; revisione di sicurezza dell'accesso ✅ (561 test)
+- **22/12:** log dei codici via email e `LOGBOOK_EMAIL_ACCOUNT` per gli account senza scheda dipendente ✅
+- **Dal 15/12 si lavora su `main`** (i commit di Copilota non sono sul ramo `feat/estrazione-dms`)
+- **Pacchetto da consegnare** (`Documenti\Copilota - distribuzione`, `scripts/crea-distribuzione.py`): rigenerato il 14/12 sera, non ancora rifatto con il lavoro dal 15/12
+- **Ultimo aggiornamento:** 22/12/2026
 
 ## Cosa c'era nella cartella
 
@@ -2229,3 +2233,68 @@ Esporta).
 - Guida: README (foto 116, 117, 118) e amministratori (punti 8 e 10).
 - **Verifica**: `server/__tests__/metriche-dipendenti.test.ts` (8 test); typecheck; 72 file, 523 test; prova dal
   vivo 22/22 (Excel ricalcolati con LibreOffice: 0 differenze, 0 errori). Pubblicato online (main b640657).
+
+> Dal 15/12 il lavoro su Copilota è fatto direttamente su `main` (il ramo che pubblica su Vercel): i commit qui sotto
+> non sono sul ramo `feat/estrazione-dms`. Questo file è uguale sui due rami fino al 14/12.
+
+### Correzioni dalla caccia ai bug (15/12/2026)
+
+Giro di ricerca dei difetti su tutto Copilota, un commit solo (main `587b615`).
+- **Ore e permessi**: ore + permesso approvato entro le ore da contratto su ogni percorso (calendario, blocchi,
+  caposquadra, timbrature, orari generali, import Excel, import massivo).
+- **Assenze**: permessi dello stesso giorno sommati, niente giorni non lavorativi, niente periodi fuori dal rapporto di
+  lavoro; dipendente inesistente = 400.
+- **Caposquadra e convalida**: togliere ore da un giorno oltre il tetto resta possibile; «Scarta» rispetta mesi chiusi
+  e giorni proponibili; il salvataggio della giornata di HR tiene id e origine delle fasce.
+- **Timesheet**: totale del mese = importo esatto arrotondato una volta sola (coincide col progressivo e con Excel);
+  maschera reimportabile anche con ripartizione non uniforme.
+- **Excel**: niente #VALORE! con una riga sola, file del consulente con h:mm esatte, mesi vuoti senza ore da
+  contratto, date con l'ora nel giorno giusto.
+- **Accessi**: file e documentazione di HR chiusi a un amministratore tornato dipendente (colonna
+  `DocumentoProgetto.daHr`), password nuova di HR toglie il blocco dei tentativi, Excel/PDF scaricati nel registro
+  attività, password al massimo 200 caratteri.
+- **Errori interni diventati 400/404/502**: id enormi, mesi fuori intervallo, date impossibili, risposta non valida
+  di SkyTower, riferimenti inesistenti (P2003).
+- **Verifica**: `correzioni-1512.test.ts` (14 prove), tre test delle formule Excel aggiornati.
+
+### Password del Portale anche in Copilota (17/12/2026)
+
+Decisione dell'utente: «le password inserite sul portale devono valere ovunque l'utente sia autorizzato ad entrare»
+(supera la scelta del 23/11 di un login proprio e scollegato).
+- `server/auth/password-portale.ts`: se la password non è quella dell'account di Copilota, il server chiede al
+  Portale (`POST /api/verifica-password` con `X-Suite-Token`, app `logbook`). Si entra solo con lo **stesso nome
+  utente** di un account attivo di Copilota; ruoli, permessi e codice via email degli amministratori restano di
+  Copilota. Registro attività: «Accesso riuscito con la password del Portale».
+- Variabili: `LOGBOOK_PASSWORD_PORTALE=0` la spegne, `COSEDIL_PORTAL` (predefinito `http://127.0.0.1:8080`); anche
+  `COSEDIL_SSO=off`. Senza token della suite (fuori dalla suite, Vercel) è spenta.
+- **Verifica**: `password-portale.test.ts` (8 test); 545 test; prova dal vivo contro il Portale locale (main `20ee7f4`).
+
+### Copilota online: biglietto d'ingresso e password del Portale (18/12/2026)
+
+Su Vercel Copilota non raggiunge il Portale: si capovolge il verso (contratto in `shared/suite/CONTRATTI.md` § 13).
+- `server/auth/portale-online.ts`: apre le buste firmate dal Portale con la chiave pubblica in
+  `PORTALE_CHIAVE_PUBBLICA` (Ed25519). `GET /accesso/portale?b=<biglietto>`: ingresso già entrati, 60 secondi, una
+  volta sola. `POST /api/portale/utenti`: copia degli utenti consegnata dal Portale, salvata in `Impostazione`
+  (chiave `portale.utenti`, nessuna migrazione); il login la usa al posto della chiamata al Portale.
+- **Proprietario della suite = proprietario di Copilota** (decisione del 18/12): la copia porta il segno
+  `proprietario`, che apre l'account di `LOGBOOK_PROPRIETARIO`; con più proprietari sceglie
+  `LOGBOOK_PROPRIETARIO_PORTALE`. Se non si sa quale account aprire, la pagina di rifiuto dice quale variabile
+  sistemare.
+- **Revisione di sicurezza dello stesso giorno**: password cambiata nel Portale o persona tolta dall'elenco → sessioni
+  chiuse e PC fidati dimenticati; nomi inesistenti con lo stesso tempo di risposta (scrypt su impronta finta);
+  richieste che modificano dati partite da un altro sito (`Sec-Fetch-Site: cross-site`) → 403.
+- Il Portale non crea account in Copilota; un amministratore da un PC non fidato passa comunque dal codice via email.
+- Guida: `docs/vercel.md`. **Verifica**: `portale-online.test.ts` (14 prove); 561 test (main `c78d8b2`, `561dc64`,
+  `2fbc218`, `895c519`, `fedf017`, `c714df6`).
+
+### Codici via email: log e indirizzo per gli account senza scheda (22/12/2026)
+
+Su Vercel non si capiva perché una mail di «Password dimenticata» non arrivava (indirizzi dei proprietari scambiati in
+`LOGBOOK_PROPRIETARIO_EMAIL`).
+- Righe di log per ogni richiesta di codice: inviato (indirizzo mascherato), account inesistente o disattivato,
+  account senza indirizzo, limite orario. Il codice non si scrive mai (main `847d2c4`).
+- Nuova variabile `LOGBOOK_EMAIL_ACCOUNT` (coppie `nome-utente:indirizzo`) per gli account senza scheda dipendente;
+  l'email della scheda viene prima. Sta nell'ambiente e non nell'interfaccia, così nessuno può dirottare il codice
+  di un altro (main `51ae0ba`).
+- Gli account elencati lì valgono solo per «Password dimenticata»: entrano con la sola password, senza codice
+  all'accesso (main `6b834b4`).
