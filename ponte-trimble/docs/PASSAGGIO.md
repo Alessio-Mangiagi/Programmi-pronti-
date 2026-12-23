@@ -250,6 +250,40 @@ Query salvata «Commesse Alyante» in `data/estrazioni-sql.json`.
 - Il file HAR contiene dati della sessione Viewpoint dell'utente: resta solo su questo PC, `*.har`
   è in `.gitignore`; va cancellato dall'utente dopo l'analisi.
 
+#### Aggiornamento 23/12/2026: analizzato l'HAR con il file pieno
+
+- **Dal sito il caricamento funziona.** `Protocollo DMS 195-137-4.xlsx` (988.725 byte) caricato dal
+  sito alle 10:06 nella commessa di test, cartella `06_Controllo di gestione` (documento
+  `3a77de36-4165-49b9-be69-400700560062`). Riscaricato dal Ponte **con l'API pubblica**
+  (`scaricaDocumento`, sola lettura): 988.725 byte, **identico** all'originale (stessa impronta SHA-256).
+  Quindi scarico via API e tenant funzionano: il difetto è solo nel **caricamento via API**.
+- **Passi del sito** (dall'HAR): `POST /Common/FileUpload/UploadChunk` (multipart flow.js:
+  `containerId`, `__RequestVerificationToken`, `flowTotalSize`, `flowIdentifier`, il file; i byte vanno
+  al server di Viewpoint, non a S3) → `GET /Common/MetaDetails/BulkRegister/{cartella}/true` →
+  `POST /Common/MetaDetails/GetTargetDocumentsByContainer/` `{ID, Documents:[id]}` (il documento esiste
+  già, creato dall'UploadChunk) → `POST /Common/MetaDetails/UpdateMultipleFiles/` con `FileList`
+  (`FileId`, `FileLength: 988725`), nome, revisione, stato → `Success: true`.
+- **Confronto dei metadati** (GET API, sola lettura): file del sito `Size "988725"`, `Status ACTV`;
+  file del Ponte (`cce11fe4-…`, stesso xlsx, 22/12 17:08) `Size "0"`, `Status ACTV`, **già ACTV nello
+  stesso istante del `POST /files`** e mai cambiato. Lo Swagger dice che dopo il PUT il file dovrebbe
+  restare «Pending» a 0 byte qualche minuto e poi mostrare il peso vero: qui non passa mai da
+  «Pending», cioè **Viewpoint non elabora i byte messi su S3**. Lo Swagger (`FileUpload`) ammette solo
+  `FileName`: il Ponte non ha campi da aggiungere.
+- **Conclusione**: guasto dell'API pubblica di Viewpoint (o del tenant), non del Ponte. Da segnalare a
+  Trimble con i codici delle richieste qui sotto e con questo confronto (stesso file: sito pieno, API
+  vuoto). La strada del sito richiede cookie di sessione e token anti-falsificazione del browser: non
+  adatta a un servizio automatico, solo come ripiego da discutere.
+- L'HAR nuovo (`eu.vfp.trimble.com.har`, 23/12 10:07) contiene la sessione dell'utente: va cancellato
+  dopo l'analisi. Il documento caricato dal sito nella commessa di test si può tenere come campione
+  pieno o cancellare.
+
+### Avvii multipli del protocollo automatico (23/12/2026, commit fbb183d)
+
+`PROTOCOLLO_ORA` accetta più orari (`09:30,13:00,17:30`): un giro per turno, turni saltati a PC spento
+= un giro solo, almeno 30 minuti fra due giri. Dettagli nel README («Quando parte»). Nel `.env` di
+questo PC resta `PROTOCOLLO_ORA=09:30` e `PROTOCOLLO_AUTOMATICO=0`; dopo una modifica va riavviato
+il Ponte.
+
 ### Problema aperto n. 2 — metadati delle fatture da Alyante a Viewpoint
 
 - **Richiesta dell'utente**: compilare in automatico i campi personalizzati delle fatture già
