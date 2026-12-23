@@ -275,9 +275,10 @@ async function raggiungibile(app, timeout = 2000) {
 
 // ----------------------------------------------------------------------------- accensione su richiesta
 // App che un'altra app può accendere da sola quando le serve (scelta 1a del 01/12/2026: OCR Documenti per
-// Verifica Requisiti, Ponte Trimble e Scadenzario). Tutte le app della suite stanno sullo stesso PC/server:
-// si lancia l'avvia.vbs dell'app come fa il portale, senza aprire il browser. Solo le app di questo elenco.
-const AVVIABILI = { ocr: 'ocr-documenti' };
+// Verifica Requisiti, Ponte Trimble e Scadenzario; dal 23/12/2026 anche il Ponte Trimble, per i dati dei
+// gestionali). Tutte le app della suite stanno sullo stesso PC/server: si lancia l'avvia.vbs dell'app come fa
+// il portale, senza aprire il browser. Solo le app di questo elenco.
+const AVVIABILI = { ocr: 'ocr-documenti', trimble: 'ponte-trimble' };
 const RADICE_SUITE = path.resolve(__dirname, '..', '..');
 // variabili che passano al processo acceso: quelle di sistema e il token della suite. NON quelle dell'app
 // che chiama (PORT, HOST, NODE_ENV, COSEDIL_SSO=off…): accenderebbero l'altra app in modo sbagliato
@@ -461,11 +462,27 @@ function commessaPerEmail(indirizzo, { lista, ...opts } = {}) {
   return (lista || commesse(opts)).find((c) => c.stato !== 'chiusa' && emailCommessa(c) === a) || null;
 }
 
+// ----------------------------------------------------------------------------- dati dei gestionali
+/**
+ * Dati del DMS e di Alyante letti dal Ponte Trimble (23/12/2026, CONTRATTI § 16): l'unica app della suite che
+ * si collega a SQL Server. Le altre chiedono qui invece di avere un collegamento proprio.
+ * `percorso` = uno dei dati del catalogo, es. 'commesse', 'commesse/195-137', 'commesse/195-137/documenti',
+ * 'anagrafiche'; i pezzi variabili vanno passati con encodeURIComponent. `parametri` = filtri (cerca, piva,
+ * max...). Accende il Ponte se è spento (avvia.vbs, senza browser). Solleva SuiteError (`stato`): 401 token, 400
+ * richiesta sbagliata, 404 commessa sconosciuta, 502 database che non risponde, 503 Ponte o gestionale assente.
+ */
+async function gestionali(percorso, { parametri, utente, nome, email, timeout = 30000, accendiSeSpento = true } = {}) {
+  if (accendiSeSpento) await accendi('trimble');
+  const p = String(percorso || '').replace(/^\/+/, '');
+  return chiama('trimble', 'GET', '/suite/gestionali/' + p, { parametri, utente, nome, email, timeout });
+}
+
 module.exports = {
   NOMI, APP, SALUTE, HEADER_TOKEN, HEADER_UTENTE, HEADER_NOME, HEADER_EMAIL, HEADER_NOME_FILE,
   FILE_TOKEN, FILE_COMMESSE, STATI_COMMESSA,
   urlApi, urlPubblico, conHostRichiesta, hostDaRichiesta, token, verifica, normalizzaCommessa, SuiteError, intestazioni, chiama, raggiungibile,
   accendi, AVVIABILI, envPulito,
+  gestionali,
   commesse, salvaCommesse, trovaCommessa,
   RADICE_SUITE, DOMINIO_DOCUMENTI_PREDEFINITO, cartellaDocumenti, dominioDocumenti, nomeCartellaCommessa,
   emailProposta, normalizzaEmailDocumenti, emailCommessa, cartellaCommessa, commessaPerEmail,

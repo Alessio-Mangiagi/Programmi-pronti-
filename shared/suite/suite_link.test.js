@@ -236,3 +236,28 @@ test('envPulito: un solo Path con System32 davanti, niente variabili dell\'app c
   }
 });
 
+
+// Dati dei gestionali dal Ponte Trimble (23/12/2026, CONTRATTI § 16): GET con token sotto /api/suite/gestionali.
+test('gestionali: chiede al Ponte il dato del catalogo, col token e i filtri', async () => {
+  const ricevute = [];
+  const server = http.createServer((req, res) => {
+    ricevute.push({ url: req.url, token: req.headers['x-suite-token'], utente: req.headers['x-suite-utente'] });
+    res.writeHead(req.url.includes('sconosciuta') ? 404 : 200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify(req.url.includes('sconosciuta') ? { errore: 'commessa non trovata in Alyante: 999-999' } : { commesse: [] }));
+  });
+  await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
+  process.env.SUITE_URL_TRIMBLE = `http://127.0.0.1:${server.address().port}/api`;
+  try {
+    assert.ok(suite.AVVIABILI.trimble, 'il Ponte si accende da solo');
+    const r = await suite.gestionali('/commesse', { parametri: { cerca: '195', aperte: 1 }, utente: 'mrossi', accendiSeSpento: false });
+    assert.deepStrictEqual(r, { commesse: [] });
+    assert.strictEqual(ricevute[0].url, '/api/suite/gestionali/commesse?cerca=195&aperte=1');
+    assert.strictEqual(ricevute[0].token, suite.token());
+    assert.strictEqual(ricevute[0].utente, 'mrossi');
+    await assert.rejects(suite.gestionali('commesse/sconosciuta', { accendiSeSpento: false }),
+      (e) => e.stato === 404 && /non trovata/.test(e.message));
+  } finally {
+    delete process.env.SUITE_URL_TRIMBLE;
+    server.close();
+  }
+});

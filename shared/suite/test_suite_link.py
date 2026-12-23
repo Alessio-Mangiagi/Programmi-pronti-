@@ -282,3 +282,13 @@ def test_env_pulito(monkeypatch):
     assert env["PORTALE_APRE_BROWSER"] == "1"
     assert [k for k in env if k.upper() == "PATH"] == ["Path"]
     assert env["Path"].lower().split(";")[0].endswith("system32")
+
+
+def test_gestionali_dal_ponte(server, monkeypatch):
+    """Dati dei gestionali (CONTRATTI § 16): GET col token sotto /api/suite/gestionali del Ponte Trimble."""
+    monkeypatch.setitem(suite_link.URL_API, "trimble", suite_link.URL_API["magazzino"])
+    assert "trimble" in suite_link.AVVIABILI
+    r = suite_link.gestionali("/anagrafiche", parametri={"piva": "01234567890"}, utente="mrossi", accendi_se_spento=False)
+    assert r["path"] == "/api/suite/gestionali/anagrafiche?piva=01234567890"
+    _, _, testata, _ = _Finto.ricevute[0]
+    assert testata["X-Suite-Token"] == suite_link.token()

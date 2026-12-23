@@ -472,7 +472,8 @@ def raggiungibile(app, timeout=2):
 # ----------------------------------------------------------------------------- accensione su richiesta
 # Gemella di accendi() in suite_link.js: le app di questo elenco un'altra app le accende da sola quando le servono
 # (stesso PC/server della suite), lanciando il loro avvia.vbs come il portale, senza aprire il browser.
-AVVIABILI = {"ocr": "ocr-documenti"}
+# dal 23/12/2026 anche il Ponte Trimble, che legge i gestionali (DMS, Alyante) per le altre app
+AVVIABILI = {"ocr": "ocr-documenti", "trimble": "ponte-trimble"}
 _RADICE_SUITE = Path(__file__).resolve().parent.parent.parent
 # variabili passate al processo acceso: quelle di sistema e il token, NON quelle dell'app che chiama
 _ENV_DI_SISTEMA = ("SystemRoot", "windir", "PATHEXT", "TEMP", "TMP",
@@ -517,3 +518,18 @@ def accendi(app, attesa=120, ogni=2, lancia=None):
         if raggiungibile(app):
             return True
     return False
+
+
+# ----------------------------------------------------------------------------- dati dei gestionali
+def gestionali(percorso, parametri=None, utente=None, nome=None, email=None, timeout=30, accendi_se_spento=True):
+    """Dati del DMS e di Alyante letti dal Ponte Trimble (23/12/2026, CONTRATTI § 16), gemella di gestionali() in
+    suite_link.js: il Ponte è l'unica app che si collega a SQL Server, le altre chiedono qui.
+
+    ``percorso``: un dato del catalogo, es. "commesse", "commesse/195-137/documenti", "anagrafiche" (i pezzi
+    variabili passati con urllib.parse.quote). ``parametri``: filtri (cerca, piva, max...). Accende il Ponte se è
+    spento. Solleva SuiteError: 401 token, 400 richiesta sbagliata, 404 commessa sconosciuta, 502 database che non
+    risponde, 503 Ponte o gestionale assente."""
+    if accendi_se_spento:
+        accendi("trimble")
+    return chiama("trimble", "GET", "/suite/gestionali/" + str(percorso or "").lstrip("/"),
+                  parametri=parametri, utente=utente, nome=nome, email=email, timeout=timeout)

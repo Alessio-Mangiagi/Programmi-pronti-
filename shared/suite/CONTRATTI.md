@@ -516,6 +516,47 @@ Cosa fa ogni programma con la persona:
 
 Le password proprie dei programmi restano valide. Il portale va riavviato perché parta la copia.
 
+## 16. Dati dei gestionali (DMS e Alyante) dal Ponte Trimble (23/12/2026)
+
+Richiesta dell'utente: «proprio come Ponte Trimble prende i dati dal DMS e da CPM, i programmi devono usare
+quella connessione per ricevere dati da quei sistemi». Il **Ponte Trimble è l'unica app che si collega a SQL
+Server** (database di `TRAVASO_SQL_DATABASE`: oggi `TS_DMS_COPIA`, il DMS di TeamSystem, e `ALYCQ_COPIA`,
+Alyante). Credenziali solo nel `.env` del Ponte, cifrate con DPAPI; un utente SQL di sola lettura. Nessun'altra
+app tiene un collegamento proprio a quei database: chiede al Ponte.
+
+* **Rotte** `GET /api/suite/gestionali/...` sul Ponte (`ponte-trimble/src/rotte/suite-gestionali.js`, query in
+  `src/gestionali.js`), header `X-Suite-Token` obbligatorio (401 senza); `X-Suite-Utente` facoltativo, finisce
+  nel log del Ponte. Stanno prima del gate SSO: la regola «il Ponte è solo del proprietario» vale per le pagine,
+  non per questo catalogo. Il token **non** apre nient'altro del Ponte.
+
+| Percorso | Dati | Filtri |
+|---|---|---|
+| `/stato` | gestionali configurati e raggiungibili (senza server né credenziali) | — |
+| `/commesse` | commesse di Alyante (`PD68_PROGETTI`), una riga per ditta | `cerca`, `aperte=1`, `max` (≤ 5000) |
+| `/commesse/<codice>` | scheda della commessa: `{codice, codice_suite, ditte: [...]}`; 404 se non c'è | — |
+| `/commesse/<codice>/documenti` | documenti Alyante della commessa (ordini, DDT, fatture, SAL, contratti) | `tipo` (es. `AEC-FOR-ORD`), `max` |
+| `/commesse/<codice>/riepilogo` | gli stessi documenti per tipo: numero, periodo, imponibile, totale | — |
+| `/commesse/<codice>/protocollo` | protocollo in entrata e in uscita dal DMS, un file per riga | `direzione=entrata\|uscita`, `max` |
+| `/anagrafiche` | clienti e fornitori (`CG16` + `CG44`) con indirizzo, email, PEC, `cliente`/`fornitore` | `piva` oppure `cerca`; `ruolo`, `max` |
+
+* **Codici**: si accettano tutte e due le forme, `131-042-2` (Viewpoint, registro della suite) e `131-042_2`
+  (Alyante, DMS). Ogni riga di commessa ha `codice` (com'è in Alyante) e `codice_suite` (col trattino). In Alyante
+  ci sono anche codici liberi (`101` = spese generali di sede, `UFFICI ROMA`); il protocollo del DMS si cerca solo
+  per codici `nnn-nnn` / `nnn-nnn-n`.
+* **Campi**: nomi in minuscolo con `_` (`ragione_sociale`, `partita_iva`, `inizio_lavori`...), date `AAAA-MM-GG`,
+  importi come numeri. Liste con `troncato: true` se c'erano più righe di `max`.
+* **Errori** `{ errore }`: 400 richiesta sbagliata (codice, partita IVA, filtro), 404 commessa sconosciuta, 502
+  database che non risponde o rifiuta, 503 gestionale non configurato nel Ponte.
+* **Chiamata**: `suite_link.gestionali('commesse/' + encodeURIComponent(codice) + '/documenti', { parametri,
+  utente })` (Python: `suite_link.gestionali(percorso, parametri=..., utente=...)`). Accende il Ponte se è spento
+  (`AVVIABILI`, `avvia.vbs` senza browser).
+* **Sola lettura**: le app non mandano SQL. Le query sono scritte nel Ponte, i valori passano come parametri, e
+  valgono le tre difese del Ponte (`controllaQuery`, transazione sempre annullata, utente `db_datareader`).
+* **Chi vede cosa** lo decide l'app che chiede: il Ponte risponde a qualunque app col token, ma documenti e importi
+  di Alyante vanno mostrati solo a chi l'app ritiene autorizzato.
+* `CG44_TIPOCF`: 0 = cliente, 1 = fornitore, dedotto dai numeri (2.208 contro 13.170) e dai tipi di documento
+  `AEC-CLI-*` / `AEC-FOR-*`; da confermare con chi usa Alyante.
+
 ## Regole per tutti
 
 * Niente dipendenze nuove; `suite_link` e basta.
