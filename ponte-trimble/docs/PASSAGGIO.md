@@ -277,6 +277,21 @@ Query salvata «Commesse Alyante» in `data/estrazioni-sql.json`.
   dopo l'analisi. Il documento caricato dal sito nella commessa di test si può tenere come campione
   pieno o cancellare.
 
+#### 23/12/2026: login OAuth con il client del sito (`vfpweb-eu`) — non praticabile
+
+- L'idea veniva dalle collezioni Bruno/Postman di `FieldView_Viewpoint_Connect_POC/`: login OAuth su
+  `identity-eu.team.viewpoint.com`, client `vfpweb-eu`, PKCE, scope `vfp.fullaccess`. Il POC però non
+  lo usa nel codice (il suo client Viewpoint entra con l'STS e fa solo letture, niente caricamenti).
+- Provato l'indirizzo di login con quattro indirizzi di ritorno (`http://localhost:3011/api/vfp/ritorno`,
+  `http://127.0.0.1:3011/…`, `https://oauth.usebruno.com/callback`, `https://eu.vfp.trimble.com/`):
+  sempre `invalid_request — Invalid redirect_uri`. `vfpweb-eu` è il client dell'app web di Viewpoint e
+  accetta solo i propri indirizzi di ritorno, dove il codice lo riceve il sito e non il Ponte.
+- Per provare l'ipotesi «con OAuth il file arriva pieno» serve un client OAuth **nostro**, chiesto a
+  Viewpoint (support@4projects.com) con indirizzo di ritorno `http://localhost:3011/api/vfp/ritorno`:
+  il Ponte lo sa già usare (`VFP_ACCESSO=trimble`, `VFP_CLIENT_ID`, eventuale `VFP_CLIENT_SECRET`;
+  `VFP_TOKEN_URL` probabilmente `https://identity-eu.team.viewpoint.com/connect/token`, dal
+  `.well-known` del servizio). Conviene chiederlo nella stessa segnalazione dei file vuoti.
+
 ### Avvii multipli del protocollo automatico (23/12/2026, commit fbb183d)
 
 `PROTOCOLLO_ORA` accetta più orari (`09:30,13:00,17:30`): un giro per turno, turni saltati a PC spento
