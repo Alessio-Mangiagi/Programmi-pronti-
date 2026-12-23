@@ -9,6 +9,9 @@ import { createRequire } from 'node:module'
 
 export interface SuiteLink {
   chiama(app: string, metodo: string, percorso: string, opzioni?: Record<string, unknown>): Promise<any>
+  /** Dati del DMS e di Alyante letti dal Ponte Trimble (CONTRATTI § 16): GET /suite/gestionali/<percorso>,
+   *  accende il Ponte se è spento. */
+  gestionali(percorso: string, opzioni?: Record<string, unknown>): Promise<any>
   commesse(opts?: { soloAttive?: boolean }): Array<{ code: string; nome: string; stato: string; cliente: string; indirizzo: string; note: string }>
   trovaCommessa(codice: string): { code: string; nome: string } | null
   normalizzaCommessa(codice: string): string

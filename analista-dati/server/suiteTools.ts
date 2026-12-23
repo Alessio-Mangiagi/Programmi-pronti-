@@ -76,6 +76,9 @@ export interface SuiteCtx {
   db?: { conn: Connector; schema: SchemaInfo }
   /** Modello scelto dall'utente, per i tool locali che a loro volta usano l'LLM. */
   provider?: LlmProvider
+  /** L'utente è amministratore dell'Analista: i tool dei gestionali (dati contabili di Alyante e protocollo
+   *  del DMS, via Ponte Trimble) rispondono solo a lui. */
+  admin?: boolean
 }
 
 /** Risolve un riferimento «allegato n» (1-based). Lancia un errore azionabile. */

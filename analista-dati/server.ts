@@ -846,6 +846,8 @@ function suiteCtxFrom(req: express.Request): SuiteCtx {
     history: agentHistory(req.body),
     db: s ? { conn: s.conn, schema: s.schema } : undefined,
     provider: provider || defaultProvider(),
+    // i tool dei gestionali (Alyante e DMS via Ponte Trimble) rispondono solo agli admin
+    admin: req.user?.role === 'admin',
   }
 }
 

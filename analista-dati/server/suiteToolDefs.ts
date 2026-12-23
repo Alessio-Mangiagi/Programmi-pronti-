@@ -534,3 +534,160 @@ registerTool({
     return { ok: true, summary, data: voci, openUrl: { label: 'Apri lo Scadenzario', url: suite.urlPubblico('scadenzario') } }
   },
 })
+
+// ─────────────────────────────────────────────────────────────────────────────
+// GESTIONALI — Alyante (commesse, documenti contabili, clienti e fornitori) e
+// protocollo del DMS TeamSystem, letti dal Ponte Trimble (23/12/2026, shared/suite
+// CONTRATTI § 16). L'Analista non ha una connessione sua a quei database: il Ponte
+// è l'unica app della suite collegata a SQL Server, in sola lettura, e risponde col
+// token di servizio. Sono dati contabili: qui li vedono solo gli admin (ctx.admin);
+// chi vede cosa lo decide l'app che chiede, non il Ponte.
+// app 'locale': il Ponte non sta fra le app che l'agente può avviare (avvia_app),
+// lo accende suite_link.gestionali se serve.
+// ─────────────────────────────────────────────────────────────────────────────
+const SOLO_ADMIN: ToolResult = {
+  ok: false,
+  summary: 'I dati dei gestionali (Alyante e protocollo del DMS) sono riservati agli amministratori dell\'Analista.',
+  error: 'forbidden',
+}
+
+/** Chiamata al Ponte: l'errore diventa un ToolResult (404 = commessa sconosciuta in Alyante, 503 = Ponte o database assente). */
+async function chiediGestionali(percorso: string, ctx: SuiteCtx, parametri?: Record<string, unknown>): Promise<{ ok: true; data: any } | { ok: false; res: ToolResult }> {
+  try {
+    const data = await suite.gestionali(percorso, { parametri, ...intestazioniUtente(ctx), timeout: 30_000 })
+    return { ok: true, data }
+  } catch (e) {
+    const err = e as { stato?: number; messaggio?: string; message?: string }
+    const testo = err.messaggio || err.message || 'errore'
+    const error = err.stato === 404 ? 'not_found' : err.stato === 503 ? 'app_offline' : `http_${err.stato || 0}`
+    return { ok: false, res: { ok: false, summary: `Ponte Trimble: ${testo}`, error } }
+  }
+}
+
+/** Importo in euro leggibile (null/undefined = trattino). */
+const euro = (v: unknown) => (v === null || v === undefined || v === '') ? '—'
+  : Number(v).toLocaleString('it-IT', { style: 'currency', currency: 'EUR' })
+const giorno = (v: unknown) => (v ? String(v).slice(0, 10) : '')
+
+registerTool({
+  name: 'gestionali_commesse',
+  app: 'locale',
+  kind: 'read',
+  description: 'Commesse di Alyante (il gestionale contabile) lette dal Ponte Trimble: codice, descrizione, cliente, date di inizio/fine lavori, stato. Usalo per cercare una commessa nel gestionale contabile ("commesse ANAS", "commesse aperte"). Il registro della suite è commesse_registro; questo è il dato contabile.',
+  input_schema: {
+    type: 'object',
+    properties: {
+      cerca: { type: 'string', description: 'Parte del codice, della descrizione o del cliente' },
+      aperte: { type: 'boolean', description: 'Solo commesse senza data di chiusura (default false)' },
+    },
+  },
+  async run(args, ctx: SuiteCtx): Promise<ToolResult> {
+    if (!ctx.admin) return SOLO_ADMIN
+    const r = await chiediGestionali('commesse', ctx, { cerca: args.cerca || undefined, aperte: args.aperte ? 1 : undefined, max: 200 })
+    if (!r.ok) return r.res
+    const lista: any[] = r.data?.commesse || []
+    if (!lista.length) return { ok: true, summary: `Nessuna commessa in Alyante${args.cerca ? ` per «${args.cerca}»` : ''}.`, data: [] }
+    const righe = lista.slice(0, 30).map(c => `${c.codice_suite || c.codice} — ${c.descrizione || '(senza descrizione)'}${c.cliente ? ` · ${c.cliente}` : ''}${c.aperta ? '' : ' [chiusa]'} (ditta ${c.ditta})`)
+    return { ok: true, summary: `${lista.length}${r.data?.troncato ? '+' : ''} commesse in Alyante:\n- ${righe.join('\n- ')}${lista.length > 30 ? `\n… e altre ${lista.length - 30}` : ''}`, data: lista }
+  },
+})
+
+registerTool({
+  name: 'gestionali_commessa',
+  app: 'locale',
+  kind: 'read',
+  description: 'Scheda di una commessa in Alyante (descrizione, cliente, date, ditte) con il riepilogo dei suoi documenti contabili per tipo: quanti, periodo, imponibile e totale. Usalo per "quanto è stato fatturato/ordinato sulla commessa X", "che documenti ha la commessa Y in contabilità".',
+  input_schema: {
+    type: 'object',
+    properties: { commessa: { type: 'string', description: 'Codice commessa (es. 195-137 o 195-137-4)' } },
+    required: ['commessa'],
+  },
+  async run(args, ctx: SuiteCtx): Promise<ToolResult> {
+    if (!ctx.admin) return SOLO_ADMIN
+    const scheda = await chiediGestionali(`commesse/${cod(args.commessa)}`, ctx)
+    if (!scheda.ok) return scheda.res
+    const riep = await chiediGestionali(`commesse/${cod(args.commessa)}/riepilogo`, ctx)
+    const ditte: any[] = scheda.data?.ditte || []
+    const tipi: any[] = riep.ok ? (riep.data?.tipi || []) : []
+    const testa = ditte.map(d => `ditta ${d.ditta}: ${d.descrizione || ''}${d.cliente ? ` · cliente ${d.cliente}` : ''}${d.inizio_lavori ? ` · lavori dal ${giorno(d.inizio_lavori)}` : ''}${d.fine_lavori ? ` al ${giorno(d.fine_lavori)}` : ''}${d.aperta ? '' : ' [chiusa]'}`)
+    const righe = tipi.slice(0, 20).map(t => `${t.documento || t.tipo}: ${t.documenti} documenti (${giorno(t.primo)} → ${giorno(t.ultimo)}), imponibile ${euro(t.imponibile)}, totale ${euro(t.totale)}`)
+    const summary = `Commessa ${scheda.data?.codice_suite || args.commessa} in Alyante:\n- ${testa.join('\n- ')}` +
+      (righe.length ? `\nDocumenti per tipo:\n- ${righe.join('\n- ')}` : riep.ok ? '\nNessun documento contabile collegato.' : `\nRiepilogo documenti non disponibile (${riep.res.summary}).`)
+    return { ok: true, summary, data: { scheda: scheda.data, riepilogo: riep.ok ? riep.data : null } }
+  },
+})
+
+registerTool({
+  name: 'gestionali_documenti',
+  app: 'locale',
+  kind: 'read',
+  description: 'Documenti contabili di Alyante collegati a una commessa, dal più recente: tipo, numero, data, cliente o fornitore, partita IVA, imponibile, totale. Usalo per elencare fatture, ordini, DDT della commessa; filtra per tipo con il codice visto in gestionali_commessa.',
+  input_schema: {
+    type: 'object',
+    properties: {
+      commessa: { type: 'string', description: 'Codice commessa (es. 195-137)' },
+      tipo: { type: 'string', description: 'Codice del tipo di documento di Alyante (facoltativo)' },
+    },
+    required: ['commessa'],
+  },
+  async run(args, ctx: SuiteCtx): Promise<ToolResult> {
+    if (!ctx.admin) return SOLO_ADMIN
+    const r = await chiediGestionali(`commesse/${cod(args.commessa)}/documenti`, ctx, { tipo: args.tipo || undefined, max: 200 })
+    if (!r.ok) return r.res
+    const docs: any[] = r.data?.documenti || []
+    if (!docs.length) return { ok: true, summary: `Nessun documento contabile per la commessa ${args.commessa}${args.tipo ? ` di tipo ${args.tipo}` : ''}.`, data: [] }
+    const righe = docs.slice(0, 25).map(d => `${giorno(d.data)} · ${d.documento || d.tipo} n. ${d.numero} · ${d.cliente_fornitore || '?'} · totale ${euro(d.totale)}`)
+    return { ok: true, summary: `${docs.length}${r.data?.troncato ? '+' : ''} documenti della commessa ${args.commessa}:\n- ${righe.join('\n- ')}${docs.length > 25 ? `\n… e altri ${docs.length - 25}` : ''}`, data: docs }
+  },
+})
+
+registerTool({
+  name: 'gestionali_protocollo',
+  app: 'locale',
+  kind: 'read',
+  description: 'Protocollo del DMS TeamSystem per una commessa: lettere e PEC in entrata e in uscita (numero di protocollo, data, oggetto, azienda, file). Usalo per "corrispondenza della commessa X", "cosa ci ha scritto il committente", "protocolli in uscita". Solo codici nnn-nnn o nnn-nnn-n.',
+  input_schema: {
+    type: 'object',
+    properties: {
+      commessa: { type: 'string', description: 'Codice commessa (es. 195-137-4)' },
+      direzione: { type: 'string', enum: ['entrata', 'uscita'], description: 'Solo in entrata o solo in uscita (facoltativo)' },
+    },
+    required: ['commessa'],
+  },
+  async run(args, ctx: SuiteCtx): Promise<ToolResult> {
+    if (!ctx.admin) return SOLO_ADMIN
+    const r = await chiediGestionali(`commesse/${cod(args.commessa)}/protocollo`, ctx, { direzione: args.direzione || undefined, max: 200 })
+    if (!r.ok) return r.res
+    const voci: any[] = r.data?.protocollo || []
+    if (!voci.length) return { ok: true, summary: `Nessun protocollo${args.direzione ? ` in ${args.direzione}` : ''} per la commessa ${args.commessa} nel DMS.`, data: [] }
+    const righe = voci.slice(0, 25).map(p => `${giorno(p.data)} · ${p.direzione} · prot. ${p.protocollo || '?'} · ${p.azienda || ''} — ${p.oggetto || ''}`)
+    return { ok: true, summary: `${voci.length}${r.data?.troncato ? '+' : ''} protocolli della commessa ${args.commessa}:\n- ${righe.join('\n- ')}${voci.length > 25 ? `\n… e altri ${voci.length - 25}` : ''}`, data: voci }
+  },
+})
+
+registerTool({
+  name: 'gestionali_anagrafiche',
+  app: 'locale',
+  kind: 'read',
+  description: 'Clienti e fornitori dell\'anagrafica di Alyante: ragione sociale, partita IVA, codice fiscale, indirizzo, PEC, email, telefono, ruolo. Cerca per partita IVA esatta oppure per testo (ragione sociale, P.IVA, codice fiscale).',
+  input_schema: {
+    type: 'object',
+    properties: {
+      piva: { type: 'string', description: 'Partita IVA esatta (con o senza IT)' },
+      cerca: { type: 'string', description: 'Parte della ragione sociale, della partita IVA o del codice fiscale' },
+      ruolo: { type: 'string', enum: ['cliente', 'fornitore'], description: 'Solo clienti o solo fornitori (facoltativo)' },
+    },
+  },
+  async run(args, ctx: SuiteCtx): Promise<ToolResult> {
+    if (!ctx.admin) return SOLO_ADMIN
+    if (!String(args.piva || '').trim() && !String(args.cerca || '').trim()) {
+      return { ok: false, summary: 'Serve una partita IVA o un testo da cercare.', error: 'bad_request' }
+    }
+    const r = await chiediGestionali('anagrafiche', ctx, { piva: args.piva || undefined, cerca: args.piva ? undefined : args.cerca, ruolo: args.ruolo || undefined, max: 50 })
+    if (!r.ok) return r.res
+    const lista: any[] = r.data?.anagrafiche || []
+    if (!lista.length) return { ok: true, summary: `Nessuna anagrafica in Alyante per «${args.piva || args.cerca}».`, data: [] }
+    const righe = lista.slice(0, 20).map(a => `${a.ragione_sociale} · P.IVA ${a.partita_iva || '—'} · ${[a.indirizzo, a.cap, a.citta, a.provincia && `(${a.provincia})`].filter(Boolean).join(' ')}${a.pec ? ` · PEC ${a.pec}` : ''} · ${[a.fornitore && 'fornitore', a.cliente && 'cliente'].filter(Boolean).join(' e ') || 'né cliente né fornitore'}`)
+    return { ok: true, summary: `${lista.length}${r.data?.troncato ? '+' : ''} anagrafiche:\n- ${righe.join('\n- ')}${lista.length > 20 ? `\n… e altre ${lista.length - 20}` : ''}`, data: lista }
+  },
+})
