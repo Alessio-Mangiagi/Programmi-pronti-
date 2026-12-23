@@ -300,7 +300,7 @@ riconosciuti), corretto il 15/12/2026.
 
 ## Protocollo automatico: dal DMS ai progetti Viewpoint
 
-[src/protocollo.js](src/protocollo.js) porta ogni giorno, appena possibile dopo le `PROTOCOLLO_ORA` (predefinito 09:30),
+[src/protocollo.js](src/protocollo.js) porta ogni giorno, appena possibile dopo ciascuno degli orari di `PROTOCOLLO_ORA` (predefinito 09:30),
 i documenti del protocollo in entrata e in uscita del DMS nei progetti Viewpoint, uno per commessa:
 
 ```
@@ -323,10 +323,15 @@ i documenti del protocollo in entrata e in uscita del DMS nei progetti Viewpoint
 - **I file.** Nel DMS `FileName` è relativo: il file si apre sotto `TRAVASO_SQL_BASE`, dentro
   `TRAVASO_SQL_RADICI`, cioè la cartella archivio del DMS. Senza quella cartella il giro si ferma e
   dice perché.
-- **Quando parte.** Una volta al giorno, appena possibile dopo le `PROTOCOLLO_ORA`: PC acceso alle 8
-  → parte alle 9:30; PC acceso alle 11 → parte pochi secondi dopo l'avvio del Ponte. Il giorno fatto
-  si salva in `<DATA_DIR>/protocollo/giorno.json` (un riavvio non lo ripete); un giro non riuscito
-  riprova dopo 30 minuti. Il Ponte controlla ogni minuto, quindi regge anche la sospensione del PC.
+- **Quando parte.** Appena possibile dopo ciascun orario di `PROTOCOLLO_ORA`: un orario solo (`09:30`,
+  un giro al giorno) o più orari separati da virgola (`09:30,13:00,17:30`, avvii multipli in
+  giornata). PC acceso alle 8 → parte alle 9:30; PC acceso alle 11 → parte pochi secondi dopo l'avvio
+  del Ponte. Più orari saltati a PC spento diventano un giro solo. L'ultimo turno fatto si salva in
+  `<DATA_DIR>/protocollo/giorno.json` (`"turno": "AAAA-MM-GG HH:MM"`; un riavvio non lo ripete; il
+  vecchio formato con solo `giorno` vale come primo orario di quel giorno). Un giro non riuscito
+  riprova dopo 30 minuti, e fra due giri passano almeno 30 minuti: orari più vicini si sommano.
+  Il Ponte controlla ogni minuto, quindi regge anche la sospensione del PC. Dopo aver cambiato
+  `PROTOCOLLO_ORA` nel `.env` va riavviato il Ponte.
 - **Avvio con Windows.** `installa-avvio-automatico.ps1` (una volta, senza privilegi di
   amministratore) crea l'attività pianificata «Ponte Trimble Cosedil»: all'accesso a Windows e poi
   ogni 5 minuti lancia `guardiano.vbs`, che avvia il Ponte nascosto se la porta 3011 non è in

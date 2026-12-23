@@ -1,5 +1,5 @@
 <!-- "><(((º> sabusabu <º)))><" -->
-# Ponte Trimble — stato dei lavori al 15/12/2026
+# Ponte Trimble — stato dei lavori al 22/12/2026
 
 Documento di passaggio: riassume cosa è stato aggiunto in questa sessione, cosa è stato
 provato e cosa no, e da dove ripartire. I dettagli d'uso sono nel [README](../README.md).
@@ -197,6 +197,155 @@ Cosa c'è ora su questo PC, per rifarla:
 
 Prossimo passo: la stessa prova verso Viewpoint vero (lista in PROVE-GUASTI-E-CARICO.md).
 
+## Sessione del 22/12/2026 — DA QUI SI RIPARTE
+
+### Fatto e funzionante (tutto su GitHub, `npm test` 181/181)
+
+| Cosa | Dove | Commit |
+|---|---|---|
+| Pagina «Protocollo automatico» (impostazioni, Prova/Avvia, giro per progetto, rapporto CSV) | `public/protocollo.html/js`, `src/rotte/protocollo.js` | c97810e, 04a38a8 |
+| Grafica adattata a qualsiasi monitor (rem, clamp, scala a 1800/2300/3000 px, telefono) | `public/stile.css`, `public/trasferimento.css` | b30c1d1 |
+| Protocollo automatico «appena possibile dopo le 09:30», una volta al giorno (`data/protocollo/giorno.json`) | `src/protocollo.js` | 32abbae |
+| Avvio automatico con Windows: attività pianificata «Ponte Trimble Cosedil» (all'accesso + ogni 5 min, `guardiano.vbs`) — **installata su questo PC** | `installa-avvio-automatico.ps1`, `guardiano.vbs` | 80deaa7 |
+| Viste per progetto in Estrazione SQL: Anagrafica, Documenti Alyante, **Riepilogo documenti Alyante** (nuova), Protocollo DMS; progetti ricalcolati da Viewpoint | `src/viste.js` | 9db4664, dc65198 |
+| Pagina «Schema database» (moduli e tabelle di Alyante e DMS spiegati, colonne, «Prova») | `public/schema.html/js`, `src/schema.js` | aef4361 |
+
+Corretto anche il nome del database Alyante nel `.env`: è **ALYCQ_COPIA** (con la Q), non ALYCO.
+Query salvata «Commesse Alyante» in `data/estrazioni-sql.json`.
+
+### Problema aperto n. 1 — i file caricati su Viewpoint risultano vuoti («corrotti»)
+
+- **Sintomo**: ogni file mandato dal Ponte a Viewpoint (xlsx, txt; in un colpo solo o a pezzi)
+  resta a **0 byte**, stato `ACTV`, e lo scarico dà un file vuoto o errore 500. Excel apre un file
+  da 0 byte come «danneggiato». I file Excel del Ponte invece sono giusti: aperti con Excel su
+  questo PC senza errori.
+- **Il Ponte segue alla lettera lo Swagger**: `POST /vfp/api/v1/documents/{id}/files` → indirizzo
+  S3 firmato → `PUT` dei byte (S3 risponde 200). Provate anche le varianti: Content-Type xlsx,
+  multipart da 1 pezzo + `completemultipartupload` (che ha dato 524, timeout lato Trimble).
+  Non esistono altri passi nello Swagger.
+- **Il sito usa un'altra strada** (dal file HAR registrato dall'utente): `POST
+  /Common/FileUpload/UploadChunk` (flow.js, a pezzi, sessione del browser + token anti-falsificazione)
+  → `GET /Common/MetaDetails/BulkRegister/{cartella}/true` → `POST
+  /Common/MetaDetails/GetTargetDocumentsByContainer/` → `POST /Common/MetaDetails/UpdateMultipleFiles/`
+  (nome, revisione, stato, campi personalizzati). Sono indirizzi interni del sito, non API pubbliche.
+- **Attenzione**: la prova dal sito di oggi NON vale. L'utente ha caricato «Commesse Alyante.xlsx»
+  dai Download, che pesava **0 byte** (era quello riscaricato da Viewpoint): nel HAR si legge
+  `flowTotalSize 0`. Quindi non sappiamo ancora se dal sito un file pieno viene elaborato.
+- **Prossimo passo (domani)**: l'utente rifà il caricamento dal sito con un file **pieno**
+  (es. `Downloads\Protocollo DMS 195-137-4.xlsx`, 988.725 byte), nella commessa «Per testare
+  processi solo ADMIN», con F12 → Rete → «Mantieni log» → elenco svuotato; controlla se il file si
+  apre dal sito; esporta di nuovo l'HAR (freccia ⤓ → «Esporta HAR (purificato)») come
+  `ponte-trimble/eu.vfp.trimble.com.har`. Poi:
+  - se il file dal sito è pieno → confrontare le due strade e decidere come rendere automatico
+    il caricamento (la strada del sito richiede la sessione del browser: da discutere);
+  - se è vuoto anche dal sito → guasto di Viewpoint, segnalazione a Trimble.
+- **Proposta già fatta, in attesa di risposta**: dopo ogni caricamento il Ponte controlla da solo il
+  peso del file su Viewpoint e, se resta a 0, lo segnala e lo ricarica più tardi (es. ogni ora).
+- **Codici delle richieste** per un'eventuale segnalazione a Trimble (bloburl con errore 500):
+  `9850e6f5-58ea-4a6e-ac99-3ecbed1c5fd4`, `45ba6e41-226f-4ddd-936c-30fb45c8f6fd`,
+  `7d37a061-4193-4a65-ae4f-046328906055`, `08471f30-8a1b-4383-bdad-ca5159be9d0e`.
+- **Da ripulire a mano su Viewpoint** (l'utente, dal sito): i due documenti vuoti «Commesse Alyante»
+  caricati dal Ponte alle 17:59 in «Test formazione IT» e in un altro progetto di test (cartella
+  «Estrazioni SQL»), e quello caricato a mano alle 18:15 nella commessa di test.
+- Il file HAR contiene dati della sessione Viewpoint dell'utente: resta solo su questo PC, `*.har`
+  è in `.gitignore`; va cancellato dall'utente dopo l'analisi.
+
+#### Aggiornamento 23/12/2026: analizzato l'HAR con il file pieno
+
+- **Dal sito il caricamento funziona.** `Protocollo DMS 195-137-4.xlsx` (988.725 byte) caricato dal
+  sito alle 10:06 nella commessa di test, cartella `06_Controllo di gestione` (documento
+  `3a77de36-4165-49b9-be69-400700560062`). Riscaricato dal Ponte **con l'API pubblica**
+  (`scaricaDocumento`, sola lettura): 988.725 byte, **identico** all'originale (stessa impronta SHA-256).
+  Quindi scarico via API e tenant funzionano: il difetto è solo nel **caricamento via API**.
+- **Passi del sito** (dall'HAR): `POST /Common/FileUpload/UploadChunk` (multipart flow.js:
+  `containerId`, `__RequestVerificationToken`, `flowTotalSize`, `flowIdentifier`, il file; i byte vanno
+  al server di Viewpoint, non a S3) → `GET /Common/MetaDetails/BulkRegister/{cartella}/true` →
+  `POST /Common/MetaDetails/GetTargetDocumentsByContainer/` `{ID, Documents:[id]}` (il documento esiste
+  già, creato dall'UploadChunk) → `POST /Common/MetaDetails/UpdateMultipleFiles/` con `FileList`
+  (`FileId`, `FileLength: 988725`), nome, revisione, stato → `Success: true`.
+- **Confronto dei metadati** (GET API, sola lettura): file del sito `Size "988725"`, `Status ACTV`;
+  file del Ponte (`cce11fe4-…`, stesso xlsx, 22/12 17:08) `Size "0"`, `Status ACTV`, **già ACTV nello
+  stesso istante del `POST /files`** e mai cambiato. Lo Swagger dice che dopo il PUT il file dovrebbe
+  restare «Pending» a 0 byte qualche minuto e poi mostrare il peso vero: qui non passa mai da
+  «Pending», cioè **Viewpoint non elabora i byte messi su S3**. Lo Swagger (`FileUpload`) ammette solo
+  `FileName`: il Ponte non ha campi da aggiungere.
+- **Conclusione**: guasto dell'API pubblica di Viewpoint (o del tenant), non del Ponte. Da segnalare a
+  Trimble con i codici delle richieste qui sotto e con questo confronto (stesso file: sito pieno, API
+  vuoto). La strada del sito richiede cookie di sessione e token anti-falsificazione del browser: non
+  adatta a un servizio automatico, solo come ripiego da discutere.
+- L'HAR nuovo (`eu.vfp.trimble.com.har`, 23/12 10:07) contiene la sessione dell'utente: va cancellato
+  dopo l'analisi. Il documento caricato dal sito nella commessa di test si può tenere come campione
+  pieno o cancellare.
+
+#### 23/12/2026: login OAuth con il client del sito (`vfpweb-eu`) — non praticabile
+
+- L'idea veniva dalle collezioni Bruno/Postman di `FieldView_Viewpoint_Connect_POC/`: login OAuth su
+  `identity-eu.team.viewpoint.com`, client `vfpweb-eu`, PKCE, scope `vfp.fullaccess`. Il POC però non
+  lo usa nel codice (il suo client Viewpoint entra con l'STS e fa solo letture, niente caricamenti).
+- Provato l'indirizzo di login con quattro indirizzi di ritorno (`http://localhost:3011/api/vfp/ritorno`,
+  `http://127.0.0.1:3011/…`, `https://oauth.usebruno.com/callback`, `https://eu.vfp.trimble.com/`):
+  sempre `invalid_request — Invalid redirect_uri`. `vfpweb-eu` è il client dell'app web di Viewpoint e
+  accetta solo i propri indirizzi di ritorno, dove il codice lo riceve il sito e non il Ponte.
+- Per provare l'ipotesi «con OAuth il file arriva pieno» serve un client OAuth **nostro**, chiesto a
+  Viewpoint (support@4projects.com) con indirizzo di ritorno `http://localhost:3011/api/vfp/ritorno`:
+  il Ponte lo sa già usare (`VFP_ACCESSO=trimble`, `VFP_CLIENT_ID`, eventuale `VFP_CLIENT_SECRET`;
+  `VFP_TOKEN_URL` probabilmente `https://identity-eu.team.viewpoint.com/connect/token`, dal
+  `.well-known` del servizio). Conviene chiederlo nella stessa segnalazione dei file vuoti.
+- **Segnalazione pronta** (23/12/2026): testo in inglese in `docs/SEGNALAZIONE-TRIMBLE.md`, con il
+  confronto sito/API, i codici delle richieste e la richiesta del client OAuth. Ricontrollati in sola
+  lettura: anche `1848d3a1-…` (caricato dal Ponte il 23/12) è a 0 byte. Da mandare a cura dell'utente.
+
+### Avvii multipli del protocollo automatico (23/12/2026, commit fbb183d)
+
+`PROTOCOLLO_ORA` accetta più orari (`09:30,13:00,17:30`): un giro per turno, turni saltati a PC spento
+= un giro solo, almeno 30 minuti fra due giri. Dettagli nel README («Quando parte»). Nel `.env` di
+questo PC resta `PROTOCOLLO_ORA=09:30` e `PROTOCOLLO_AUTOMATICO=0`; dopo una modifica va riavviato
+il Ponte.
+
+### Problema aperto n. 2 — metadati delle fatture da Alyante a Viewpoint
+
+- **Richiesta dell'utente**: compilare in automatico i campi personalizzati delle fatture già
+  presenti su Viewpoint, abbinandole **per numero**. **Prima prova solo nella commessa «Per testare
+  processi solo ADMIN»** (`e36a5dc9-32d2-4748-b95b-400297226400`, sede «Zz Training Cosedil»), e
+  solo dopo l'OK sull'anteprima.
+- **Campi di Viewpoint** (obbligatori; scrittura con `POST /vfp/api/v1/documents/{id}/customfields/set`;
+  elenco con `GET /vfp/api/v1/documentfolders/{cartella}/applicablecustomfields`):
+
+  | Campo Viewpoint | Da Alyante |
+  |---|---|
+  | Fattura num. (**chiave**) | attive: `DO11_NUMDOC`; passive: `DO11_NUMDOCORIG` (numero del fornitore) |
+  | Data emissione | `DO11_DATADOC` |
+  | Cliente / Fornitore o sub-contractor | `CG16_ANAGGEN.CG16_RAGSOANAG` via `CG44_CLIFOR` (togliere a capo finali) |
+  | Importo fattura | `DO13_DOCTOTALI.DO13_TOTDOCUMENTO` (o `DO13_TOTIMPONIBILE`) |
+  | Valuta | `DO11_VALUTA_CG08` → `CG08_TABVALUTE.CG08_SIGLA` |
+  | Tempi di pagamento | `DO11_CODPAG_CG62` → `CG62_CONDPAGDES.CG62_DESCPAG` |
+  | Data pagamento | `EF01_SCADENZE.EF01_SCADE_S` (ultima rata) |
+  | Fattura pagata / incassata | `EF01_SCADENZE.EF01_INDSTATO_S` = 1 su tutte le rate (1 = chiusa, **da confermare**: es. Morgan's 2315/26 risulta pagata con rate nel 2027) |
+
+  Scadenze agganciate per ditta, tipo cli/for (0 = cliente, 1 = fornitore), cli/for, data documento
+  e numero (attive `EF01_NUMDOC`, passive `EF01_NUMDOCORIG`). Tipi documento fattura:
+  `AEC-CLI-FAT*`, `AEC-FOR-FAT*`, `AEC-FATRITDDT`. Su 195-137-4: 15 attive + 742 passive, tutte con
+  numero e scadenze. La query dell'anteprima è da mettere nel Ponte (oggi solo provata).
+- **Dove sono le fatture su Viewpoint**: cartelle `03_Amministrazione/Fatture Attive` e
+  `Fatture Passive` in ogni progetto. Censimento: **vuote ovunque** tranne 212-152 Point Blanche,
+  Fatture Passive (80 documenti, nomi tipo `212-152_2026_11_INV_<numero> <fornitore>`, campi già
+  compilati a mano; in Alyante 212-152 ha solo ~20 fatture passive). Anche la commessa di test ha
+  le cartelle vuote.
+- **Decisione da prendere** (domanda fatta, nessuna risposta): per la prova nella commessa di test,
+  l'utente carica a mano 2-3 PDF di fatture nominati col numero (es. attiva 636, passiva N/2693),
+  oppure il Ponte crea 2-3 documenti senza file con solo nome e metadati.
+- **Regola proposta**: il Ponte compila solo i campi vuoti e non sovrascrive quelli compilati a
+  mano (caso Point Blanche); le differenze le segnala.
+
+### Altri punti in sospeso
+
+- **Archivio del DMS**: i file del protocollo non sono nel database (solo nomi). Serve dall'IT una
+  condivisione in sola lettura di `\\192.168.100.5\…` (il DMS sta su `E:\TeamSystem Software\` del
+  server) e come sono organizzate le sottocartelle; poi `TRAVASO_SQL_BASE` / `TRAVASO_SQL_RADICI` e
+  di nuovo la prova del protocollo. `PROTOCOLLO_AUTOMATICO` resta `0` finché l'utente non verifica.
+- Regole da rispettare: rispondere **sempre in italiano**; SQL solo in lettura; nessun caricamento
+  su Viewpoint senza conferma; credenziali solo nel `.env`, mai in chat.
+
 ## Da verificare con credenziali vere
 
 1. **Field View, letture** (`FIELDVIEW_TOKEN`, un id progetto): elenco form e PDF. Sono il
@@ -271,6 +420,8 @@ Prossimo passo: la stessa prova verso Viewpoint vero (lista in PROVE-GUASTI-E-CA
 
 ## Per ripartire in una nuova chat
 
-Indicare questo file (`docs/PASSAGGIO.md`) e dire da quale punto di «Da verificare» o
-«Cosa manca» si vuole continuare. Se nel frattempo si è provata l'estensione su Viewpoint,
+Indicare questo file (`docs/PASSAGGIO.md`). **Dal 22/12/2026 si riparte dalla sezione
+«Sessione del 22/12/2026»**: prima il caricamento dal sito con un file pieno (problema n. 1), poi
+la prova dei metadati delle fatture nella commessa di test (problema n. 2). Per i punti più vecchi
+dire da quale voce di «Da verificare» o «Cosa manca» si vuole continuare. Se nel frattempo si è provata l'estensione su Viewpoint,
 portare l'indirizzo della pagina e l'HTML di una riga dell'elenco documenti.

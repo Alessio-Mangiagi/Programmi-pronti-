@@ -3,7 +3,7 @@
 // uscita del DMS -> progetti Viewpoint della loro commessa, in 04_Segreteria/Protocollo Entrata|Uscita.
 //   GET  /api/protocollo/stato   impostazioni, prossimo giro automatico, giro in corso, ultimo giro
 //   POST /api/protocollo/prova   giro di prova: dice cosa porterebbe, non carica niente
-//   POST /api/protocollo/avvia   giro vero, subito (oltre a quello automatico di PROTOCOLLO_ORA)
+//   POST /api/protocollo/avvia   giro vero, subito (oltre a quelli automatici agli orari di PROTOCOLLO_ORA)
 //   GET  /api/protocollo/rapporto/:id[?prova=1]  CSV file per file dell'ultimo giro di quel progetto
 // Le due POST rispondono subito (202) e il giro continua in sottofondo: lo si segue con /stato.
 // Come tutto il Ponte, solo l'amministratore entra (adminOnly in server.js).

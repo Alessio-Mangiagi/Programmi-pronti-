@@ -1,15 +1,18 @@
 // "><(((º> sabusabu <º)))><"
-// Protocollo automatico: ogni mattina (PROTOCOLLO_ORA, predefinito 09:30) porta in Viewpoint For
+// Protocollo automatico: a uno o piu' orari del giorno (PROTOCOLLO_ORA, predefinito 09:30) porta in Viewpoint For
 // Projects i documenti del protocollo in entrata e in uscita del DMS (Enterprise DMS di TeamSystem,
 // database TS_DMS), ciascuno nel progetto Viewpoint della sua commessa:
 //
 //   <progetto Viewpoint> / 04_Segreteria / Protocollo Entrata|Uscita / «8233-26 - oggetto» / <file>
 //
 // Lettera e allegati di un protocollo stanno nella stessa cartella (scelta dell'utente, 22/12/2026).
-// Quando parte: una volta al giorno, appena possibile dopo PROTOCOLLO_ORA. Se il PC si accende dopo
-// quell'ora il giro parte subito (pochi secondi dopo l'avvio del Ponte); il giorno fatto si salva in
-// <DATA_DIR>/protocollo/giorno.json, cosi' un riavvio non lo ripete. Un giro non riuscito riprova
-// dopo RIPROVA_MS. Il Ponte parte da solo all'accesso a Windows: installa-avvio-automatico.ps1.
+// Quando parte: PROTOCOLLO_ORA e' un orario («09:30») o un elenco di orari («09:30,13:00,17:30»,
+// avvii multipli in giornata, richiesta del 23/12/2026). Ogni orario e' un TURNO: il giro parte una
+// volta per turno, appena possibile dopo quell'ora. Se il PC si accende dopo l'ora il giro parte
+// subito (pochi secondi dopo l'avvio del Ponte); piu' turni saltati (PC spento) diventano un giro
+// solo. L'ultimo turno fatto si salva in <DATA_DIR>/protocollo/giorno.json («AAAA-MM-GG HH:MM»),
+// cosi' un riavvio non lo ripete. Un giro non riuscito riprova dopo RIPROVA_MS. Il Ponte parte da
+// solo all'accesso a Windows: installa-avvio-automatico.ps1.
 // Si parte da tutto lo storico: il registro di ogni progetto (<DATA_DIR>/protocollo/<id>.json) ricorda
 // cosa e' gia' arrivato, quindi dal secondo giro in poi si portano solo i nuovi e le nuove versioni.
 //
@@ -140,26 +143,38 @@ export const RIPROVA_MS = 30 * 60_000; // dopo un giro non riuscito si riprova f
 export const giornoDi = (d = new Date()) =>
   d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 
+// Il file si chiama ancora giorno.json (nome dei tempi del giro unico, tenuto per non perdere lo
+// stato delle installazioni esistenti). Dentro: { giorno, turno: "AAAA-MM-GG HH:MM", quando }.
+// Un file vecchio ha solo { giorno }: vale come il primo turno di quel giorno (vedi chiaveFatta).
 const fileGiorno = () => path.join(CONFIG.cartellaDati, 'protocollo', 'giorno.json');
-/** L'ultimo giorno in cui il giro automatico e' finito (null se mai). */
-function giornoFatto() {
-  try { return JSON.parse(fs.readFileSync(fileGiorno(), 'utf8')).giorno || null; } catch { return null; }
+/** L'ultimo turno in cui il giro automatico e' finito: «AAAA-MM-GG HH:MM», «AAAA-MM-GG» (file vecchio) o null. */
+function turnoFatto() {
+  try {
+    const dati = JSON.parse(fs.readFileSync(fileGiorno(), 'utf8'));
+    return dati.turno || dati.giorno || null;
+  } catch { return null; }
 }
-function segnaGiorno(giorno) {
+function segnaTurno(chiave) {
   fs.mkdirSync(path.dirname(fileGiorno()), { recursive: true });
-  fs.writeFileSync(fileGiorno(), JSON.stringify({ giorno, quando: new Date().toISOString() }, null, 2));
+  fs.writeFileSync(fileGiorno(), JSON.stringify({ giorno: chiave.slice(0, 10), turno: chiave, quando: new Date().toISOString() }, null, 2));
 }
 
-export const statoProtocollo = () => ({
-  automatico: CONFIG.protocollo.automatico,
-  ora: CONFIG.protocollo.ora,
-  cartella: CONFIG.protocollo.cartella,
-  database: databaseDms(),
-  prossimo: CONFIG.protocollo.automatico ? prossimoGiro(CONFIG.protocollo.ora, new Date(), giornoFatto()).toISOString() : null,
-  fattoOggi: giornoFatto() === giornoDi(),
-  inCorso: giro,
-  ultimo,
-});
+export const statoProtocollo = () => {
+  const fatto = turnoFatto();
+  return {
+    automatico: CONFIG.protocollo.automatico,
+    ora: CONFIG.protocollo.ora,
+    orari: orariDelGiro(CONFIG.protocollo.ora),   // gli orari validi, in ordine: la pagina li mostra cosi'
+    cartella: CONFIG.protocollo.cartella,
+    database: databaseDms(),
+    prossimo: CONFIG.protocollo.automatico ? prossimoGiro(CONFIG.protocollo.ora, new Date(), fatto).toISOString() : null,
+    fattoOggi: Boolean(fatto) && fatto.slice(0, 10) === giornoDi(),
+    // l'orario dell'ultimo turno fatto oggi («13:00»), per dire «già fatto il giro delle 13:00»
+    turnoFattoOggi: fatto && fatto.slice(0, 10) === giornoDi() ? chiaveFatta(fatto, CONFIG.protocollo.ora).slice(11) : null,
+    inCorso: giro,
+    ultimo,
+  };
+};
 
 /**
  * Un giro completo: progetti Viewpoint -> file del protocollo dal DMS -> travaso progetto per progetto.
@@ -248,51 +263,93 @@ export async function eseguiProtocollo({ vfp, prova = false, motivo = 'a mano' }
   return mio;
 }
 
-/** Il prossimo istante HH:MM dopo `da` (oggi se non e' ancora passato, altrimenti domani). */
-export function prossimoOrario(ora, da = new Date()) {
-  const [h, m] = /^(\d{1,2}):(\d{2})$/.exec(String(ora).trim())?.slice(1).map(Number) ?? [9, 30];
-  const quando = new Date(da);
-  quando.setHours(h, m, 0, 0);
-  if (quando <= da) quando.setDate(quando.getDate() + 1);
-  return quando;
+/**
+ * Gli orari del giro da PROTOCOLLO_ORA: «09:30» oppure «09:30,13:00,17:30» (separati da virgola,
+ * punto e virgola o spazi). Restituisce «HH:MM» validi, senza doppioni, in ordine. Le voci scritte
+ * male si scartano; se non ne resta nessuna vale 09:30, come prima.
+ */
+export function orariDelGiro(ora) {
+  const validi = String(ora ?? '').split(/[\s,;]+/).map((voce) => {
+    const [h, m] = /^(\d{1,2})[:.](\d{2})$/.exec(voce.trim())?.slice(1).map(Number) ?? [];
+    return h <= 23 && m <= 59 ? String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0') : null;
+  }).filter(Boolean);
+  const unici = [...new Set(validi)].sort();
+  return unici.length ? unici : ['09:30'];
 }
 
-/** Le HH:MM (PROTOCOLLO_ORA; se scritta male, 09:30) dello stesso giorno di `giorno`. */
-export function orarioDelGiorno(ora, giorno) {
-  const [h, m] = /^(\d{1,2}):(\d{2})$/.exec(String(ora).trim())?.slice(1).map(Number) ?? [9, 30];
+/** L'istante HH:MM ("09:30") dello stesso giorno di `giorno`. */
+function alleOre(hhmm, giorno) {
+  const [h, m] = hhmm.split(':').map(Number);
   const quando = new Date(giorno);
   quando.setHours(h, m, 0, 0);
   return quando;
 }
 
+/** Il prossimo istante HH:MM dopo `da` (oggi se non e' ancora passato, altrimenti domani). Con piu' orari, il primo che viene. */
+export function prossimoOrario(ora, da = new Date()) {
+  const orari = orariDelGiro(ora);
+  const oggi = orari.map((o) => alleOre(o, da)).find((t) => t > da);
+  if (oggi) return oggi;
+  const domani = alleOre(orari[0], da);
+  domani.setDate(domani.getDate() + 1);
+  return domani;
+}
+
+/** Il primo orario di PROTOCOLLO_ORA (se scritta male, 09:30) dello stesso giorno di `giorno`. */
+export function orarioDelGiorno(ora, giorno) {
+  return alleOre(orariDelGiro(ora)[0], giorno);
+}
+
 /**
- * Va fatto il giro automatico adesso? Si' se sono passate le HH:MM di oggi, oggi non e' ancora
- * finito un giro automatico e dall'ultimo tentativo sono passati almeno RIPROVA_MS.
+ * Il turno in cui si e' adesso: l'ultimo orario di oggi gia' passato, come chiave «AAAA-MM-GG HH:MM»
+ * (si confronta come testo: a parita' di formato l'ordine alfabetico e' quello del tempo).
+ * null prima del primo orario della giornata.
+ */
+export function turnoCorrente(ora, adesso) {
+  const passati = orariDelGiro(ora).filter((o) => alleOre(o, adesso) <= adesso);
+  return passati.length ? giornoDi(adesso) + ' ' + passati.at(-1) : null;
+}
+
+/**
+ * Il turno fatto come chiave confrontabile. Un giorno solo («AAAA-MM-GG», giorno.json scritto prima
+ * degli avvii multipli) vale come il primo orario di quel giorno: con un orario solo e' identico a
+ * prima, con piu' orari i turni successivi di quel giorno partono ancora.
+ */
+export function chiaveFatta(fatto, ora) {
+  if (!fatto) return '';
+  return /^\d{4}-\d{2}-\d{2}$/.test(fatto) ? fatto + ' ' + orariDelGiro(ora)[0] : String(fatto);
+}
+
+/**
+ * Va fatto il giro automatico adesso? Si' se e' passato almeno un orario di oggi, il turno in cui si
+ * e' non e' ancora stato fatto e dall'ultimo tentativo sono passati almeno RIPROVA_MS.
+ * `fatto` >= turno (e non solo uguale): togliendo un orario da PROTOCOLLO_ORA un turno gia' fatto
+ * piu' tardi non fa ripartire quelli prima.
  * Funzione pura (niente orologio, niente disco): la provano i test.
  */
 export function eOraDelGiro(ora, adesso, fatto, tentativo = 0) {
-  const soglia = orarioDelGiorno(ora, adesso);
-  return adesso >= soglia && fatto !== giornoDi(adesso) && adesso - tentativo >= RIPROVA_MS;
+  const turno = turnoCorrente(ora, adesso);
+  return Boolean(turno) && !(chiaveFatta(fatto, ora) >= turno) && adesso - tentativo >= RIPROVA_MS;
 }
 
-/** Quando partira' il prossimo giro: adesso (appena possibile), oggi alle HH:MM o domani alle HH:MM. */
+/** Quando partira' il prossimo giro: adesso (turno passato e non fatto) oppure il prossimo orario, oggi o domani. */
 export function prossimoGiro(ora, adesso, fatto) {
-  const oggiAlle = orarioDelGiorno(ora, adesso);
-  if (fatto === giornoDi(adesso)) {           // oggi gia' fatto: domani alle HH:MM
-    oggiAlle.setDate(oggiAlle.getDate() + 1);
-    return oggiAlle;
-  }
-  return adesso >= oggiAlle ? adesso : oggiAlle;
+  const turno = turnoCorrente(ora, adesso);
+  if (turno && !(chiaveFatta(fatto, ora) >= turno)) return adesso;
+  return prossimoOrario(ora, adesso);
 }
 
-/** Un controllo: se e' ora, fa il giro e, se finisce, segna il giorno come fatto. */
+/** Un controllo: se e' ora, fa il giro e, se finisce, segna come fatto il turno in cui e' partito. */
 async function controlla(prendiVfp) {
   const adesso = new Date();
-  if (giro || !eOraDelGiro(CONFIG.protocollo.ora, adesso, giornoFatto(), ultimoTentativo)) return;
+  if (giro || !eOraDelGiro(CONFIG.protocollo.ora, adesso, turnoFatto(), ultimoTentativo)) return;
   ultimoTentativo = adesso.getTime();
+  // Il turno si fissa alla partenza: un giro lungo che finisce dopo l'orario seguente non deve
+  // segnare fatto anche quello, altrimenti i documenti arrivati nel frattempo aspetterebbero.
+  const turno = turnoCorrente(CONFIG.protocollo.ora, adesso);
   try {
-    const esito = await eseguiProtocollo({ vfp: prendiVfp(), motivo: 'automatico' });
-    if (esito.stato === 'finito') segnaGiorno(giornoDi(adesso));
+    const esito = await eseguiProtocollo({ vfp: prendiVfp(), motivo: 'automatico (turno delle ' + turno.slice(11) + ')' });
+    if (esito.stato === 'finito') segnaTurno(turno);
     else log.avviso('protocollo automatico non riuscito, si riprova fra ' + RIPROVA_MS / 60_000 + ' minuti: ' + esito.errore);
   } catch (e) {
     log.avviso('protocollo automatico saltato, si riprova fra ' + RIPROVA_MS / 60_000 + ' minuti: ' + e.message);
@@ -313,8 +370,8 @@ export function pianificaProtocollo(prendiVfp) {
   timer = setInterval(() => controlla(prendiVfp), CONTROLLO_MS);
   primo.unref?.();       // i timer da soli non tengono acceso il processo (test, chiusura)
   timer.unref?.();
-  const quando = prossimoGiro(CONFIG.protocollo.ora, new Date(), giornoFatto());
-  log.info('protocollo automatico acceso: ogni giorno appena possibile dopo le ' + CONFIG.protocollo.ora + ', prossimo giro ' + quando.toLocaleString('it-IT'));
+  const quando = prossimoGiro(CONFIG.protocollo.ora, new Date(), turnoFatto());
+  log.info('protocollo automatico acceso: ogni giorno appena possibile dopo le ' + orariDelGiro(CONFIG.protocollo.ora).join(', ') + ', prossimo giro ' + quando.toLocaleString('it-IT'));
   return quando;
 }
 

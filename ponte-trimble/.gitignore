@@ -9,3 +9,5 @@ data/trimble-oauth.json*
 FieldView_Viewpoint_Connect_POC/
 # dati generati dalle prove di trasferimento (strumenti-prova/)
 strumenti-prova/dati-*/
+# registrazioni del browser (HAR): contengono dati della sessione Viewpoint dell'utente
+*.har
