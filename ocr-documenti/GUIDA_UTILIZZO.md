@@ -117,10 +117,12 @@ non c'è.
 ### Celle rosse nell'Excel
 
 Una cella **rossa** su PROGETTO/EPU significa: il codice commessa estratto **non è
-nell'elenco ufficiale** (`Elenchi/RIPARTIZIONE COMMESSE`). Due cause possibili:
+nell'elenco ufficiale** (commesse aperte di Alyante lette dal Ponte Trimble, più
+`Elenchi/RIPARTIZIONE COMMESSE`). Due cause possibili:
 
 - l'OCR ha letto male il codice → correggere a mano
-- la commessa è nuova e manca dall'elenco → aggiornare il file in `Elenchi/` e rifare l'export
+- la commessa manca dall'elenco → se è aperta in Alyante basta che il Ponte Trimble sia acceso
+  (l'elenco si aggiorna da solo ogni 30 minuti); altrimenti aggiornare il file in `Elenchi/` e rifare l'export
 
 Nessuna cella rossa = tutti i codici verificati contro le liste ufficiali.
 

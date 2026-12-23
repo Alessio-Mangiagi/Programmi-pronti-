@@ -256,6 +256,14 @@ Processi in parallelo (`PADDLE_WORKERS`) su 52 pagine, avvio dei modelli compres
   COMMESSE (→ PROGETTO), famiglie/sottofamiglie, Piano dei conti. Un file aggiornato viene
   riletto da solo (`fs.watch`); in alternativa `POST /api/elenchi/ricarica`. Le regole di
   aggancio sono in `src/lib/elenchi.ts`, condivise fra server e browser.
+- **Commesse da Alyante via Ponte Trimble** (23/12/2026): all'avvio e ogni `OCR_COMMESSE_PONTE_MIN`
+  minuti (default 30) `aggiornaCommesseDalPonte` in `server/alyante.ts` chiede al **Ponte Trimble**
+  le commesse **aperte** di Alyante (`suite_link.gestionali('commesse')`, `shared/suite/CONTRATTI.md`
+  § 16): l'OCR non si collega al database, il Ponte è l'unica app della suite su SQL Server, in sola
+  lettura. Elenco in uso = commesse del Ponte + righe dell'Excel RIPARTIZIONE COMMESSE che il Ponte non
+  ha. Ponte spento = solo Excel, senza errori (l'OCR non lo accende). `OCR_COMMESSE_PONTE=0` lo esclude.
+  `POST /api/elenchi/ricarica` riprova anche il Ponte e risponde con `commesse_fonte`
+  (`ponte+excel` o `excel`). Una commessa nuova aperta in Alyante viene riconosciuta senza toccare l'Excel.
 - **PROGETTO/EPU**: match a prefisso sull'elenco commesse; nessuna corrispondenza → valore
   estratto + **cella rossa** nell'xlsx (da verificare a mano).
 - Regole fisse: **EPU = PROGETTO**; COLL=1, FIRMATO=1, NODO=0; FORNITORE = P.IVA;
@@ -360,5 +368,5 @@ Strumenti di supporto:
 | 0 articoli sempre (`[Tabella TSV] ricostruiti 0`) | Layout non ancora tarato: guardare la sezione `### TABELLA ARTICOLI` in MD |
 | Assist AI spento | Normale: è opzionale. Per attivarlo: `ollama serve` + `ollama pull qwen2.5:3b` |
 | Porta 3007 occupata | Il server riprova da solo fino a 10 volte |
-| PROGETTO/EPU in rosso nell'xlsx | Commessa non in elenco → aggiornare `Elenchi/2025.04.02 - RIPARTIZIONE COMMESSE.xlsx` |
+| PROGETTO/EPU in rosso nell'xlsx | Commessa non in elenco → Ponte Trimble acceso? (`POST /api/elenchi/ricarica`, `commesse_fonte`); altrimenti aggiornare `Elenchi/2025.04.02 - RIPARTIZIONE COMMESSE.xlsx` |
 | Tabella articoli sbagliata | Copiare la sezione `### TABELLA ARTICOLI` dal risultato MD e tarare i parser sul layout |

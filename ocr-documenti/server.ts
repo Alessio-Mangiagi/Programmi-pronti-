@@ -9,7 +9,7 @@ import { tabellaDaTsv } from './server/tabella-tsv.ts'
 import { splitPageTiles, unisciMigliaiaSpazio } from './server/testo.ts'
 import { decodificaCorpoOcr, type ImmagineOcr } from './server/immagine.ts'
 import { POOL_MAX, completaPagina, completaRiletture, componiTesto, grigliaPagina, letturaDaCache, letturaPerCache, ocrErrore, ocrPaddle, ocrPaddleDettagli, prendiWorker, setDumpBlocchi, testoGarbled, workerEngine, type BloccoIncerto } from './server/ocr.ts'
-import { ELENCHI, normalizzaRisultatoAlyante, ricaricaElenchi } from './server/alyante.ts'
+import { ELENCHI, aggiornaCommesseDalPonte, normalizzaRisultatoAlyante, ricaricaElenchi, statoCommesse } from './server/alyante.ts'
 import { estrai, type Estratto } from './server/parser-contratti.ts'
 import { ASSIST_MODEL, OLLAMA_BASE, modelloAttivo, ocrVisionPagina, ollamaAttivo, scegliModelloVision } from './server/ollama.ts'
 import { TIPOLOGIE_VALIDE, estraiAssistito } from './server/assist.ts'
@@ -307,9 +307,15 @@ montaRotteRiferimenti(app)
 app.get('/api/elenchi', (_req, res) => res.json(ELENCHI))
 // Rilettura manuale della cartella Elenchi/ (quella automatica via fs.watch può mancare
 // su cartelle di rete). Risponde con i conteggi, così si vede se il file è stato letto.
-app.post('/api/elenchi/ricarica', (_req, res) => {
+// Con il Ponte Trimble acceso riprende anche le commesse aperte di Alyante (server/alyante.ts);
+// `commesse_fonte` dice da dove arrivano ('ponte+excel' o solo 'excel').
+app.post('/api/elenchi/ricarica', async (_req, res) => {
+  await aggiornaCommesseDalPonte()
   const e = ricaricaElenchi()
-  res.json(Object.fromEntries(Object.entries(e).map(([k, v]) => [k, (v as unknown[]).length])))
+  res.json({
+    ...Object.fromEntries(Object.entries(e).map(([k, v]) => [k, (v as unknown[]).length])),
+    commesse_fonte: statoCommesse.fonte, commesse_dal_ponte: statoCommesse.dalPonte, commesse_errore_ponte: statoCommesse.errore,
+  })
 })
 
 // Ri-normalizza un JSON ALYANTE sugli elenchi ufficiali (usato dopo modifiche manuali

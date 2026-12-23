@@ -3,6 +3,7 @@
 import path from 'path'
 import * as XLSX from 'xlsx'
 import { readdirSync, readFileSync, watch } from 'fs'
+import { createRequire } from 'module'
 import { ROOT } from './config.ts'
 import {
   COMMESSA_RE, HA_FORMA_COMMESSA, candidatiCommessa, commessaDaCandidati, famSfamDaTipologia,
@@ -85,8 +86,86 @@ export const loadElenchi = (): Elenchi => {
 // Oggetto UNICO e stabile: gli altri moduli lo importano per riferimento, quindi una
 // ricarica lo aggiorna sul posto (Object.assign) invece di sostituirlo.
 export const ELENCHI: Elenchi = loadElenchi()
-const logElenchi = () => console.log(`[Elenchi] divisioni:${ELENCHI.divisioni.length} condPag:${ELENCHI.condPagamento.length} ditte:${ELENCHI.ditte.length} commesse:${ELENCHI.commesse.length} pianoConti:${ELENCHI.pianoConti.length} famiglie:${ELENCHI.famiglie.length}`)
+const logElenchi = () => console.log(`[Elenchi] divisioni:${ELENCHI.divisioni.length} condPag:${ELENCHI.condPagamento.length} ditte:${ELENCHI.ditte.length} commesse:${ELENCHI.commesse.length} (${statoCommesse.fonte}) pianoConti:${ELENCHI.pianoConti.length} famiglie:${ELENCHI.famiglie.length}`)
+
+// ── Commesse di Alyante dal Ponte Trimble (23/12/2026, shared/suite CONTRATTI § 16) ──
+// L'elenco delle commesse non dipende piu' solo dall'Excel «RIPARTIZIONE COMMESSE»
+// (aggiornato a mano, ogni tanto): le commesse APERTE arrivano da Alyante attraverso il
+// Ponte Trimble, l'unica app della suite collegata a SQL Server, in sola lettura. Codici
+// nella forma di Alyante (195-137_4), come nell'Excel e nei contratti. L'elenco usato e'
+// l'unione: prima quelle del Ponte, poi le righe dell'Excel che il Ponte non ha (una
+// commessa chiusa in Alyante ma ancora nei contratti in lavorazione resta riconosciuta).
+// Ponte spento o irraggiungibile = resta l'Excel, senza errori; OCR non accende il Ponte.
+// OCR_COMMESSE_PONTE=0 lo esclude; OCR_COMMESSE_PONTE_MIN (default 30) = ogni quanto riprovare.
+type ChiediGestionali = (percorso: string, opzioni?: Record<string, unknown>) => Promise<{ commesse?: Array<{ codice?: unknown; descrizione?: unknown }> }>
+const richiedi = createRequire(import.meta.url)
+let chiediAlPonte: ChiediGestionali = (percorso, opzioni) =>
+  (richiedi('../../shared/suite/suite_link.js') as { gestionali: ChiediGestionali }).gestionali(percorso, opzioni)
+/** Solo per i test: sostituisce la chiamata al Ponte. */
+export const _usaPonte = (fn: ChiediGestionali): void => { chiediAlPonte = fn }
+
+/** Da dove vengono le commesse in uso: 'excel' oppure 'ponte+excel', con l'ora dell'ultimo aggiornamento riuscito. */
+export const statoCommesse: { fonte: 'excel' | 'ponte+excel'; dalPonte: number; aggiornate: string | null; errore: string } =
+  { fonte: 'excel', dalPonte: 0, aggiornate: null, errore: '' }
+let commesseExcel: VoceElenco[] = ELENCHI.commesse
+let commesseDalPonte: VoceElenco[] = []
+
+/** Unione senza doppioni (codice senza differenze di maiuscole): vince la prima lista. */
+export const unisciCommesse = (prima: VoceElenco[], poi: VoceElenco[]): VoceElenco[] => {
+  const visti = new Set<string>()
+  const out: VoceElenco[] = []
+  for (const c of [...prima, ...poi]) {
+    const k = c.codice.trim().toUpperCase()
+    if (!k || visti.has(k)) continue
+    visti.add(k)
+    out.push(c)
+  }
+  return out
+}
+
+const applicaCommesse = () => {
+  ELENCHI.commesse = commesseDalPonte.length ? unisciCommesse(commesseDalPonte, commesseExcel) : commesseExcel
+  statoCommesse.fonte = commesseDalPonte.length ? 'ponte+excel' : 'excel'
+}
+
+/**
+ * Chiede al Ponte le commesse aperte di Alyante e aggiorna ELENCHI.commesse sul posto.
+ * true = aggiornate; false = Ponte escluso o non raggiungibile (resta l'elenco di prima).
+ * Non solleva mai: l'OCR deve funzionare anche senza il Ponte.
+ */
+export const aggiornaCommesseDalPonte = async (): Promise<boolean> => {
+  if (process.env.OCR_COMMESSE_PONTE === '0') return false
+  try {
+    const r = await chiediAlPonte('commesse', { parametri: { aperte: 1, max: 5000 }, accendiSeSpento: false, timeout: 20_000 })
+    const lista = (r?.commesse ?? [])
+      .map(c => ({ codice: String(c.codice ?? '').trim(), descrizione: String(c.descrizione ?? '').trim() }))
+      .filter(c => c.codice)
+    if (!lista.length) throw new Error('il Ponte non ha restituito commesse')
+    commesseDalPonte = unisciCommesse(lista, [])  // una commessa compare una volta per ditta
+    statoCommesse.dalPonte = commesseDalPonte.length
+    statoCommesse.aggiornate = new Date().toISOString()
+    statoCommesse.errore = ''
+    applicaCommesse()
+    return true
+  } catch (e) {
+    // si tengono le ultime commesse avute dal Ponte (se c'erano): meglio un elenco di 30 minuti fa che il solo Excel
+    statoCommesse.errore = (e as Error).message || String(e)
+    return false
+  }
+}
+
+applicaCommesse()
 logElenchi()
+// All'avvio e poi a intervalli: mai nei test (VITEST), che usano _usaPonte.
+if (!process.env.VITEST && process.env.OCR_COMMESSE_PONTE !== '0') {
+  const giro = () => aggiornaCommesseDalPonte().then(ok => {
+    if (ok) logElenchi()
+    else if (statoCommesse.errore) console.warn(`[Elenchi] commesse dal Ponte Trimble non disponibili (${statoCommesse.errore}): uso ${statoCommesse.fonte}`)
+  })
+  void giro()
+  const minuti = Math.max(5, Number(process.env.OCR_COMMESSE_PONTE_MIN) || 30)
+  setInterval(giro, minuti * 60_000).unref()
+}
 
 // Cache dei calcoli derivati dagli elenchi (token per il fuzzy, caratteristiche delle
 // condizioni di pagamento): si svuotano a ogni ricarica.
@@ -97,6 +176,8 @@ let cacheCondFeatures = new Map<string, ReturnType<typeof condFeatures>>()
 // aggiornato (nuova commessa, nuova ditta) restava invisibile fino al riavvio.
 export const ricaricaElenchi = (): Elenchi => {
   Object.assign(ELENCHI, loadElenchi())
+  commesseExcel = ELENCHI.commesse
+  applicaCommesse()  // le commesse avute dal Ponte restano: l'Excel riletto si aggiunge
   cacheCondFeatures = new Map()
   logElenchi()
   return ELENCHI
