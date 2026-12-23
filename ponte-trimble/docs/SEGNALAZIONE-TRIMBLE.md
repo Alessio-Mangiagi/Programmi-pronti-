@@ -1,0 +1,101 @@
+<!-- "><(((º> sabusabu <º)))><" -->
+
+# Segnalazione a Trimble / Viewpoint — file vuoti caricati con l'API pubblica
+
+Testo pronto da mandare al supporto di Viewpoint For Projects (support@4projects.com, oppure
+dal portale di assistenza Trimble). È in inglese perché il supporto è internazionale.
+
+**Prima di mandarla:**
+
+- completare le righe tra parentesi quadre (mittente, nome dell'azienda/tenant se lo chiedono);
+- **non allegare il file HAR**: contiene la sessione di Viewpoint dell'utente (cookie e token);
+- se chiedono un file di prova, allegare `Protocollo DMS 195-137-4.xlsx` (988.725 byte), che non
+  contiene dati riservati da proteggere più di quanto già presente su Viewpoint.
+
+Dati verificati in sola lettura con l'API il 23/12/2026 (peso e stato dei documenti qui sotto).
+
+---
+
+**Subject:** Public API uploads (POST /documents/{id}/files + S3 PUT) always end up as 0-byte files — EU tenant
+
+Hello,
+
+we are integrating our document management system with Viewpoint For Projects (EU region) through
+the public REST API (`https://eu-apiv2.vfp.trimble.com`, authentication via STS
+`https://eu-api.vfp.trimble.com/STS`). Downloads, browsing and document creation work correctly,
+but **every file uploaded through the API is stored with Size 0**, while the very same file
+uploaded from the web application is stored correctly.
+
+**Steps we follow (exactly as documented in the Swagger)**
+
+1. `POST /vfp/api/v3/documents` → new document with its first revision (OK).
+2. `GET /vfp/api/v2/documents/{id}` → ETag.
+3. `POST /vfp/api/v1/documents/{id}/files` with body `{"FileName": "<name>.xlsx"}` and
+   `If-Match: <ETag>` → we receive the pre-signed S3 URL (OK).
+4. `PUT <pre-signed URL>` with the file bytes and `Content-Length` → **S3 answers 200**.
+
+We also tried: setting `Content-Type` to the xlsx MIME type, and the multipart flow
+(`/files/multipart` with one part + `/files/completemultipartupload`, which returned **524**).
+
+**What happens**
+
+- The file record is created with `Status: ACTV` and `Size: "0"` **at the same moment as the
+  `POST /files` call**, and it never changes. According to the Swagger the file should stay
+  *Pending* while the upload is processed and then show its real size: it never goes through
+  *Pending*.
+- Downloading it gives an empty file, or `GET .../files/{fileId}/bloburl` returns **500**.
+
+**Comparison with the web application (same file, same project)**
+
+| | Uploaded from the web app | Uploaded through the public API |
+|---|---|---|
+| File | Protocollo DMS 195-137-4.xlsx, 988,725 bytes | same file, 988,725 bytes sent to S3 |
+| Document id | `3a77de36-4165-49b9-be69-400700560062` | `cce11fe4-d6b2-420f-938e-400694811031` |
+| Date (UTC) | 2026-12-23 09:06 | 2026-12-22 17:08 |
+| Size shown by `GET` | `"988725"` | `"0"` |
+| Download through the API | identical to the original (same SHA-256) | empty / error |
+
+So downloading through the API works, and the tenant accepts the file from the web app; only
+the processing of API uploads fails.
+
+Other documents affected (all `Size: "0"`, `Status: ACTV`):
+
+- `14c43210-16a9-4459-9500-400694754306` — Commesse Alyante.xlsx (2026-12-22)
+- `1848d3a1-5bda-4631-96d1-400700614983` — 100,128 bytes sent (2026-12-23 09:15 UTC)
+
+Request ids of `bloburl` calls that returned 500:
+
+- `9850e6f5-58ea-4a6e-ac99-3ecbed1c5fd4`
+- `45ba6e41-226f-4ddd-936c-30fb45c8f6fd`
+- `7d37a061-4193-4a65-ae4f-046328906055`
+- `08471f30-8a1b-4383-bdad-ca5159be9d0e`
+
+**Our questions**
+
+1. Is there a step missing after the S3 `PUT` (a "complete" or "confirm" call for single-part
+   uploads) that the Swagger does not show? Or is the upload processing disabled / failing for
+   our tenant?
+2. Is STS authentication (username/password, application id) allowed for uploads, or are
+   uploads supported only with OAuth tokens?
+3. Could you register an **OAuth client for our integration** (Authorization Code + PKCE, scopes
+   `openid offline_access vfp.fullaccess`) with redirect URI
+   `http://localhost:3011/api/vfp/ritorno`? We tried the web client `vfpweb-eu`, but it
+   correctly rejects any redirect URI other than its own. Please also confirm the token endpoint
+   (we assume `https://identity-eu.team.viewpoint.com/connect/token`).
+
+We can repeat the upload at any time and send you the exact timestamps.
+
+Thank you,
+[Name Surname]
+[Company] — [phone / email]
+
+---
+
+## Dopo la risposta
+
+- Se manca un passo dopo il PUT: aggiungerlo in `mandaFile` / `putDiretto` di `src/trimble/vfp.js`
+  e riprovare nella commessa di test.
+- Se arriva il client OAuth: nel `.env` `VFP_ACCESSO=trimble`, `VFP_CLIENT_ID=…`
+  (eventuale `VFP_CLIENT_SECRET`), `VFP_TOKEN_URL` come indicato da loro; poi «Accedi» dal Ponte
+  e caricamento di prova.
+- Solo dopo un caricamento di prova pieno: `PROTOCOLLO_AUTOMATICO=1`.

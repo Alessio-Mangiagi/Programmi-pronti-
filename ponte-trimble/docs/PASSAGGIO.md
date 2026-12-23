@@ -291,6 +291,9 @@ Query salvata «Commesse Alyante» in `data/estrazioni-sql.json`.
   il Ponte lo sa già usare (`VFP_ACCESSO=trimble`, `VFP_CLIENT_ID`, eventuale `VFP_CLIENT_SECRET`;
   `VFP_TOKEN_URL` probabilmente `https://identity-eu.team.viewpoint.com/connect/token`, dal
   `.well-known` del servizio). Conviene chiederlo nella stessa segnalazione dei file vuoti.
+- **Segnalazione pronta** (23/12/2026): testo in inglese in `docs/SEGNALAZIONE-TRIMBLE.md`, con il
+  confronto sito/API, i codici delle richieste e la richiesta del client OAuth. Ricontrollati in sola
+  lettura: anche `1848d3a1-…` (caricato dal Ponte il 23/12) è a 0 byte. Da mandare a cura dell'utente.
 
 ### Avvii multipli del protocollo automatico (23/12/2026, commit fbb183d)
 
