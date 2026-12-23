@@ -360,6 +360,29 @@ export async function eseguiQueryUtente(scritta, limite) {
 }
 
 /**
+ * Query PRONTA (scritta nel codice del Ponte, non dall'utente) con valori passati come parametri (@nome):
+ * la usano le rotte per le altre app della suite (src/gestionali.js). Passa comunque da controllaQuery
+ * e da esegui(), quindi valgono le stesse tre difese della sola lettura. Valori come in eseguiQueryUtente
+ * (date in testo, binari tolti); al massimo `limite` righe e mai oltre TRAVASO_SQL_MAX_RIGHE.
+ * @param {string} sqlPronta
+ * @param {object} parametri  es. { codice: '195-137_4' } per @codice nel testo
+ * @param {number} [limite]
+ * @returns {Promise<{colonne:string[], righe:object[], troncato:boolean}>}
+ */
+export async function leggiConParametri(sqlPronta, parametri = {}, limite) {
+  const query = controllaQuery(sqlPronta);   // il nome non e' `testo`: coprirebbe la funzione testo() delle date
+  const massimo = impostazioniSql().maxRighe;
+  const quante = Math.max(1, Math.min(Number(limite) || massimo, massimo));
+  const righe = await esegui(query, parametri, quante);
+  const valore = (v) => (v instanceof Date ? testo(v) : Buffer.isBuffer(v) ? '' : typeof v === 'string' ? v.trim() : v);
+  return {
+    colonne: righe.colonne || [],
+    righe: righe.map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, valore(v)]))),
+    troncato: righe.length >= quante,
+  };
+}
+
+/**
  * I permessi dell'utente SQL: la pagina avvisa se puo' anche scrivere (dovrebbe avere solo
  * db_datareader). Non blocca: le difese sopra valgono comunque. null se non si riesce a saperlo.
  */

@@ -19,6 +19,7 @@ import { rotteVfp } from './src/rotte/vfp.js';
 import { rotteTravaso } from './src/rotte/travaso.js';
 import { rotteEstrazione } from './src/rotte/estrazione.js';
 import { rotteProtocollo } from './src/rotte/protocollo.js';
+import { rotteSuiteGestionali, PERCORSO_SUITE_GESTIONALI } from './src/rotte/suite-gestionali.js';
 import { pianificaProtocollo } from './src/protocollo.js';
 import * as clientVfp from './src/trimble/vfp.js';
 import { ErroreTrimble } from './src/trimble/client.js';
@@ -40,6 +41,11 @@ app.use((req, res, next) => {
   next();
 });
 app.use(express.json({ limit: '1mb' }));
+
+// Dati del DMS e di Alyante per le ALTRE app della suite (23/12/2026, CONTRATTI § 16): prima del gate SSO
+// perche' chi chiama e' un programma con il token di servizio, non una persona con la sessione del portale.
+// La rotta controlla da se' il token e offre solo letture pronte (src/gestionali.js).
+app.use(PERCORSO_SUITE_GESTIONALI, rotteSuiteGestionali);
 // adminOnly: l'app usa le credenziali Trimble aziendali e scrive sul tenant, quindi
 // e' riservata agli admin del portale — che la nascondano o no le card della home,
 // qui il gate risponde 403 a chiunque altro arrivi per URL diretto.

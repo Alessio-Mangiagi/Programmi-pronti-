@@ -56,7 +56,9 @@ echo  Chiudi questa finestra per spegnere il programma.
 echo ============================================================
 echo.
 call "%~dp0..\shared\avvia\libera-porta.bat" 3011
-start "" http://localhost:3011
+rem Il browser si apre solo se il Ponte lo lancia una persona: quando lo accende il portale o un'altra app
+rem (suite_link.accendi, per i dati dei gestionali) PORTALE_APRE_BROWSER=1 e la pagina non si apre.
+if not defined PORTALE_APRE_BROWSER start "" http://localhost:3011
 npm start
 goto :eof
 

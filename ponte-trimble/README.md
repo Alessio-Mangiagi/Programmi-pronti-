@@ -342,6 +342,26 @@ GET  /api/protocollo/stato     impostazioni, prossimo giro, giro in corso, ultim
 Prova del 22/12/2026 su DMS e Viewpoint veri: 12 progetti abbinati e 26.522 file da portare. Tutti
 sono rimasti fermi perché la cartella dei file del DMS non è ancora raggiungibile da questo PC.
 
+## Dati del DMS e di Alyante per le altre app
+
+Dal 23/12/2026 il Ponte è l'unico programma della suite che si collega a SQL Server: le altre app chiedono a lui
+commesse, documenti, protocollo e anagrafiche invece di avere un collegamento proprio (contratto in
+`shared/suite/CONTRATTI.md` § 16).
+
+- Rotte `GET /api/suite/gestionali/...` (`src/rotte/suite-gestionali.js`): `stato`, `commesse`,
+  `commesse/<codice>`, `commesse/<codice>/documenti`, `commesse/<codice>/riepilogo`,
+  `commesse/<codice>/protocollo`, `anagrafiche`. Entra solo chi manda il token di servizio della suite
+  (`X-Suite-Token`); stanno prima del gate SSO, ma il token non apre nient'altro del Ponte.
+- Le query sono in `src/gestionali.js`: scritte qui, con i valori come parametri (`@codice`, `@cerca`, `@piva`),
+  e passano da `leggiConParametri` di `src/sorgenti/sql.js`, quindi dalle stesse difese della sola lettura.
+- Si usano gli stessi database e le stesse variabili della pagina Estrazione SQL (`TRAVASO_SQL_*`,
+  `VISTE_DATABASE_ALYANTE`, `PROTOCOLLO_DATABASE`): niente da configurare in più.
+- Dalle altre app: `suite_link.gestionali('commesse', { parametri: { cerca: '195' } })` (JS) o
+  `suite_link.gestionali("commesse", parametri={"cerca": "195"})` (Python). Se il Ponte è spento lo accendono
+  loro (`avvia.vbs`; con `PORTALE_APRE_BROWSER=1` il browser non si apre).
+- Ogni richiesta va nel log del Ponte con l'utente per cui l'app chiede.
+- Test: `test/suite-gestionali.test.js` (gate SSO acceso, database finto).
+
 ## Da Field View alla suite: pagina «Scarica da Field View»
 
 Il percorso inverso: [public/fieldview.html](public/fieldview.html) è la pagina per gli
@@ -666,7 +686,7 @@ rinomina fallisce se qualcuno tiene il file aperto anche solo in lettura (EPERM)
 ## Test
 
 ```
-npm test                             # node --test: 198 test (12 sui PDF firmati, test/firma.test.js; 11 sull'OCR, test/ocr.test.js)
+npm test                             # node --test: 208 test (12 sui PDF firmati, test/firma.test.js; 11 sull'OCR, test/ocr.test.js)
 npm run verifica-traduttore -- <file.js> [pdf]   # collaudo di un traduttore consegnato
 ```
 
