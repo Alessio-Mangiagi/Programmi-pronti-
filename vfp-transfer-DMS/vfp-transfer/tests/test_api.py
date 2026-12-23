@@ -30,7 +30,7 @@ class ApiTest(unittest.TestCase):
     def setUpClass(cls):
         cls.tmp = tempfile.TemporaryDirectory()
         d = Path(cls.tmp.name)
-        cls.settings = dict(env_config.DEFAULTS, MAIL_ARCHIVE_DIR=str(d / "arch"), MODULI_ARCHIVIO=str(d / "moduli_compilati"))
+        cls.settings = dict(env_config.DEFAULTS, GESTIONALI_PONTE="false", MAIL_ARCHIVE_DIR=str(d / "arch"), MODULI_ARCHIVIO=str(d / "moduli_compilati"))
         arch = d / "arch" / "20261005_100000_aaaaaaaaaa"
         arch.mkdir(parents=True)
         (arch / "verbale.pdf").write_bytes(b"%PDF-1.4\n%%EOF\n")
@@ -98,21 +98,23 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(code, 404)
 
     def test_mezzi_dai_gestionali(self):
-        from tests.test_ponte import finto, impostazioni
+        # ditte e commesse di Alyante chieste al Ponte Trimble (finto: tests.test_ponte.FintoPonte)
+        from tests.test_ponte import FintoPonte
         import ponte
 
         self.assertEqual(json.loads(self.call("/api/mezzi")[1])["gestionali"], {"fornitori": [], "commesse": []})
         self.assertIsNone(json.loads(self.call("/api/mezzi/fornitore?piva=01234567897")[1])["gestionale"])
-        with mock.patch.dict(self.settings, impostazioni()), mock.patch.object(ponte, "apri", finto()):
+        with mock.patch.dict(self.settings, {"GESTIONALI_PONTE": "true"}), mock.patch.object(ponte, "chiedi", FintoPonte()):
+            self.assertEqual(json.loads(self.call("/api/mezzi", cookie="mz")[1])["gestionali"]["fornitori"], ["Alyante"])
             d = json.loads(self.call("/api/mezzi/fornitore?piva=01234567897", cookie="mz")[1])
             g = d["gestionale"]
-            self.assertEqual(g["valori"]["iban_dedicato"], "IT60X0542811101000000123456")
-            self.assertEqual(g["fonti"]["banca"], "CPM")
+            self.assertEqual(g["valori"]["ragione_sociale"], "Noli Etna S.r.l.")
+            self.assertEqual(g["fonti"]["pec"], "Alyante")
             d = json.loads(self.call("/api/mezzi/commessa?codice=150-110", cookie="mz")[1])
-            self.assertEqual(d["valori"]["cup"], "J51B21000000001")
+            self.assertEqual(d["valori"]["committente"], "RFI S.p.A.")
             self.assertNotIn("descrizione", d["valori"])  # non e' un campo della maschera
             d = json.loads(self.call("/api/mezzi/commesse", cookie="mz")[1])
-            self.assertEqual(len(d["commesse"]), 2)
+            self.assertEqual(len(d["commesse"]), 3)
             code, body, _ = self.call("/api/mezzi/commessa?codice=x'%20OR%201=1--", cookie="mz")
             self.assertEqual(json.loads(body)["errori"], ["codice della commessa non valido"])
             self.assertEqual(self.call("/api/mezzi/commesse", cookie="posta")[0], 403)

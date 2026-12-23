@@ -11,7 +11,7 @@ const mz = {
   modelli: null,
   anteprima: null,
   ditta: null,       // dati registrati della ditta per la partita IVA scritta
-  gestionali: null,  // {fornitori: ['Alyante'], commesse: ['CPM']}: gestionali collegati (ponte.py)
+  gestionali: null,  // {fornitori: ['Alyante'], commesse: ['Alyante']}: gestionali letti via Ponte Trimble (ponte.py)
   commesseGest: null, // commesse lette dai gestionali, per i suggerimenti del campo commessa
 };
 
@@ -192,7 +192,7 @@ $('#mzForm').addEventListener('change', async (e) => {
     return;
   }
   mz.ditta = d;
-  const g = d.gestionale;  // dati della ditta in CPM/Alyante (null se non collegati)
+  const g = d.gestionale;  // dati della ditta in Alyante via Ponte Trimble (null se spento)
   const riempiti = d.registrato ? mzRiempi(d.valori, () => 'Registrato', 'fornitore') : 0;
   const daGest = g && g.trovato ? mzRiempi(g.valori, (k) => g.fonti[k], 'fornitore') : 0;
   if (g && g.errori.length) toast(`Gestionale non raggiungibile: ${g.errori.join('; ')}`, 'err', 8000);
@@ -207,7 +207,7 @@ $('#mzForm').addEventListener('change', async (e) => {
   }
 });
 
-// valori trovati (anagrafica, CPM, Alyante): riempiono i campi vuoti, quelli diversi dal gia' scritto vengono solo
+// valori trovati (anagrafica, Alyante): riempiono i campi vuoti, quelli diversi dal gia' scritto vengono solo
 // segnalati con da(campo) = da dove viene. Restituisce quanti campi ha riempito.
 function mzRiempi(valori, da, ambito) {
   const campi = mzCampi();

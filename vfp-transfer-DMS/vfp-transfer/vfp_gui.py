@@ -34,7 +34,7 @@ Le pagine stanno in ui/ (HTML, CSS, JS senza dipendenze); questo file espone una
   GET  /api/auth              stato del login Viewpoint
   POST /api/login | /api/logout | /api/state/reset
   GET  /api/mezzi | /api/mezzi/pratica?id= | /api/mezzi/fornitore?piva= | /api/mezzi/modelli | /api/mezzi/contratto.docx?id=
-  GET  /api/mezzi/commessa?codice= | /api/mezzi/commesse   dati della commessa da CPM/Alyante (ponte.py, sola lettura)
+  GET  /api/mezzi/commessa?codice= | /api/mezzi/commesse   dati della commessa da Alyante via Ponte Trimble (ponte.py)
   GET  /api/modelli | /api/modelli/aree?rel= | /api/modelli/pratica?id= | /api/modelli/pratica.docx?id=
   POST /api/modelli/pratica | /api/modelli/compila | /api/modelli/controlla   modelli Word protetti (modelli_protetti.py)
   POST /api/mezzi/salva | /api/mezzi/contratto/anteprima | /api/mezzi/contratto | /api/mezzi/dms   (mezzi.py, area mezzi)
@@ -1093,7 +1093,7 @@ def api_mezzi_pratica(query):
 
 
 def _dal_gestionale(s, elenco, leggi, campi):
-    """Dati da CPM/Alyante per i soli campi indicati; None se nessun gestionale fornisce quell'elenco."""
+    """Dati di Alyante (dal Ponte Trimble) per i soli campi indicati; None se GESTIONALI_PONTE e' spento."""
     if not ponte.collegati(s)[elenco]:
         return None
     try:

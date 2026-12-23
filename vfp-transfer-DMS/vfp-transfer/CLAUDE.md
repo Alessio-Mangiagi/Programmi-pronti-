@@ -122,11 +122,13 @@ Programma Python che trasferisce documenti da un altro DMS (esportato su disco) 
   (stessa interfaccia: `POST /suite/commesse/<codice>/documenti` via `suite_cosedil.suite_link.chiama`, commessa da
   `suite_cosedil.codice_commessa(valori.commessa)`, `precedenti` = esiti con sha256 -> "gia' presente");
   `record["dms"]` ha anche `dms: "skytower"`, `commessa`, `url` per voce. `report_excel.build_report`: un'area diversa da documenti/posta non riceve nulla.
-  Ponte CPM/Alyante (`ponte.py`, sola lettura): impostazioni `CPM_*`/`ALYANTE_*` convertite in `SQL_*` per riusare
-  `sorgente_sql.open_connection`; `ELENCHI` = vista, colonna chiave, ordine dei gestionali; valori cercati validati
-  (`_PIVA_RE`, `_CODICE_RE`) prima di finire nella SELECT. API `/api/mezzi/fornitore` (campo `gestionale`),
-  `/api/mezzi/commessa`, `/api/mezzi/commesse`; in `mezzi.js` `mzRiempi` compila i vuoti e segnala i diversi.
-  Nei test la connessione si passa con `connetti=` (o si sostituisce `ponte.apri`).
+  Gestionali (`ponte.py`, 23/12/2026): niente connessione propria, i dati di Alyante arrivano dal Ponte Trimble con
+  `suite_cosedil.suite_link.gestionali` (CONTRATTI § 16): `anagrafiche?piva=` -> ragione_sociale/piva/sede/pec...,
+  `commesse/<codice>` -> oggetto_appalto (descrizione) e committente (cliente), `commesse` -> suggerimenti. Interruttore
+  `GESTIONALI_PONTE` (`collegati` senza chiamate). Errori del Ponte in `errori`, 404 commessa = non trovata. API
+  `/api/mezzi/fornitore` (campo `gestionale`), `/api/mezzi/commessa`, `/api/mezzi/commesse`; in `mezzi.js` `mzRiempi`
+  compila i vuoti e segnala i diversi. Nei test si sostituisce `ponte.chiedi` (`tests.test_ponte.FintoPonte`);
+  `tests/test_api.py` parte con `GESTIONALI_PONTE=false` per non accendere il Ponte vero.
 - Modelli Word protetti (trasporti, contratti): `modelli_protetti.py` (logica + CLI) + pagina Modelli Word (`ui/js/modelli.js`, rotte `/api/modelli/...` solo admin in `vfp_gui`; `_modello_dalla_pagina` rifiuta percorsi assoluti e `..`, `_valori_dalla_pagina` controlla testi/sostituzioni, `_pratica_modello` non manda percorsi del server). Record con `modello`, `fonte` (pagina/mezzi), `descrizione`, `stato` bozza/compilata; `pratiche(s)` restituisce un'istanza condivisa per cartella (lock fra richieste e fra pagina Mezzi e Modelli Word). Documento in
   "Limita modifica" sola lettura; le aree gialle sono le eccezioni `<w:permStart w:id>`...`<w:permEnd>`: si cambiano
   solo i `<w:t>` li' dentro (minima differenza, una riga per paragrafo o sostituzioni `[[da, a]]`), poi
@@ -186,8 +188,9 @@ Programma Python che trasferisce documenti da un altro DMS (esportato su disco) 
 - Mezzi: format veri in `Programmi-pronti-\Contratti\Modelli Word\Mezzi\FORMAT CONTRATTUALI\<commessa>\` (fuori da
   git, = `MODELLI_SORGENTE` nel `.env` di sviluppo), 293 .doc + 8 .docx. Sostituzioni verificate sul nolo a freddo
   101-003 (16 aree su 21 dai dati); nolo a caldo e righe INPS/INAIL a puntini da provare/compilare a mano.
-  CPM e Alyante: ponte (`ponte.py`) pronto ma provato solo con gestionali finti; servono dall'IT server, utente di
-  sola lettura e le viste fornitori/commesse. Come sorgente di documenti per i moduli restano `da_collegare`.
+  Alyante via Ponte Trimble (`ponte.py`, 23/12/2026): rotte del Ponte provate dal vivo sui database veri, `ponte.py`
+  solo con il Ponte finto; banca/IBAN non ancora fra i dati del Ponte. Come sorgente di documenti per i moduli CPM e
+  Alyante restano `da_collegare`.
 - Credenziali API (client_id) da richiedere a Trimble/Viewpoint (support@4projects.com).
 - DMS di origine: SeedDMS di prova (hash identici all'archivio) oppure **SkyTower** (`DMS_TIPO=skytower`,
   `SorgenteSkyTower`/`ScritturaSkyTower`, 03/11/2026) provato solo con rotte /suite finte nei test: da provare contro

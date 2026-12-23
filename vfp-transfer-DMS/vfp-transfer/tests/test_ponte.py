@@ -1,180 +1,154 @@
 # "><(((º> sabusabu <º)))><"
-import re
+"""
+Test di ponte.py: ditte e commesse di Alyante chieste al Ponte Trimble (suite_link.gestionali). Il Ponte e' finto
+(FintoPonte): risponde come le rotte /api/suite/gestionali di ponte-trimble/src/rotte/suite-gestionali.js.
+"""
+
 import unittest
 
 from tests import ROOT  # noqa: F401
 import env_config
 import ponte
-import sorgente_sql as sq
 
 PIVA = "01234567897"
 
 
-class FintoGestionale:
-    """Al posto del database di CPM o Alyante: viste in memoria {nome: [righe]}, colonne con le maiuscole del DB."""
+class ErroreSuite(Exception):
+    """Come suite_link.SuiteError: il codice HTTP sta in .stato."""
 
-    def __init__(self, viste, irraggiungibile=False):
-        self.viste = viste
-        self.irraggiungibile = irraggiungibile
-        self.query = []
+    def __init__(self, msg, stato):
+        super().__init__(msg)
+        self.stato = stato
 
-    def __call__(self, s, sistema):
-        if self.irraggiungibile:
-            raise sq.SqlError("collegamento al database non riuscito: [08001] server non trovato")
-        return self
 
-    def __enter__(self):
-        return self
+ANAGRAFICHE = [
+    {"codice": 10, "ragione_sociale": "NOLI ETNA SRL (cliente)", "partita_iva": PIVA, "indirizzo": "Via Roma 1",
+     "cap": "95100", "citta": "Catania", "provincia": "CT", "pec": "", "email": "", "fornitore": False, "cliente": True},
+    {"codice": 11, "ragione_sociale": "Noli Etna S.r.l.", "partita_iva": PIVA, "codice_fiscale": PIVA,
+     "indirizzo": "Via Etnea 10", "cap": "95100", "citta": "Catania", "provincia": "CT", "pec": "noli@pec.it",
+     "email": None, "telefono": "095 000000", "fornitore": True, "cliente": False},
+]
+COMMESSE = {"150-110": [{"ditta": 2, "codice": "150-110", "codice_suite": "150-110", "descrizione": "",
+                         "cliente": "RFI S.p.A.", "inizio_lavori": "2025-03-12T00:00:00.000Z"},
+                        {"ditta": 31, "codice": "150-110", "codice_suite": "150-110",
+                         "descrizione": "RFI Sottopasso Trapani", "cliente": "RFI"}]}
+ELENCO = [{"codice": "101-003", "codice_suite": "101-003", "descrizione": "Ponte Agro"},
+          {"codice": "150-110", "codice_suite": "150-110", "descrizione": "RFI Sottopasso Trapani"},
+          {"codice": "150-110", "codice_suite": "150-110", "descrizione": "RFI Sottopasso Trapani"},
+          {"codice": "195-137_4", "codice_suite": "195-137-4", "descrizione": "Lotto 4"}]
 
-    def __exit__(self, *exc):
-        pass
 
-    def _vista(self, sql):
-        nome = re.search(r"FROM \[([^\]]+)\]\.\[([^\]]+)\]", sql).groups()
-        return self.viste[".".join(nome)]
+class FintoPonte:
+    """Al posto di suite_link.gestionali: registra le richieste e risponde con i dati qui sopra."""
 
-    def columns(self, sql):
-        self.query.append(sql)
-        return list(self._vista(sql)[0])
+    def __init__(self, guasto=None):
+        self.guasto = guasto  # (messaggio, stato HTTP) da sollevare a ogni richiesta
+        self.richieste = []
 
-    def rows(self, sql, blob_to=None):
-        self.query.append(sql)
-        righe = self._vista(sql)
-        m = re.search(r"WHERE \[(\w+)\] = N'((?:[^']|'')*)'", sql)
-        if m:
-            righe = [r for r in righe if str(r[m.group(1)]) == m.group(2).replace("''", "'")]
-        m = re.search(r"SELECT TOP \d+ \[(\w+)\] AS \[commessa\](?:, \[(\w+)\] AS \[descrizione\])?", sql)
-        if m:
-            righe = [{"commessa": r[m.group(1)], **({"descrizione": r[m.group(2)]} if m.group(2) else {})} for r in righe]
-        yield from righe
+    def __call__(self, percorso, parametri=None):
+        self.richieste.append((percorso, parametri))
+        if self.guasto:
+            raise ErroreSuite(*self.guasto)
+        if percorso == "anagrafiche":
+            return {"anagrafiche": [a for a in ANAGRAFICHE if a["partita_iva"] == parametri["piva"]], "troncato": False}
+        if percorso == "commesse":
+            return {"commesse": ELENCO, "troncato": False}
+        codice = percorso.removeprefix("commesse/")
+        if codice not in COMMESSE:
+            raise ErroreSuite("commessa non trovata in Alyante: " + codice, 404)
+        return {"codice": codice, "ditte": COMMESSE[codice]}
 
 
 def impostazioni(**extra):
-    s = dict(env_config.DEFAULTS)
-    s.update(ALYANTE_SERVER="srv-sql", ALYANTE_DATABASE="ALYANTE", ALYANTE_USER="lettura", ALYANTE_PASSWORD="x",
-             ALYANTE_VISTA_FORNITORI="dbo.vfp_fornitori",
-             CPM_SERVER="srv-cpm", CPM_DATABASE="CPM", CPM_AUTH="windows",
-             CPM_VISTA_FORNITORI="dbo.cpm_fornitori", CPM_VISTA_COMMESSE="dbo.cpm_commesse")
-    s.update(extra)
-    return s
-
-
-FORNITORI_ALYANTE = [{"PIVA": PIVA, "Ragione_Sociale": "Noli Etna S.r.l.", "SEDE": "Catania (CT)",
-                      "IBAN_DEDICATO": "IT60X0542811101000000123456", "Banca": "", "Codice Interno": "F001"}]
-FORNITORI_CPM = [{"PIVA": PIVA, "RAGIONE_SOCIALE": "NOLI ETNA SRL", "BANCA": "Banca Agricola", "PEC": "noli@pec.it"}]
-COMMESSE = [{"COMMESSA": "150-110", "DESCRIZIONE": "RFI Sottopasso Trapani", "CUP": "J51B21000000001",
-             "DATA_APPALTO": "2025-03-12 00:00:00.000", "COMMITTENTE": "RFI S.p.A."},
-            {"COMMESSA": "101-003", "DESCRIZIONE": "Ponte Agro", "CUP": "", "DATA_APPALTO": "", "COMMITTENTE": ""}]
-
-
-def finto(**kw):
-    return FintoGestionale({"dbo.vfp_fornitori": FORNITORI_ALYANTE, "dbo.cpm_fornitori": FORNITORI_CPM,
-                            "dbo.cpm_commesse": COMMESSE}, **kw)
+    return dict(env_config.DEFAULTS, **extra)
 
 
 class PonteTest(unittest.TestCase):
-    def test_stato_senza_collegarsi(self):
-        self.assertEqual(ponte.collegati(dict(env_config.DEFAULTS)), {"fornitori": [], "commesse": []})
-        s = impostazioni()
-        self.assertEqual(ponte.collegati(s), {"fornitori": ["Alyante", "CPM"], "commesse": ["CPM"]})
-        st = ponte.stato(impostazioni(ALYANTE_PASSWORD=""))
-        self.assertIn("utente e password del database non impostati", st["alyante"]["problemi"])
-        self.assertEqual(ponte.collegati(impostazioni(ALYANTE_PASSWORD=""))["fornitori"], ["CPM"])
-        self.assertIn("nessuna vista", " ".join(ponte.problemi(impostazioni(CPM_VISTA_FORNITORI="", CPM_VISTA_COMMESSE=""), "cpm")))
+    def test_collegati_senza_chiamate(self):
+        self.assertEqual(ponte.collegati(impostazioni()), {"fornitori": ["Alyante"], "commesse": ["Alyante"]})
+        spento = impostazioni(GESTIONALI_PONTE="false")
+        self.assertEqual(ponte.collegati(spento), {"fornitori": [], "commesse": []})
+        p = FintoPonte()
+        self.assertFalse(ponte.ditta(spento, PIVA, p)["trovato"])
+        self.assertEqual(ponte.commesse(spento, p), {"commesse": [], "errori": []})
+        self.assertEqual(p.richieste, [])  # spento = nessuna richiesta al Ponte
 
-    def test_ditta_prima_alyante_poi_cpm(self):
-        r = ponte.ditta(impostazioni(), f"IT {PIVA}", connetti=finto())
+    def test_ditta_preferisce_il_fornitore(self):
+        p = FintoPonte()
+        r = ponte.ditta(impostazioni(), f"IT {PIVA}", p)
+        self.assertEqual(p.richieste, [("anagrafiche", {"piva": PIVA})])
         self.assertTrue(r["trovato"])
-        self.assertEqual(r["valori"]["ragione_sociale"], "Noli Etna S.r.l.")  # Alyante vince
-        self.assertEqual(r["fonti"]["ragione_sociale"], "Alyante")
-        self.assertEqual(r["valori"]["banca"], "Banca Agricola")              # vuota in Alyante: completa CPM
-        self.assertEqual(r["fonti"]["banca"], "CPM")
-        self.assertEqual(r["valori"]["pec"], "noli@pec.it")
-        self.assertNotIn("codice interno", r["valori"])                        # nome che non puo' essere un campo
+        v = r["valori"]
+        self.assertEqual(v["ragione_sociale"], "Noli Etna S.r.l.")
+        self.assertEqual(v["piva"], PIVA)
+        self.assertEqual(v["sede"], "Via Etnea 10, 95100 Catania (CT)")
+        self.assertEqual(v["pec"], "noli@pec.it")
+        self.assertNotIn("email", v)  # vuoto in Alyante: non compila niente
+        self.assertEqual(r["fonti"]["pec"], "Alyante")
         self.assertEqual(r["errori"], [])
 
     def test_ditta_non_trovata(self):
-        r = ponte.ditta(impostazioni(), "09876543210", connetti=finto())
-        self.assertEqual((r["trovato"], r["valori"]), (False, {}))
+        r = ponte.ditta(impostazioni(), "09876543210", FintoPonte())
+        self.assertEqual((r["trovato"], r["valori"], r["errori"]), (False, {}, []))
 
-    def test_valori_cercati_con_formato_chiuso(self):
-        g = finto()
+    def test_valori_con_formato_chiuso(self):
+        p = FintoPonte()
         for bad in ("0123456789'", "1' OR '1'='1", "123", ""):
             with self.subTest(bad=bad), self.assertRaises(ponte.PonteError):
-                ponte.ditta(impostazioni(), bad, connetti=g)
+                ponte.ditta(impostazioni(), bad, p)
         for bad in ("150-110'; DROP TABLE x--", "", "a" * 41, "-x"):
             with self.subTest(bad=bad), self.assertRaises(ponte.PonteError):
-                ponte.commessa(impostazioni(), bad, connetti=g)
-        self.assertEqual(g.query, [])  # nessuna query partita
-        ponte.commessa(impostazioni(), "150-110", connetti=g)
-        self.assertTrue(all(q.startswith("SELECT ") for q in g.query))
-        self.assertIn("WHERE [COMMESSA] = N'150-110'", g.query[-1])
+                ponte.commessa(impostazioni(), bad, p)
+        self.assertEqual(p.richieste, [])  # rifiutati prima di chiedere
+        ponte.commessa(impostazioni(), "UFFICI ROMA", p)
+        self.assertEqual(p.richieste[-1][0], "commesse/UFFICI%20ROMA")  # pezzo del percorso codificato
 
-    def test_commessa_con_date(self):
-        r = ponte.commessa(impostazioni(), "150-110", connetti=finto())
-        self.assertEqual(r["valori"]["data_appalto"], "2025-03-12")
-        self.assertEqual(r["valori"]["cup"], "J51B21000000001")
-        self.assertEqual(r["fonti"]["committente"], "CPM")
+    def test_commessa(self):
+        r = ponte.commessa(impostazioni(), "150-110", FintoPonte())
+        self.assertTrue(r["trovato"])
+        self.assertEqual(r["valori"], {"committente": "RFI S.p.A.", "oggetto_appalto": "RFI Sottopasso Trapani"})
+        self.assertEqual(r["fonti"]["committente"], "Alyante")
 
-    def test_elenco_commesse(self):
-        r = ponte.commesse(impostazioni(), connetti=finto())
-        self.assertEqual([c["codice"] for c in r["commesse"]], ["150-110", "101-003"])
-        self.assertEqual(r["commesse"][0]["descrizione"], "RFI Sottopasso Trapani")
+    def test_commessa_sconosciuta_non_e_un_errore(self):
+        r = ponte.commessa(impostazioni(), "999-999", FintoPonte())
+        self.assertEqual((r["trovato"], r["errori"]), (False, []))
 
-    def test_gestionale_irraggiungibile_non_blocca(self):
-        r = ponte.ditta(impostazioni(), PIVA, connetti=finto(irraggiungibile=True))
+    def test_elenco_commesse_senza_doppioni(self):
+        p = FintoPonte()
+        r = ponte.commesse(impostazioni(), p)
+        self.assertEqual([c["codice"] for c in r["commesse"]], ["101-003", "150-110", "195-137-4"])
+        self.assertEqual(r["commesse"][1]["fonte"], "Alyante")
+        self.assertEqual(p.richieste, [("commesse", {"max": ponte.MAX_COMMESSE})])
+
+    def test_ponte_che_non_risponde_non_blocca(self):
+        guasto = FintoPonte(guasto=("Ponte Trimble non raggiungibile", 503))
+        r = ponte.ditta(impostazioni(), PIVA, guasto)
         self.assertFalse(r["trovato"])
-        self.assertEqual(len(r["errori"]), 2)
-        self.assertTrue(r["errori"][0].startswith("Alyante: collegamento"))
-
-    def test_colonna_chiave_mancante(self):
-        g = FintoGestionale({"dbo.vfp_fornitori": [{"PARTITA_IVA": PIVA}], "dbo.cpm_fornitori": FORNITORI_CPM})
-        r = ponte.ditta(impostazioni(), PIVA, connetti=g)
-        self.assertIn("manca la colonna 'piva'", r["errori"][0])
-        self.assertEqual(r["valori"]["ragione_sociale"], "NOLI ETNA SRL")  # CPM risponde lo stesso
+        self.assertEqual(r["errori"], ["Ponte Trimble: Ponte Trimble non raggiungibile"])
+        self.assertEqual(len(ponte.commessa(impostazioni(), "150-110", guasto)["errori"]), 1)
+        self.assertEqual(len(ponte.commesse(impostazioni(), guasto)["errori"]), 1)
+        r = ponte.ditta(impostazioni(), PIVA, lambda *a, **k: (_ for _ in ()).throw(OSError("connessione rifiutata")))
+        self.assertEqual(r["errori"], ["Ponte Trimble: connessione rifiutata"])
 
     def test_solo_campi_della_maschera(self):
-        r = ponte.solo_campi(ponte.ditta(impostazioni(), PIVA, connetti=finto()), ["ragione_sociale", "iban_dedicato"])
-        self.assertEqual(set(r["valori"]), {"ragione_sociale", "iban_dedicato"})
-        self.assertEqual(set(r["fonti"]), {"ragione_sociale", "iban_dedicato"})
+        r = ponte.solo_campi(ponte.ditta(impostazioni(), PIVA, FintoPonte()), ["ragione_sociale", "iban_dedicato"])
+        self.assertEqual(set(r["valori"]), {"ragione_sociale"})
+        self.assertEqual(set(r["fonti"]), {"ragione_sociale"})
 
-    def test_stessa_connessione_in_sola_lettura(self):
-        sql = ponte.impostazioni_sql(impostazioni(), "alyante")
-        cs = sq.connection_string(sql, "ODBC Driver 18 for SQL Server")
-        self.assertIn("Server={srv-sql}", cs)
-        self.assertIn("Database={ALYANTE}", cs)
-        self.assertIn("ApplicationIntent={ReadOnly}", cs)
+    def test_niente_impostazioni_dei_database(self):
+        # dal 23/12/2026 i gestionali passano dal Ponte: VFP Transfer non tiene server ne' credenziali di CPM/Alyante
+        for k in env_config.DEFAULTS:
+            self.assertFalse(k.startswith(("CPM_", "ALYANTE_")), k)
+        self.assertFalse({k for k in env_config.VAULT_KEYS if k.startswith(("CPM_", "ALYANTE_"))})
 
-    def test_impostazioni_validate(self):
-        for k, v in (("CPM_SERVER", "srv; Driver=x"), ("ALYANTE_VISTA_FORNITORI", "dbo.v; DELETE FROM t"),
-                     ("CPM_VISTA_COMMESSE", "[dbo].[v]"), ("ALYANTE_AUTH", "anonimo")):
-            with self.subTest(k=k), self.assertRaises(ValueError):
-                env_config.validate_sql({k: v})
-        env_config.validate_sql({"CPM_SERVER": "srv-sql\\CPM,1433", "ALYANTE_VISTA_COMMESSE": "dbo.vfp_commesse"})
-        self.assertIn("CPM_PASSWORD", env_config.SECRET_KEYS)
-        self.assertIn("ALYANTE_USER", env_config.VAULT_KEYS)
-        self.assertIn("ALYANTE_SERVER", env_config.OTP_KEYS)
-        self.assertIn("CPM_SERVER", env_config.SECRET_BINDINGS["CPM_PASSWORD"])
+    def test_chiedi_usa_suite_link(self):
+        import suite_cosedil
+        from unittest import mock
+
+        with mock.patch.object(suite_cosedil.suite_link, "gestionali", return_value={"ok": 1}) as g:
+            self.assertEqual(ponte.chiedi("commesse", {"max": 5}), {"ok": 1})
+        g.assert_called_once_with("commesse", parametri={"max": 5})
 
 
 if __name__ == "__main__":
     unittest.main()
-
-
-
-class CercaFormatoChiusoTest(unittest.TestCase):
-    """_cerca costruisce la SELECT per concatenazione: accetta solo P.IVA di 11 cifre e codici chiusi
-    (revisione di sicurezza del 03/11/2026)."""
-
-    class ConnFinta:
-        def columns(self, sql):
-            return ["piva", "codice"]
-
-        def rows(self, sql):
-            raise AssertionError("la query non deve nemmeno partire: " + sql)
-
-    def test_cerca_rifiuta_valori_fuori_formato(self):
-        with self.assertRaisesRegex(ponte.PonteError, "non ammesso"):
-            ponte._cerca(self.ConnFinta(), "VISTA", "piva", "1234567890' OR 1=1 --")
-        with self.assertRaisesRegex(ponte.PonteError, "non ammesso"):
-            ponte._cerca(self.ConnFinta(), "VISTA", "codice", "x" * 60)

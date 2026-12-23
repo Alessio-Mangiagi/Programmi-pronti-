@@ -1,23 +1,21 @@
 # "><(((º> sabusabu <º)))><"
 """
-Ponte verso i gestionali CPM e Alyante, in sola lettura: dati delle ditte (per partita IVA) e delle commesse (per
-codice) letti dal loro database SQL Server, per compilare le maschere senza riscriverli a mano.
+Dati delle ditte (per partita IVA) e delle commesse (per codice) presi da Alyante attraverso il Ponte Trimble, per
+compilare la maschera Mezzi senza riscriverli a mano.
 
-Ogni gestionale ha le sue impostazioni (prefisso CPM_ oppure ALYANTE_): SERVER, DATABASE, DRIVER, AUTH, USER,
-PASSWORD, TRUST_CERT e una vista per elenco preparata dall'IT:
-  VISTA_FORNITORI   una riga per ditta; colonna obbligatoria "piva" (11 cifre, senza IT)
-  VISTA_COMMESSE    una riga per commessa; colonna obbligatoria "commessa" (codice, es. 150-110), "descrizione" facoltativa
-Le altre colonne si chiamano come i campi della maschera (ragione_sociale, sede, pec, banca, iban_dedicato, cup, cig,
-committente, oggetto_appalto...) e li compilano; quelle che non corrispondono a un campo vengono ignorate.
-Una vista vuota = quel gestionale non fornisce quell'elenco. Se tutti e due lo forniscono, per le ditte vale prima
-Alyante (contabilita') e per le commesse prima CPM; l'altro completa i campi rimasti vuoti.
+Dal 23/12/2026 VFP Transfer non si collega piu' da solo ai database dei gestionali (prima: impostazioni CPM_* e
+ALYANTE_* con viste preparate dall'IT). Il Ponte Trimble e' l'unica app della suite che parla con SQL Server, in sola
+lettura, e passa i dati alle altre con ``suite_link.gestionali`` (shared/suite/CONTRATTI.md § 16):
+  anagrafiche?piva=<11 cifre>   ragione sociale, partita IVA, indirizzo, PEC... (CG16 di Alyante)
+  commesse/<codice>             descrizione e cliente della commessa, una riga per ditta (PD68 di Alyante)
+  commesse                      elenco delle commesse per i suggerimenti del campo
+Cosi' una sola connessione, un solo utente di sola lettura e un solo posto dove cambiare server o credenziali.
 
-Sola lettura come sorgente_sql.py (stessa connessione ODBC): solo SELECT costruite qui su viste con nome validato,
-valori cercati con formato chiuso (partita IVA, codice commessa), connessione in sola lettura, utente SQL con solo
-db_datareader.
+Interruttore: GESTIONALI_PONTE (predefinito true). Il Ponte viene acceso se e' spento (avvia.vbs, come fa la suite);
+se non risponde l'errore finisce in "errori" e la maschera funziona lo stesso.
 
-Uso:  python ponte.py prova                          collegamento e colonne delle viste di CPM e Alyante
-      python ponte.py ditta --piva 01234567890       dati della ditta nei gestionali
+Uso:  python ponte.py prova                          stato del Ponte e dei database (DMS, Alyante)
+      python ponte.py ditta --piva 01234567890       dati della ditta in Alyante
       python ponte.py commessa --codice 150-110      dati della commessa
 """
 
@@ -25,172 +23,147 @@ import argparse
 import logging
 import re
 import sys
+from urllib.parse import quote
 
 import env_config
-import sorgente_sql as sq
 
 log = logging.getLogger("ponte")
 
-SISTEMI = {"cpm": "CPM", "alyante": "Alyante"}
-# elenco -> (impostazione della vista, colonna chiave, ordine dei gestionali)
-ELENCHI = {
-    "fornitori": ("VISTA_FORNITORI", "piva", ("alyante", "cpm")),
-    "commesse": ("VISTA_COMMESSE", "commessa", ("cpm", "alyante")),
-}
-CAMPI_SQL = ("SERVER", "DATABASE", "DRIVER", "AUTH", "USER", "PASSWORD", "TRUST_CERT")
+FONTE = "Alyante"  # dove nascono i dati; il Ponte e' solo la strada (nei messaggi "Ponte Trimble")
 MAX_COMMESSE = 2000
 
 _PIVA_RE = re.compile(r"^\d{11}$")
+# stesso formato accettato dal Ponte (codiceGestionale in ponte-trimble/src/gestionali.js): controllato anche qui
+# per rispondere subito "non valido" senza fare una chiamata
 _CODICE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ._/-]{0,39}$")
-_COLONNA_RE = re.compile(r"^[a-z0-9][a-z0-9_]{0,63}$")
-_DATA_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})[ T]00:00:00(\.0+)?$")
+_DATA_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})(?:[ T]00:00:00(?:\.0+)?Z?)?$")
 
 
 class PonteError(Exception):
     pass
 
 
-def chiave(sistema, nome):
-    return f"{sistema.upper()}_{nome}"
-
-
-def impostazioni_sql(s, sistema):
-    """Le impostazioni del gestionale con i nomi di sorgente_sql (SQL_SERVER, ...): stessa connessione e controlli."""
-    return {f"SQL_{k}": s.get(chiave(sistema, k), "") for k in CAMPI_SQL}
-
-
-def problemi(s, sistema):
-    """Campi ancora da compilare per quel gestionale; vuoto = si puo' usare."""
-    if not s.get(chiave(sistema, "SERVER")):
-        return ["non configurato"]
-    sql = impostazioni_sql(s, sistema)
-    out = [f"{chiave(sistema, 'DATABASE')} non impostato"] if not sql["SQL_DATABASE"] else []
-    auth = sql["SQL_AUTH"] or "sql"
-    if auth not in sq.AUTH_MODES:
-        out.append(f"{chiave(sistema, 'AUTH')}: {' / '.join(sq.AUTH_MODES)}")
-    elif auth != "windows" and not (sql["SQL_USER"] and sql["SQL_PASSWORD"]):
-        out.append("utente e password del database non impostati")
-    if not any(s.get(chiave(sistema, v)) for v, _, _ in ELENCHI.values()):
-        out.append("nessuna vista impostata (VISTA_FORNITORI, VISTA_COMMESSE)")
-    return out
-
-
-def stato(s):
-    """Per la pagina e per 'prova': quali gestionali sono collegati e con quali elenchi."""
-    return {sistema: {"nome": nome, "problemi": problemi(s, sistema),
-                      "elenchi": [e for e, (v, _, _) in ELENCHI.items() if s.get(chiave(sistema, v))]}
-            for sistema, nome in SISTEMI.items()}
+def attivo(s):
+    """Il programma chiede i dati dei gestionali al Ponte Trimble? (GESTIONALI_PONTE, predefinito si')."""
+    return env_config.as_bool(s.get("GESTIONALI_PONTE", "true"))
 
 
 def collegati(s):
-    """{elenco: [nomi dei gestionali pronti che lo forniscono]}, senza collegarsi."""
-    return {e: [SISTEMI[x] for x in _fonti(s, e)] for e in ELENCHI}
+    """{elenco: [gestionali che lo forniscono]}, senza fare chiamate: la pagina Mezzi lo chiede a ogni apertura."""
+    fonti = [FONTE] if attivo(s) else []
+    return {"fornitori": list(fonti), "commesse": list(fonti)}
 
 
-def _fonti(s, elenco):
-    """Gestionali pronti che forniscono l'elenco, nell'ordine di precedenza."""
-    vista, _, ordine = ELENCHI[elenco]
-    return [x for x in ordine if s.get(chiave(x, vista)) and not problemi(s, x)]
+def chiedi(percorso, parametri=None):
+    """Una richiesta al Ponte Trimble (GET /api/suite/gestionali/<percorso>). Sostituita nei test."""
+    import suite_cosedil  # qui: aggancia shared/suite solo quando serve
+
+    return suite_cosedil.suite_link.gestionali(percorso, parametri=parametri)
 
 
-def apri(s, sistema):
-    return sq.open_connection(impostazioni_sql(s, sistema))
+def _errore(e):
+    """(stato HTTP, messaggio) da un errore della chiamata; stato 0 se il Ponte non e' raggiungibile."""
+    return getattr(e, "stato", 0) or 0, str(e) or e.__class__.__name__
 
 
 def _valore(v):
-    v = (v or "").strip()
-    m = _DATA_RE.match(v)  # le date arrivano come '2026-10-30 00:00:00.000'
+    """Testo pulito; le date ISO del Ponte (2026-10-30T00:00:00.000Z) diventano 2026-10-30."""
+    if v is None:
+        return ""
+    v = str(v).strip()
+    m = _DATA_RE.match(v)
     return m.group(1) if m else v
 
 
-def _colonne(conn, vista):
-    """{nome minuscolo: nome reale} delle colonne della vista."""
-    return {c.lower(): c for c in conn.columns(f"SELECT * FROM {sq.quote_view(vista)} WHERE 1=0")}
+def _risultato():
+    return {"trovato": False, "valori": {}, "fonti": {}, "errori": []}
 
 
-def _cerca(conn, vista, col, valore):
-    """La riga della vista con col = valore (valore gia' validato), con le colonne in minuscolo; None se non c'e'."""
-    # il valore entra in una SELECT costruita per concatenazione (ODBC senza parametri): oltre all'escape
-    # dell'apice si pretende il formato chiuso, così una modifica a monte non apre la porta a SQL arbitrario
-    if not (_PIVA_RE if col == "piva" else _CODICE_RE).match(valore or ""):
-        raise PonteError(f"valore non ammesso per {col}: {valore!r}")
-    disponibili = _colonne(conn, vista)
-    if col not in disponibili:
-        raise PonteError(f"nella vista {vista} manca la colonna '{col}'")
-    letterale = "N'" + valore.replace("'", "''") + "'"
-    righe = list(conn.rows(f"SELECT TOP 2 * FROM {sq.quote_view(vista)} "
-                           f"WHERE {sq._quote_col(disponibili[col])} = {letterale}"))
-    if len(righe) > 1:
-        log.warning("Vista %s: piu' righe con %s = %s, usata la prima", vista, col, valore)
-    if not righe:
-        return None
-    return {k.lower(): _valore(v) for k, v in righe[0].items() if _COLONNA_RE.match(k.lower())}
+def _riempi(out, valori):
+    """Copia i valori non vuoti nel risultato, con la fonte accanto."""
+    for k, v in valori.items():
+        v = _valore(v)
+        if v and not out["valori"].get(k):
+            out["valori"][k] = v
+            out["fonti"][k] = FONTE
+    out["trovato"] = True
 
 
-def leggi(s, elenco, valore, connetti=None):
+def _sede(a):
+    """Indirizzo, CAP, citta' e provincia di Alyante in una riga, come si scrive nella maschera."""
+    luogo = " ".join(x for x in (_valore(a.get("cap")), _valore(a.get("citta"))) if x)
+    if _valore(a.get("provincia")):
+        luogo += f" ({_valore(a.get('provincia'))})"
+    return ", ".join(x for x in (_valore(a.get("indirizzo")), luogo.strip()) if x)
+
+
+def ditta(s, piva, chiedi_=None):
     """
-    Cerca valore nell'elenco di tutti i gestionali collegati. Restituisce {"trovato", "valori", "fonti": {campo:
-    gestionale}, "errori"}: il primo gestionale (ELENCHI) vince, gli altri completano i campi vuoti. Un gestionale
-    irraggiungibile finisce in "errori" e non ferma gli altri.
+    Dati della ditta con quella partita IVA. Restituisce {"trovato", "valori", "fonti": {campo: "Alyante"},
+    "errori"}; un Ponte che non risponde finisce in "errori". PonteError se la partita IVA non e' di 11 cifre.
+    Campi: ragione_sociale, piva, sede, pec, email, telefono, codice_fiscale (la maschera tiene i suoi).
+    Banca e IBAN dedicato non sono ancora fra i dati del Ponte: restano da scrivere a mano.
     """
-    vista, col, _ = ELENCHI[elenco]
-    out = {"trovato": False, "valori": {}, "fonti": {}, "errori": []}
-    for sistema in _fonti(s, elenco):
-        try:
-            with (connetti or apri)(s, sistema) as conn:
-                riga = _cerca(conn, s[chiave(sistema, vista)], col, valore)
-        except (sq.SqlError, PonteError, ValueError, OSError) as e:
-            out["errori"].append(f"{SISTEMI[sistema]}: {e}")
-            continue
-        if riga is None:
-            continue
-        out["trovato"] = True
-        for k, v in riga.items():
-            if v and not out["valori"].get(k):
-                out["valori"][k] = v
-                out["fonti"][k] = SISTEMI[sistema]
-    return out
-
-
-def ditta(s, piva, connetti=None):
     piva = re.sub(r"\s", "", piva or "").upper().removeprefix("IT")
     if not _PIVA_RE.match(piva):
         raise PonteError("partita IVA non valida: servono 11 cifre")
-    return leggi(s, "fornitori", piva, connetti)
+    out = _risultato()
+    if not attivo(s):
+        return out
+    try:
+        righe = (chiedi_ or chiedi)("anagrafiche", {"piva": piva}).get("anagrafiche") or []
+    except Exception as e:  # noqa: BLE001 - qualunque guasto del Ponte non deve fermare la maschera
+        out["errori"].append(f"Ponte Trimble: {_errore(e)[1]}")
+        return out
+    if not righe:
+        return out
+    if len(righe) > 1:
+        log.info("Partita IVA %s: %d anagrafiche in Alyante, usata prima quella del fornitore", piva, len(righe))
+    # piu' anagrafiche con la stessa partita IVA: prima quella usata come fornitore (la ditta del nolo)
+    a = sorted(righe, key=lambda r: not r.get("fornitore"))[0]
+    _riempi(out, {"ragione_sociale": a.get("ragione_sociale"), "piva": piva, "sede": _sede(a), "pec": a.get("pec"),
+                  "email": a.get("email"), "telefono": a.get("telefono"), "codice_fiscale": a.get("codice_fiscale")})
+    return out
 
 
-def commessa(s, codice, connetti=None):
+def commessa(s, codice, chiedi_=None):
+    """
+    Dati della commessa: oggetto_appalto (descrizione in Alyante) e committente (cliente). Se la commessa e' in
+    piu' ditte vale la prima con i campi pieni. Commessa sconosciuta = trovato False, senza errori.
+    """
     codice = (codice or "").strip()
     if not _CODICE_RE.match(codice):
         raise PonteError("codice della commessa non valido")
-    return leggi(s, "commesse", codice, connetti)
+    out = _risultato()
+    if not attivo(s):
+        return out
+    try:
+        r = (chiedi_ or chiedi)("commesse/" + quote(codice, safe=""))
+    except Exception as e:  # noqa: BLE001
+        stato, msg = _errore(e)
+        if stato != 404:  # 404 = Alyante non conosce la commessa: non e' un guasto
+            out["errori"].append(f"Ponte Trimble: {msg}")
+        return out
+    for d in r.get("ditte") or []:
+        _riempi(out, {"oggetto_appalto": d.get("descrizione"), "committente": d.get("cliente")})
+    return out
 
 
-def commesse(s, connetti=None):
-    """Elenco delle commesse (codice e descrizione) da tutti i gestionali collegati, senza doppioni."""
-    vista_k, col, _ = ELENCHI["commesse"]
-    visti, out, errori = set(), [], []
-    for sistema in _fonti(s, "commesse"):
-        vista = s[chiave(sistema, vista_k)]
-        try:
-            with (connetti or apri)(s, sistema) as conn:
-                disp = _colonne(conn, vista)
-                if col not in disp:
-                    raise PonteError(f"nella vista {vista} manca la colonna '{col}'")
-                cols = f"{sq._quote_col(disp[col])} AS [commessa]"
-                if "descrizione" in disp:
-                    cols += f", {sq._quote_col(disp['descrizione'])} AS [descrizione]"
-                righe = list(conn.rows(f"SELECT TOP {MAX_COMMESSE} {cols} FROM {sq.quote_view(vista)} "
-                                       f"ORDER BY {sq._quote_col(disp[col])}"))
-        except (sq.SqlError, PonteError, ValueError, OSError) as e:
-            errori.append(f"{SISTEMI[sistema]}: {e}")
-            continue
-        for r in righe:
-            cod = _valore(r.get("commessa"))
-            if cod and cod not in visti:
-                visti.add(cod)
-                out.append({"codice": cod, "descrizione": _valore(r.get("descrizione")), "fonte": SISTEMI[sistema]})
-    return {"commesse": out, "errori": errori}
+def commesse(s, chiedi_=None):
+    """Elenco delle commesse di Alyante (codice nella forma della suite, es. 195-137-4, e descrizione), senza doppioni."""
+    if not attivo(s):
+        return {"commesse": [], "errori": []}
+    try:
+        righe = (chiedi_ or chiedi)("commesse", {"max": MAX_COMMESSE}).get("commesse") or []
+    except Exception as e:  # noqa: BLE001
+        return {"commesse": [], "errori": [f"Ponte Trimble: {_errore(e)[1]}"]}
+    visti, out = set(), []
+    for c in righe:
+        cod = _valore(c.get("codice_suite") or c.get("codice"))
+        if cod and cod not in visti:  # la stessa commessa compare una volta per ditta
+            visti.add(cod)
+            out.append({"codice": cod, "descrizione": _valore(c.get("descrizione")), "fonte": FONTE})
+    return {"commesse": out, "errori": []}
 
 
 def solo_campi(risultato, campi):
@@ -203,28 +176,25 @@ def solo_campi(risultato, campi):
 # --------------------------------------------------------------------------- main
 
 def cmd_prova(s):
-    for sistema, st in stato(s).items():
-        if st["problemi"]:
-            print(f"{st['nome']}: {'; '.join(st['problemi'])}")
-            continue
-        try:
-            with apri(s, sistema) as conn:
-                for elenco in st["elenchi"]:
-                    vista_k, col, _ = ELENCHI[elenco]
-                    vista = s[chiave(sistema, vista_k)]
-                    cols = _colonne(conn, vista)
-                    manca = "" if col in cols else f"  MANCA la colonna '{col}'"
-                    n = next(conn.rows(f"SELECT COUNT(*) AS [n] FROM {sq.quote_view(vista)}"))["n"]
-                    print(f"{st['nome']} / {elenco} ({vista}): {n} righe; colonne {', '.join(cols.values())}{manca}")
-        except (sq.SqlError, ValueError, OSError) as e:
-            print(f"{st['nome']}: {e}")
+    if not attivo(s):
+        print("GESTIONALI_PONTE=false: i dati dei gestionali non vengono chiesti al Ponte Trimble.")
+        return
+    try:
+        st = chiedi("stato")
+    except Exception as e:  # noqa: BLE001
+        print(f"Ponte Trimble: {_errore(e)[1]}")
+        return
+    for nome in ("alyante", "dms"):
+        v = st.get(nome) or {}
+        esito = "raggiungibile" if v.get("raggiungibile") else (v.get("motivo") or "non raggiungibile")
+        print(f"{nome}: {v.get('database') or '-'} {esito}")
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Ponte in sola lettura verso CPM e Alyante (ditte e commesse).")
+    parser = argparse.ArgumentParser(description="Dati di ditte e commesse da Alyante, attraverso il Ponte Trimble.")
     parser.add_argument("--env", default=None, help="file .env (predefinito: .env accanto al programma)")
     sub = parser.add_subparsers(dest="comando", required=True)
-    sub.add_parser("prova", help="collegamento e colonne delle viste")
+    sub.add_parser("prova", help="stato del Ponte e dei database")
     sub.add_parser("ditta", help="dati di una ditta").add_argument("--piva", required=True)
     sub.add_parser("commessa", help="dati di una commessa").add_argument("--codice", required=True)
     args = parser.parse_args()
@@ -241,7 +211,7 @@ def main():
     for err in r["errori"]:
         print(f"Errore {err}")
     if not r["trovato"]:
-        print("Non trovata nei gestionali collegati.")
+        print("Non trovata in Alyante.")
     for k, v in r["valori"].items():
         print(f"{k:24} {v}   ({r['fonti'][k]})")
 

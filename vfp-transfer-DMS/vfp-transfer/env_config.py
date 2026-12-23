@@ -148,17 +148,16 @@ DEFAULTS = {
     "SQL_FILE_MODE": "contenuto",
     "SQL_PATH_ROOT": "",
     "SQL_CACHE_DIR": "specchio_sql",
-    # ---- ponte verso i gestionali CPM e Alyante, sola lettura (ponte.py): ditte e commesse dalle viste dell'IT
-    **{f"{g}_{k}": v for g in ("CPM", "ALYANTE") for k, v in (
-        ("SERVER", ""), ("DATABASE", ""), ("DRIVER", ""), ("AUTH", "sql"), ("USER", ""), ("PASSWORD", ""),
-        ("TRUST_CERT", "false"), ("VISTA_FORNITORI", ""), ("VISTA_COMMESSE", ""))},
+    # ---- dati dei gestionali (ditte e commesse di Alyante) chiesti al Ponte Trimble (ponte.py, 23/12/2026): il Ponte
+    # e' l'unica app della suite collegata a SQL Server, qui niente server ne' credenziali dei gestionali
+    "GESTIONALI_PONTE": "true",
     # ---- confronto documenti: il motore e' l'app confronto-documenti, avviata dal programma (confronto.py)
     "CONFRONTO_DIR": "",     # vuoto = cartella confronto-documenti accanto a vfp-transfer-DMS
     "CONFRONTO_PYTHON": "",  # vuoto = il .venv del motore (con le sue librerie: PyMuPDF, numpy, Tesseract...)
 }
 
 SECRET_KEYS = {"VFP_CLIENT_SECRET", "GRAPH_CLIENT_SECRET", "IMAP_PASSWORD", "PEC_PASSWORD", "SMTP_PASSWORD",
-               "ANTHROPIC_API_KEY", "DMS_PASSWORD", "SQL_PASSWORD", "CPM_PASSWORD", "ALYANTE_PASSWORD"}
+               "ANTHROPIC_API_KEY", "DMS_PASSWORD", "SQL_PASSWORD"}
 # una password resta valida solo per il server a cui era destinata: se cambia uno di questi campi va reinserita,
 # altrimenti chi modifica l'indirizzo del server si farebbe mandare la password vera
 SECRET_BINDINGS = {
@@ -170,7 +169,6 @@ SECRET_BINDINGS = {
     "ANTHROPIC_API_KEY": (),  # indirizzo di Anthropic fisso nel codice: la chiave non puo' essere dirottata
     "DMS_PASSWORD": ("DMS_URL", "DMS_USER", "DMS_TIPO"),
     "SQL_PASSWORD": ("SQL_SERVER", "SQL_DATABASE", "SQL_USER", "SQL_AUTH", "SQL_DRIVER"),
-    **{f"{g}_PASSWORD": tuple(f"{g}_{k}" for k in ("SERVER", "DATABASE", "USER", "AUTH", "DRIVER")) for g in ("CPM", "ALYANTE")},
 }
 # impostazioni che si cambiano solo scrivendo nel .env (sviluppatori): l'interfaccia non le mostra e le rifiuta
 # (MODULI_CARTELLE: chi la cambiasse dall'interfaccia potrebbe far leggere agli utenti dei Moduli una cartella qualsiasi)
@@ -180,7 +178,7 @@ SOLO_SVILUPPATORI = {"MODELLI_SORGENTE", "MODELLI_LAVORO", "CONFRONTO_DIR", "CON
                      "POSTA_DOCUMENTI_TLS_KEY", "POSTA_DOCUMENTI_CODA", "POSTA_DOCUMENTI_MAX_ORA"}
 # credenziali e identificativi delle API: stanno nella cassaforte cifrata, mai nel .env in chiaro
 VAULT_KEYS = SECRET_KEYS | {"VFP_CLIENT_ID", "GRAPH_TENANT_ID", "GRAPH_CLIENT_ID", "IMAP_USER", "PEC_USER", "SMTP_USER",
-                            "DMS_USER", "SQL_USER", "CPM_USER", "ALYANTE_USER"}
+                            "DMS_USER", "SQL_USER"}
 # impostazioni che si possono cambiare solo con il codice inviato via email all'amministratore
 OTP_KEYS = VAULT_KEYS | {
     "ADMIN_EMAIL", "REPORT_SEND_METHOD", "REPORT_FROM", "REPORT_EMAIL_DOMAINS", "SMTP_HOST", "SMTP_PORT", "SMTP_SECURITY",
@@ -190,8 +188,6 @@ OTP_KEYS = VAULT_KEYS | {
     "VFP_DOC_URL", "GUI_BIND", "GUI_HOSTNAME", "GUI_TLS_CERT", "GUI_TLS_KEY",
     "MODULI_AI", "DMS_URL", "DMS_TIPO",  # MODULI_AI decide se il contenuto dei documenti puo' andare ad Anthropic
     "SQL_SERVER", "SQL_DATABASE", "SQL_DRIVER", "SQL_AUTH", "SQL_TRUST_CERT", "SQL_VIEW", "SQL_FILE_MODE", "SQL_PATH_ROOT",
-    *(f"{g}_{k}" for g in ("CPM", "ALYANTE") for k in ("SERVER", "DATABASE", "DRIVER", "AUTH", "TRUST_CERT",
-                                                       "VISTA_FORNITORI", "VISTA_COMMESSE")),
 }
 # campi che, se cambiano, rendono inutilizzabile l'accesso Viewpoint salvato (il token va rifatto)
 TOKEN_BINDINGS = ("VFP_AUTH_URL", "VFP_TOKEN_URL", "VFP_BASE_URL", "VFP_CLIENT_ID", "VFP_REDIRECT_URI")
@@ -282,15 +278,15 @@ def validate_settings(values, current):
 
 
 def validate_sql(values):
-    """Archivio SQL e ponte CPM/Alyante: i valori finiscono nella stringa di connessione e nella SELECT, formati chiusi."""
+    """Archivio SQL: i valori finiscono nella stringa di connessione e nella SELECT, formati chiusi."""
     import sorgente_sql as sq  # qui: sorgente_sql importa env_config
 
     vista = (sq._VIEW_RE, "nome della vista non valido (es. dbo.vfp_documenti)")
-    for g in ("SQL", "CPM", "ALYANTE"):  # archivio SQL e ponte verso i gestionali: stessi formati
+    for g in ("SQL",):  # i gestionali (CPM_*, ALYANTE_*) dal 23/12/2026 passano dal Ponte Trimble: niente impostazioni
         checks = ((f"{g}_SERVER", sq._SERVER_RE, "nome del server non valido (es. srv-sql, srv-sql\\ISTANZA, srv-sql,1433)"),
                   (f"{g}_DATABASE", sq._DATABASE_RE, "nome del database non valido"),
                   (f"{g}_DRIVER", sq._DRIVER_RE, "nome del driver non valido (es. ODBC Driver 18 for SQL Server)"),
-                  (f"{g}_VIEW", *vista), (f"{g}_VISTA_FORNITORI", *vista), (f"{g}_VISTA_COMMESSE", *vista))
+                  (f"{g}_VIEW", *vista))
         for k, rx, msg in checks:
             if values.get(k) and not rx.match(values[k]):
                 raise ValueError(f"{k}: {msg}")
