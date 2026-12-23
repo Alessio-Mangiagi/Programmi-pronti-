@@ -556,6 +556,16 @@ app tiene un collegamento proprio a quei database: chiede al Ponte.
   di Alyante vanno mostrati solo a chi l'app ritiene autorizzato.
 * `CG44_TIPOCF`: 0 = cliente, 1 = fornitore, dedotto dai numeri (2.208 contro 13.170) e dai tipi di documento
   `AEC-CLI-*` / `AEC-FOR-*`; da confermare con chi usa Alyante.
+* **Chi lo usa** (23/12/2026):
+  * **VFP Transfer**, pagina Mezzi (`ponte.py`): ditta per partita IVA (`/anagrafiche?piva=`) e commessa
+    (`/commesse/<codice>`, `/commesse`) per compilare la maschera; tolte le sue impostazioni `CPM_*`/`ALYANTE_*`.
+    Interruttore `GESTIONALI_PONTE`.
+  * **Analista Dati**: tool dell'agente `gestionali_*` (commesse, scheda e riepilogo, documenti, protocollo,
+    anagrafiche), solo per gli admin dell'Analista.
+  * **OCR Documenti**: commesse aperte (`/commesse?aperte=1`) unite all'Excel RIPARTIZIONE COMMESSE per
+    riconoscere il PROGETTO; ogni 30 minuti, senza accendere il Ponte (`OCR_COMMESSE_PONTE`).
+  * **Portale**, *Importa dalle app*: completa nome e cliente delle commesse già nel registro, non ne aggiunge;
+    non accende il Ponte.
 
 ## Regole per tutti
 
