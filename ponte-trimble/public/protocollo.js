@@ -42,14 +42,21 @@ function disegnaImpostazioni(s) {
   badge.textContent = 'Automatico: ' + (s.automatico ? 'acceso' : 'spento');
   badge.className = 'badge ' + (s.automatico ? 'badge-ok' : 'badge-neutro');
   $('#valAutomatico').textContent = s.automatico ? 'Acceso' : 'Spento (si avvia solo a mano)';
-  $('#valOra').textContent = 'ogni giorno, appena possibile dopo le ' + s.ora;
-  // Il server dice "adesso" quando l'ora e' passata e oggi il giro non e' ancora fatto:
+  // s.orari: gli orari validi di PROTOCOLLO_ORA (uno o piu', avvii multipli in giornata).
+  // Server vecchio senza s.orari: si ripiega sul testo grezzo s.ora.
+  const orari = Array.isArray(s.orari) && s.orari.length ? s.orari : [s.ora];
+  $('#valOra').textContent = orari.length > 1
+    ? orari.length + ' volte al giorno, appena possibile dopo le ' + orari.slice(0, -1).join(', ') + ' e le ' + orari.at(-1)
+    : 'ogni giorno, appena possibile dopo le ' + orari[0];
+  // Il server dice "adesso" quando un orario e' passato e il suo giro non e' ancora fatto:
   // parte al prossimo controllo, entro un minuto.
   const subito = s.prossimo && new Date(s.prossimo) - Date.now() < 60_000;
+  const fatto = s.turnoFattoOggi ? ' — oggi già fatto il giro delle ' + s.turnoFattoOggi
+    : s.fattoOggi ? ' — oggi già fatto' : '';
   $('#valProssimo').textContent = !s.automatico ? '—'
     : s.inCorso ? 'in corso adesso'
     : subito ? 'appena possibile (entro un minuto)'
-    : quando(s.prossimo) + (s.fattoOggi ? ' — oggi già fatto' : '');
+    : quando(s.prossimo) + fatto;
   $('#valDatabase').textContent = s.database || 'non trovato';
   $('#percorso').textContent = s.cartella || '04_Segreteria';
   $('#notaAccensione').hidden = s.automatico;

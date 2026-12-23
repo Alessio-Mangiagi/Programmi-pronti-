@@ -183,3 +183,49 @@ test('giro automatico: appena possibile dopo le 09:30, una volta al giorno, ripr
   assert.equal(eOraDelGiro('09:30', alle(10, 10), null, tentativo), false);
   assert.equal(eOraDelGiro('09:30', new Date(tentativo + RIPROVA_MS), null, tentativo), true);
 });
+
+// Avvii multipli in giornata (23/12/2026): PROTOCOLLO_ORA con piu' orari, un giro per turno.
+test('orari del giro: elenco ripulito, ordinato, senza doppioni; scritto male -> 09:30', () => {
+  const { orariDelGiro } = protocollo;
+  assert.deepEqual(orariDelGiro('09:30'), ['09:30']);
+  assert.deepEqual(orariDelGiro('17:30, 9:30;13.00 9:30'), ['09:30', '13:00', '17:30']);
+  assert.deepEqual(orariDelGiro('25:00,ciao,13:00'), ['13:00']);
+  assert.deepEqual(orariDelGiro(''), ['09:30']);
+  assert.deepEqual(orariDelGiro('boh'), ['09:30']);
+});
+
+test('giro automatico con piu\' orari: un giro per turno, turni saltati = un giro solo', () => {
+  const alle = (h, m, g = 22) => new Date(2026, 11, g, h, m);
+  const { eOraDelGiro, prossimoGiro, prossimoOrario, turnoCorrente } = protocollo;
+  const ORE = '09:30,13:00,17:30';
+  // prima del primo orario: niente, si aspetta le 9:30
+  assert.equal(turnoCorrente(ORE, alle(8, 0)), null);
+  assert.equal(eOraDelGiro(ORE, alle(8, 0), null), false);
+  assert.deepEqual(prossimoGiro(ORE, alle(8, 0), null), alle(9, 30));
+  // fatto il turno delle 9:30: alle 11 niente, prossimo alle 13:00
+  assert.equal(eOraDelGiro(ORE, alle(11, 0), '2026-12-22 09:30'), false);
+  assert.deepEqual(prossimoGiro(ORE, alle(11, 0), '2026-12-22 09:30'), alle(13, 0));
+  // alle 13:05 il turno delle 13:00 non e' fatto: si parte
+  assert.equal(turnoCorrente(ORE, alle(13, 5)), '2026-12-22 13:00');
+  assert.equal(eOraDelGiro(ORE, alle(13, 5), '2026-12-22 09:30'), true);
+  assert.deepEqual(prossimoGiro(ORE, alle(13, 5), '2026-12-22 09:30'), alle(13, 5));
+  // PC acceso alle 18 dopo un giorno spento: 9:30 e 13:00 saltati, si fa un giro solo (turno 17:30)
+  assert.equal(eOraDelGiro(ORE, alle(18, 0), '2026-12-21 17:30'), true);
+  assert.equal(turnoCorrente(ORE, alle(18, 0)), '2026-12-22 17:30');
+  // ultimo turno fatto: prossimo giro domani alle 9:30
+  assert.equal(eOraDelGiro(ORE, alle(20, 0), '2026-12-22 17:30'), false);
+  assert.deepEqual(prossimoGiro(ORE, alle(20, 0), '2026-12-22 17:30'), alle(9, 30, 23));
+  assert.deepEqual(prossimoOrario(ORE, alle(13, 0)), alle(17, 30));
+  // tolto un orario dal .env: un turno fatto piu' tardi copre quelli prima
+  assert.equal(eOraDelGiro('09:30,13:00', alle(14, 0), '2026-12-22 17:30'), false);
+});
+
+test('giorno.json del vecchio formato (solo il giorno) vale come primo turno di quel giorno', () => {
+  const alle = (h, m, g = 22) => new Date(2026, 11, g, h, m);
+  const { eOraDelGiro, chiaveFatta } = protocollo;
+  assert.equal(chiaveFatta('2026-12-22', '09:30,13:00'), '2026-12-22 09:30');
+  assert.equal(chiaveFatta(null, '09:30'), '');
+  // oggi gia' fatto alle 9:30 col vecchio formato: alle 11 niente, alle 13:10 parte il turno delle 13
+  assert.equal(eOraDelGiro('09:30,13:00', alle(11, 0), '2026-12-22'), false);
+  assert.equal(eOraDelGiro('09:30,13:00', alle(13, 10), '2026-12-22'), true);
+});

@@ -185,11 +185,12 @@ export const CONFIG = {
     // 429 (troppe richieste): 4 e' un valore prudente, da tarare alla prima prova vera.
     paralleli: Math.max(1, num(process.env.TRAVASO_PARALLELI, 4)),
   },
-  // Protocollo automatico (src/protocollo.js): ogni mattina i documenti del protocollo in entrata e
+  // Protocollo automatico (src/protocollo.js): a uno o piu' orari del giorno i documenti del protocollo in entrata e
   // in uscita del DMS finiscono nei progetti Viewpoint della loro commessa. Spento finche'
   // PROTOCOLLO_AUTOMATICO non vale 1: prima si guarda la prova (POST /api/protocollo/prova).
   protocollo: {
     automatico: ['1', 'true', 'si', 'sì', 'on'].includes(String(process.env.PROTOCOLLO_AUTOMATICO || '').trim().toLowerCase()),
+    // testo grezzo: uno o piu' orari («09:30» o «09:30,13:00,17:30»); lo legge orariDelGiro() in src/protocollo.js
     ora: (process.env.PROTOCOLLO_ORA || '09:30').trim(),
     // cartella del progetto Viewpoint sotto cui vanno «Protocollo Entrata» e «Protocollo Uscita»
     cartella: (process.env.PROTOCOLLO_CARTELLA || '04_Segreteria').trim(),
