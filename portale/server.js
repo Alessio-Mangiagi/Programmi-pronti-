@@ -1096,7 +1096,9 @@ function commessaDaApp(appId, x) {
 }
 // Unione: quello che c'è nel registro resta (nome, stato, cliente scritti a mano
 // vincono), i codici nuovi si aggiungono, i campi vuoti si riempiono.
-function unisciRegistro(attuali, nuove) {
+// soloEsistenti: i codici nuovi NON si aggiungono, si completano solo le commesse già nel
+// registro (usato per Alyante, che ha tutte le commesse dell'azienda: vedi importaCommesse).
+function unisciRegistro(attuali, nuove, { soloEsistenti = false } = {}) {
   const per = new Map();
   for (const c of attuali || []) per.set(suite.normalizzaCommessa(c.code), Object.assign({}, c));
   let aggiunte = 0, completate = 0;
@@ -1105,7 +1107,10 @@ function unisciRegistro(attuali, nuove) {
     const k = suite.normalizzaCommessa(n.code);
     if (!k) continue;
     const v = per.get(k);
-    if (!v) { per.set(k, Object.assign({ stato: 'attiva' }, n)); aggiunte++; continue; }
+    if (!v) {
+      if (soloEsistenti) continue;
+      per.set(k, Object.assign({ stato: 'attiva' }, n)); aggiunte++; continue;
+    }
     let toccata = false;
     for (const campo of ['nome', 'cliente', 'indirizzo']) {
       if (!v[campo] && n[campo]) { v[campo] = n[campo]; toccata = true; }
@@ -1116,10 +1121,25 @@ function unisciRegistro(attuali, nuove) {
 }
 // App che sanno elencare le proprie commesse (rotta /suite/commesse col token).
 const FONTI_COMMESSE = ['incampo', 'skytower', 'magazzino'];
+/**
+ * Commesse di Alyante lette dal Ponte Trimble (GET /suite/gestionali/commesse, CONTRATTI § 16, 23/12/2026):
+ * il Portale non si collega al database, il Ponte e' l'unica app della suite su SQL Server, in sola lettura.
+ * Righe del registro {code (forma della suite, 195-137-4), nome (descrizione), cliente}. Il Ponte non viene
+ * acceso da qui: spento = fonte "spenta", come le altre app.
+ */
+async function commesseDaAlyante(session, chiama) {
+  const r = await chiama('trimble', 'GET', '/suite/gestionali/commesse', { parametri: { max: 5000 }, utente: session.username, nome: session.nome, timeout: 15000 });
+  return ((r && r.commesse) || []).map((x) => ({
+    code: String((x && (x.codice_suite || x.codice)) || '').trim(),
+    nome: String((x && x.descrizione) || '').trim(),
+    cliente: String((x && x.cliente) || '').trim(),
+  })).filter((x) => x.code);
+}
 async function importaCommesse(session, chiama = suite.chiama) {
   const fonti = [];
   const trovate = [];
-  await Promise.all(FONTI_COMMESSE.map(async (id) => {
+  let daAlyante = [];
+  await Promise.all([...FONTI_COMMESSE.map(async (id) => {
     try {
       const r = await chiama(id, 'GET', '/suite/commesse', { utente: session.username, nome: session.nome, timeout: 5000 });
       const lista = Array.isArray(r) ? r : (r && (r.items || r.commesse)) || [];
@@ -1129,9 +1149,21 @@ async function importaCommesse(session, chiama = suite.chiama) {
     } catch (e) {
       fonti.push({ app: id, stato: e && e.stato === 503 ? 'spenta' : 'errore', n: 0, errore: String((e && (e.messaggio || e.message)) || e) });
     }
-  }));
+  }), (async () => {
+    try {
+      daAlyante = await commesseDaAlyante(session, chiama);
+      fonti.push({ app: 'alyante', stato: 'ok', n: daAlyante.length });
+    } catch (e) {
+      fonti.push({ app: 'alyante', stato: e && e.stato === 503 ? 'spenta' : 'errore', n: 0, errore: String((e && (e.messaggio || e.message)) || e) });
+    }
+  })()]);
   const prima = registroCommesse().commesse;
-  const unione = unisciRegistro(prima, trovate);
+  const dalleApp = unisciRegistro(prima, trovate);
+  // Alyante ha tutte le commesse dell'azienda, anche quelle che nessuno segue nella suite: aggiungerle
+  // creerebbe per ognuna indirizzo email e cartella dei documenti. Quindi completa soltanto (nome e cliente
+  // vuoti) le commesse gia' nel registro, dopo le app; le nuove si aggiungono a mano o dalle app.
+  const daGestionale = unisciRegistro(dalleApp.commesse, daAlyante, { soloEsistenti: true });
+  const unione = { commesse: daGestionale.commesse, aggiunte: dalleApp.aggiunte, completate: dalleApp.completate + daGestionale.completate };
   // le commesse nuove arrivate dalle app ricevono subito il loro indirizzo, come quelle create a mano (CONTRATTI §14)
   const avvisi = assegnaEmailNuove(unione.commesse, new Set(prima.map((c) => suite.normalizzaCommessa(c.code))));
   const commesse = suite.salvaCommesse(unione.commesse, { fonte: 'app', ...opzioniRegistro() });

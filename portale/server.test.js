@@ -863,6 +863,46 @@ test('importaCommesse: unisce le fonti e salva nel registro', async () => {
   }
 });
 
+test('unisciRegistro soloEsistenti: completa le commesse del registro, non ne aggiunge', () => {
+  const r = suiteSrv.unisciRegistro(
+    [{ code: '195-137-4', nome: '', cliente: '', stato: 'attiva' }, { code: '101-003', nome: 'Scritto a mano', cliente: '' }],
+    [{ code: '195-137-4', nome: 'A19 lotto 4', cliente: 'ANAS' }, { code: '101-003', nome: 'Da Alyante', cliente: 'Cosedil' }, { code: '999-999', nome: 'Solo in Alyante' }],
+    { soloEsistenti: true });
+  assert.deepStrictEqual(r.commesse.map((c) => [c.code, c.nome, c.cliente]),
+    [['101-003', 'Scritto a mano', 'Cosedil'], ['195-137-4', 'A19 lotto 4', 'ANAS']]);
+  assert.strictEqual(r.aggiunte, 0);
+  assert.strictEqual(r.completate, 2);
+});
+
+test('importaCommesse: Alyante (dal Ponte Trimble) completa nome e cliente, senza aggiungere commesse', async () => {
+  const suiteLink = require('../shared/suite/suite_link.js');
+  const tmpReg = path.join(DATA_TMP, 'commesse-test-alyante.json');
+  const origFile = suiteLink.FILE_COMMESSE;
+  Object.defineProperty(suiteLink, 'FILE_COMMESSE', { value: tmpReg, configurable: true, writable: true });
+  const origCommesse = suiteLink.commesse, origSalva = suiteLink.salvaCommesse;
+  suiteLink.commesse = (o) => origCommesse(Object.assign({ file: tmpReg }, o));
+  suiteLink.salvaCommesse = (l, o) => origSalva(l, Object.assign({ file: tmpReg }, o));
+  try {
+    const chiamate = [];
+    const chiama = async (app, metodo, percorso, opz) => {
+      chiamate.push([app, metodo, percorso, opz && opz.parametri]);
+      if (app === 'incampo') return [{ code: '195-137-4', name: '' }];
+      if (app === 'trimble') return { commesse: [
+        { codice: '195-137_4', codice_suite: '195-137-4', descrizione: 'A19 lotto 4', cliente: 'ANAS' },
+        { codice: '101', codice_suite: '101', descrizione: 'Sede', cliente: '' }] };
+      const e = new Error('giù'); e.stato = 503; throw e;
+    };
+    const r = await suiteSrv.importaCommesse({ username: 'admin', nome: 'A' }, chiama);
+    assert.deepStrictEqual(chiamate.find((c) => c[0] === 'trimble'), ['trimble', 'GET', '/suite/gestionali/commesse', { max: 5000 }]);
+    assert.deepStrictEqual(r.commesse.map((c) => [c.code, c.nome, c.cliente]), [['195-137-4', 'A19 lotto 4', 'ANAS']], 'la 101 di Alyante non entra');
+    assert.strictEqual(r.aggiunte, 1);
+    assert.deepStrictEqual(r.fonti.find((f) => f.app === 'alyante'), { app: 'alyante', stato: 'ok', n: 2 });
+  } finally {
+    suiteLink.commesse = origCommesse; suiteLink.salvaCommesse = origSalva;
+    Object.defineProperty(suiteLink, 'FILE_COMMESSE', { value: origFile, configurable: true, writable: true });
+  }
+});
+
 // ---------------------------------------------------------------------------
 // Difese aggiunte con la revisione di sicurezza del 03/11/2026.
 // ---------------------------------------------------------------------------

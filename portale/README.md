@@ -138,7 +138,12 @@ Tre cose che il portale fa per far lavorare le app come una suite sola
 - **Registro delle commesse.** Pagina *Commesse* (admin, `/commesse`): un elenco
   solo per tutta la suite, salvato in `shared/suite/commesse.json` (fuori da git).
   *Importa dalle app* legge le commesse già presenti in InCampo, SkyTower e
-  Magazzino e aggiunge quelle che mancano (quello scritto a mano vince). Le app
+  Magazzino e aggiunge quelle che mancano (quello scritto a mano vince). Legge
+  anche **Alyante** attraverso il **Ponte Trimble** (`/suite/gestionali/commesse`,
+  `shared/suite/CONTRATTI.md` §16, dal 23/12/2026), ma solo per **completare**
+  nome e cliente delle commesse già nel registro: Alyante ha tutte le commesse
+  dell'azienda e aggiungerle creerebbe indirizzi e cartelle per ognuna. Ponte
+  spento = fonte *alyante: spenta* nell'esito, il resto funziona. Le app
   propongono questi codici nei menu a tendina invece del testo libero: è il
   codice con cui si riconoscono la stessa commessa. API: `GET /api/commesse`
   (tutti), `PUT /api/commesse` e `POST /api/commesse/importa` (admin).
