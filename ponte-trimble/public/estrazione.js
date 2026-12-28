@@ -369,8 +369,19 @@ async function caricaViste(rifai = false) {
 function disegnaVisteTipo() {
   const p = viste.progetti.find((x) => x.codice === $('#vistaProgetto').value);
   $('#vistaTipo').disabled = !p;
-  $('#vistaTipo').innerHTML = '<option value="">Scegli la vista…</option>' + (p?.viste || [])
-    .map((v) => `<option value="${esc(v.chiave)}">${esc(v.nome)} · ${esc(v.database)}</option>`).join('');
+  // Viste divise per gruppo (Commessa, Documenti Alyante, Clienti e fornitori, DMS: campo `gruppo` di
+  // src/viste.js), nell'ordine in cui arrivano. Una vista senza gruppo (Ponte di una versione vecchia)
+  // finisce in «Altre».
+  const gruppi = new Map();
+  for (const v of p?.viste || []) {
+    const g = v.gruppo || 'Altre';
+    if (!gruppi.has(g)) gruppi.set(g, []);
+    gruppi.get(g).push(v);
+  }
+  $('#vistaTipo').innerHTML = '<option value="">Scegli la vista…</option>' + [...gruppi]
+    .map(([g, elenco]) => `<optgroup label="${esc(g)}">` + elenco
+      .map((v) => `<option value="${esc(v.chiave)}">${esc(v.nome)} · ${esc(v.database)}</option>`).join('') + '</optgroup>')
+    .join('');
 }
 
 /** Applica la vista: query e database, nome del file, cartelle del progetto in «Dove caricarlo», poi esegue. */

@@ -1,5 +1,5 @@
 // "><(((º> sabusabu <º)))><"
-// Viste per progetto (src/viste.js): codici Viewpoint -> Alyante/DMS, le tre query per progetto
+// Viste per progetto (src/viste.js): codici Viewpoint -> Alyante/DMS, le query per progetto
 // (solo lettura, codice al posto giusto) e l'elenco dai progetti Viewpoint, che si aggiorna da solo.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -17,25 +17,47 @@ test('codici: Viewpoint 195-137-4 diventa 195-137_4, 177-125 resta uguale, il re
   assert.throws(() => codiceAlyante("177-125'; --"), /non valido/);
 });
 
-test('quattro viste per progetto, sui database giusti, tutte in sola lettura', () => {
+test('undici viste per progetto, in gruppi, sui database giusti, tutte in sola lettura', () => {
   assert.equal(databaseAlyante(), 'ALYCQ_COPIA');
   const viste = vistePerCodice('195-137-4');
-  assert.deepEqual(viste.map((v) => [v.chiave, v.database]), [
-    ['anagrafica', 'ALYCQ_COPIA'], ['documenti', 'ALYCQ_COPIA'], ['riepilogo', 'ALYCQ_COPIA'], ['protocollo', 'TS_DMS_COPIA'],
+  const A = 'ALYCQ_COPIA';
+  const D = 'TS_DMS_COPIA';
+  assert.deepEqual(viste.map((v) => [v.gruppo, v.chiave, v.database]), [
+    ['Commessa', 'anagrafica', A], ['Commessa', 'quadro', A], ['Commessa', 'mensile', A],
+    ['Documenti Alyante', 'documenti', A], ['Documenti Alyante', 'riepilogo', A],
+    ['Clienti e fornitori', 'fornitori', A], ['Clienti e fornitori', 'fatture-attive', A],
+    ['Clienti e fornitori', 'fatture-passive', A], ['Clienti e fornitori', 'scadenze', A],
+    ['DMS', 'protocollo', D], ['DMS', 'riepilogo-protocollo', D],
   ]);
   for (const v of viste) assert.doesNotThrow(() => controllaQuery(v.query), v.chiave);
-  assert.match(viste[0].query, /PD68_CODPROG\) = '195-137_4'/);
-  assert.match(viste[1].query, /DO24_CODPROGETTO\) = '195-137_4'/);
-  assert.match(viste[2].query, /GROUP BY RTRIM\(d\.DO11_DOCUM_MG36\)/);
-  assert.match(viste[2].query, /DO24_CODPROGETTO\) = '195-137_4'/);
-  assert.match(viste[3].query, /LIKE '195-137\[_\]4 %'/);
+  const q = Object.fromEntries(viste.map((v) => [v.chiave, v.query]));
+  assert.match(q.anagrafica, /PD68_CODPROG\) = '195-137_4'/);
+  assert.match(q.documenti, /DO24_CODPROGETTO\) = '195-137_4'/);
+  assert.match(q.riepilogo, /GROUP BY RTRIM\(d\.DO11_DOCUM_MG36\)/);
+  assert.match(q.riepilogo, /DO24_CODPROGETTO\) = '195-137_4'/);
+  assert.match(q.protocollo, /LIKE '195-137\[_\]4 %'/);
+  assert.match(q['riepilogo-protocollo'], /LIKE '195-137\[_\]4 %'/);
+  // le viste economiche partono tutte dai documenti della commessa (CTE doc)
+  for (const k of ['quadro', 'mensile', 'fornitori', 'fatture-attive', 'fatture-passive', 'scadenze']) {
+    assert.match(q[k], /^WITH doc AS \(/, k);
+    assert.match(q[k], /DO24_CODPROGETTO\) = '195-137_4'/, k);
+  }
+  // note di credito sempre sottratte (anche se salvate in negativo), SAL negativo col segno meno
+  assert.match(q.quadro, /WHEN 'Note di credito da fornitori' THEN -ABS\(imponibile\)/);
+  assert.match(q.quadro, /LIKE 'FOR-SALN-%' THEN -1/);
+  // rate: per i clienti il numero del documento, per i fornitori il loro numero; aperte = stato 0
+  assert.match(q['fatture-attive'], /f\.tcf = 0 AND s\.EF01_NUMDOC = f\.numero/);
+  assert.match(q['fatture-passive'], /RTRIM\(s\.EF01_NUMDOCORIG\) = f\.numero_orig/);
+  assert.match(q['fatture-attive'], /'Incassata'/);
+  assert.match(q['fatture-passive'], /'Pagata'/);
+  assert.match(q.scadenze, /s\.EF01_INDSTATO_S = 0/);
 });
 
-test('senza Alyante nell\'elenco dei database resta solo la vista del protocollo', () => {
+test('senza Alyante nell\'elenco dei database restano solo le viste del protocollo', () => {
   const prima = process.env.TRAVASO_SQL_DATABASE;
   process.env.TRAVASO_SQL_DATABASE = 'TS_DMS_COPIA';
   try {
-    assert.deepEqual(vistePerCodice('177-125').map((v) => v.chiave), ['protocollo']);
+    assert.deepEqual(vistePerCodice('177-125').map((v) => v.chiave), ['protocollo', 'riepilogo-protocollo']);
   } finally {
     process.env.TRAVASO_SQL_DATABASE = prima;
   }
@@ -52,7 +74,7 @@ test('elenco dai progetti Viewpoint: ordinato, sedi Zz escluse, un progetto nuov
   _dimenticaViste();
   const e = await elencoViste(vfp);
   assert.deepEqual(e.progetti.map((p) => p.codice), ['177-125', '195-137-4']);
-  assert.equal(e.progetti[1].viste.length, 4);
+  assert.equal(e.progetti[1].viste.length, 11);
 
   albero.sede1.push({ id: 'p3', nome: '212-152 - Point Blanche', tipo: 'progetto' });
   assert.equal((await elencoViste(vfp)).progetti.length, 2);                 // ricordato per 2 minuti
