@@ -43,6 +43,7 @@ export function creaSkyTowerFinto({ token, guasti = {}, maxByte = 200 * 1024 * 1
     // a nome di chi e' arrivata l'ultima chiamata /suite (X-Suite-Utente / X-Suite-Email): i test
     // controllano che il Ponte mandi anche l'email del portale, che il SkyTower vero usa per trovare l'utente
     ultimoChiama: null,
+    creaVietato: false,    // true = POST /suite/commesse risponde 403 (utente non amministratore)
   };
   const passate = {};
   const provocati = {};
@@ -86,6 +87,19 @@ export function creaSkyTowerFinto({ token, guasti = {}, maxByte = 200 * 1024 * 1
     // GET /suite/commesse
     if (req.method === 'GET' && p[1] === 'commesse' && p.length === 2) {
       return json(res, 200, stato.commesse.map((c) => ({ project_id: c.id, code: c.codice, name: c.nome, status: 'ACTIVE', commessa: c.codice })));
+    }
+    // POST /suite/commesse {codice, nome}: crea il progetto della commessa (protocollo automatico, 28/12/2026).
+    // Come SkyTower: gia' presente = 200 con quello; stato.creaVietato = l'utente non e' admin (403).
+    if (req.method === 'POST' && p[1] === 'commesse' && p.length === 2) {
+      const { codice, nome } = JSON.parse(corpo.toString('utf8') || '{}');
+      if (!codice || !nome) return errore(res, 422, 'codice e nome obbligatori');
+      const gia = progetto(codice);
+      const voce = (c) => ({ project_id: c.id, code: c.codice.replace(/[^A-Z0-9]/gi, '').slice(-6), name: c.nome, status: 'SETUP', commessa: c.codice });
+      if (gia) return json(res, 200, voce(gia));
+      if (stato.creaVietato) return errore(res, 403, "Solo un amministratore dell'organizzazione può creare il progetto di una commessa");
+      const nuova = { codice: String(codice).trim(), nome: String(nome).trim(), id: uuid() };
+      stato.commesse.push(nuova);
+      return json(res, 201, voce(nuova));
     }
     // GET /suite/cartelle/{id}/documenti?titolo=
     if (req.method === 'GET' && p[1] === 'cartelle' && p[3] === 'documenti') {

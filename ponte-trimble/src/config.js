@@ -204,6 +204,10 @@ export const CONFIG = {
     database: (process.env.PROTOCOLLO_DATABASE || '').trim(),
     // sedi Viewpoint da non considerare (inizio del nome): template e formazione
     sediEscluse: (process.env.PROTOCOLLO_SEDI_ESCLUSE ?? 'Zz').trim(),
+    // dove va il protocollo: 'vfp' (Viewpoint, come all'inizio) o 'skytower' (28/12/2026). E' solo il
+    // valore di partenza: la scelta fatta dalla pagina Protocollo (<DATA_DIR>/protocollo/destinazione.json)
+    // vale di piu', vedi destinazioneProtocollo() in src/protocollo.js
+    destinazione: (process.env.PROTOCOLLO_DESTINAZIONE || 'vfp').trim().toLowerCase(),
   },
   // SkyTower come destinazione dei trasferimenti (src/destinazioni/skytower.js). Indirizzo e
   // token sono quelli della suite (SUITE_URL_SKYTOWER, SUITE_TOKEN o shared/suite/.token).

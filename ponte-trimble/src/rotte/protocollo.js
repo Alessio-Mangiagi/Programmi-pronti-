@@ -4,7 +4,10 @@
 //   GET  /api/protocollo/stato   impostazioni, prossimo giro automatico, giro in corso, ultimo giro
 //   POST /api/protocollo/prova   giro di prova: dice cosa porterebbe, non carica niente
 //   POST /api/protocollo/avvia   giro vero, subito (oltre a quelli automatici agli orari di PROTOCOLLO_ORA)
+//   POST /api/protocollo/destinazione  {sistema: vfp|skytower}  dove vanno i giri (anche quelli automatici);
+//                                verso SkyTower lavorano a nome di chi la sceglie (28/12/2026)
 //   GET  /api/protocollo/rapporto/:id[?prova=1]  CSV file per file dell'ultimo giro di quel progetto
+//                                (id = UUID del progetto Viewpoint, oppure skytower-<codice commessa>)
 // Le due POST rispondono subito (202) e il giro continua in sottofondo: lo si segue con /stato.
 // Come tutto il Ponte, solo l'amministratore entra (adminOnly in server.js).
 import fs from 'node:fs';
@@ -13,7 +16,9 @@ import express from 'express';
 import { CONFIG } from '../config.js';
 import * as vfp from '../trimble/vfp.js';
 import { ErroreRichiesta } from './errori.js';
-import { eseguiProtocollo, statoProtocollo } from '../protocollo.js';
+import { eseguiProtocollo, statoProtocollo, scegliDestinazioneProtocollo, destinazioneProtocollo } from '../protocollo.js';
+import { chiE } from './travaso.js';
+import * as skytower from '../destinazioni/skytower.js';
 import { log } from '../log.js';
 
 export const rotteProtocollo = express.Router();
@@ -24,25 +29,47 @@ rotteProtocollo.get('/protocollo/stato', (req, res) => res.json(statoProtocollo(
 function avvia(prova) {
   return (req, res) => {
     if (statoProtocollo().inCorso) throw new ErroreRichiesta('il protocollo automatico sta già girando: aspettare che finisca', 409);
+    // Viewpoint serve sempre: l'elenco delle commesse sono i suoi progetti, anche quando si carica su SkyTower
     if (!vfp.vfpConfigurato()) throw new ErroreRichiesta('Viewpoint non è collegato: ' + vfp.motivoVfp(), 503);
     const chi = req.cosedil?.email || req.cosedil?.username || null;   // utente del portale (SSO)
-    eseguiProtocollo({ vfp, prova, motivo: (prova ? 'prova' : 'a mano') + (chi ? ' da ' + chi : '') })
-      .catch((e) => log.avviso('protocollo: ' + e.message));
-    res.status(202).json(statoProtocollo());
+    const { sistema, chi: scelto } = destinazioneProtocollo();
+    // Lanciato dalla pagina, verso SkyTower si lavora a nome di chi preme il pulsante. Con SSO spento
+    // (test, sviluppo) non c'e' un utente: vale chi ha scelto la destinazione, se no l'utente tecnico.
+    let sky;
+    if (sistema === 'skytower') sky = req.cosedil ? skytower.conUtente(chiE(req)) : scelto ? undefined : skytower.conUtente({});
+    const avviaGiro = async () => {
+      if (sistema === 'skytower' && !(await skytower.raggiungibile())) throw new ErroreRichiesta('SkyTower non risponde: è accesa? Aprila dal portale.', 503);
+      eseguiProtocollo({ vfp, prova, sistema, skytower: sky, motivo: (prova ? 'prova' : 'a mano') + (chi ? ' da ' + chi : '') })
+        .catch((e) => log.avviso('protocollo: ' + e.message));
+      res.status(202).json(statoProtocollo());
+    };
+    return avviaGiro();
   };
 }
+
+// La destinazione dei giri: la pagina la cambia, il giro automatico la usa. Si salva chi l'ha scelta.
+rotteProtocollo.post('/protocollo/destinazione', (req, res) => {
+  try {
+    scegliDestinazioneProtocollo(String(req.body?.sistema || ''), chiE(req));
+  } catch (e) {
+    throw new ErroreRichiesta(e.message, statoProtocollo().inCorso ? 409 : 400);
+  }
+  res.json(statoProtocollo());
+});
 
 rotteProtocollo.post('/protocollo/prova', avvia(true));
 rotteProtocollo.post('/protocollo/avvia', avvia(false));
 
 // Rapporto CSV di un progetto, scritto da eseguiProtocollo accanto al registro
-// (<cartellaDati>/protocollo/<id>[-prova]-rapporto.csv). L'id deve essere un UUID Viewpoint:
-// cosi' nessun ".." o percorso arbitrario puo' uscire dalla cartella dei registri.
+// (<cartellaDati>/protocollo/<id>[-prova]-rapporto.csv). L'id deve essere un UUID Viewpoint o
+// "skytower-" + codice commessa (195-137-4): cosi' nessun ".." o percorso arbitrario puo' uscire
+// dalla cartella dei registri.
+const ID_SKYTOWER = /^skytower-\d{3}-\d{3}(-\d+)?$/;
 rotteProtocollo.get('/protocollo/rapporto/:id', (req, res) => {
   const { id } = req.params;
-  if (!vfp.UUID.test(id)) throw new ErroreRichiesta('progetto non valido', 400);
+  if (!vfp.UUID.test(id) && !ID_SKYTOWER.test(id)) throw new ErroreRichiesta('progetto non valido', 400);
   const prova = req.query.prova === '1';
   const file = path.join(CONFIG.cartellaDati, 'protocollo', id + (prova ? '-prova' : '') + '-rapporto.csv');
   if (!fs.existsSync(file)) throw new ErroreRichiesta('nessun rapporto per questo progetto: fare prima un giro', 404);
-  res.download(file, 'protocollo-' + id.slice(0, 8) + (prova ? '-prova' : '') + '.csv');
+  res.download(file, 'protocollo-' + (ID_SKYTOWER.test(id) ? id : id.slice(0, 8)) + (prova ? '-prova' : '') + '.csv');
 });

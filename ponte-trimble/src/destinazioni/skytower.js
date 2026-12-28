@@ -225,7 +225,30 @@ export function conUtente(chi = {}) {
     }
   }
 
-  return { LIMITI, sfoglia, cartellaPerPercorso, caricaDocumento };
+  /**
+   * Le commesse che l'utente vede in SkyTower (GET /suite/commesse), come arrivano: per il protocollo
+   * automatico, che deve sapere quali progetti ci sono gia' prima di crearne.
+   * @returns {Promise<{project_id:string, code:string, name:string, commessa:string}[]>}
+   */
+  async function commesse() {
+    const elenco = await chiama('GET', '/suite/commesse', {}, { operazione: 'elenco delle commesse' });
+    return Array.isArray(elenco) ? elenco : [];
+  }
+
+  /**
+   * Crea il progetto SkyTower di una commessa (POST /suite/commesse, CONTRATTI § 5): idempotente in
+   * SkyTower (gia' visibile = 200 con quello), solo un amministratore dell'organizzazione. Non si
+   * riprova alla cieca: i 4xx (403 non admin, 409 doppione, 422 fuori registro) non passano riprovando.
+   * Chi chiama sa gia' se il progetto mancava (ha letto commesse() prima).
+   * @returns {Promise<object>} la voce del progetto, come in GET /suite/commesse
+   */
+  async function creaCommessa({ codice, nome }) {
+    if (!CODICE.test(String(codice || ''))) throw new RangeError('commessa non valida: ' + codice);
+    return chiama('POST', '/suite/commesse', { dati: { codice, nome: pulisciNome(nome, 200) || codice } },
+      { rifare: false, operazione: `progetto della commessa ${codice}` });
+  }
+
+  return { LIMITI, sfoglia, cartellaPerPercorso, caricaDocumento, commesse, creaCommessa };
 }
 
 // Usato senza utente (riga di comando, prove): le chiamate vanno a nome dell'utente tecnico di SkyTower.

@@ -6,6 +6,10 @@
 //   <progetto Viewpoint> / 04_Segreteria / Protocollo Entrata|Uscita / «8233-26 - oggetto» / <file>
 //
 // Lettera e allegati di un protocollo stanno nella stessa cartella (scelta dell'utente, 22/12/2026).
+// Dal 28/12/2026 la destinazione si sceglie (pagina Protocollo, destinazioneProtocollo()): Viewpoint come
+// sopra, oppure SkyTower, nel progetto con lo stesso codice commessa, con la stessa struttura:
+//   <progetto SkyTower della commessa> / 04_Segreteria / Protocollo Entrata|Uscita / «8233-26 - oggetto» / <file>
+// I progetti SkyTower che mancano li crea il Ponte (POST /suite/commesse di SkyTower, CONTRATTI § 5).
 // Quando parte: PROTOCOLLO_ORA e' un orario («09:30») o un elenco di orari («09:30,13:00,17:30»,
 // avvii multipli in giornata, richiesta del 23/12/2026). Ogni orario e' un TURNO: il giro parte una
 // volta per turno, appena possibile dopo quell'ora. Se il PC si accende dopo l'ora il giro parte
@@ -35,6 +39,7 @@ import { CONFIG } from './config.js';
 import { log } from './log.js';
 import { conDatabase, controllaQuery, leggiRighe, vociDaRighe, impostazioniSql, motivoSql } from './sorgenti/sql.js';
 import { travasa, rapportoCsv, lavoroInCorso } from './travaso.js';
+import { conUtente as skytowerPer } from './destinazioni/skytower.js';
 
 /** Codice commessa all'inizio del nome di un progetto Viewpoint: 177-125, 195-137-4, 194-092-3. */
 export function codiceViewpoint(nome) {
@@ -159,9 +164,48 @@ function segnaTurno(chiave) {
   fs.writeFileSync(fileGiorno(), JSON.stringify({ giorno: chiave.slice(0, 10), turno: chiave, quando: new Date().toISOString() }, null, 2));
 }
 
+// ── destinazione del protocollo: Viewpoint o SkyTower (28/12/2026) ───────────────────────────────
+// La sceglie l'amministratore dalla pagina Protocollo e vale anche per i giri automatici. Si salva in
+// <DATA_DIR>/protocollo/destinazione.json con CHI l'ha scelta: verso SkyTower le chiamate girano a nome
+// di un utente (X-Suite-Email, modules/suite.py di SkyTower) e il giro automatico non ha una richiesta
+// da cui prenderlo, quindi usa quello salvato. Senza file vale PROTOCOLLO_DESTINAZIONE (predefinito vfp).
+export const DESTINAZIONI_PROTOCOLLO = ['vfp', 'skytower'];
+const fileDestinazione = () => path.join(CONFIG.cartellaDati, 'protocollo', 'destinazione.json');
+
+/** La destinazione in uso: { sistema: 'vfp'|'skytower', chi: {utente, nome, email}|null, quando: ISO|null }. */
+export function destinazioneProtocollo() {
+  try {
+    const d = JSON.parse(fs.readFileSync(fileDestinazione(), 'utf8'));
+    if (DESTINAZIONI_PROTOCOLLO.includes(d.sistema)) return { sistema: d.sistema, chi: d.chi || null, quando: d.quando || null };
+  } catch { /* file assente o rovinato: vale il .env */ }
+  const sistema = DESTINAZIONI_PROTOCOLLO.includes(CONFIG.protocollo.destinazione) ? CONFIG.protocollo.destinazione : 'vfp';
+  return { sistema, chi: null, quando: null };
+}
+
+/** Salva la scelta della pagina. `chi` = utente del portale che la fa (chiE di src/rotte/travaso.js). */
+export function scegliDestinazioneProtocollo(sistema, chi = null) {
+  if (!DESTINAZIONI_PROTOCOLLO.includes(sistema)) throw new RangeError(`destinazione sconosciuta: ${sistema} (valide: ${DESTINAZIONI_PROTOCOLLO.join(', ')})`);
+  if (giro) throw new RangeError('il protocollo automatico sta girando: cambiare destinazione quando ha finito');
+  const voce = { sistema, chi: chi && (chi.email || chi.utente) ? { utente: chi.utente || null, nome: chi.nome || null, email: chi.email || null } : null, quando: new Date().toISOString() };
+  fs.mkdirSync(path.dirname(fileDestinazione()), { recursive: true });
+  fs.writeFileSync(fileDestinazione(), JSON.stringify(voce, null, 2));
+  log.info('protocollo: destinazione scelta', { sistema, utente: voce.chi?.email || voce.chi?.utente || null });
+  return voce;
+}
+
+/** Codice commessa per confrontare Viewpoint, DMS e SkyTower: "_" come "-", senza spazi, maiuscolo. */
+const chiaveCommessa = (c) => String(c ?? '').replace(/_/g, '-').replace(/\s+/g, '').toUpperCase();
+
+/** Nome del registro di un progetto: Viewpoint per id (come sempre), SkyTower per codice commessa. */
+export const idRegistro = (sistema, progetto, codice) => (sistema === 'skytower' ? 'skytower-' + codice : progetto.id);
+
 export const statoProtocollo = () => {
   const fatto = turnoFatto();
+  const dest = destinazioneProtocollo();
   return {
+    destinazione: dest.sistema,
+    // a nome di chi girano le chiamate a SkyTower (solo l'email o lo username, niente altro)
+    destinazioneUtente: dest.chi?.email || dest.chi?.utente || null,
     automatico: CONFIG.protocollo.automatico,
     ora: CONFIG.protocollo.ora,
     orari: orariDelGiro(CONFIG.protocollo.ora),   // gli orari validi, in ordine: la pagina li mostra cosi'
@@ -179,14 +223,25 @@ export const statoProtocollo = () => {
 /**
  * Un giro completo: progetti Viewpoint -> file del protocollo dal DMS -> travaso progetto per progetto.
  * Non lancia: l'esito (anche l'errore) finisce in `ultimo` e nel log, cosi' il timer non si ferma mai.
+ *
+ * Le commesse sono sempre quelle dei progetti Viewpoint (anche verso SkyTower: e' l'elenco curato delle
+ * commesse attive). Verso SkyTower ogni commessa va nel progetto SkyTower con quel codice; quelli che
+ * mancano li crea (POST /suite/commesse, solo un amministratore dell'organizzazione) col nome del
+ * progetto Viewpoint. In prova non crea niente: li segna `daCreare`. Stessa struttura di cartelle,
+ * registro a parte (<DATA_DIR>/protocollo/skytower-<codice>.json).
  * @param {object} p
- * @param {object} p.vfp       client Viewpoint
- * @param {boolean} [p.prova]  true = non carica niente, dice solo cosa farebbe
+ * @param {object} p.vfp         client Viewpoint (serve sempre: da li' l'elenco delle commesse)
+ * @param {boolean} [p.prova]    true = non carica niente, dice solo cosa farebbe
+ * @param {'vfp'|'skytower'} [p.sistema]  destinazione; predefinita quella scelta (destinazioneProtocollo)
+ * @param {object} [p.skytower]  client SkyTower (conUtente di src/destinazioni/skytower.js); predefinito
+ *                               quello dell'utente che ha scelto la destinazione
  * @returns {Promise<object>} il riepilogo del giro
  */
-export async function eseguiProtocollo({ vfp, prova = false, motivo = 'a mano' } = {}) {
+export async function eseguiProtocollo({ vfp, prova = false, motivo = 'a mano', sistema, skytower } = {}) {
   if (giro) throw new RangeError('il protocollo automatico sta già girando: aspettare che finisca');
-  const mio = { avviato: new Date().toISOString(), finito: null, prova, motivo, stato: 'in_corso', progetti: [], fuori: null, ambigui: [], errore: null, conteggi: {} };
+  const scelta0 = destinazioneProtocollo();
+  const dove = sistema || scelta0.sistema;
+  const mio = { avviato: new Date().toISOString(), finito: null, prova, motivo, destinazione: dove, stato: 'in_corso', progetti: [], fuori: null, ambigui: [], errore: null, conteggi: {} };
   giro = mio;
   try {
     // La cartella dei file del DMS deve essere indicata: senza, ogni file sarebbe un errore.
@@ -194,6 +249,14 @@ export async function eseguiProtocollo({ vfp, prova = false, motivo = 'a mano' }
     if (manca) throw new RangeError(manca);
     if (lavoroInCorso()) throw new RangeError('c\'è un trasferimento in corso dalla pagina Trasferimento: il protocollo riparte al prossimo giro');
 
+    if (!DESTINAZIONI_PROTOCOLLO.includes(dove)) throw new RangeError('destinazione sconosciuta: ' + dove);
+    let sky = null;
+    let suSkyTower = new Set();      // commesse che hanno gia' un progetto in SkyTower (chiaveCommessa)
+    if (dove === 'skytower') {
+      if (!skytower && !scelta0.chi) throw new RangeError('per SkyTower serve sapere a nome di chi lavorare: scegliere SkyTower dalla pagina Protocollo automatico');
+      sky = skytower || skytowerPer(scelta0.chi);
+      suSkyTower = new Set((await sky.commesse()).map((c) => chiaveCommessa(c.commessa)));
+    }
     const { progetti, ambigui } = await progettiViewpoint(vfp);
     mio.ambigui = ambigui;
     if (!progetti.size) throw new RangeError('nessun progetto Viewpoint ha il codice commessa all\'inizio del nome');
@@ -229,20 +292,32 @@ export async function eseguiProtocollo({ vfp, prova = false, motivo = 'a mano' }
 
     for (const { progetto, righe: sue } of perProgetto.values()) {
       const { voci } = vociDaRighe(sue, scelta);
+      const codice = codiceViewpoint(progetto.nome);
+      const registro = idRegistro(dove, progetto, codice);
       // id: serve alla pagina per scaricare il rapporto CSV del progetto (/api/protocollo/rapporto/:id)
-      const riga = { id: progetto.id, progetto: progetto.nome, file: voci.length, conteggi: {}, errore: null };
+      const riga = { id: registro, codice, progetto: progetto.nome, file: voci.length, conteggi: {}, errore: null };
       mio.progetti.push(riga);
       try {
+        if (sky && !suSkyTower.has(chiaveCommessa(codice))) {
+          // il progetto SkyTower della commessa non c'e': in prova lo si dice, nel giro vero lo si crea
+          if (prova) riga.daCreare = true;
+          else {
+            await sky.creaCommessa({ codice, nome: progetto.nome });
+            suSkyTower.add(chiaveCommessa(codice));
+            riga.creato = true;
+            log.info('protocollo: progetto SkyTower creato', { commessa: codice, nome: progetto.nome });
+          }
+        }
         const esito = await travasa({
           elenco: voci,
-          fileStato: path.join(cartellaRegistri, progetto.id + '.json'),
-          tipo: 'progetto', id: progetto.id, sotto: CONFIG.protocollo.cartella,
-          destinazione: vfp, prova,
+          fileStato: path.join(cartellaRegistri, registro + '.json'),
+          tipo: 'progetto', id: sky ? codice : progetto.id, sotto: CONFIG.protocollo.cartella,
+          destinazione: sky || vfp, sistema: dove, prova,
         });
         riga.conteggi = esito.conteggi;
         for (const [k, n] of Object.entries(esito.conteggi)) mio.conteggi[k] = (mio.conteggi[k] || 0) + n;
         // rapporto per progetto, accanto al registro (il CSV della pagina Trasferimento)
-        fs.writeFileSync(path.join(cartellaRegistri, progetto.id + (prova ? '-prova' : '') + '-rapporto.csv'), rapportoCsv(esito.righe));
+        fs.writeFileSync(path.join(cartellaRegistri, registro + (prova ? '-prova' : '') + '-rapporto.csv'), rapportoCsv(esito.righe));
       } catch (e) {
         // un progetto che fallisce (cartella non creabile, permessi) non ferma gli altri
         riga.errore = e.message;
@@ -258,7 +333,7 @@ export async function eseguiProtocollo({ vfp, prova = false, motivo = 'a mano' }
     mio.finito = new Date().toISOString();
     giro = null;
     ultimo = mio;
-    log.info('protocollo ' + (prova ? '(prova) ' : '') + mio.stato, { motivo, conteggi: mio.conteggi, errore: mio.errore });
+    log.info('protocollo ' + (prova ? '(prova) ' : '') + mio.stato, { motivo, destinazione: dove, conteggi: mio.conteggi, errore: mio.errore });
   }
   return mio;
 }
