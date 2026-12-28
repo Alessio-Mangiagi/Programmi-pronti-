@@ -207,13 +207,17 @@ nella home come **Da fare oggi**, raggruppate per app, clic → `url`.
 * **Ponte Trimble, struttura delle commesse da Viewpoint** (28/12/2026): copia in SkyTower progetti,
   albero delle cartelle (con `POST .../cartelle`) e:
   * `POST /suite/commesse/{codice}/struttura` `{prova?, workflow:[{nome, descrizione?, attivo, tipo?}],
-    gruppi:[{nome, tipo: sicurezza|distribuzione}], campi:[{nome, tipo, obbligatorio, max?, opzioni[]}]}`
-    → `{commessa, prova, workflow[], gruppi[], campi[]}`, ogni voce con `esito` `creato` | `esistente` |
+    gruppi:[{nome, tipo: sicurezza|distribuzione, persone?:[{email, nome?}]}], campi:[{nome, tipo, obbligatorio, max?, opzioni[]}]}`
+    → `{commessa, prova, workflow[], gruppi[], campi[], persone[]}`, ogni voce con `esito` `creato` | `esistente` |
     `da creare` (in prova non scrive niente). Solo il **Project Admin** del progetto.
     Workflow → modelli `VFP_<NOME>`: Viewpoint non dà i passi, quindi un solo passo di approvazione del
     ruolo `PROJECT_ADMIN` (quorum ANY), da completare nell'editor; tipi con contenitori virtuali →
     `PROCESS`, gli altri `DOCUMENT`; disattivo in Viewpoint = disattivo. Gruppi → ruoli del progetto
-    `SIC_<NOME>` / `DIST_<NOME>` senza permessi né persone. Campi → proprietà dello schema dei
+    `SIC_<NOME>` / `DIST_<NOME>` senza permessi. **Persone dei gruppi** (dal 28/12/2026, i membri dei
+    gruppi di distribuzione di Viewpoint, per email): chi ha già l'account entra nel ruolo (`creato`), chi
+    no resta in `cde.role_pending_members` (`in attesa`) e ci entra da solo quando l'account nasce
+    (primo accesso dal portale o invito; migrazione 0049); `esistente` = già nel ruolo. Nessuna email
+    parte da questa rotta. Campi → proprietà dello schema dei
     metadati, **mai obbligatorie** (l'obbligo di Viewpoint resta in `x-viewpoint`), altrimenti ogni
     caricamento senza metadati verrebbe rifiutato. Idempotente: stesso codice o stessa proprietà
     = `esistente`, non si tocca.

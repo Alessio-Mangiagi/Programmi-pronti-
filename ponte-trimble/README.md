@@ -405,8 +405,13 @@ GET  /api/struttura/stato    giro in corso e ultimo giro, commessa per commessa
 
 - **Workflow incompleti.** Le API di Viewpoint danno solo nome, descrizione, stato e tipo. In SkyTower
   ogni workflow arriva con un solo passo di approvazione del Project Admin, da completare nell'editor.
-- **Gruppi → ruoli** senza permessi né persone; **campi → metadati** non obbligatori (contratto in
+- **Gruppi → ruoli** senza permessi; **campi → metadati** non obbligatori (contratto in
   `shared/suite/CONTRATTI.md` § 5).
+- **Persone dei gruppi di distribuzione → persone dei ruoli `DIST_…`.** Il Ponte legge i membri di ogni
+  gruppo (`GET /v1/distributiongroups/{id}`, solo attivi o invitati) e le loro email dagli utenti del
+  progetto (`GET /v2/projects/{id}/users`, per codice del profilo o per nome). Chi ha l'account SkyTower
+  entra nel ruolo; chi no resta «in attesa dell'account» e ci entra da solo al primo accesso dal portale.
+  Chi in Viewpoint non ha email si conta come «senza email» e non si porta. Nessun invito parte da qui.
 - **Viewpoint si legge e basta.** Un secondo giro non tocca quello che c'è già e porta solo le novità.
 - Le chiamate a SkyTower partono a nome di chi preme il pulsante: per creare i progetti serve un
   amministratore dell'organizzazione SkyTower. L'ultimo giro sta in `<DATA_DIR>/struttura/ultimo[-prova].json`.
