@@ -195,6 +195,15 @@ nella home come **Da fare oggi**, raggruppate per app, clic → `url`.
   Il documento si riconosce dal **titolo** (= nome del file senza estensione), perché il nome
   del file diventa il codice a norma. Il file passa tutto in una richiesta: tetto
   `CDE_SUITE_UPLOAD_MAX_BYTES` (200 MB), lato Ponte `SKYTOWER_MAX_FILE_MB`.
+* **Ponte Trimble, protocollo automatico verso SkyTower** (28/12/2026): porta il protocollo del
+  DMS nel progetto SkyTower di ogni commessa, con le rotte qui sopra, e crea i progetti che mancano:
+  * `POST /suite/commesse` `{codice, nome, descrizione?}` — crea il progetto della commessa con
+    il codice in `settings.commessa`, chi chiama come Project Admin; **idempotente** (progetto
+    già visibile con quel codice = 200 con quello). Solo un **amministratore
+    dell'organizzazione** della suite (altrimenti 403): l'utente tecnico non crea progetti.
+    Codice ISO ricavato dalla commessa (ultime 6 fra lettere e cifre, `195-137-4` → `951374`;
+    se preso, `C` + 5 caratteri dell'impronta). Registro della suite presente e codice assente =
+    422; stesso codice su un progetto dell'organizzazione che l'utente non vede = 409.
 
 ## 6. Scadenze automatiche (Scadenzario)
 
