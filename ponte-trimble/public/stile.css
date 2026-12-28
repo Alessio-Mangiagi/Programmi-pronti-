@@ -446,3 +446,14 @@ html { font-size: 100%; }
   .marchio h1 { font-size: 1rem; }
   .sottotitolo { display: none; }
 }
+
+/* ── interruttore a due voci (pagina Protocollo: Viewpoint / SkyTower) ─────────────────────────
+   Come quello di trasferimento.css, con i colori di questo foglio. aria-checked="true" = voce scelta. */
+.interruttore { display: inline-flex; border: 1px solid var(--blu); border-radius: var(--raggio); overflow: hidden; }
+.interruttore button { border: 0; border-radius: 0; background: #fff; color: var(--blu); padding: 0.45rem 1.1rem; font-weight: 600; }
+.interruttore button + button { border-left: 1px solid var(--blu); }
+.interruttore button[aria-checked="true"] { background: var(--blu); color: #fff; }
+.interruttore button:hover:not([disabled]):not([aria-checked="true"]) { background: var(--blu-tenue); }
+.interruttore button[disabled]:not([aria-checked="true"]) { background: var(--sfondo); color: var(--grigio); }
+.riga-destinazione { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 1rem; margin: 0.75rem 0 1rem; }
+.riga-destinazione .etichetta { font-weight: 600; }

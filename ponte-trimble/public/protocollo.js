@@ -14,8 +14,9 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) =>
 const numero = (n) => Number(n || 0).toLocaleString('it-IT');
 const quando = (iso) => (iso ? new Date(iso).toLocaleString('it-IT', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—');
 
-async function api(percorso, metodo = 'GET') {
-  const res = await fetch(percorso, { method: metodo });
+async function api(percorso, metodo = 'GET', corpo) {
+  const res = await fetch(percorso, corpo === undefined ? { method: metodo }
+    : { method: metodo, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) });
   const dati = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(dati.errore || res.status + ' ' + res.statusText);
   return dati;
@@ -58,11 +59,39 @@ function disegnaImpostazioni(s) {
     : subito ? 'appena possibile (entro un minuto)'
     : quando(s.prossimo) + fatto;
   $('#valDatabase').textContent = s.database || 'non trovato';
+  disegnaDestinazione(s);
   $('#percorso').textContent = s.cartella || '04_Segreteria';
   $('#notaAccensione').hidden = s.automatico;
   // Un giro alla volta: con un giro in corso i bottoni restano spenti.
   $('#prova').disabled = !!s.inCorso;
   $('#avvia').disabled = !!s.inCorso;
+}
+
+// Destinazione (s.destinazione: 'vfp' | 'skytower', dal 28/12/2026). Server vecchio senza il campo = Viewpoint.
+const NOMI = { vfp: 'Viewpoint', skytower: 'SkyTower' };
+function disegnaDestinazione(s) {
+  const dove = s.destinazione || 'vfp';
+  for (const b of document.querySelectorAll('.interruttore [data-sistema]')) {
+    b.setAttribute('aria-checked', String(b.dataset.sistema === dove));
+    b.disabled = !!s.inCorso;   // durante un giro la destinazione non cambia
+  }
+  $('#nomeDestinazione').textContent = NOMI[dove];
+  $('#spiegaDestinazione').textContent = dove === 'skytower'
+    ? 'il progetto SkyTower con lo stesso codice commessa (le commesse sono quelle dei progetti Viewpoint; i progetti che mancano in SkyTower li crea il Ponte)'
+    : 'il progetto Viewpoint il cui nome comincia con lo stesso codice commessa';
+  $('#notaDestinazione').textContent = dove === 'skytower'
+    ? 'Le chiamate a SkyTower girano a nome di ' + (s.destinazioneUtente || 'chi avvia il giro') + ': serve un amministratore dell\'organizzazione per creare i progetti.'
+    : '';
+}
+
+async function scegli(sistema) {
+  try {
+    const s = await api('/api/protocollo/destinazione', 'POST', { sistema });
+    disegnaImpostazioni(s);
+    avvisa('Destinazione: ' + NOMI[sistema] + '. Vale anche per i giri automatici.');
+  } catch (e) {
+    avvisa('Destinazione non cambiata: ' + e.message, true);
+  }
 }
 
 // ── 2. giro in corso / ultimo giro ──────────────────────────────────────
@@ -71,7 +100,8 @@ function disegnaGiro(g, inCorso) {
   if (!g) { riquadro.hidden = true; return; }
   riquadro.hidden = false;
 
-  $('#titoloGiro').textContent = (inCorso ? 'Giro in corso' : 'Ultimo giro') + (g.prova ? ' — prova' : '');
+  $('#titoloGiro').textContent = (inCorso ? 'Giro in corso' : 'Ultimo giro') + (g.prova ? ' — prova' : '')
+    + (g.destinazione ? ' · ' + NOMI[g.destinazione] : '');
   const badge = $('#badgeGiro');
   const etichette = { in_corso: ['in corso', 'badge-corso'], finito: ['finito', 'badge-ok'], errore: ['non riuscito', 'badge-errore'] };
   const [testo, classe] = etichette[g.stato] || [g.stato, 'badge-neutro'];
@@ -99,7 +129,7 @@ function disegnaGiro(g, inCorso) {
       ? `<a class="finto-link" href="/api/protocollo/rapporto/${encodeURIComponent(p.id)}${g.prova ? '?prova=1' : ''}" download>Rapporto CSV</a>`
       : '';
     return `<tr>
-      <td>${esc(p.progetto)}${p.errore ? `<span class="errore-riga">${esc(p.errore)}</span>` : ''}</td>
+      <td>${esc(p.progetto)}${p.daCreare ? ' <span class="badge badge-neutro">progetto SkyTower da creare</span>' : ''}${p.creato ? ' <span class="badge badge-ok">progetto SkyTower creato</span>' : ''}${p.errore ? `<span class="errore-riga">${esc(p.errore)}</span>` : ''}</td>
       <td class="num">${numero(p.file)}</td>
       <td class="num">${fatto ? numero(somma(c, 'nuovi')) : '…'}</td>
       <td class="num">${g.prova ? '—' : fatto ? numero(somma(c, 'versioni')) : '…'}</td>
@@ -166,6 +196,9 @@ async function lancia(prova) {
   aggiorna();
 }
 
+for (const b of document.querySelectorAll('.interruttore [data-sistema]')) {
+  b.addEventListener('click', () => { if (b.getAttribute('aria-checked') !== 'true') scegli(b.dataset.sistema); });
+}
 $('#prova').addEventListener('click', () => lancia(true));
 $('#avvia').addEventListener('click', () => lancia(false));
 aggiorna();

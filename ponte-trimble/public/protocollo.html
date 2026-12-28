@@ -50,11 +50,23 @@
         <h2>Come funziona</h2>
       </div>
       <p class="spiega">
-        Ogni protocollo del DMS va nel progetto Viewpoint il cui nome comincia con lo stesso codice commessa,
+        Ogni protocollo del DMS va nel progetto della sua commessa, su <strong id="nomeDestinazione">Viewpoint</strong>:
+        <span id="spiegaDestinazione">il progetto Viewpoint il cui nome comincia con lo stesso codice commessa</span>,
         in <strong id="percorso">04_Segreteria</strong> / Protocollo Entrata o Protocollo Uscita /
         <em>numero - oggetto</em>, con lettera e allegati insieme. La prima volta porta tutto lo storico,
         poi solo i protocolli nuovi e le nuove versioni.
       </p>
+
+      <!-- Destinazione dei giri (anche automatici): POST /api/protocollo/destinazione. Verso SkyTower
+           le chiamate girano a nome di chi la sceglie; i progetti che mancano li crea il Ponte. -->
+      <div class="riga-destinazione">
+        <span class="etichetta" id="etichettaDestinazione">Dove va il protocollo</span>
+        <div class="interruttore" role="radiogroup" aria-labelledby="etichettaDestinazione">
+          <button type="button" role="radio" aria-checked="true" data-sistema="vfp">Viewpoint</button>
+          <button type="button" role="radio" aria-checked="false" data-sistema="skytower">SkyTower</button>
+        </div>
+        <span class="sottile" id="notaDestinazione"></span>
+      </div>
 
       <dl class="scheda-dati" id="impostazioni">
         <div><dt>Giro automatico</dt><dd id="valAutomatico">—</dd></div>
