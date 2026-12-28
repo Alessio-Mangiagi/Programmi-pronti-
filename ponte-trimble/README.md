@@ -278,7 +278,7 @@ Le query si possono salvare con un nome: stanno in `<DATA_DIR>/estrazioni-sql.js
 
 **Viste pronte per commessa** ([src/viste.js](src/viste.js), `GET /api/estrazione/viste`). Nel menu
 «Viste» si sceglie un progetto di Viewpoint e una vista: la query si compila col codice della
-commessa (195-137-4 su Viewpoint = 195-137_4 in Alyante e nel DMS) e parte subito. Undici viste in
+commessa (195-137-4 su Viewpoint = 195-137_4 in Alyante e nel DMS) e parte subito. Dodici viste in
 quattro gruppi:
 
 | Gruppo | Vista | Cosa dice |
@@ -292,7 +292,8 @@ quattro gruppi:
 | | Fatture attive e incassi | ogni fattura ai clienti con pagamento, rate, quanto resta, stato *Incassata* / *Da incassare* |
 | | Fatture passive e pagamenti | ogni fattura dei fornitori (col loro numero), stato *Pagata* / *Da pagare* |
 | | Scadenze aperte | rate non chiuse, incassi e pagamenti, prima le scadute (giorni negativi) |
-| DMS | Protocollo DMS | protocollo in entrata e in uscita, un file per riga |
+| DMS | Protocollo in entrata DMS | solo il protocollo in entrata, un file per riga |
+| | Protocollo in uscita DMS | solo il protocollo in uscita, un file per riga |
 | | Riepilogo protocollo DMS | per azienda e direzione: protocolli, file, MB, primo e ultimo |
 
 Regole comuni: importi dai totali del documento (imponibile = senza IVA); le note di credito si

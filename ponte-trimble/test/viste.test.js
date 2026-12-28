@@ -17,7 +17,7 @@ test('codici: Viewpoint 195-137-4 diventa 195-137_4, 177-125 resta uguale, il re
   assert.throws(() => codiceAlyante("177-125'; --"), /non valido/);
 });
 
-test('undici viste per progetto, in gruppi, sui database giusti, tutte in sola lettura', () => {
+test('dodici viste per progetto, in gruppi, sui database giusti, tutte in sola lettura', () => {
   assert.equal(databaseAlyante(), 'ALYCQ_COPIA');
   const viste = vistePerCodice('195-137-4');
   const A = 'ALYCQ_COPIA';
@@ -27,7 +27,7 @@ test('undici viste per progetto, in gruppi, sui database giusti, tutte in sola l
     ['Documenti Alyante', 'documenti', A], ['Documenti Alyante', 'riepilogo', A],
     ['Clienti e fornitori', 'fornitori', A], ['Clienti e fornitori', 'fatture-attive', A],
     ['Clienti e fornitori', 'fatture-passive', A], ['Clienti e fornitori', 'scadenze', A],
-    ['DMS', 'protocollo', D], ['DMS', 'riepilogo-protocollo', D],
+    ['DMS', 'protocollo-entrata', D], ['DMS', 'protocollo-uscita', D], ['DMS', 'riepilogo-protocollo', D],
   ]);
   for (const v of viste) assert.doesNotThrow(() => controllaQuery(v.query), v.chiave);
   const q = Object.fromEntries(viste.map((v) => [v.chiave, v.query]));
@@ -35,7 +35,11 @@ test('undici viste per progetto, in gruppi, sui database giusti, tutte in sola l
   assert.match(q.documenti, /DO24_CODPROGETTO\) = '195-137_4'/);
   assert.match(q.riepilogo, /GROUP BY RTRIM\(d\.DO11_DOCUM_MG36\)/);
   assert.match(q.riepilogo, /DO24_CODPROGETTO\) = '195-137_4'/);
-  assert.match(q.protocollo, /LIKE '195-137\[_\]4 %'/);
+  // protocollo diviso: entrata e uscita, ognuno con la sua direzione e nessuna colonna Direzione
+  for (const k of ['protocollo-entrata', 'protocollo-uscita']) assert.match(q[k], /LIKE '195-137\[_\]4 %'/, k);
+  assert.match(q['protocollo-entrata'], /AND c\.ClassName LIKE '%IN ENTRATA%'/);
+  assert.match(q['protocollo-uscita'], /AND c\.ClassName NOT LIKE '%IN ENTRATA%'/);
+  assert.doesNotMatch(q['protocollo-entrata'], /AS Direzione/);
   assert.match(q['riepilogo-protocollo'], /LIKE '195-137\[_\]4 %'/);
   // le viste economiche partono tutte dai documenti della commessa (CTE doc)
   for (const k of ['quadro', 'mensile', 'fornitori', 'fatture-attive', 'fatture-passive', 'scadenze']) {
@@ -57,7 +61,7 @@ test('senza Alyante nell\'elenco dei database restano solo le viste del protocol
   const prima = process.env.TRAVASO_SQL_DATABASE;
   process.env.TRAVASO_SQL_DATABASE = 'TS_DMS_COPIA';
   try {
-    assert.deepEqual(vistePerCodice('177-125').map((v) => v.chiave), ['protocollo', 'riepilogo-protocollo']);
+    assert.deepEqual(vistePerCodice('177-125').map((v) => v.chiave), ['protocollo-entrata', 'protocollo-uscita', 'riepilogo-protocollo']);
   } finally {
     process.env.TRAVASO_SQL_DATABASE = prima;
   }
@@ -74,7 +78,7 @@ test('elenco dai progetti Viewpoint: ordinato, sedi Zz escluse, un progetto nuov
   _dimenticaViste();
   const e = await elencoViste(vfp);
   assert.deepEqual(e.progetti.map((p) => p.codice), ['177-125', '195-137-4']);
-  assert.equal(e.progetti[1].viste.length, 11);
+  assert.equal(e.progetti[1].viste.length, 12);
 
   albero.sede1.push({ id: 'p3', nome: '212-152 - Point Blanche', tipo: 'progetto' });
   assert.equal((await elencoViste(vfp)).progetti.length, 2);                 // ricordato per 2 minuti

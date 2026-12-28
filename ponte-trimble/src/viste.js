@@ -17,7 +17,11 @@
 //   - Fatture passive e pagamenti (ogni fattura dei fornitori con le rate: pagata o da pagare)
 //   - Scadenze aperte             (rate non chiuse, incassi e pagamenti, scadute prima)
 //   DMS
-//   - Protocollo DMS              (protocollo in entrata e in uscita della commessa, con i file)
+//   - Protocollo in entrata DMS   (protocollo in entrata della commessa, con i file)
+//   - Protocollo in uscita DMS    (protocollo in uscita della commessa, con i file)
+//     Divisi in due viste il 28/12/2026 su richiesta dell'utente («i documenti del protocollo devono
+//     essere divisi in entrata e uscita»), come le cartelle Protocollo Entrata/Uscita del protocollo
+//     automatico. Le query gia' salvate restano com'erano: conservano il loro testo, non la chiave.
 //   - Riepilogo protocollo DMS    (per azienda e direzione: quanti protocolli, primo e ultimo)
 //
 // Importi: quelli dei totali del documento (DO13_DOCTOTALI); "imponibile" = senza IVA. Le note di
@@ -94,9 +98,14 @@ WHERE RTRIM(p.DO24_CODPROGETTO) = '${cod}'
 GROUP BY RTRIM(d.DO11_DOCUM_MG36)
 ORDER BY [Totale documenti] DESC`;
 
-/** Protocollo in entrata e in uscita della commessa dal DMS, un file per riga (solo l'ultima versione). */
-const queryProtocollo = (codice) => `SELECT
-  CASE WHEN c.ClassName LIKE '%IN ENTRATA%' THEN 'Entrata' ELSE 'Uscita' END AS Direzione,
+/**
+ * Protocollo della commessa dal DMS in una sola direzione, un file per riga (solo l'ultima versione).
+ * La direzione e' quella della classe del DMS («... COMUNICAZIONI IN ENTRATA/USCITA»), la stessa regola
+ * del protocollo automatico (src/protocollo.js).
+ * @param {string} codice
+ * @param {'entrata'|'uscita'} direzione
+ */
+const queryProtocollo = (codice, direzione) => `SELECT
   LTRIM(RTRIM(i.varchar_35)) AS Protocollo, i.datetime_01 AS [Data documento],
   CAST(i.Title AS nvarchar(400)) AS Oggetto, LTRIM(RTRIM(i.varchar_16)) AS Azienda,
   d.FileName AS [File], d.FileSize AS Byte
@@ -104,6 +113,7 @@ ${daDove(`
 JOIN Object_Index i ON i.IdObject = o.IdObject
 JOIN Object_Doc d ON d.IdObject = o.IdObject AND d.IdDoc = d.CurrentVersion`)}
   AND ${condizioneCodici([codice])}
+  AND c.ClassName ${direzione === 'entrata' ? 'LIKE' : 'NOT LIKE'} '%IN ENTRATA%'
 ORDER BY i.datetime_01 DESC, o.IdObject, d.FileName`;
 
 // ── documenti della commessa per area (base delle viste economiche) ─────────────────────────────────
@@ -323,7 +333,8 @@ export function vistePerCodice(codice) {
     vista('Clienti e fornitori', 'scadenze', 'Scadenze aperte', aly, queryScadenze(cod));
   }
   if (dms && !/aly/i.test(dms)) {
-    vista('DMS', 'protocollo', 'Protocollo DMS', dms, queryProtocollo(codice));
+    vista('DMS', 'protocollo-entrata', 'Protocollo in entrata DMS', dms, queryProtocollo(codice, 'entrata'));
+    vista('DMS', 'protocollo-uscita', 'Protocollo in uscita DMS', dms, queryProtocollo(codice, 'uscita'));
     vista('DMS', 'riepilogo-protocollo', 'Riepilogo protocollo DMS', dms, queryRiepilogoProtocollo(codice));
   }
   return viste;
