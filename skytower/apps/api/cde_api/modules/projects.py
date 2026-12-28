@@ -389,8 +389,10 @@ def permission_matrix(project_id: uuid.UUID, c: Ctx = Depends(ctx)):
             scopes = [s for s in ("PROJECT", "OWN_ORGANIZATION")
                       if (a, s) in granted or ("ADMIN", s) in granted]
             cells[a] = scopes[0] if scopes else None
-        matrix.append({"role_id": r["id"], "code": r["code"], "name": r["name"], "is_system": r["is_system"],
-                       "cells": cells})
+        # description: la scheda "Ruoli e permessi" la mostra sotto il nome (i ruoli copiati da Viewpoint dicono
+        # da quale gruppo vengono)
+        matrix.append({"role_id": r["id"], "code": r["code"], "name": r["name"], "description": r["description"],
+                       "is_system": r["is_system"], "cells": cells})
     return {"actions": list(ACTIONS), "roles": matrix}
 
 

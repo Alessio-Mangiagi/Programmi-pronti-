@@ -374,7 +374,8 @@ export interface ProjectOrganization {
 
 export interface Matrix {
   actions: Action[];
-  roles: { role_id: string; code: string; name: string; is_system: boolean; cells: Record<Action, Scope | null> }[];
+  roles: { role_id: string; code: string; name: string; description?: string | null; is_system: boolean;
+           cells: Record<Action, Scope | null> }[];
 }
 
 // ---------------------------------------------------------------------
