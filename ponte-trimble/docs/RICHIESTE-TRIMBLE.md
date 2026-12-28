@@ -19,7 +19,7 @@ Stato al **28/12/2026**. Dati di Viewpoint ricontrollati oggi, in sola lettura, 
 | 2 | **Client OAuth per il Ponte** | ❌ non c'è | Trimble/Viewpoint deve crearlo | Registrazione del client |
 | 3 | **Trimble Connect** | ⚪ mai provato, mancano le credenziali | Trimble Developer deve dare l'app | Credenziali e permessi dell'app |
 | 4 | Scaricare da Viewpoint, sfogliare cartelle, creare documenti | ✅ funziona | — | — |
-| 5 | Elenco commesse di **SkyTower** dal Ponte | ❌ errore 502 | Interno (suite), **non Trimble** | — |
+| 5 | Elenco commesse di **SkyTower** dal Ponte | ✅ corretto il 28/12 (era errore 502) | Interno (Ponte), **non Trimble** | — |
 
 Il problema bloccante è il n. 1. Finché non è risolto, il **protocollo automatico resta spento**
 (`PROTOCOLLO_AUTOMATICO=0`): caricherebbe solo file vuoti.
@@ -106,9 +106,9 @@ Non è urgente: oggi la destinazione dei caricamenti è Viewpoint.
 
 Dal 23/12 nei log del Ponte compare:
 `GET /api/estrazione/cartelle?sistema=skytower -> 502: Nessun utente SkyTower dell'organizzazione
-della suite a cui attribuire l'azione`. SkyTower non trova un suo utente collegato all'utente del
-Portale. Si risolve **dentro la suite**, invitando l'utente del Portale in SkyTower: non va
-chiesto a Trimble.
+della suite a cui attribuire l'azione`. **Risolto il 28/12/2026** dentro il Ponte: la pagina
+Estrazione SQL mandava a SkyTower solo lo username, senza l'email del Portale, e SkyTower non
+trovava l'utente. Ora la manda, come fa già la pagina Trasferimento. Non riguarda Trimble.
 
 ---
 
