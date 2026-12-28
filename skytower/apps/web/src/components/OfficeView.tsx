@@ -3,9 +3,11 @@
 // Word: mammoth converte in HTML semantico, mostrato in un iframe sandbox senza script (un documento ostile
 // non può eseguire nulla, nemmeno con link javascript:). Excel: valori delle celle, un foglio per scheda.
 // CSV: stessa tabella, separatore (; , tab) riconosciuto dalla prima riga.
+// Una cella che è per intero un indirizzo http/https diventa un link (es. «Apri documento» delle estrazioni del
+// Ponte Trimble, che apre il file nel sito del DMS): quella colonna è un pulsante e resta fissa a destra.
 // Caricato a richiesta: le librerie non pesano sul bundle iniziale.
 import { useEffect, useState } from "react";
-import { Alert, Box, CircularProgress, Paper, Tab, Table, TableBody, TableCell, TableHead, TableRow, Tabs, Typography } from "@mui/material";
+import { Alert, Box, Button, CircularProgress, Paper, Tab, Table, TableBody, TableCell, TableHead, TableRow, Tabs, Typography } from "@mui/material";
 import mammoth from "mammoth";
 import readXlsxFile from "read-excel-file/browser";
 
@@ -50,6 +52,14 @@ function colName(i: number): string {
   let s = "";
   for (let n = i + 1; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + ((n - 1) % 26)) + s;
   return s;
+}
+
+/** Titolo della colonna che il Ponte Trimble scrive nelle estrazioni del protocollo (ponte-trimble/src/viste.js). */
+const COLONNA_APRI = "Apri documento";
+
+/** L'indirizzo se la cella è tutta un link web, altrimenti null. Solo http/https: un "javascript:" resta testo. */
+export function indirizzoWeb(v: unknown): string | null {
+  return typeof v === "string" && /^https?:\/\/\S+$/i.test(v) ? v : null;
 }
 
 function cell(v: unknown): string {
@@ -104,6 +114,9 @@ export default function OfficeView({ url, kind }: { url: string; kind: "docx" | 
   const sheet = sheets![tab];
   const rows = sheet?.data ?? [];
   const width = Math.min(MAX_COLS, Math.max(0, ...rows.slice(0, MAX_ROWS).map((r) => r.length)));
+  // colonna «Apri documento» riconosciuta dal titolo nella prima riga; -1 = non c'è
+  const apri = (rows[0] ?? []).slice(0, width).indexOf(COLONNA_APRI);
+  const fissa = { position: "sticky", right: 0, bgcolor: "background.paper", borderLeft: 1, borderColor: "divider" } as const;
   return (
     <Paper sx={{ m: 2, display: "flex", flexDirection: "column", minHeight: 0, overflow: "hidden" }}>
       <Tabs value={tab} onChange={(_, v) => setTab(v)} variant="scrollable" sx={{ borderBottom: 1, borderColor: "divider" }}>
@@ -115,16 +128,23 @@ export default function OfficeView({ url, kind }: { url: string; kind: "docx" | 
             <TableHead>
               <TableRow>
                 <TableCell sx={{ bgcolor: "action.hover", width: 48 }} />
-                {Array.from({ length: width }, (_, i) => <TableCell key={i} sx={{ bgcolor: "action.hover", fontWeight: 600 }}>{colName(i)}</TableCell>)}
+                {Array.from({ length: width }, (_, i) => <TableCell key={i} sx={{ bgcolor: "action.hover", fontWeight: 600, ...(i === apri && { ...fissa, zIndex: 3 }) }}>{colName(i)}</TableCell>)}
               </TableRow>
             </TableHead>
             <TableBody>
               {rows.slice(0, MAX_ROWS).map((r, i) => (
                 <TableRow key={i}>
                   <TableCell sx={{ bgcolor: "action.hover", color: "text.secondary" }}>{i + 1}</TableCell>
-                  {Array.from({ length: width }, (_, j) => (
-                    <TableCell key={j} sx={{ whiteSpace: "nowrap", textAlign: typeof r[j] === "number" ? "right" : "left" }}>{cell(r[j])}</TableCell>
-                  ))}
+                  {Array.from({ length: width }, (_, j) => {
+                    const url = indirizzoWeb(r[j]);
+                    return (
+                      <TableCell key={j} sx={{ whiteSpace: "nowrap", textAlign: typeof r[j] === "number" ? "right" : "left", ...(j === apri && { ...fissa, zIndex: 1 }) }}>
+                        {url && j === apri ? <Button size="small" variant="contained" href={url} target="_blank" rel="noopener noreferrer">Apri</Button>
+                          : url ? <a href={url} target="_blank" rel="noopener noreferrer">{url}</a>
+                          : cell(r[j])}
+                      </TableCell>
+                    );
+                  })}
                 </TableRow>
               ))}
             </TableBody>
