@@ -390,6 +390,27 @@ fatta, sta in `<DATA_DIR>/protocollo/destinazione.json`; senza scelta vale `PROT
 Prova del 22/12/2026 su DMS e Viewpoint veri: 12 progetti abbinati e 26.522 file da portare. Tutti
 sono rimasti fermi perché la cartella dei file del DMS non è ancora raggiungibile da questo PC.
 
+## Struttura delle commesse da Viewpoint a SkyTower
+
+[src/struttura.js](src/struttura.js) copia in SkyTower, per ogni progetto Viewpoint con un codice
+commessa: il progetto (se manca), l'albero completo delle cartelle (vuote, sottocartelle comprese),
+i workflow, i gruppi di sicurezza e di distribuzione e i campi personalizzati. Si comanda dalla pagina
+Protocollo, sezione «Struttura delle commesse in SkyTower»:
+
+```
+POST /api/struttura/prova    legge e basta: cosa creerebbe (202, continua in sottofondo)
+POST /api/struttura/avvia    crea quello che manca
+GET  /api/struttura/stato    giro in corso e ultimo giro, commessa per commessa
+```
+
+- **Workflow incompleti.** Le API di Viewpoint danno solo nome, descrizione, stato e tipo. In SkyTower
+  ogni workflow arriva con un solo passo di approvazione del Project Admin, da completare nell'editor.
+- **Gruppi → ruoli** senza permessi né persone; **campi → metadati** non obbligatori (contratto in
+  `shared/suite/CONTRATTI.md` § 5).
+- **Viewpoint si legge e basta.** Un secondo giro non tocca quello che c'è già e porta solo le novità.
+- Le chiamate a SkyTower partono a nome di chi preme il pulsante: per creare i progetti serve un
+  amministratore dell'organizzazione SkyTower. L'ultimo giro sta in `<DATA_DIR>/struttura/ultimo[-prova].json`.
+
 ## Dati del DMS e di Alyante per le altre app
 
 Dal 23/12/2026 il Ponte è l'unico programma della suite che si collega a SQL Server: le altre app chiedono a lui
