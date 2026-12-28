@@ -204,6 +204,19 @@ nella home come **Da fare oggi**, raggruppate per app, clic → `url`.
     Codice ISO ricavato dalla commessa (ultime 6 fra lettere e cifre, `195-137-4` → `951374`;
     se preso, `C` + 5 caratteri dell'impronta). Registro della suite presente e codice assente =
     422; stesso codice su un progetto dell'organizzazione che l'utente non vede = 409.
+* **Ponte Trimble, struttura delle commesse da Viewpoint** (28/12/2026): copia in SkyTower progetti,
+  albero delle cartelle (con `POST .../cartelle`) e:
+  * `POST /suite/commesse/{codice}/struttura` `{prova?, workflow:[{nome, descrizione?, attivo, tipo?}],
+    gruppi:[{nome, tipo: sicurezza|distribuzione}], campi:[{nome, tipo, obbligatorio, max?, opzioni[]}]}`
+    → `{commessa, prova, workflow[], gruppi[], campi[]}`, ogni voce con `esito` `creato` | `esistente` |
+    `da creare` (in prova non scrive niente). Solo il **Project Admin** del progetto.
+    Workflow → modelli `VFP_<NOME>`: Viewpoint non dà i passi, quindi un solo passo di approvazione del
+    ruolo `PROJECT_ADMIN` (quorum ANY), da completare nell'editor; tipi con contenitori virtuali →
+    `PROCESS`, gli altri `DOCUMENT`; disattivo in Viewpoint = disattivo. Gruppi → ruoli del progetto
+    `SIC_<NOME>` / `DIST_<NOME>` senza permessi né persone. Campi → proprietà dello schema dei
+    metadati, **mai obbligatorie** (l'obbligo di Viewpoint resta in `x-viewpoint`), altrimenti ogni
+    caricamento senza metadati verrebbe rifiutato. Idempotente: stesso codice o stessa proprietà
+    = `esistente`, non si tocca.
 
 ## 6. Scadenze automatiche (Scadenzario)
 
