@@ -368,7 +368,24 @@ i documenti del protocollo in entrata e in uscita del DMS nei progetti Viewpoint
 POST /api/protocollo/prova     giro di prova (202, continua in sottofondo)
 POST /api/protocollo/avvia     giro vero, subito
 GET  /api/protocollo/stato     impostazioni, prossimo giro, giro in corso, ultimo giro con i conteggi
+POST /api/protocollo/destinazione  {"sistema":"vfp"|"skytower"}  dove vanno i giri (si sceglie dalla pagina)
 ```
+
+### Destinazione SkyTower
+
+Dalla pagina Protocollo si sceglie se i giri vanno su Viewpoint o su SkyTower. La scelta, con chi l'ha
+fatta, sta in `<DATA_DIR>/protocollo/destinazione.json`; senza scelta vale `PROTOCOLLO_DESTINAZIONE`
+(predefinito `vfp`). L'elenco delle commesse resta quello dei progetti Viewpoint con un codice.
+
+- **Progetti creati dal Ponte.** Se in SkyTower manca il progetto della commessa, il Ponte lo crea con
+  `POST /suite/commesse` (contratto in `shared/suite/CONTRATTI.md` § 5) e il nome del progetto
+  Viewpoint. In prova il progetto è solo segnato «da creare». SkyTower lascia creare progetti solo a un
+  amministratore dell'organizzazione: se chi ha scelto non lo è, quella commessa si ferma con l'errore e
+  le altre vanno avanti.
+- **Stessa struttura di cartelle** (`04_Segreteria/Protocollo Entrata|Uscita/«numero - oggetto»/`) e un
+  registro per commessa separato da quello di Viewpoint: `<DATA_DIR>/protocollo/skytower-<codice>.json`.
+- **A nome di chi.** Le chiamate a SkyTower portano l'utente del Portale che ha avviato il giro o scelto
+  la destinazione; i giri automatici usano quello salvato con la scelta.
 
 Prova del 22/12/2026 su DMS e Viewpoint veri: 12 progetti abbinati e 26.522 file da portare. Tutti
 sono rimasti fermi perché la cartella dei file del DMS non è ancora raggiungibile da questo PC.
