@@ -25,7 +25,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { CONFIG } from '../config.js';
 import { ErroreRichiesta } from './errori.js';
-import { puoUsareSql } from './travaso.js';
+// chiE: username + nome + email del portale. Fino al 28/12/2026 qui si passava il solo username e
+// SkyTower non trovava l'utente (502 "Nessun utente SkyTower ... a cui attribuire l'azione").
+import { puoUsareSql, chiE } from './travaso.js';
 import { motivoSql, eseguiQueryUtente, controllaQuery, conDatabase, databaseScelto } from '../sorgenti/sql.js';
 import { SISTEMI, sistema as prendiSistema } from '../destinazioni/index.js';
 import { rendi } from '../pipeline/rendi.js';
@@ -239,7 +241,7 @@ rotteEstrazione.post('/estrazione/carica', async (req, res, next) => {
     if (!r.righe.length) throw new RangeError('la query non restituisce righe: niente da caricare');
     const f = fileDa(r, formato, query, databaseScelto(req.body?.database));
     const nome = nomeFile(req.body?.nome, formato);
-    const client = s.per({ utente: req.cosedil?.username });
+    const client = s.per(chiE(req));
     const cartellaId = sotto ? await client.cartellaPerPercorso(tipo, id, sotto) : id;
     if (f.contenuto.length > s.maxFileByte()) throw new RangeError(`il file supera il peso che ${s.nome} accetta`);
     const esito = await client.caricaDocumento({
@@ -259,7 +261,7 @@ rotteEstrazione.get('/estrazione/cartelle', async (req, res, next) => {
   try {
     if (!puoUsareSql(req)) throw new ErroreRichiesta('Accesso negato', 403);
     const s = destinazioneDa(req.query.sistema);
-    res.json(await s.per({ utente: req.cosedil?.username }).sfoglia(String(req.query.tipo || 'radice'), String(req.query.id || '')));
+    res.json(await s.per(chiE(req)).sfoglia(String(req.query.tipo || 'radice'), String(req.query.id || '')));
   } catch (e) {
     next(daRichiesta(e));
   }

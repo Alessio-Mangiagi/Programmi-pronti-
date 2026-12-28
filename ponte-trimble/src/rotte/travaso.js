@@ -30,8 +30,14 @@ export const rotteTravaso = express.Router();
 /** I controlli sui parametri lanciano RangeError: e' un 400, non un guasto. */
 const daRichiesta = (e) => (e instanceof RangeError ? new ErroreRichiesta(e.message) : e);
 
-/** Chi e' l'utente del portale: SkyTower lo usa per fare le cose a nome suo. */
-const chiE = (req) => ({ utente: req.cosedil?.username, nome: req.cosedil?.nome, email: req.cosedil?.email });
+/**
+ * Chi sta usando il Ponte, nella forma che vogliono le destinazioni (`s.per(chi)`): username, nome ed
+ * EMAIL dell'utente del portale. L'email serve a SkyTower: le chiamate /suite girano a nome
+ * dell'utente SkyTower con quella email (X-Suite-Email, modules/suite.py di SkyTower). Con il solo
+ * username SkyTower prova <username>@cosedilspa.com e, se non c'e', ripiega sull'utente tecnico (che
+ * non vede le commesse dell'utente) o risponde 403. Usata anche da src/rotte/estrazione.js.
+ */
+export const chiE = (req) => ({ utente: req.cosedil?.username, nome: req.cosedil?.nome, email: req.cosedil?.email });
 
 /** Cosa manca alla cartella di partenza, in parole per l'utente; null se c'e'. */
 function mancaRadice() {

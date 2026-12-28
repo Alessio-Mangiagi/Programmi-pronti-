@@ -40,6 +40,9 @@ export function creaSkyTowerFinto({ token, guasti = {}, maxByte = 200 * 1024 * 1
     cartelle: [],          // {id, name, parent_id, progetto}
     documenti: [],         // {id, title, identifier, cartella, progetto, revisioni:[{id, codice, filename, byte, sha256}]}
     richieste: 0,
+    // a nome di chi e' arrivata l'ultima chiamata /suite (X-Suite-Utente / X-Suite-Email): i test
+    // controllano che il Ponte mandi anche l'email del portale, che il SkyTower vero usa per trovare l'utente
+    ultimoChiama: null,
   };
   const passate = {};
   const provocati = {};
@@ -77,6 +80,7 @@ export function creaSkyTowerFinto({ token, guasti = {}, maxByte = 200 * 1024 * 1
     if (req.method === 'GET' && url.pathname === '/health') return json(res, 200, { ok: true });
     if (p[0] !== 'suite') return errore(res, 404, 'rotta sconosciuta');
     if (req.headers['x-suite-token'] !== token) return errore(res, 403, 'Token di servizio della suite non valido');
+    stato.ultimoChiama = { utente: req.headers['x-suite-utente'] || null, email: req.headers['x-suite-email'] || null };
     if (guasto('ogni500')) return errore(res, 500, 'guasto provocato');
 
     // GET /suite/commesse
