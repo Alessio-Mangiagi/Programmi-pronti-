@@ -101,6 +101,19 @@ function messaggioQuery(testo, errore = false) {
 }
 
 /** Esegue la query: la tabella mostra le prime 500 righe, il file le avra' tutte. */
+/**
+ * Il contenuto di una cella: un indirizzo web diventa un link in una scheda nuova (la colonna «Apri
+ * documento» delle viste del protocollo), i numeri all'italiana, il resto testo. Solo http/https e solo se
+ * la cella e' tutta un indirizzo: i valori arrivano dal database, un "javascript:" deve restare testo.
+ */
+function contenutoCella(colonna, v) {
+  if (typeof v === 'number') return esc(v.toLocaleString('it-IT'));
+  if (typeof v === 'string' && /^https?:\/\/\S+$/i.test(v)) {
+    return `<a href="${esc(v)}" target="_blank" rel="noopener noreferrer">${colonna === 'Apri documento' ? 'Apri' : esc(v)}</a>`;
+  }
+  return esc(v);
+}
+
 async function esegui() {
   const testo = $('#query').value.trim();
   if (!testo) return messaggioQuery('Scrivi la query.', true);
@@ -117,7 +130,7 @@ async function esegui() {
     $('#risultato').hidden = !r.colonne.length;
     $('#risultato').innerHTML = `<table><caption class="nascosto-vista">Risultato della query</caption>
       <thead><tr>${r.colonne.map((c) => `<th>${esc(c)}</th>`).join('')}</tr></thead>
-      <tbody>${r.righe.map((x) => `<tr>${r.colonne.map((c) => `<td${numerica(c) ? ' class="num"' : ''}>${esc(typeof x[c] === 'number' ? x[c].toLocaleString('it-IT') : x[c])}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+      <tbody>${r.righe.map((x) => `<tr>${r.colonne.map((c) => `<td${numerica(c) ? ' class="num"' : ''}>${contenutoCella(c, x[c])}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
   } catch (e) {
     eseguita = '';
     righeTotali = 0;

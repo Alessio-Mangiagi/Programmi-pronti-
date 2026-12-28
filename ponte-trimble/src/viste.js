@@ -98,6 +98,27 @@ WHERE RTRIM(p.DO24_CODPROGETTO) = '${cod}'
 GROUP BY RTRIM(d.DO11_DOCUM_MG36)
 ORDER BY [Totale documenti] DESC`;
 
+/** Indirizzo del sito del DMS (TeamSystem KnoS): la parte iniziale di KNOS_URL, senza percorso. */
+export function sitoKnos() {
+  const scritto = (process.env.KNOS_URL || '').trim() || 'http://app-srv-doc:82';
+  let u;
+  try { u = new URL(scritto); } catch { throw new RangeError('KNOS_URL non è un indirizzo valido'); }
+  if (!/^https?:$/.test(u.protocol)) throw new RangeError('KNOS_URL deve cominciare con http:// o https://');
+  return u.origin;
+}
+
+/**
+ * Espressione SQL con il link che apre il documento in KnoS, ricavato da Object_Doc.FileName come fa il
+ * sito (FormatDocUrl di knos-min.js, letto il 28/12/2026):
+ *   0000294829_0003) lettera.pdf -> <sito>/KnoS_Catalog/0/0000294829/0003/lettera.pdf
+ * Nel nome i caratteri % # & + diventano "_" (regola di KnoS) e gli spazi %20. Il link non da' nessun
+ * accesso: KnoS chiede il login e applica i permessi di chi lo apre. Un nome fatto in altro modo -> NULL.
+ */
+const linkKnos = (campo) => {
+  const nome = ['%', '#', '&', '+'].reduce((sql, c) => `REPLACE(${sql}, '${c}', '_')`, `SUBSTRING(${campo}, CHARINDEX(') ', ${campo}) + 2, 400)`);
+  return `CASE WHEN ${campo} LIKE '[0-9]%[_][0-9]%) %' THEN '${sitoKnos()}/KnoS_Catalog/0/' + REPLACE(LEFT(${campo}, CHARINDEX(') ', ${campo}) - 1), '_', '/') + '/' + REPLACE(${nome}, ' ', '%20') END`;
+};
+
 /**
  * Protocollo della commessa dal DMS in una sola direzione, un file per riga (solo l'ultima versione).
  * La direzione e' quella della classe del DMS («... COMUNICAZIONI IN ENTRATA/USCITA»), la stessa regola
@@ -108,7 +129,8 @@ ORDER BY [Totale documenti] DESC`;
 const queryProtocollo = (codice, direzione) => `SELECT
   LTRIM(RTRIM(i.varchar_35)) AS Protocollo, i.datetime_01 AS [Data documento],
   CAST(i.Title AS nvarchar(400)) AS Oggetto, LTRIM(RTRIM(i.varchar_16)) AS Azienda,
-  d.FileName AS [File], d.FileSize AS Byte
+  d.FileName AS [File], d.FileSize AS Byte,
+  ${linkKnos('d.FileName')} AS [Apri documento]
 ${daDove(`
 JOIN Object_Index i ON i.IdObject = o.IdObject
 JOIN Object_Doc d ON d.IdObject = o.IdObject AND d.IdDoc = d.CurrentVersion`)}

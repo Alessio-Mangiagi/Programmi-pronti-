@@ -294,6 +294,7 @@ quattro gruppi:
 | | Scadenze aperte | rate non chiuse, incassi e pagamenti, prima le scadute (giorni negativi) |
 | DMS | Protocollo in entrata DMS | solo il protocollo in entrata, un file per riga |
 | | Protocollo in uscita DMS | solo il protocollo in uscita, un file per riga |
+| | *Apri documento* (colonna delle due viste) | link al file nel sito del DMS (KnoS, `KNOS_URL`): si apre col proprio accesso, cliccabile anche nell'Excel |
 | | Riepilogo protocollo DMS | per azienda e direzione: protocolli, file, MB, primo e ultimo |
 
 Regole comuni: importi dai totali del documento (imponibile = senza IVA); le note di credito si

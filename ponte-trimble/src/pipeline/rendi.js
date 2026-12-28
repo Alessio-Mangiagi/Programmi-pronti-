@@ -6,6 +6,20 @@ import { specFieldView } from './formati/fieldview.js';
 
 const testo = (v) => (v == null ? '' : String(v));
 
+// Limiti di Excel: oltre 65.530 link per foglio, o con un indirizzo troppo lungo, il file risulta rovinato.
+const MAX_LINK = 65_000;
+const MAX_INDIRIZZO = 2_000;
+
+/** Rende cliccabili le celle che sono per intero un indirizzo web; il testo della cella non cambia. */
+function collegaIndirizzi(foglio) {
+  let quanti = 0;
+  for (const [rif, cella] of Object.entries(foglio)) {
+    if (rif[0] === '!' || cella?.t !== 's' || cella.v.length > MAX_INDIRIZZO || !/^https?:\/\/\S+$/i.test(cella.v)) continue;
+    if (++quanti > MAX_LINK) return;
+    cella.l = { Target: cella.v };
+  }
+}
+
 export const FORMATI = {
   // Destinazione dei PCQ: template di Viewpoint Field View. Le sue API non
   // creano template, quindi qui esce la SPEC da ricostruire nel Form Designer.
@@ -51,6 +65,7 @@ export const FORMATI = {
       const dati = [colonne.map((c) => c.titolo)];
       for (const r of record) dati.push(colonne.map((c) => (r[c.chiave] ?? null)));
       const foglio = XLSX.utils.aoa_to_sheet(dati);
+      collegaIndirizzi(foglio);
       foglio['!cols'] = colonne.map((c) => ({ wch: c.tipo === 'testo' ? 40 : 14 }));
       foglio['!autofilter'] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: Math.max(dati.length - 1, 0), c: colonne.length - 1 } }) };
       XLSX.utils.book_append_sheet(libro, foglio, 'Voci');

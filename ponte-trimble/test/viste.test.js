@@ -3,12 +3,14 @@
 // (solo lettura, codice al posto giusto) e l'elenco dai progetti Viewpoint, che si aggiorna da solo.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import * as XLSX from 'xlsx';
+import { rendi } from '../src/pipeline/rendi.js';
 
 process.env.TRAVASO_SQL_DATABASE = 'TS_DMS_COPIA;ALYCQ_COPIA';
 process.env.VISTE_DATABASE_ALYANTE = '';
 process.env.PROTOCOLLO_DATABASE = '';
 
-const { codiceAlyante, databaseAlyante, vistePerCodice, elencoViste, _dimenticaViste } = await import('../src/viste.js');
+const { codiceAlyante, databaseAlyante, vistePerCodice, elencoViste, sitoKnos, _dimenticaViste } = await import('../src/viste.js');
 const { controllaQuery } = await import('../src/sorgenti/sql.js');
 
 test('codici: Viewpoint 195-137-4 diventa 195-137_4, 177-125 resta uguale, il resto e\' rifiutato', () => {
@@ -40,6 +42,11 @@ test('dodici viste per progetto, in gruppi, sui database giusti, tutte in sola l
   assert.match(q['protocollo-entrata'], /AND c\.ClassName LIKE '%IN ENTRATA%'/);
   assert.match(q['protocollo-uscita'], /AND c\.ClassName NOT LIKE '%IN ENTRATA%'/);
   assert.doesNotMatch(q['protocollo-entrata'], /AS Direzione/);
+  // link al documento nel sito del DMS, come ultima colonna: le altre restano com'erano
+  for (const k of ['protocollo-entrata', 'protocollo-uscita']) {
+    assert.match(q[k], /'http:\/\/app-srv-doc:82\/KnoS_Catalog\/0\/'/, k);
+    assert.match(q[k], /d\.FileName AS \[File\], d\.FileSize AS Byte,\n.* AS \[Apri documento\]\s+FROM/, k);
+  }
   assert.match(q['riepilogo-protocollo'], /LIKE '195-137\[_\]4 %'/);
   // le viste economiche partono tutte dai documenti della commessa (CTE doc)
   for (const k of ['quadro', 'mensile', 'fornitori', 'fatture-attive', 'fatture-passive', 'scadenze']) {
@@ -55,6 +62,28 @@ test('dodici viste per progetto, in gruppi, sui database giusti, tutte in sola l
   assert.match(q['fatture-attive'], /'Incassata'/);
   assert.match(q['fatture-passive'], /'Pagata'/);
   assert.match(q.scadenze, /s\.EF01_INDSTATO_S = 0/);
+});
+
+test('sitoKnos: solo la parte iniziale di KNOS_URL, e solo http/https', () => {
+  const prima = process.env.KNOS_URL;
+  try {
+    delete process.env.KNOS_URL;
+    assert.equal(sitoKnos(), 'http://app-srv-doc:82');
+    process.env.KNOS_URL = "https://dms.esempio.it/knos/web/?a='";
+    assert.equal(sitoKnos(), 'https://dms.esempio.it');
+    for (const no of ['javascript:alert(1)', 'non un indirizzo']) { process.env.KNOS_URL = no; assert.throws(sitoKnos, RangeError, no); }
+  } finally {
+    if (prima === undefined) delete process.env.KNOS_URL; else process.env.KNOS_URL = prima;
+  }
+});
+
+test('Excel: un indirizzo web diventa un link, il resto resta testo', () => {
+  const u = 'http://app-srv-doc:82/KnoS_Catalog/0/0000294829/0003/lettera%20uno.pdf';
+  const f = rendi('xlsx', { colonne: [{ chiave: 'a', titolo: 'Apri documento' }, { chiave: 'b', titolo: 'Oggetto' }], record: [{ a: u, b: 'vedi http://x.it qui' }], intestazione: {} });
+  const foglio = XLSX.read(f.contenuto).Sheets.Voci;
+  assert.equal(foglio.A2.v, u);
+  assert.equal(foglio.A2.l.Target, u);
+  assert.equal(foglio.B2.l, undefined);
 });
 
 test('senza Alyante nell\'elenco dei database restano solo le viste del protocollo', () => {
