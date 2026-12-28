@@ -114,6 +114,25 @@ export function creaSkyTowerFinto({ token, guasti = {}, maxByte = 200 * 1024 * 1
     const prog = progetto(p[2]);
     if (!prog) return errore(res, 404, `Nessun progetto SkyTower collegato alla commessa ${p[2]}`);
 
+    // POST /suite/commesse/{c}/struttura {prova, workflow, gruppi, campi}: come SkyTower (suite.py), quello che c'e'
+    // gia' (stesso nome) e' "esistente", il resto "creato" o, in prova, "da creare". Tutto in prog.struttura.
+    if (req.method === 'POST' && p[3] === 'struttura') {
+      const { prova = false, workflow = [], gruppi = [], campi = [] } = JSON.parse(corpo.toString('utf8') || '{}');
+      prog.struttura ??= { workflow: {}, gruppi: {}, campi: {} };
+      const nuovo = prova ? 'da creare' : 'creato';
+      const porta = (dove, voci, chiave) => voci.map((v) => {
+        const k = chiave(v);
+        if (prog.struttura[dove][k]) return { nome: v.nome, esito: 'esistente' };
+        if (!prova) prog.struttura[dove][k] = v;
+        return { nome: v.nome, esito: nuovo };
+      });
+      return json(res, 200, {
+        commessa: prog.codice, prova,
+        workflow: porta('workflow', workflow, (w) => w.nome.toUpperCase()),
+        gruppi: porta('gruppi', gruppi, (g) => g.tipo + ':' + g.nome.toUpperCase()),
+        campi: porta('campi', campi, (c) => c.nome),
+      });
+    }
     // GET /suite/commesse/{c}/cartelle?parent_id=
     if (req.method === 'GET' && p[3] === 'cartelle') {
       const padre = url.searchParams.get('parent_id') || null;

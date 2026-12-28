@@ -248,7 +248,19 @@ export function conUtente(chi = {}) {
       { rifare: false, operazione: `progetto della commessa ${codice}` });
   }
 
-  return { LIMITI, sfoglia, cartellaPerPercorso, caricaDocumento, commesse, creaCommessa };
+  /**
+   * Porta nella commessa workflow (scheletri), gruppi (come ruoli) e campi dei metadati copiati da
+   * Viewpoint: POST /suite/commesse/{codice}/struttura (shared/suite/CONTRATTI.md). Idempotente lato
+   * SkyTower; con `prova` SkyTower dice cosa creerebbe senza scrivere.
+   * @returns {Promise<{workflow:Array<{nome,esito}>, gruppi:Array<{nome,esito}>, campi:Array<{nome,esito}>}>}
+   */
+  async function struttura(codice, { prova = false, workflow = [], gruppi = [], campi = [] } = {}) {
+    if (!CODICE.test(String(codice || ''))) throw new RangeError('commessa non valida: ' + codice);
+    return chiama('POST', `/suite/commesse/${encodeURIComponent(codice)}/struttura`, { dati: { prova, workflow, gruppi, campi } },
+      { operazione: `struttura della commessa ${codice}` });
+  }
+
+  return { LIMITI, sfoglia, cartellaPerPercorso, caricaDocumento, commesse, creaCommessa, struttura };
 }
 
 // Usato senza utente (riga di comando, prove): le chiamate vanno a nome dell'utente tecnico di SkyTower.

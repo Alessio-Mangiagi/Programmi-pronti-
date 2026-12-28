@@ -498,6 +498,43 @@ export async function sfoglia(tipo = 'radice', id = '') {
 }
 
 /**
+ * Workflow, gruppi e campi personalizzati di un progetto, solo in lettura (src/struttura.js li
+ * copia in SkyTower). Le API di Viewpoint danno dei workflow solo nome, descrizione, stato e
+ * tipo (AvailableWorkflow dello swagger, letto il 28/12/2026): i passi e chi approva non si
+ * leggono. I campi sono quelli "applicabili" al progetto, anche quelli definiti su una cartella:
+ * lo stesso nome puo' tornare piu' volte, e chi li usa li unisce.
+ * @param {string} progettoId  UUID del progetto
+ * @returns {Promise<{workflow:Array<{nome,descrizione,attivo,tipo}>, gruppi:Array<{nome,tipo:'sicurezza'|'distribuzione'}>,
+ *           campi:Array<{nome,tipo,obbligatorio,max,opzioni:string[],oggetti:string[]}>}>}
+ */
+export async function strutturaProgetto(progettoId) {
+  const id = String(progettoId || '').trim();
+  if (!UUID.test(id)) throw new RangeError('codice di progetto non valido');
+  const elenco = async (percorso, cosa) => {
+    const voci = raccolta(await leggi(percorso, cosa), ['workflows', 'securityGroups', 'distributionGroups', 'customFields']);
+    if (!voci) throw new ErroreVfp(`${cosa}: risposta in una forma non riconosciuta`);
+    return voci;
+  };
+  const testo = (v, ...nomi) => String(campo(v, ...nomi) ?? '').trim();
+  const workflow = (await elenco(`/vfp/api/v1/projects/${id}/workflows`, 'workflow del progetto'))
+    .map((w) => ({ nome: testo(w, 'Name'), descrizione: testo(w, 'Description'), attivo: testo(w, 'State').toUpperCase() === 'ACTIVE', tipo: testo(w, 'WorkflowType') }))
+    .filter((w) => w.nome);
+  const gruppi = [
+    ...(await elenco(`/vfp/api/v2/projects/${id}/securitygroups`, 'gruppi di sicurezza')).map((g) => ({ nome: testo(g, 'Name'), tipo: 'sicurezza' })),
+    ...(await elenco(`/vfp/api/v2/projects/${id}/distributiongroups`, 'gruppi di distribuzione')).map((g) => ({ nome: testo(g, 'Name'), tipo: 'distribuzione' })),
+  ].filter((g) => g.nome);
+  const campi = (await elenco(`/vfp/api/v1/projects/${id}/applicablecustomfields`, 'campi personalizzati'))
+    .map((c) => ({
+      nome: testo(c, 'Name'), tipo: testo(c, 'DataType') || 'Text', obbligatorio: campo(c, 'IsMandatory') === true,
+      max: Number(campo(c, 'MaxCharacterLength')) || null,
+      opzioni: (campo(c, 'Options') || []).map((o) => String(typeof o === 'object' ? (campo(o, 'Value', 'Name') ?? '') : o).trim()).filter(Boolean),
+      oggetti: (campo(c, 'ApplicableObjectTypes') || []).map(String),
+    }))
+    .filter((c) => c.nome);
+  return { workflow, gruppi, campi };
+}
+
+/**
  * La cartella che sta a un certo percorso sotto un progetto o un'altra cartella, creando i
  * pezzi che mancano. Serve a riprodurre in Viewpoint l'albero di un archivio di partenza
  * ("Strutture/Fondazioni") senza dover preparare le cartelle a mano.

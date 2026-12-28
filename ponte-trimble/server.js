@@ -19,6 +19,7 @@ import { rotteVfp } from './src/rotte/vfp.js';
 import { rotteTravaso } from './src/rotte/travaso.js';
 import { rotteEstrazione } from './src/rotte/estrazione.js';
 import { rotteProtocollo } from './src/rotte/protocollo.js';
+import { rotteStruttura } from './src/rotte/struttura.js';
 import { rotteSuiteGestionali, PERCORSO_SUITE_GESTIONALI } from './src/rotte/suite-gestionali.js';
 import { pianificaProtocollo } from './src/protocollo.js';
 import * as clientVfp from './src/trimble/vfp.js';
@@ -94,6 +95,7 @@ app.use('/api', rotteVfp);          // Viewpoint For Projects: scarico (estensio
 app.use('/api', rotteTravaso);      // pagina Trasferimento: una cartella del server -> Viewpoint
 app.use('/api', rotteEstrazione);   // pagina Estrazione SQL: query in sola lettura -> file -> Trimble Viewpoint
 app.use('/api', rotteProtocollo);   // protocollo automatico: DMS (entrata/uscita) -> progetti Viewpoint, ogni mattina
+app.use('/api', rotteStruttura);    // copia della struttura delle commesse Viewpoint -> SkyTower (cartelle, workflow, gruppi, campi)
 
 app.use('/api', (req, res) => res.status(404).json({ errore: 'rotta inesistente: ' + req.method + ' ' + req.originalUrl }));
 

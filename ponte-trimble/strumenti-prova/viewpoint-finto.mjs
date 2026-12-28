@@ -274,6 +274,13 @@ export function creaViewpointFinto({ dati = path.join(QUI, 'dati-viewpoint-finto
       if (!stato.progetti.some((x) => x.Id === p[1])) return errore(res, 404, 'progetto inesistente');
       return json(res, 200, filtra(stato.cartelle.filter((c) => c.ParentId === p[1]), url));
     }
+    // Struttura del progetto (src/struttura.js): workflow, gruppi e campi, come le liste di Viewpoint vero.
+    // Si impostano nei test con stato.struttura[<id progetto>] = { workflow, sicurezza, distribuzione, campi }.
+    const STRUTTURA = { workflows: 'workflow', securitygroups: 'sicurezza', distributiongroups: 'distribuzione', applicablecustomfields: 'campi' };
+    if (!scrive && p[0] === 'projects' && STRUTTURA[p[2]]) {
+      if (!stato.progetti.some((x) => x.Id === p[1])) return errore(res, 404, 'progetto inesistente');
+      return json(res, 200, stato.struttura?.[p[1]]?.[STRUTTURA[p[2]]] || []);
+    }
     if (!scrive && p[0] === 'documentfolders' && p[2] === 'childfolders') {
       if (!cartella(p[1])) return errore(res, 404, 'cartella inesistente');
       return json(res, 200, filtra(stato.cartelle.filter((c) => c.ParentId === p[1]), url));
