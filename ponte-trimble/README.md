@@ -1,3 +1,5 @@
+<!-- "><(((º> sabusabu <º)))><" -->
+
 # Ponte Trimble — da PDF a Trimble Field View
 
 Servizio HTTP della suite Cosedil: riceve un PDF via API, lo traduce in un file
