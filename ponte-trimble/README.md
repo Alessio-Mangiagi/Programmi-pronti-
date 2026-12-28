@@ -274,6 +274,30 @@ Le query si possono salvare con un nome: stanno in `<DATA_DIR>/estrazioni-sql.js
 200) e vengono ricontrollate a ogni salvataggio ed esecuzione. Riservata come «Database SQL»
 (`puoUsareSql`): proprietario della suite o `TRAVASO_SQL_AMMESSI`.
 
+**Viste pronte per commessa** ([src/viste.js](src/viste.js), `GET /api/estrazione/viste`). Nel menu
+«Viste» si sceglie un progetto di Viewpoint e una vista: la query si compila col codice della
+commessa (195-137-4 su Viewpoint = 195-137_4 in Alyante e nel DMS) e parte subito. Undici viste in
+quattro gruppi:
+
+| Gruppo | Vista | Cosa dice |
+|---|---|---|
+| Commessa | Anagrafica commessa | ditte, cliente, date di inizio, fine e chiusura, stato |
+| | **Quadro economico** | per area (contratti, SAL clienti e fornitori, ordini, DDT, fatture, note di credito, paghe e costi caricati a progetto): quanti documenti, periodo, imponibile e totale; in fondo il margine sul fatturato |
+| | Andamento mensile | mese per mese fatturato attivo e passivo netti, margine del mese e progressivo, SAL, ordini |
+| Documenti Alyante | Documenti Alyante | tutti i documenti della commessa, uno per riga |
+| | Riepilogo documenti Alyante | gli stessi raggruppati per tipo |
+| Clienti e fornitori | Fornitori della commessa | per fornitore: contratti, ordinato, SAL, fatturato netto |
+| | Fatture attive e incassi | ogni fattura ai clienti con pagamento, rate, quanto resta, stato *Incassata* / *Da incassare* |
+| | Fatture passive e pagamenti | ogni fattura dei fornitori (col loro numero), stato *Pagata* / *Da pagare* |
+| | Scadenze aperte | rate non chiuse, incassi e pagamenti, prima le scadute (giorni negativi) |
+| DMS | Protocollo DMS | protocollo in entrata e in uscita, un file per riga |
+| | Riepilogo protocollo DMS | per azienda e direzione: protocolli, file, MB, primo e ultimo |
+
+Regole comuni: importi dai totali del documento (imponibile = senza IVA); le note di credito si
+sottraggono sempre; il SAL negativo dei fornitori (FOR-SALN-*) entra col segno meno; le rate sono
+aperte con `EF01_INDSTATO_S = 0`. Un tipo di documento nuovo finisce in «Altri documenti» del
+quadro, non sparisce. Sono query, non VIEW di SQL Server: il Ponte non scrive nel database.
+
 **Verso SkyTower** ([src/destinazioni/skytower.js](src/destinazioni/skytower.js)). Stessa pagina e
 stesso motore: le destinazioni sono intercambiabili ([src/destinazioni/index.js](src/destinazioni/index.js)).
 In SkyTower si parte dalla **commessa** (il progetto con quel codice nella scheda Suite), le
