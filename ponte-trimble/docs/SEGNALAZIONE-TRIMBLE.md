@@ -12,7 +12,8 @@ dal portale di assistenza Trimble). È in inglese perché il supporto è interna
 - se chiedono un file di prova, allegare `Protocollo DMS 195-137-4.xlsx` (988.725 byte), che non
   contiene dati riservati da proteggere più di quanto già presente su Viewpoint.
 
-Dati verificati in sola lettura con l'API il 23/12/2026 (peso e stato dei documenti qui sotto).
+Dati verificati in sola lettura con l'API il 23/12/2026 e ricontrollati il **28/12/2026**: i file
+caricati via API sono ancora a 0 byte dopo 5 giorni. Quadro in italiano: [RICHIESTE-TRIMBLE.md](RICHIESTE-TRIMBLE.md).
 
 ---
 
@@ -42,7 +43,7 @@ We also tried: setting `Content-Type` to the xlsx MIME type, and the multipart f
 - The file record is created with `Status: ACTV` and `Size: "0"` **at the same moment as the
   `POST /files` call**, and it never changes. According to the Swagger the file should stay
   *Pending* while the upload is processed and then show its real size: it never goes through
-  *Pending*.
+  *Pending*. Checked again on 2026-12-28: five days later the files are still 0 bytes.
 - Downloading it gives an empty file, or `GET .../files/{fileId}/bloburl` returns **500**.
 
 **Comparison with the web application (same file, same project)**
@@ -61,7 +62,8 @@ the processing of API uploads fails.
 Other documents affected (all `Size: "0"`, `Status: ACTV`):
 
 - `14c43210-16a9-4459-9500-400694754306` — Commesse Alyante.xlsx (2026-12-22)
-- `1848d3a1-5bda-4631-96d1-400700614983` — 100,128 bytes sent (2026-12-23 09:15 UTC)
+- `1848d3a1-5bda-4631-96d1-400700614983` — 100,128 bytes sent (2026-12-23 09:15 UTC), later
+  removed during our clean-up
 
 Request ids of `bloburl` calls that returned 500:
 
@@ -75,9 +77,10 @@ Request ids of `bloburl` calls that returned 500:
 1. Is there a step missing after the S3 `PUT` (a "complete" or "confirm" call for single-part
    uploads) that the Swagger does not show? Or is the upload processing disabled / failing for
    our tenant?
-2. Is STS authentication (username/password, application id) allowed for uploads, or are
+2. Why does `POST /files/completemultipartupload` time out with **524**?
+3. Is STS authentication (username/password, application id) allowed for uploads, or are
    uploads supported only with OAuth tokens?
-3. Could you register an **OAuth client for our integration** (Authorization Code + PKCE, scopes
+4. Could you register an **OAuth client for our integration** (Authorization Code + PKCE, scopes
    `openid offline_access vfp.fullaccess`) with redirect URI
    `http://localhost:3011/api/vfp/ritorno`? We tried the web client `vfpweb-eu`, but it
    correctly rejects any redirect URI other than its own. Please also confirm the token endpoint
