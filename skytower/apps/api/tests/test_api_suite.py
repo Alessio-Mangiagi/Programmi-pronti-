@@ -446,3 +446,59 @@ def test_carica_in_una_cartella_scelta_cerca_per_titolo_e_nuova_revisione(client
                     headers={**come(w), "Content-Type": "application/pdf"},
                     params={"container_id": altra["id"], "document_id": primo["document_id"]})
     assert r.status_code == 409
+
+
+def test_crea_progetto_della_commessa(client, api_world, tmp_path, monkeypatch):
+    """POST /suite/commesse (protocollo automatico del Ponte Trimble, 28/12/2026): crea il progetto di una commessa
+    con il codice nella scheda Suite e chi chiama come Project Admin; la seconda volta lo restituisce (200); solo un
+    amministratore dell'organizzazione; codice ISO corto ricavato dalla commessa; registro della suite rispettato."""
+    import psycopg
+
+    from cde_api.modules import suite
+    urls, w = api_world
+    monkeypatch.setattr(suite.suite_link, "FILE_COMMESSE", tmp_path / "commesse.json")   # nessun registro: ogni codice va
+    commessa = f"9{uuid.uuid4().int % 100:02d}-{uuid.uuid4().int % 1000:03d}-4"
+    corpo = {"codice": commessa, "nome": f"{commessa} - Viadotto di prova"}
+
+    # un utente che non e' amministratore dell'organizzazione non crea progetti (e non ripiega sull'utente tecnico)
+    monkeypatch.setattr(client.app.state.services.settings, "suite_user_email", None)
+    r = client.post("/suite/commesse", headers={**TOKEN, "X-Suite-Email": w.emails["com_im"]}, json=corpo)
+    assert r.status_code == 403, r.text
+
+    r = client.post("/suite/commesse", headers=come(w), json=corpo)
+    assert r.status_code == 201, r.text
+    voce = r.json()
+    assert voce["commessa"] == commessa and voce["name"] == corpo["nome"]
+    assert voce["code"] in suite.codici_iso_candidati(commessa)
+    # di nuovo: lo stesso progetto, con 200 (un giro che riparte non crea doppioni)
+    r = client.post("/suite/commesse", headers=come(w), json={**corpo, "nome": "Altro nome"})
+    assert r.status_code == 200 and r.json()["project_id"] == voce["project_id"] and r.json()["name"] == corpo["nome"]
+    assert commessa in [v["commessa"] for v in client.get("/suite/commesse", headers=come(w)).json()]
+    # chi l'ha creato e' Project Admin, l'evento di sicurezza dice che viene dalla suite
+    with psycopg.connect(urls.owner) as conn:
+        ruolo = conn.execute("""SELECT r.code FROM cde.project_memberships m JOIN cde.roles r ON r.id = m.role_id
+                                JOIN cde.users u ON u.id = m.user_id WHERE m.project_id = %s AND u.email = %s""",
+                             [voce["project_id"], w.emails["com_admin"]]).fetchone()[0]
+        ev = conn.execute("""SELECT details FROM cde.security_events WHERE event_type = 'PROJECT_CREATED'
+                             AND project_id = %s""", [voce["project_id"]]).fetchone()[0]
+    assert ruolo == "PROJECT_ADMIN" and ev["suite"] is True and ev["commessa"] == commessa
+    # le cartelle del protocollo si creano poi con la rotta che c'era gia'
+    r = client.post(f"/suite/commesse/{commessa}/cartelle", headers=come(w), json={"nome": "04_Segreteria"})
+    assert r.status_code == 201, r.text
+
+    # con il registro della suite, un codice che non c'e' e' rifiutato prima di creare qualcosa
+    suite.suite_link.salva_commesse([{"code": "101-003", "nome": "Porto di Augusta"}])
+    r = client.post("/suite/commesse", headers=come(w), json={"codice": "999-999", "nome": "Inventata"})
+    assert r.status_code == 422 and r.json()["error"]["code"] == "commessa_sconosciuta", r.text
+    # codici non ammessi
+    for codice in ["", "../x", "a" * 41]:
+        assert client.post("/suite/commesse", headers=come(w), json={"codice": codice, "nome": "Prova"}).status_code == 422
+
+
+def test_codici_iso_candidati():
+    from cde_api.modules.suite import codici_iso_candidati
+    assert codici_iso_candidati("177-125") == ["177125", codici_iso_candidati("177-125")[1]]
+    primo, riserva = codici_iso_candidati("195-137-4")
+    assert primo == "951374" and riserva.startswith("C") and len(riserva) == 6
+    assert codici_iso_candidati("195-137-4") == codici_iso_candidati(" 195-137-4 ")   # stabile
+    assert codici_iso_candidati("195-137-4")[1] != codici_iso_candidati("195-137-2")[1]

@@ -17,6 +17,8 @@ Chi non vede il progetto non lo trova (404), come sempre.
 
 Offerto:
   * GET  /suite/commesse                         progetti collegati a una commessa
+  * POST /suite/commesse                         crea il progetto di una commessa (idempotente; solo un admin
+                                                 dell'organizzazione): lo usa il protocollo automatico del Ponte Trimble
   * GET  /suite/commesse/{codice}/documenti      documenti (default: pubblicati) con link
   * GET  /suite/revisioni/{id}/file              i byte di una revisione (InCampo → planimetria); per una busta
                                                  firmata .p7m il documento contenuto (?originale=true: la busta)
@@ -189,6 +191,71 @@ def suite_commesse(c: Ctx = Depends(ctx_suite)):
     with c.tx() as conn:
         rows = conn.execute("SELECT * FROM cde.projects WHERE status <> 'ARCHIVED' AND NOT is_model ORDER BY code").fetchall()
     return [_voce_progetto(c, p) for p in rows if codice_commessa(p)]
+
+
+class CommessaIn(BaseModel):
+    codice: str = Field(min_length=3, max_length=40, pattern=r"^[A-Za-z0-9][A-Za-z0-9 _./-]*$")
+    nome: str = Field(min_length=2, max_length=200)
+    descrizione: str | None = Field(default=None, max_length=4000)
+
+
+def codici_iso_candidati(commessa: str) -> list[str]:
+    """Codici ISO possibili per il progetto di una commessa. Il codice di un progetto SkyTower e' corto
+    (``ProjectIn.code``: 2-6 caratteri A-Z0-9), il codice commessa no (``195-137-4``): si tengono lettere e
+    cifre e, se sono troppe, le ultime 6 (``1951374`` -> ``951374``). Se e' gia' preso nell'organizzazione si
+    prova ``C`` + 5 caratteri dell'impronta della commessa, stabile e diversa per ogni codice."""
+    pulito = "".join(ch for ch in commessa.upper() if ch.isascii() and ch.isalnum())
+    primo = pulito if 2 <= len(pulito) <= 6 else pulito[-6:]
+    impronta = "C" + hashlib.sha256(suite_link.normalizza_commessa(commessa).encode()).hexdigest()[:5].upper()
+    return [c for c in dict.fromkeys([primo, impronta]) if 2 <= len(c) <= 6]
+
+
+@router.post("/commesse", status_code=201)
+def suite_crea_commessa(body: CommessaIn, response: Response, c: Ctx = Depends(ctx_suite)):
+    """Crea il progetto SkyTower di una commessa della suite, per le app che vi portano documenti (il protocollo
+    automatico del Ponte Trimble, richiesta dell'utente del 28/12/2026). Idempotente: se l'utente vede gia' un
+    progetto con quel codice commessa lo restituisce con 200, senza toccarlo.
+
+    Gira come l'utente della suite (``ctx_suite``): lo crea ``cde.create_project``, che vuole un amministratore
+    dell'organizzazione (altrimenti 403) e lo fa Project Admin; il codice commessa va in ``settings.commessa``
+    (scheda Suite), con le stesse regole della PATCH del progetto: deve stare nel registro della suite se il
+    registro c'e' (A3, ADR-47), e due progetti della stessa organizzazione non possono averlo uguale
+    (migrazione 0038: se ne esiste uno che l'utente non vede, 409). Il codice ISO lo sceglie
+    ``codici_iso_candidati``. Nessuna cartella: le crea chi carica (POST /suite/commesse/{codice}/cartelle)."""
+    import psycopg
+
+    commessa = " ".join(body.codice.split())
+    nome = " ".join(body.nome.split())
+    registro = suite_link.commesse()
+    if registro and suite_link.normalizza_commessa(commessa) not in {suite_link.normalizza_commessa(r["code"]) for r in registro}:
+        raise ApiError(422, "commessa_sconosciuta", f"Codice commessa {commessa} assente dal registro della suite: "
+                                                    "farlo aggiungere nella pagina Commesse del portale")
+    with c.tx() as conn:
+        try:
+            esistente = progetto_per_commessa(conn, commessa, c.user.org_id)
+        except ApiError:
+            esistente = None
+        if esistente is not None:
+            response.status_code = 200
+            return _voce_progetto(c, esistente)
+        presi = {r["code"] for r in conn.execute("SELECT code FROM cde.projects WHERE owner_organization_id = cde.current_app_org() "
+                                                 "AND NOT is_model").fetchall()}
+        codice_iso = next((k for k in codici_iso_candidati(commessa) if k not in presi), None)
+        if codice_iso is None:
+            raise ApiError(409, "code_taken", f"Nessun codice di progetto libero per la commessa {commessa}")
+        try:
+            with conn.transaction():   # savepoint: un rifiuto del database diventa un errore chiaro, non un 500
+                pid = conn.execute("SELECT cde.create_project(%s, %s, %s) AS id",
+                                   [codice_iso, nome, body.descrizione]).fetchone()["id"]
+                conn.execute("UPDATE cde.projects SET settings = coalesce(settings, '{}'::jsonb) || %s WHERE id = %s",
+                             [Jsonb({"commessa": commessa}), pid])
+        except psycopg.errors.InsufficientPrivilege:
+            raise ApiError(403, "forbidden", "Solo un amministratore dell'organizzazione può creare il progetto di una commessa") from None
+        except psycopg.errors.UniqueViolation as e:   # check_commessa_unica (0038): lo stesso codice su un progetto non visibile
+            raise ApiError(409, "commessa_doppia", f"La commessa {commessa} ha già un progetto nell'organizzazione: "
+                                                   "chiedere al suo Project Admin di aggiungere l'utente") from e
+        security_event(conn, "PROJECT_CREATED", user_id=c.user_id, project_id=pid, ip=c.ip, suite=True, commessa=commessa)
+        return _voce_progetto(c, conn.execute("SELECT * FROM cde.projects WHERE id = %s", [pid]).fetchone())
 
 
 @router.get("/commesse/{codice}/documenti")
