@@ -7,7 +7,8 @@
  *
  * Regole, le stesse delle schede di Copilota:
  * - dipendenti: schemaDipendente (codice fiscale, matricola con la sigla del contratto, date…), numero di
- *   matricola e codice fiscale unici; chi c'è già (stesso codice fiscale e stesso numero) si salta;
+ *   matricola e codice fiscale unici; chi c'è già (stesso numero e stesso codice fiscale, o stesso nome se il codice
+ *   fiscale manca nel file o nella scheda: è facoltativo dal 28/12/2026) si salta;
  * - progetti: schemaProgetto, codice unico; quelli già presenti si saltano;
  * - assegnazioni: dipendente e progetto esistenti, progetto non chiuso; dal 04/12/2026 anche i dipendenti
  *   cessati (risposta dell'utente: «permetti i cessati»), per caricare le ore del loro periodo di lavoro
@@ -336,19 +337,23 @@ async function analizzaDipendenti(prisma: ClientDb, righe: RigaLetta[]): Promise
     if (letto.success && !errori.length) {
       const d = letto.data;
       const numero = numeroMatricola(d.matricola);
-      const stessoCf = esistenti.find((e) => e.codiceFiscale === d.codiceFiscale);
+      const stessoCf = d.codiceFiscale ? esistenti.find((e) => e.codiceFiscale === d.codiceFiscale) : undefined;
       const stessoNumero = esistenti.find((e) => numero !== null && numeroMatricola(e.matricola) === numero);
-      if (stessoCf && stessoNumero === stessoCf) {
+      // Senza codice fiscale da una delle due parti la persona si riconosce da numero di matricola + cognome e nome:
+      // così un file senza codici ricaricato due volte dà «già presente» e non un errore a ogni riga.
+      const stessaPersona =
+        stessoNumero && !stessoCf && (!d.codiceFiscale || !stessoNumero.codiceFiscale) && confronta(`${stessoNumero.cognome} ${stessoNumero.nome}`) === confronta(`${d.cognome} ${d.nome}`);
+      if (stessoNumero && (stessoNumero === stessoCf || stessaPersona)) {
         azione = 'presente';
-        nota = `C'è già: ${stessoCf.cognome} ${stessoCf.nome} (${stessoCf.matricola})`;
+        nota = `C'è già: ${stessoNumero.cognome} ${stessoNumero.nome} (${stessoNumero.matricola})`;
       } else {
         if (stessoCf) errori.push(`Codice fiscale già registrato per ${stessoCf.cognome} ${stessoCf.nome} (${stessoCf.matricola})`);
         if (stessoNumero) errori.push(`Numero di matricola già usato da ${stessoNumero.cognome} ${stessoNumero.nome} (${stessoNumero.matricola})`);
       }
       if (numero !== null && numeriFile.has(numero)) errori.push(`Numero di matricola ripetuto: è già alla riga ${numeriFile.get(numero)}`);
-      if (cfFile.has(d.codiceFiscale)) errori.push(`Codice fiscale ripetuto: è già alla riga ${cfFile.get(d.codiceFiscale)}`);
+      if (d.codiceFiscale && cfFile.has(d.codiceFiscale)) errori.push(`Codice fiscale ripetuto: è già alla riga ${cfFile.get(d.codiceFiscale)}`);
       if (numero !== null && !numeriFile.has(numero)) numeriFile.set(numero, r.n);
-      if (!cfFile.has(d.codiceFiscale)) cfFile.set(d.codiceFiscale, r.n);
+      if (d.codiceFiscale && !cfFile.has(d.codiceFiscale)) cfFile.set(d.codiceFiscale, r.n);
       if (azione === 'nuova' && !errori.length) daCreare.push(d);
       if (!nota) nota = `${d.cognome} ${d.nome} · ${d.matricola}`;
     }
@@ -368,18 +373,18 @@ async function analizzaDipendenti(prisma: ClientDb, righe: RigaLetta[]): Promise
       }
       for (const d of daCreare) if (d.mansione) d.mansione = nuoveMansioni.get(d.mansione.toLocaleLowerCase('it')) ?? d.mansione;
       // Inserimenti in blocco (test di carico del 04/12/2026): uno per dipendente erano 5.000 viaggi al database.
-      // Prima le schede, poi gli id ritrovati dal codice fiscale (unico), poi le paghe; tutto in una transazione.
+      // Prima le schede, poi gli id ritrovati dalla matricola (unica e sempre presente), poi le paghe; tutto in una transazione.
       await inTransazione(p, async (tx) => {
         if (nuoveMansioni.size) await tx.mansione.createMany({ data: [...nuoveMansioni.values()].map((nome) => ({ nome })) });
         await tx.dipendente.createMany({
           data: daCreare.map(({ paghe, ...scheda }) => ({ ...scheda, costoOrarioLordoCent: paghe?.[0]?.lordoCent ?? null, costoOrarioNettoCent: paghe?.[0]?.nettoCent ?? null })),
         });
         const conPaga = daCreare.filter((d) => d.paghe?.length);
-        const idPerCf = new Map<string, number>();
-        for (const blocco of aBlocchi(conPaga.map((d) => d.codiceFiscale), BLOCCO_ID)) {
-          for (const d of await tx.dipendente.findMany({ where: { codiceFiscale: { in: blocco } }, select: { id: true, codiceFiscale: true } })) idPerCf.set(d.codiceFiscale, d.id);
+        const idPerMatricola = new Map<string, number>();
+        for (const blocco of aBlocchi(conPaga.map((d) => d.matricola), BLOCCO_ID)) {
+          for (const d of await tx.dipendente.findMany({ where: { matricola: { in: blocco } }, select: { id: true, matricola: true } })) idPerMatricola.set(d.matricola, d.id);
         }
-        if (conPaga.length) await tx.pagaOraria.createMany({ data: conPaga.map((d) => ({ ...d.paghe![0], dipendenteId: idPerCf.get(d.codiceFiscale)! })) });
+        if (conPaga.length) await tx.pagaOraria.createMany({ data: conPaga.map((d) => ({ ...d.paghe![0], dipendenteId: idPerMatricola.get(d.matricola)! })) });
       });
       return { salvate: daCreare.length };
     },

@@ -35,7 +35,7 @@ describe('dati di esempio', () => {
   it('ha 5 dipendenti con codice fiscale valido, 3 progetti e le festività 2026', async () => {
     const dipendenti = await db.prisma.dipendente.findMany();
     expect(dipendenti).toHaveLength(5);
-    for (const d of dipendenti) expect(validaCodiceFiscale(d.codiceFiscale).valido).toBe(true);
+    for (const d of dipendenti) expect(validaCodiceFiscale(d.codiceFiscale!).valido).toBe(true);
     expect(await db.prisma.progetto.count()).toBe(3);
     expect(await db.prisma.festivita.count()).toBe(festivitaNazionali(2026).length);
   });

@@ -150,8 +150,9 @@ model Dipendente {
   matricola            String                 @unique
   nome                 String
   cognome              String
-  /// Codice fiscale in maiuscolo, validato (comune/codiceFiscale.ts) prima del salvataggio.
-  codiceFiscale        String                 @unique
+  /// Codice fiscale in maiuscolo, validato (comune/codiceFiscale.ts) prima del salvataggio. Facoltativo dal
+  /// 28/12/2026: chi non ce l'ha è NULL, mai testo vuoto (il vincolo unico ammette più NULL, non più "").
+  codiceFiscale        String?                @unique
   email                String?
   telefono             String?
   /// Testo della mansione; l'elenco delle mansioni proposte sta nella tabella Mansione (Giorno 26).

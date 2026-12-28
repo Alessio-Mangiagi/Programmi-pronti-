@@ -44,7 +44,7 @@ export const COLONNE_MASSIVO: Record<TipoMassivo, ColonnaMassiva[]> = {
     c('matricola', 'Matricola', ['matr'], 11, 'IND-0120', 'Sigla del contratto e numero, oppure solo il numero (la sigla la mette Copilota)', { obbligatoria: true }),
     c('cognome', 'Cognome', [], 12, 'Verdi', '', { obbligatoria: true }),
     c('nome', 'Nome', [], 11, 'Anna', '', { obbligatoria: true }),
-    c('codiceFiscale', 'Codice fiscale', ['cf', 'codice fiscale'], 19, 'VRDNNA90A41H501X', 'Controllato come nella scheda', { obbligatoria: true }),
+    c('codiceFiscale', 'Codice fiscale', ['cf', 'codice fiscale'], 19, 'VRDNNA90A41H501X', 'Facoltativo; se scritto è controllato come nella scheda'),
     c('tipoContratto', 'Contratto', ['tipo contratto'], 19, 'Tempo indeterminato', 'Tempo indeterminato, Tempo determinato, Apprendistato, Somministrazione, Collaborazione, Tirocinio (o la sigla IND, DET…)', { obbligatoria: true, suggerimenti: 'contratti' }),
     c('oreSettimanali', 'Ore settimanali', ['ore sett', 'ore'], 8, '40', 'Da 1 a 60', { obbligatoria: true }),
     c('dataAssunzione', 'Assunzione', ['data assunzione', 'assunto il'], 12, '01/12/2026', 'gg/mm/aaaa', { obbligatoria: true }),

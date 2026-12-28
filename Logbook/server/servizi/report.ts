@@ -126,7 +126,7 @@ function scriviAnagrafica(foglio: ExcelJS.Worksheet, d: Dipendente, filtri: Filt
   const voci: [string, string][] = [
     ['Dipendente', `${d.cognome} ${d.nome}`],
     ['Matricola', d.matricola],
-    ['Codice fiscale', d.codiceFiscale],
+    ['Codice fiscale', d.codiceFiscale ?? ''],
     ['Mansione', d.mansione ?? ''],
     ['Reparto', d.reparto ?? ''],
     // con la ripartizione lunedì → venerdì (14/12/2026): «30 ore settimanali (5+5+6+7+7 ore (lun-ven))»
@@ -301,7 +301,7 @@ export function creaReportProgetti(dati: DatiReport): ExcelJS.Workbook {
   foglio.addRow([]);
   for (const d of dati.dipendenti) {
     const suoi = coppie.filter((c) => c.dipendenteId === d.id).sort((x, y) => dati.progetti.get(x.progettoId)!.codice.localeCompare(dati.progetti.get(y.progettoId)!.codice));
-    const titolo = foglio.addRow([`${d.cognome} ${d.nome}`, `Matricola ${d.matricola} · CF ${d.codiceFiscale}`, [d.mansione, d.reparto].filter(Boolean).join(' · ')]);
+    const titolo = foglio.addRow([`${d.cognome} ${d.nome}`, `Matricola ${d.matricola}${d.codiceFiscale ? ` · CF ${d.codiceFiscale}` : ''}`, [d.mansione, d.reparto].filter(Boolean).join(' · ')]);
     titolo.font = { bold: true, size: 12 };
     titolo.getCell(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE8F1F8' } };
     stileIntestazione(foglio.addRow(['Codice', 'Progetto', 'Cliente', 'Ore', 'Costo lordo']));

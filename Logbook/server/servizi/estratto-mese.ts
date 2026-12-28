@@ -114,7 +114,7 @@ function righeAnagrafica(e: EstrattoDipendente): [string, string][] {
   return [
     ['Dipendente', `${d.cognome} ${d.nome}`],
     ['Matricola', d.matricola],
-    ['Codice fiscale', d.codiceFiscale],
+    ['Codice fiscale', d.codiceFiscale ?? '—'],
     ['Mansione', d.mansione ?? '—'],
     ['Reparto', d.reparto ?? '—'],
     ['Contratto', d.tipoContratto],

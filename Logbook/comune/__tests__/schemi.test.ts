@@ -40,7 +40,8 @@ describe('schemaDipendente', () => {
     expect(r.success).toBe(false);
     if (!r.success) {
       const campi = erroriPerCampo(r.error);
-      expect(Object.keys(campi)).toEqual(expect.arrayContaining(['matricola', 'nome', 'cognome', 'codiceFiscale', 'dataAssunzione', 'tipoContratto']));
+      expect(Object.keys(campi)).toEqual(expect.arrayContaining(['matricola', 'nome', 'cognome', 'dataAssunzione', 'tipoContratto']));
+      expect(campi).not.toHaveProperty('codiceFiscale'); // facoltativo dal 28/12/2026
     }
   });
 

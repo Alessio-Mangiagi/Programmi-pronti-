@@ -152,7 +152,7 @@ export function Dipendenti() {
           righe={righe}
           colonne={colonne}
           chiaveRiga={(d) => d.id}
-          testoRicerca={(d) => `${d.nome} ${d.cognome} ${d.matricola} ${d.codiceFiscale} ${d.mansione ?? ''} ${d.reparto ?? ''} ${d.email ?? ''}`}
+          testoRicerca={(d) => `${d.nome} ${d.cognome} ${d.matricola} ${d.codiceFiscale ?? ''} ${d.mansione ?? ''} ${d.reparto ?? ''} ${d.email ?? ''}`}
           onRiga={(d) => naviga(`/dipendenti/${d.id}`)}
           ordinamentoIniziale={{ chiave: 'nome', verso: 1 }}
           // 11/12/2026: stato vuoto che spiega e propone la prima azione (proposta di interfaccia 6).

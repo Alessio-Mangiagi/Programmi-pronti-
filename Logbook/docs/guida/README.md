@@ -559,8 +559,9 @@ accanto al nome (es. «Rossi Mario (CF RSSMRA8)»).
 
 ![Omonimo segnalato nella scheda nuova](img/29-omonimo.png)
 
-- **Anagrafica**: il **codice fiscale** viene controllato (un codice sbagliato non si
-  salva); matricola e codice fiscale devono essere unici.
+- **Anagrafica**: il **codice fiscale** è facoltativo; se scritto viene controllato (un codice
+  sbagliato non si salva). La matricola e il codice fiscale, quando c'è, devono essere unici.
+  Due omonimi senza codice fiscale si riconoscono dalla matricola.
 - **Matricola**: è la **sigla del contratto + un numero**, così si riconosce subito il tipo
   di rapporto: IND (indeterminato), DET (determinato), APP (apprendistato), SOM
   (somministrazione), COL (collaborazione), TIR (tirocinio). Esempi: IND-0001, DET-0004.

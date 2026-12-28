@@ -68,7 +68,7 @@ const VUOTO: Modulo = {
 };
 
 const daDipendente = (d: Dipendente): Modulo => ({
-  matricola: d.matricola, nome: d.nome, cognome: d.cognome, codiceFiscale: d.codiceFiscale, email: d.email ?? '',
+  matricola: d.matricola, nome: d.nome, cognome: d.cognome, codiceFiscale: d.codiceFiscale ?? '', email: d.email ?? '',
   telefono: d.telefono ?? '', mansione: d.mansione ?? '', reparto: d.reparto ?? '', dataAssunzione: d.dataAssunzione,
   dataCessazione: d.dataCessazione ?? '', tipoContratto: d.tipoContratto, oreSettimanali: String(d.oreSettimanali),
   // ripartizione lunedì → venerdì scritta da HR; vuota = automatica (comune/orario-contratto.ts)
@@ -360,7 +360,7 @@ export function SchedaDipendente() {
   const riassunto = dipendente
     ? [
         `Matricola ${dipendente.matricola}`,
-        `CF ${dipendente.codiceFiscale}`,
+        dipendente.codiceFiscale && `CF ${dipendente.codiceFiscale}`,
         dipendente.mansione,
         // con la ripartizione scritta a mano anche le ore dei giorni: «30 h/sett. (5+5+6+7+7)»
         `${ETICHETTE_CONTRATTO[dipendente.tipoContratto]}, ${String(dipendente.oreSettimanali).replace('.', ',')} h/sett.${dipendente.oreGiorni ? ` (${dipendente.oreGiorni})` : ''}`,
@@ -439,7 +439,7 @@ export function SchedaDipendente() {
               <Campo etichetta="Cognome" obbligatorio errore={err('cognome')}>
                 <input className={classiInput(err('cognome'))} {...campo('cognome')} />
               </Campo>
-              <Campo etichetta="Codice fiscale" obbligatorio errore={err('codiceFiscale')}>
+              <Campo etichetta="Codice fiscale" errore={err('codiceFiscale')} aiuto="Facoltativo; se scritto viene controllato">
                 <input className={`${classiInput(err('codiceFiscale'))} font-mono uppercase`} maxLength={16} {...campo('codiceFiscale')} />
               </Campo>
               <Campo etichetta="Email" errore={err('email')}>
@@ -458,10 +458,10 @@ export function SchedaDipendente() {
                     <Link to={`/dipendenti/${o.id}`} className="font-semibold underline">
                       {o.cognome} {o.nome}
                     </Link>{' '}
-                    (matr. {o.matricola}, CF <span className="font-mono">{o.codiceFiscale}</span>{o.stato === 'CESSATO' ? ', cessato' : ''})
+                    (matr. {o.matricola}{o.codiceFiscale && <>, CF <span className="font-mono">{o.codiceFiscale}</span></>}{o.stato === 'CESSATO' ? ', cessato' : ''})
                   </span>
                 ))}
-                . Il codice fiscale distingue le persone: se è la stessa persona, non crearla di nuovo.
+                . Matricola e codice fiscale distinguono le persone: se è la stessa persona, non crearla di nuovo.
               </Avviso>
             )}
           </section>

@@ -574,7 +574,7 @@ function DipendentiAssegnati({ progetto, onCambio }: { progetto: Progetto; onCam
     .filter((d) => d.stato === 'ATTIVO' && !giaDentro.has(d.id))
     .map((d) => ({ valore: String(d.id), etichetta: nomi.get(d.id) ?? `${d.cognome} ${d.nome}`, dettaglio: dettaglioDipendente(d) }))
     .sort((a, b) => a.etichetta.localeCompare(b.etichetta, 'it'));
-  const visibili = (assegnati ?? []).filter((a) => corrisponde(`${a.dipendente.cognome} ${a.dipendente.nome} ${a.dipendente.matricola} ${a.dipendente.codiceFiscale} ${a.dipendente.mansione ?? ''}`, filtro));
+  const visibili = (assegnati ?? []).filter((a) => corrisponde(`${a.dipendente.cognome} ${a.dipendente.nome} ${a.dipendente.matricola} ${a.dipendente.codiceFiscale ?? ''} ${a.dipendente.mansione ?? ''}`, filtro));
 
   const esegui = async (azione: () => Promise<string>) => {
     setMessaggio(null);
