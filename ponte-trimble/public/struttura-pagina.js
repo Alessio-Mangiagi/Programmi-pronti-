@@ -19,11 +19,13 @@
     return dati;
   }
 
-  /** «3 nuovi · 5 già presenti» da un oggetto di conteggi {creato, esistente, 'da creare'}. */
+  /** «3 nuovi · 5 già presenti» da un oggetto di conteggi {creato, esistente, 'da creare', 'in attesa'}.
+   *  «in attesa» = persone dei gruppi senza account SkyTower: entrano nel ruolo al primo accesso dal portale. */
   function cella(conti = {}) {
     const parti = [];
     if (conti['da creare']) parti.push(`<strong>${conti['da creare']}</strong> da creare`);
     if (conti.creato) parti.push(`<strong>${conti.creato}</strong> creati`);
+    if (conti['in attesa']) parti.push(`<strong>${conti['in attesa']}</strong> in attesa dell'account`);
     if (conti.esistente) parti.push(`${conti.esistente} già presenti`);
     return parti.join('<br>') || '—';
   }
@@ -44,7 +46,9 @@
       <td>${esc(r.nome)}</td>
       <td>${r.errore ? `<span class="errore-riga">${esc(r.errore)}</span>` : r.daCreare ? 'da creare' : r.creato ? 'creato' : 'già presente'}</td>
       <td class="num">${cella(r.cartelle)}</td><td class="num">${cella(r.workflow)}</td>
-      <td class="num">${cella(r.gruppi)}</td><td class="num">${cella(r.campi)}</td></tr>`).join('');
+      <td class="num">${cella(r.gruppi)}</td>
+      <td class="num">${cella(r.persone)}${r.senzaEmail ? `<br>${r.senzaEmail} senza email` : ''}</td>
+      <td class="num">${cella(r.campi)}</td></tr>`).join('');
     q('#tabellaStrutturaBox').hidden = !g.progetti.length;
   }
 
@@ -60,7 +64,7 @@
   }
 
   async function lancia(prova) {
-    if (!prova && !confirm('Creare in SkyTower progetti, cartelle, workflow, ruoli e campi che mancano?')) return;
+    if (!prova && !confirm('Creare in SkyTower progetti, cartelle, workflow, ruoli, persone dei ruoli e campi che mancano? Nessun invito via email parte.')) return;
     msg.textContent = prova ? 'Prova partita…' : 'Copia partita…';
     try {
       disegna(await chiedi(prova ? '/api/struttura/prova' : '/api/struttura/avvia', 'POST'));

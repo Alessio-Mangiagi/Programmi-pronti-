@@ -136,7 +136,8 @@
       </div>
     </section>
     <!-- 4. struttura delle commesse da Viewpoint a SkyTower (src/struttura.js, API /api/struttura/*):
-         progetti, albero delle cartelle, workflow (scheletri), gruppi (come ruoli) e campi dei metadati.
+         progetti, albero delle cartelle, workflow (scheletri), gruppi (come ruoli) con le persone dei gruppi di
+         distribuzione, e campi dei metadati.
          Il JS sta in struttura-pagina.js. -->
     <section class="riquadro" id="riquadroStruttura">
       <div class="riquadro-testa">
@@ -147,8 +148,10 @@
         Copia in SkyTower le commesse di Viewpoint: crea il progetto se manca, poi l'albero completo delle cartelle
         (vuote), i workflow, i gruppi di sicurezza e di distribuzione e i campi personalizzati.
         Viewpoint non dà i passi dei workflow: arrivano con un solo passo di approvazione del Project Admin, da
-        completare nell'editor di SkyTower. I gruppi diventano ruoli senza permessi; i campi diventano metadati
-        non obbligatori. Quello che c'è già non viene toccato.
+        completare nell'editor di SkyTower. I gruppi diventano ruoli senza permessi; le persone dei gruppi di
+        distribuzione entrano nel loro ruolo (per email): chi non ha ancora l'account SkyTower resta «in attesa»
+        e ci entra da solo al primo accesso dal portale. Nessun invito via email parte da qui. I campi diventano
+        metadati non obbligatori. Quello che c'è già non viene toccato.
       </p>
       <div class="passo-azione senza-rientro">
         <div class="azioni">
@@ -167,6 +170,7 @@
               <th class="num">Cartelle</th>
               <th class="num">Workflow</th>
               <th class="num">Gruppi</th>
+              <th class="num">Persone</th>
               <th class="num">Campi</th>
             </tr>
           </thead>

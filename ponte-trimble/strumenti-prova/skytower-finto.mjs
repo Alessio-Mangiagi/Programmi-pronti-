@@ -116,9 +116,12 @@ export function creaSkyTowerFinto({ token, guasti = {}, maxByte = 200 * 1024 * 1
 
     // POST /suite/commesse/{c}/struttura {prova, workflow, gruppi, campi}: come SkyTower (suite.py), quello che c'e'
     // gia' (stesso nome) e' "esistente", il resto "creato" o, in prova, "da creare". Tutto in prog.struttura.
+    // Le persone dei gruppi: "esistente" se gia' nel ruolo, altrimenti "in attesa" (nel finto nessuno ha
+    // l'account: come in SkyTower vero, entreranno nel ruolo al primo accesso), in prova "da creare".
     if (req.method === 'POST' && p[3] === 'struttura') {
       const { prova = false, workflow = [], gruppi = [], campi = [] } = JSON.parse(corpo.toString('utf8') || '{}');
       prog.struttura ??= { workflow: {}, gruppi: {}, campi: {} };
+      prog.struttura.persone ??= {};
       const nuovo = prova ? 'da creare' : 'creato';
       const porta = (dove, voci, chiave) => voci.map((v) => {
         const k = chiave(v);
@@ -131,6 +134,12 @@ export function creaSkyTowerFinto({ token, guasti = {}, maxByte = 200 * 1024 * 1
         workflow: porta('workflow', workflow, (w) => w.nome.toUpperCase()),
         gruppi: porta('gruppi', gruppi, (g) => g.tipo + ':' + g.nome.toUpperCase()),
         campi: porta('campi', campi, (c) => c.nome),
+        persone: gruppi.flatMap((g) => (g.persone || []).map((pe) => {
+          const k = g.tipo + ':' + g.nome.toUpperCase() + ':' + pe.email.toLowerCase();
+          if (prog.struttura.persone[k]) return { gruppo: g.nome, email: pe.email, esito: 'esistente' };
+          if (!prova) prog.struttura.persone[k] = pe;
+          return { gruppo: g.nome, email: pe.email, esito: prova ? 'da creare' : 'in attesa' };
+        })),
       });
     }
     // GET /suite/commesse/{c}/cartelle?parent_id=

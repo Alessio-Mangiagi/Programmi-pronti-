@@ -6,7 +6,9 @@
 //    workflow, gruppi e campi arrivino a SkyTower (campi solo dei documenti, uniti per nome);
 //  - il secondo giro conti solo «esistente» e non crei niente;
 //  - una cartella aggiunta dopo in Viewpoint arrivi da sola al giro successivo;
-//  - la scelta delle commesse (codici) limiti il giro.
+//  - la scelta delle commesse (codici) limiti il giro;
+//  - le persone dei gruppi di distribuzione arrivino con la loro email (per profilo o per nome), chi non ha
+//    email si conti a parte, chi non e' attivo resti fuori, e in SkyTower restino «in attesa» dell'account.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -55,7 +57,17 @@ finto.stato.struttura = {
       { Id: uuid(), Name: 'Approvazione elaborati AR', Description: 'Approvazione elaborati architettonici', State: 'DISABLED', WorkflowType: 'DOCUMENTREVISION' },
     ],
     sicurezza: [{ Id: uuid(), Name: '07_Acquisti' }, { Id: uuid(), Name: '* Project Editor' }],
-    distribuzione: [{ Id: uuid(), Name: 'ACQ' }],
+    distribuzione: [{ Id: uuid(), Name: 'ACQ', Members: [
+      { Id: 'p-bruno', Name: 'Luigi Bruno (Cosedil)', Status: 'ACTV' },          // email dal profilo
+      { Id: 'p-altro-id', Name: 'Anna Verdi (Studio Verdi)', Status: 'INV' },    // invitata: email dal nome
+      { Id: 'p-senza', Name: 'Cosimo Senza ()', Status: 'ACTV' },                // nessun utente: senza email
+      { Id: 'p-via', Name: 'Ex Collega (Cosedil)', Status: 'DEL' },             // tolto: non si porta
+    ] }],
+    utenti: [
+      { Email: 'L.Bruno@cosedil.it', Name: 'Luigi Bruno (Luigi Bruno)', ProfileId: 'p-bruno', Type: 'PROFILE' },
+      { Email: 'anna@studioverdi.it', Name: 'Anna Verdi (Studio Verdi)', ProfileId: 'p-anna', Type: 'PROFILE' },
+      { Email: 'ex@cosedil.it', Name: 'Ex Collega (Cosedil)', ProfileId: 'p-via', Type: 'PROFILE' },
+    ],
     campi: [
       { Name: 'Valuta', DataType: 'Text', IsMandatory: true, Options: ['XCG', 'USD'], ApplicableObjectTypes: ['DOCUMENTREVISION'] },
       { Name: 'Valuta', DataType: 'Text', IsMandatory: false, Options: ['USD', 'Euro'], ApplicableObjectTypes: ['DOCUMENTREVISION'] },
@@ -79,6 +91,7 @@ function percorsi(codice) {
   const nome = (c) => (c.parent_id ? nome(sky.stato.cartelle.find((x) => x.id === c.parent_id)) + '/' : '') + c.name;
   return sky.stato.cartelle.filter((c) => c.progetto === prog?.id).map(nome).sort();
 }
+const st = () => sky.stato.commesse.find((c) => c.codice === '212-152');
 const riga = (giro, codice) => giro.progetti.find((r) => r.codice === codice);
 
 test('campiDocumento: solo i campi dei documenti, uniti per nome', () => {
@@ -95,6 +108,15 @@ test('Viewpoint: strutturaProgetto legge workflow, gruppi e campi', async () => 
   assert.deepEqual(s.workflow.map((w) => [w.nome, w.attivo]), [['Gestione NC- Qualità', true], ['Approvazione elaborati AR', false]]);
   assert.deepEqual(s.gruppi.map((g) => g.tipo + ':' + g.nome), ['sicurezza:07_Acquisti', 'sicurezza:* Project Editor', 'distribuzione:ACQ']);
   assert.equal(s.campi.length, 3);
+  const acq = s.gruppi.find((g) => g.nome === 'ACQ');
+  assert.deepEqual(acq.persone, [{ email: 'l.bruno@cosedil.it', nome: 'Luigi Bruno' }, { email: 'anna@studioverdi.it', nome: 'Anna Verdi' }]);
+  assert.equal(acq.senzaEmail, 1);
+});
+
+test('nomePersonaVfp: toglie l\'azienda fra parentesi', () => {
+  assert.equal(vfp.nomePersonaVfp('Luigi Bruno (Luigi Bruno)'), 'Luigi Bruno');
+  assert.equal(vfp.nomePersonaVfp('Cosimo Giuffrida ()'), 'Cosimo Giuffrida');
+  assert.equal(vfp.nomePersonaVfp('Mario  Rossi'), 'Mario Rossi');
 });
 
 test('prova: niente creato, tutto «da creare»', async () => {
@@ -106,6 +128,8 @@ test('prova: niente creato, tutto «da creare»', async () => {
   assert.equal(r.daCreare, true);
   assert.deepEqual([r.cartelle, r.workflow, r.gruppi, r.campi],
     [{ 'da creare': 5 }, { 'da creare': 2 }, { 'da creare': 3 }, { 'da creare': 1 }]);
+  assert.deepEqual(r.persone, { 'da creare': 2 });
+  assert.equal(r.senzaEmail, 1);
   assert.equal(sky.stato.commesse.length, prima);
   assert.equal(sky.stato.cartelle.length, 0);
   assert.equal(statoStruttura().ultimo.prova, true);
@@ -119,13 +143,16 @@ test('giro vero: progetto, albero completo, workflow, gruppi e campi', async () 
   assert.equal(r.creato, true);
   assert.deepEqual(r.cartelle, { creato: 5 });
   assert.deepEqual([r.workflow, r.gruppi, r.campi], [{ creato: 2 }, { creato: 3 }, { creato: 1 }]);
+  // nessuno ha ancora l'account SkyTower: restano in attesa, nessun invito parte
+  assert.deepEqual(r.persone, { 'in attesa': 2 });
+  assert.deepEqual(Object.keys(st().struttura.persone).sort(), ['distribuzione:ACQ:anna@studioverdi.it', 'distribuzione:ACQ:l.bruno@cosedil.it']);
+  assert.equal(g.conteggi.persone['senza email'], 1);
   assert.deepEqual(percorsi('212-152'), ['04_Segreteria', '07_Acquisti', '07_Acquisti/01_RdA', '07_Acquisti/SUB-CONTRACTS',
     '07_Acquisti/SUB-CONTRACTS/015-26 CESAF JV – CGC – Earthworks']);
-  const st = sky.stato.commesse.find((c) => c.codice === '212-152');
-  assert.equal(st.nome, '212-152 - POINT BLANCHE PRISON');
-  assert.deepEqual(st.struttura.workflow['APPROVAZIONE ELABORATI AR'],
+  assert.equal(st().nome, '212-152 - POINT BLANCHE PRISON');
+  assert.deepEqual(st().struttura.workflow['APPROVAZIONE ELABORATI AR'],
     { nome: 'Approvazione elaborati AR', descrizione: 'Approvazione elaborati architettonici', attivo: false, tipo: 'DOCUMENTREVISION' });
-  assert.deepEqual(st.struttura.campi.Valuta, { nome: 'Valuta', tipo: 'Text', obbligatorio: true, max: null, opzioni: ['XCG', 'USD', 'Euro'] });
+  assert.deepEqual(st().struttura.campi.Valuta, { nome: 'Valuta', tipo: 'Text', obbligatorio: true, max: null, opzioni: ['XCG', 'USD', 'Euro'] });
   // l'altra commessa: progetto e cartella, nessun workflow (Viewpoint non ne ha)
   assert.deepEqual(percorsi('177-125'), ['04_Segreteria']);
   assert.equal(g.conteggi.progetti.creato, 2);
@@ -138,6 +165,7 @@ test('secondo giro: tutto esistente, niente creato', async () => {
   const r = riga(g, '212-152');
   assert.equal(r.creato, false);
   assert.deepEqual([r.cartelle, r.workflow, r.gruppi, r.campi], [{ esistente: 5 }, { esistente: 2 }, { esistente: 3 }, { esistente: 1 }]);
+  assert.deepEqual(r.persone, { esistente: 2 });
   assert.equal(sky.stato.cartelle.length, cartelle);
 });
 

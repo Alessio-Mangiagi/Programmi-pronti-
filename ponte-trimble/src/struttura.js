@@ -8,7 +8,11 @@
 //  - workflow, gruppi di sicurezza e di distribuzione, campi personalizzati, con una sola chiamata
 //    POST /suite/commesse/{codice}/struttura. Viewpoint non da' i passi dei workflow: in SkyTower
 //    arrivano come scheletri da completare nell'editor; i gruppi come ruoli senza permessi; i campi
-//    come metadati mai obbligatori (vedi suite.py, suite_struttura).
+//    come metadati mai obbligatori (vedi suite.py, suite_struttura);
+//  - le persone dei gruppi di distribuzione (richiesta del 28/12/2026: «popola i ruoli DIST con le
+//    persone giuste»), per email: chi ha gia' l'account entra nel ruolo, chi no resta «in attesa»
+//    e ci entra da solo al primo accesso dal portale (cde.role_pending_members, migrazione 0049).
+//    Nessun invito e nessuna email parte da qui.
 // Tutto e' idempotente: quello che c'e' gia' (stesso nome) non si tocca, un secondo giro conta solo
 // «esistente». In prova si legge e basta: dice cosa creerebbe. Viewpoint si legge e basta, sempre.
 // Un giro alla volta; l'ultimo resta in memoria e in <DATA_DIR>/struttura/ultimo[-prova].json.
@@ -20,7 +24,9 @@ import { progettiViewpoint } from './protocollo.js';
 import { conUtente } from './destinazioni/skytower.js';
 
 const chiaveCommessa = (c) => String(c ?? '').replace(/_/g, '-').replace(/\s+/g, '').toUpperCase();
-const VOCI = ['cartelle', 'workflow', 'gruppi', 'campi'];
+const VOCI = ['cartelle', 'workflow', 'gruppi', 'campi', 'persone'];
+// le voci che tornano come esiti da POST /suite/commesse/{codice}/struttura
+const VOCI_SKY = ['workflow', 'gruppi', 'campi', 'persone'];
 // I campi di Viewpoint valgono per oggetti diversi; in SkyTower lo schema dei metadati e' dei documenti.
 const OGGETTI_DOCUMENTO = new Set(['DOCUMENT', 'DOCUMENTREVISION']);
 
@@ -63,6 +69,21 @@ export function campiDocumento(campi) {
 
 /** Stessi workflow e gruppi una volta sola (Viewpoint puo' ripetere un gruppo ereditato dall'azienda). */
 const unici = (voci, chiave) => [...new Map(voci.map((v) => [chiave(v), v])).values()];
+
+/**
+ * I gruppi per SkyTower: uno per nome e tipo, con le persone unite per email se Viewpoint ripete
+ * lo stesso gruppo. `senzaEmail` (membri che Viewpoint non lega a un'email) resta qui: si conta
+ * nel rapporto, a SkyTower non serve.
+ */
+export function gruppiPerSkyTower(gruppi) {
+  const per = new Map();
+  for (const g of gruppi) {
+    const chiave = g.tipo + ':' + g.nome.trim().toLowerCase();
+    const gia = per.get(chiave) || per.set(chiave, { nome: g.nome, tipo: g.tipo, persone: new Map() }).get(chiave);
+    for (const p of g.persone || []) if (!gia.persone.has(p.email)) gia.persone.set(p.email, p);
+  }
+  return [...per.values()].map((g) => ({ ...g, persone: [...g.persone.values()] }));
+}
 
 /** L'albero delle cartelle di un progetto Viewpoint: [{nome, figli:[...]}]. */
 async function alberoVfp(vfp, tipo, id) {
@@ -118,22 +139,25 @@ export async function eseguiStruttura({ vfp, skytower, prova = false, codici = [
     const suSkyTower = new Set((await sky.commesse()).map((c) => chiaveCommessa(c.commessa)));
     for (const [codice, progetto] of progetti) {
       if (scelte.size && !scelte.has(chiaveCommessa(codice))) continue;
-      const riga = { codice, nome: progetto.nome, daCreare: false, creato: false, errore: null, cartelle: {}, workflow: {}, gruppi: {}, campi: {} };
+      const riga = { codice, nome: progetto.nome, daCreare: false, creato: false, errore: null, cartelle: {}, workflow: {}, gruppi: {}, campi: {}, persone: {}, senzaEmail: 0 };
       giro.progetti.push(riga);
       try {
         const albero = await alberoVfp(vfp, 'progetto', progetto.id);
         const letta = await vfp.strutturaProgetto(progetto.id);
         const corpo = {
           workflow: unici(letta.workflow, (w) => w.nome.trim().toLowerCase()).map(({ nome, descrizione, attivo, tipo }) => ({ nome, descrizione, attivo, tipo })),
-          gruppi: unici(letta.gruppi, (g) => g.tipo + ':' + g.nome.trim().toLowerCase()),
+          gruppi: gruppiPerSkyTower(letta.gruppi),
           campi: campiDocumento(letta.campi),
         };
+        riga.senzaEmail = letta.gruppi.reduce((n, g) => n + (g.senzaEmail || 0), 0);
         if (!suSkyTower.has(chiaveCommessa(codice))) {
           if (prova) {
             // nessun progetto da interrogare: tutto quello che c'e' in Viewpoint sarebbe da creare
             riga.daCreare = true;
             riga.cartelle = { 'da creare': contaAlbero(albero) };
             for (const k of ['workflow', 'gruppi', 'campi']) riga[k] = corpo[k].length ? { 'da creare': corpo[k].length } : {};
+            const persone = corpo.gruppi.reduce((n, g) => n + g.persone.length, 0);
+            riga.persone = persone ? { 'da creare': persone } : {};
             continue;
           }
           await sky.creaCommessa({ codice, nome: progetto.nome });
@@ -143,7 +167,7 @@ export async function eseguiStruttura({ vfp, skytower, prova = false, codici = [
         }
         await copiaAlbero(sky, albero, 'progetto', codice, prova, riga.cartelle);
         const esiti = await sky.struttura(codice, { prova, ...corpo });
-        for (const k of ['workflow', 'gruppi', 'campi']) riga[k] = contaEsiti(esiti?.[k] || []);
+        for (const k of VOCI_SKY) riga[k] = contaEsiti(esiti?.[k] || []);
       } catch (e) {
         riga.errore = e.message;
         log.avviso('struttura: commessa non riuscita', { commessa: codice, motivo: e.message });
@@ -161,6 +185,9 @@ export async function eseguiStruttura({ vfp, skytower, prova = false, codici = [
     }
     giro.conteggi.progetti = { 'da creare': giro.progetti.filter((r) => r.daCreare).length, creato: giro.progetti.filter((r) => r.creato).length,
       errore: giro.progetti.filter((r) => r.errore).length, totale: giro.progetti.length };
+    // membri dei gruppi senza email in Viewpoint: non si possono portare, il rapporto li conta
+    const senzaEmail = giro.progetti.reduce((n, r) => n + (r.senzaEmail || 0), 0);
+    if (senzaEmail) giro.conteggi.persone['senza email'] = senzaEmail;
     inCorso = null;
     ultimo = giro;
     try {

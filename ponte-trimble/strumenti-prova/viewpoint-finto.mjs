@@ -275,11 +275,19 @@ export function creaViewpointFinto({ dati = path.join(QUI, 'dati-viewpoint-finto
       return json(res, 200, filtra(stato.cartelle.filter((c) => c.ParentId === p[1]), url));
     }
     // Struttura del progetto (src/struttura.js): workflow, gruppi e campi, come le liste di Viewpoint vero.
-    // Si impostano nei test con stato.struttura[<id progetto>] = { workflow, sicurezza, distribuzione, campi }.
-    const STRUTTURA = { workflows: 'workflow', securitygroups: 'sicurezza', distributiongroups: 'distribuzione', applicablecustomfields: 'campi' };
+    // Si impostano nei test con stato.struttura[<id progetto>] = { workflow, sicurezza, distribuzione, campi, utenti }.
+    // Un gruppo di distribuzione puo' avere Members [{Id, Name, Status}]; utenti = GET /v2/projects/{id}/users
+    // [{Email, Name, ProfileId, Type}], da cui il Ponte prende le email dei membri.
+    const STRUTTURA = { workflows: 'workflow', securitygroups: 'sicurezza', distributiongroups: 'distribuzione', applicablecustomfields: 'campi', users: 'utenti' };
     if (!scrive && p[0] === 'projects' && STRUTTURA[p[2]]) {
       if (!stato.progetti.some((x) => x.Id === p[1])) return errore(res, 404, 'progetto inesistente');
       return json(res, 200, stato.struttura?.[p[1]]?.[STRUTTURA[p[2]]] || []);
+    }
+    // GET /v1/distributiongroups/{id}: il gruppo con i suoi membri (Members), cercato in tutti i progetti
+    if (!scrive && p[0] === 'distributiongroups' && p.length === 2) {
+      const g = Object.values(stato.struttura || {}).flatMap((s) => s.distribuzione || []).find((x) => x.Id === p[1]);
+      if (!g) return errore(res, 404, 'gruppo inesistente');
+      return json(res, 200, { Id: g.Id, Name: g.Name, Members: g.Members || [] });
     }
     if (!scrive && p[0] === 'documentfolders' && p[2] === 'childfolders') {
       if (!cartella(p[1])) return errore(res, 404, 'cartella inesistente');

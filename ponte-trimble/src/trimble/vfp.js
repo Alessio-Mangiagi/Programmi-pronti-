@@ -497,6 +497,53 @@ export async function sfoglia(tipo = 'radice', id = '') {
   };
 }
 
+/** Il nome di una persona come lo scrive Viewpoint, senza l'azienda fra parentesi: «Mario Rossi (Ditta)» -> «Mario Rossi». */
+export const nomePersonaVfp = (nome) => String(nome ?? '').replace(/\s*\([^)]*\)\s*$/, '').replace(/\s+/g, ' ').trim();
+
+/**
+ * I gruppi di distribuzione di un progetto con le loro persone (solo membri attivi o invitati).
+ * Gli utenti del progetto si leggono una volta sola; se Viewpoint li nega (permessi del token)
+ * i gruppi arrivano lo stesso, con le persone senza email contate in `senzaEmail`.
+ */
+async function gruppiDistribuzione(id, elenco, testo) {
+  const gruppi = await elenco(`/vfp/api/v2/projects/${id}/distributiongroups`, 'gruppi di distribuzione');
+  let utenti = [];
+  try {
+    utenti = raccolta(await leggi(`/vfp/api/v2/projects/${id}/users`, 'utenti del progetto'), ['users']) || [];
+  } catch (e) {
+    log.avviso('utenti del progetto non letti: i gruppi arrivano senza persone', { progetto: id, motivo: e.message });
+  }
+  const perProfilo = new Map();
+  const perNome = new Map();
+  for (const u of utenti) {
+    const email = testo(u, 'Email').toLowerCase();
+    if (!email.includes('@')) continue;
+    if (testo(u, 'ProfileId')) perProfilo.set(testo(u, 'ProfileId').toLowerCase(), email);
+    perNome.set(nomePersonaVfp(testo(u, 'Name')).toLowerCase(), email);
+  }
+  const out = [];
+  for (const g of gruppi) {
+    const voce = { nome: testo(g, 'Name'), tipo: 'distribuzione', persone: [], senzaEmail: 0 };
+    const gid = testo(g, 'Id');
+    if (UUID.test(gid)) {
+      const membri = campo(await leggi(`/vfp/api/v1/distributiongroups/${gid}`, 'membri del gruppo di distribuzione'), 'Members') || [];
+      const viste = new Set();
+      for (const m of membri) {
+        // ACTV = attivo, INV = invitato e non ancora entrato: entrambi fanno parte del gruppo
+        if (!['ACTV', 'INV', ''].includes(testo(m, 'Status').toUpperCase())) continue;
+        const nome = nomePersonaVfp(testo(m, 'Name'));
+        const email = perProfilo.get(testo(m, 'Id').toLowerCase()) || perNome.get(nome.toLowerCase());
+        if (!email) { voce.senzaEmail++; continue; }
+        if (viste.has(email)) continue;
+        viste.add(email);
+        voce.persone.push({ email, nome });
+      }
+    }
+    out.push(voce);
+  }
+  return out;
+}
+
 /**
  * Workflow, gruppi e campi personalizzati di un progetto, solo in lettura (src/struttura.js li
  * copia in SkyTower). Le API di Viewpoint danno dei workflow solo nome, descrizione, stato e
@@ -504,7 +551,12 @@ export async function sfoglia(tipo = 'radice', id = '') {
  * leggono. I campi sono quelli "applicabili" al progetto, anche quelli definiti su una cartella:
  * lo stesso nome puo' tornare piu' volte, e chi li usa li unisce.
  * @param {string} progettoId  UUID del progetto
- * @returns {Promise<{workflow:Array<{nome,descrizione,attivo,tipo}>, gruppi:Array<{nome,tipo:'sicurezza'|'distribuzione'}>,
+ * Dei gruppi di distribuzione legge anche le persone (GET /v1/distributiongroups/{id}, Members):
+ * Viewpoint da' di ogni membro solo il codice del profilo e il nome, l'email si prende dagli utenti
+ * del progetto (GET /v2/projects/{id}/users, ProfileId -> Email), e in mancanza per nome. Chi resta
+ * senza email non si porta: SkyTower riconosce le persone per email (role_pending_members).
+ * @returns {Promise<{workflow:Array<{nome,descrizione,attivo,tipo}>,
+ *           gruppi:Array<{nome,tipo:'sicurezza'|'distribuzione',persone?:Array<{email,nome}>,senzaEmail?:number}>,
  *           campi:Array<{nome,tipo,obbligatorio,max,opzioni:string[],oggetti:string[]}>}>}
  */
 export async function strutturaProgetto(progettoId) {
@@ -521,7 +573,7 @@ export async function strutturaProgetto(progettoId) {
     .filter((w) => w.nome);
   const gruppi = [
     ...(await elenco(`/vfp/api/v2/projects/${id}/securitygroups`, 'gruppi di sicurezza')).map((g) => ({ nome: testo(g, 'Name'), tipo: 'sicurezza' })),
-    ...(await elenco(`/vfp/api/v2/projects/${id}/distributiongroups`, 'gruppi di distribuzione')).map((g) => ({ nome: testo(g, 'Name'), tipo: 'distribuzione' })),
+    ...(await gruppiDistribuzione(id, elenco, testo)),
   ].filter((g) => g.nome);
   const campi = (await elenco(`/vfp/api/v1/projects/${id}/applicablecustomfields`, 'campi personalizzati'))
     .map((c) => ({
