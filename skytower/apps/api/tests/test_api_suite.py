@@ -495,6 +495,87 @@ def test_crea_progetto_della_commessa(client, api_world, tmp_path, monkeypatch):
         assert client.post("/suite/commesse", headers=come(w), json={"codice": codice, "nome": "Prova"}).status_code == 422
 
 
+def test_struttura_della_commessa(client, api_world, tmp_path, monkeypatch):
+    """POST /suite/commesse/{codice}/struttura (copia delle commesse di Viewpoint, 28/12/2026): in prova non scrive;
+    poi workflow scheletro (attivo/disattivo come in Viewpoint, PROCESS per i contenitori virtuali), gruppi come ruoli
+    senza permessi, campi come metadati mai obbligatori; il secondo giro non tocca niente; solo il Project Admin."""
+    import psycopg
+
+    from cde_api.modules import suite
+    urls, w = api_world
+    monkeypatch.setattr(suite.suite_link, "FILE_COMMESSE", tmp_path / "commesse.json")
+    commessa = f"8{uuid.uuid4().int % 100:02d}-{uuid.uuid4().int % 1000:03d}"
+    assert client.post("/suite/commesse", headers=come(w), json={"codice": commessa, "nome": "Struttura di prova"}).status_code == 201
+    corpo = {
+        "workflow": [{"nome": "Gestione NC- Qualità", "descrizione": "Processo di gestione delle Non Conformità", "attivo": True,
+                      "tipo": "DOCUMENTREVISION"},
+                     {"nome": "Approvazione elaborati AR", "descrizione": "", "attivo": False, "tipo": "DOCUMENTREVISION"},
+                     {"nome": "SICUREZZA - Accesso al cantiere", "attivo": True, "tipo": "REVISABLESTATICVIRTUALCONTAINER"}],
+        "gruppi": [{"nome": "07_Acquisti", "tipo": "sicurezza"}, {"nome": "ACQ", "tipo": "distribuzione"}],
+        "campi": [{"nome": "Cliente", "tipo": "Text", "obbligatorio": True, "max": 20},
+                  {"nome": "Valuta", "tipo": "Text", "obbligatorio": True, "opzioni": ["XCG", "USD", "Euro"]},
+                  {"nome": "Data emissione", "tipo": "Date"}, {"nome": "Importo fattura", "tipo": "Numeric"}],
+    }
+    url = f"/suite/commesse/{commessa}/struttura"
+
+    r = client.post(url, headers=come(w), json={**corpo, "prova": True})
+    assert r.status_code == 200, r.text
+    assert {e["esito"] for k in ("workflow", "gruppi", "campi") for e in r.json()[k]} == {"da creare"}
+    with psycopg.connect(urls.owner) as conn:
+        pid = conn.execute("SELECT id FROM cde.projects WHERE settings->>'commessa' = %s", [commessa]).fetchone()[0]
+        assert conn.execute("SELECT count(*) FROM cde.workflow_templates WHERE project_id = %s", [pid]).fetchone()[0] == 0
+
+    # chi non e' Project Admin non porta la struttura
+    assert client.post(url, headers=come(w, "com_im"), json=corpo).status_code in (403, 404)
+
+    r = client.post(url, headers=come(w), json=corpo)
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert [e["codice"] for e in d["workflow"]] == ["VFP_GESTIONE_NC_QUALITA", "VFP_APPROVAZIONE_ELABORATI_AR",
+                                                    "VFP_SICUREZZA_ACCESSO_AL_CANTIERE"]
+    assert [e["soggetto"] for e in d["workflow"]] == ["DOCUMENT", "DOCUMENT", "PROCESS"]
+    assert [e["codice"] for e in d["gruppi"]] == ["SIC_07_ACQUISTI", "DIST_ACQ"]
+    with psycopg.connect(urls.owner) as conn:
+        modelli = {r[0]: (r[1], r[2], r[3]) for r in conn.execute(
+            "SELECT code, name, is_active, definition FROM cde.workflow_templates WHERE project_id = %s", [pid])}
+        ruoli = conn.execute("""SELECT r.code, count(p.*) FROM cde.roles r LEFT JOIN cde.role_permissions p ON p.role_id = r.id
+                                WHERE r.project_id = %s GROUP BY r.code""", [pid]).fetchall()
+        schema = conn.execute("SELECT metadata_schema FROM cde.project_document_settings WHERE project_id = %s", [pid]).fetchone()[0]
+    assert modelli["VFP_GESTIONE_NC_QUALITA"][0] == "Gestione NC- Qualità" and modelli["VFP_GESTIONE_NC_QUALITA"][1] is True
+    assert modelli["VFP_APPROVAZIONE_ELABORATI_AR"][1] is False                       # disattivo come in Viewpoint
+    passi = [n for n in modelli["VFP_GESTIONE_NC_QUALITA"][2]["nodes"] if n["type"] == "decision"]
+    assert [p["name"] for p in passi] == ["Processo di gestione delle Non Conformità"]
+    assert passi[0]["assignees"] == [{"type": "role", "code": "PROJECT_ADMIN"}]
+    assert dict(ruoli) == {"SIC_07_ACQUISTI": 0, "DIST_ACQ": 0}                        # nessun permesso concesso
+    assert "required" not in schema
+    assert schema["properties"]["Cliente"] == {"title": "Cliente", "type": "string", "maxLength": 20,
+                                               "x-viewpoint": {"tipo": "Text", "obbligatorio": True}}
+    assert schema["properties"]["Valuta"]["enum"] == ["XCG", "USD", "Euro"]
+    assert schema["properties"]["Data emissione"]["format"] == "date"
+    assert schema["properties"]["Importo fattura"]["type"] == "number"
+
+    # secondo giro: tutto esistente, nessuna versione nuova
+    r = client.post(url, headers=come(w), json=corpo)
+    assert {e["esito"] for k in ("workflow", "gruppi", "campi") for e in r.json()[k]} == {"esistente"}
+    with psycopg.connect(urls.owner) as conn:
+        assert conn.execute("SELECT count(*) FROM cde.workflow_templates WHERE project_id = %s", [pid]).fetchone()[0] == 3
+
+    # un documento caricato senza metadati passa ancora (i campi non sono obbligatori)
+    r = client.post(f"/suite/commesse/{commessa}/cartelle", headers=come(w), json={"nome": "04_Segreteria"})
+    assert r.status_code == 201
+
+
+def test_codice_da_nome():
+    from cde_api.modules.suite import codice_da_nome
+    assert codice_da_nome("VFP", "Gestione NC- Legalità") == "VFP_GESTIONE_NC_LEGALITA"
+    assert codice_da_nome("SIC", "*** Cosedil S.p.A. (IT)") == "SIC_COSEDIL_S_P_A_IT"
+    lungo_a = codice_da_nome("SIC", "01_Direzione operativa e project manager di cantiere A")
+    lungo_b = codice_da_nome("SIC", "01_Direzione operativa e project manager di cantiere B")
+    assert len(lungo_a) <= 41 and lungo_a != lungo_b
+    import re
+    assert all(re.fullmatch(r"[A-Z][A-Z0-9_]{1,40}", c) for c in (lungo_a, codice_da_nome("DIST", "MD (AD)")))
+
+
 def test_codici_iso_candidati():
     from cde_api.modules.suite import codici_iso_candidati
     assert codici_iso_candidati("177-125") == ["177125", codici_iso_candidati("177-125")[1]]

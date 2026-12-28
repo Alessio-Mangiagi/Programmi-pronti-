@@ -19,6 +19,8 @@ Offerto:
   * GET  /suite/commesse                         progetti collegati a una commessa
   * POST /suite/commesse                         crea il progetto di una commessa (idempotente; solo un admin
                                                  dell'organizzazione): lo usa il protocollo automatico del Ponte Trimble
+  * POST /suite/commesse/{codice}/struttura      workflow (scheletri), gruppi (come ruoli) e campi dei metadati copiati
+                                                 da Viewpoint dal Ponte Trimble; idempotente, ``prova`` non scrive
   * GET  /suite/commesse/{codice}/documenti      documenti (default: pubblicati) con link
   * GET  /suite/revisioni/{id}/file              i byte di una revisione (InCampo → planimetria); per una busta
                                                  firmata .p7m il documento contenuto (?originale=true: la busta)
@@ -256,6 +258,168 @@ def suite_crea_commessa(body: CommessaIn, response: Response, c: Ctx = Depends(c
                                                    "chiedere al suo Project Admin di aggiungere l'utente") from e
         security_event(conn, "PROJECT_CREATED", user_id=c.user_id, project_id=pid, ip=c.ip, suite=True, commessa=commessa)
         return _voce_progetto(c, conn.execute("SELECT * FROM cde.projects WHERE id = %s", [pid]).fetchone())
+
+
+# ---------------------------------------------------------------------
+# Struttura di una commessa copiata da un altro archivio (Viewpoint, via Ponte Trimble)
+# ---------------------------------------------------------------------
+class WorkflowIn(BaseModel):
+    """Un workflow dell'archivio di partenza: di Viewpoint le API danno solo questi dati, non i passi."""
+    nome: str = Field(min_length=2, max_length=200)
+    descrizione: str | None = Field(default=None, max_length=2000)
+    attivo: bool = True
+    tipo: str | None = Field(default=None, max_length=60)   # WorkflowType di Viewpoint (DOCUMENTREVISION, ...)
+
+
+class GruppoIn(BaseModel):
+    nome: str = Field(min_length=1, max_length=200)
+    tipo: Literal["sicurezza", "distribuzione"]
+
+
+class CampoIn(BaseModel):
+    """Un campo personalizzato dei documenti (CustomField di Viewpoint)."""
+    nome: str = Field(min_length=1, max_length=100)
+    tipo: str = Field(default="Text", max_length=30)        # Text, Date, Numeric, Bool (DataType di Viewpoint)
+    obbligatorio: bool = False
+    max: int | None = Field(default=None, ge=0, le=10000)
+    opzioni: list[str] = Field(default_factory=list, max_length=200)
+
+
+class StrutturaIn(BaseModel):
+    prova: bool = False
+    workflow: list[WorkflowIn] = Field(default_factory=list, max_length=100)
+    gruppi: list[GruppoIn] = Field(default_factory=list, max_length=300)
+    campi: list[CampoIn] = Field(default_factory=list, max_length=300)
+
+
+PREFISSO_GRUPPO = {"sicurezza": "SIC", "distribuzione": "DIST"}
+TIPI_CAMPO = {"date": {"type": "string", "format": "date"}, "numeric": {"type": "number"},
+              "number": {"type": "number"}, "bool": {"type": "boolean"}, "boolean": {"type": "boolean"}}
+
+
+def codice_da_nome(prefisso: str, nome: str) -> str:
+    """Codice stabile (``^[A-Z][A-Z0-9_]{1,40}$``, come ruoli e modelli di workflow) ricavato dal nome:
+    ``Gestione NC- Qualità`` -> ``VFP_GESTIONE_NC_QUALITA``. Lo stesso nome da' sempre lo stesso codice, ed e' cosi'
+    che un secondo giro riconosce cosa ha gia' creato. Se e' troppo lungo si accorcia e si chiude con 4 caratteri
+    dell'impronta del nome, perche' due nomi lunghi con lo stesso inizio non finiscano sullo stesso codice."""
+    import re
+    import unicodedata
+
+    piano = unicodedata.normalize("NFKD", nome).encode("ascii", "ignore").decode().upper()
+    corpo = re.sub(r"[^A-Z0-9]+", "_", piano).strip("_") or "X"
+    codice = f"{prefisso}_{corpo}"
+    if len(codice) > 41:
+        impronta = hashlib.sha256(" ".join(nome.split()).lower().encode()).hexdigest()[:4].upper()
+        codice = codice[:36].rstrip("_") + "_" + impronta
+    return codice
+
+
+def _proprieta_campo(campo: CampoIn) -> dict:
+    """Il campo come proprieta' del JSON Schema dei metadati. Mai ``required``: un campo obbligatorio in
+    Viewpoint bloccherebbe in SkyTower ogni caricamento senza metadati (protocollo del Ponte, PDF di InCampo);
+    l'obbligo resta scritto in ``x-viewpoint`` perche' chi amministra il progetto possa deciderlo dopo."""
+    prop: dict = {"title": campo.nome, **TIPI_CAMPO.get(campo.tipo.strip().lower(), {"type": "string"})}
+    if prop["type"] == "string" and "format" not in prop:
+        if campo.max:
+            prop["maxLength"] = campo.max
+        opzioni = [o for o in dict.fromkeys(o.strip() for o in campo.opzioni) if o]
+        if opzioni:
+            prop["enum"] = opzioni
+    prop["x-viewpoint"] = {"tipo": campo.tipo, "obbligatorio": campo.obbligatorio}
+    return prop
+
+
+@router.post("/commesse/{codice}/struttura")
+def suite_struttura(codice: str, body: StrutturaIn, c: Ctx = Depends(ctx_suite)):
+    """Porta nella commessa la struttura di un altro archivio (richiesta dell'utente del 28/12/2026: copiare in
+    SkyTower le commesse di Viewpoint, workflow compresi). Le cartelle no: si creano con POST .../cartelle.
+
+    - **workflow** -> modelli di workflow del progetto, codice ``VFP_<nome>``. Viewpoint non da' i passi, quindi
+      ogni modello e' uno scheletro con un solo passo di approvazione del Project Admin (quorum ANY), da completare
+      nell'editor; i tipi con contenitori virtuali di Viewpoint diventano processi (PROCESS), gli altri DOCUMENT.
+      Un workflow disattivo in Viewpoint resta disattivo.
+    - **gruppi** -> ruoli del progetto ``SIC_<nome>`` (sicurezza) e ``DIST_<nome>`` (distribuzione), senza permessi
+      e senza persone: servono come assegnatari nei workflow; permessi e membri li decide il Project Admin.
+    - **campi** -> proprieta' dello schema dei metadati dei documenti (``_proprieta_campo``), mai obbligatorie.
+
+    Idempotente: quello che c'e' gia' (stesso codice, stessa proprieta') non si tocca, cosi' le modifiche fatte in
+    SkyTower restano. Con ``prova`` dice cosa creerebbe senza scrivere niente. Vuole il Project Admin (403)."""
+    from . import workflows as wfm
+
+    esiti: dict[str, list[dict]] = {"workflow": [], "gruppi": [], "campi": []}
+    nuovo = "da creare" if body.prova else "creato"
+    with c.tx() as conn:
+        project = progetto_per_commessa(conn, codice, c.user.org_id)
+        pid = project["id"]
+        require_project(conn, pid, "ADMIN", "PROJECT")
+
+        modelli = {r["code"] for r in conn.execute("SELECT DISTINCT code FROM cde.workflow_templates WHERE project_id = %s",
+                                                   [pid]).fetchall()}
+        for w in body.workflow:
+            cod = codice_da_nome("VFP", w.nome)
+            voce = {"nome": w.nome, "codice": cod}
+            if cod in modelli:
+                esiti["workflow"].append({**voce, "esito": "esistente"})
+                continue
+            modelli.add(cod)
+            soggetto = "PROCESS" if "VIRTUALCONTAINER" in (w.tipo or "").upper() else "DOCUMENT"
+            passo = " ".join((w.descrizione or "").split())[:100].strip() or "Approvazione"
+            if len(passo) < 2:
+                passo = "Approvazione"
+            definizione = wfm._normalized({"steps": [{"name": passo, "assignees": [{"type": "role", "code": "PROJECT_ADMIN"}],
+                                                       "quorum": "ANY"}]}, soggetto)
+            if not body.prova:
+                tid = wfm._save_template(conn, pid, cod, w.nome, definizione)
+                if not w.attivo:
+                    conn.execute("UPDATE cde.workflow_templates SET is_active = false WHERE id = %s", [tid])
+                security_event(conn, "WORKFLOW_TEMPLATE_SAVED", user_id=c.user_id, project_id=pid, ip=c.ip,
+                               template=tid, code=cod, version=1, subject=soggetto, suite=True)
+            esiti["workflow"].append({**voce, "esito": nuovo, "soggetto": soggetto, "attivo": w.attivo})
+
+        ruoli = {r["code"] for r in conn.execute("SELECT code FROM cde.roles WHERE project_id = %s OR project_id IS NULL",
+                                                 [pid]).fetchall()}
+        for g in body.gruppi:
+            cod = codice_da_nome(PREFISSO_GRUPPO[g.tipo], g.nome)
+            voce = {"nome": g.nome, "codice": cod, "tipo": g.tipo}
+            if cod in ruoli:
+                esiti["gruppi"].append({**voce, "esito": "esistente"})
+                continue
+            ruoli.add(cod)
+            if not body.prova:
+                rid = uuid.uuid4()
+                conn.execute("INSERT INTO cde.roles (id, project_id, code, name, description) VALUES (%s, %s, %s, %s, %s)",
+                             [rid, pid, cod, g.nome[:200], f"Gruppo di {g.tipo} di Viewpoint: permessi e persone da assegnare"])
+                security_event(conn, "ROLE_CREATED", user_id=c.user_id, project_id=pid, ip=c.ip, role=rid, permissions=[],
+                               suite=True)
+            esiti["gruppi"].append({**voce, "esito": nuovo})
+
+        riga = conn.execute("SELECT metadata_schema FROM cde.project_document_settings WHERE project_id = %s", [pid]).fetchone()
+        schema = dict(riga["metadata_schema"]) if riga else {"type": "object", "additionalProperties": True}
+        proprieta = dict(schema.get("properties") or {})
+        aggiunte = 0
+        for campo in body.campi:
+            nome = " ".join(campo.nome.split())
+            if nome in proprieta:
+                esiti["campi"].append({"nome": nome, "esito": "esistente"})
+                continue
+            proprieta[nome] = _proprieta_campo(campo)
+            aggiunte += 1
+            esiti["campi"].append({"nome": nome, "esito": nuovo, "tipo": proprieta[nome]["type"]})
+        if aggiunte and not body.prova:
+            schema["properties"] = proprieta
+            schema.setdefault("type", "object")
+            try:
+                check_json_size(schema)
+            except ValueError as exc:   # stesso tetto dello schema salvato dalla pagina Impostazioni (B5)
+                raise ApiError(422, "metadata_schema", f"Schema dei metadati: {exc}") from None
+            conn.execute(
+                """INSERT INTO cde.project_document_settings (project_id, metadata_schema, updated_by)
+                   VALUES (%s, %s, cde.current_app_user())
+                   ON CONFLICT (project_id) DO UPDATE SET metadata_schema = EXCLUDED.metadata_schema,
+                       updated_by = EXCLUDED.updated_by, updated_at = now()""", [pid, Jsonb(schema)])
+            security_event(conn, "DOCUMENT_SETTINGS_UPDATED", user_id=c.user_id, project_id=pid, ip=c.ip, suite=True,
+                           campi=aggiunte)
+    return {"commessa": codice_commessa(project) or project["code"], "prova": body.prova, **esiti}
 
 
 @router.get("/commesse/{codice}/documenti")
