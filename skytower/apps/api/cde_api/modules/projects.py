@@ -381,6 +381,11 @@ def permission_matrix(project_id: uuid.UUID, c: Ctx = Depends(ctx)):
     with c.tx() as conn:
         require_project(conn, project_id)
         roles = conn.execute(ROLES_SQL + " GROUP BY r.id ORDER BY r.is_system DESC, r.code", [project_id]).fetchall()
+        # persone destinate a un ruolo che non hanno ancora un account utilizzabile nella commessa (migrazione 0049)
+        attesa: dict = {}
+        for p in conn.execute("SELECT role_id, email, nome, origine FROM cde.role_pending_members WHERE project_id = %s "
+                              "ORDER BY nome NULLS LAST, email", [project_id]).fetchall():
+            attesa.setdefault(p["role_id"], []).append({"email": p["email"], "nome": p["nome"], "origine": p["origine"]})
     matrix = []
     for r in roles:
         granted = {(p["action"], p["scope"]) for p in r["permissions"]}
@@ -392,8 +397,45 @@ def permission_matrix(project_id: uuid.UUID, c: Ctx = Depends(ctx)):
         # description: la scheda "Ruoli e permessi" la mostra sotto il nome (i ruoli copiati da Viewpoint dicono
         # da quale gruppo vengono)
         matrix.append({"role_id": r["id"], "code": r["code"], "name": r["name"], "description": r["description"],
-                       "is_system": r["is_system"], "cells": cells})
+                       "is_system": r["is_system"], "cells": cells, "in_attesa": attesa.get(r["id"], [])})
     return {"actions": list(ACTIONS), "roles": matrix}
+
+
+class InAttesaIn(BaseModel):
+    email: str = Field(min_length=3, max_length=200, pattern=r"^[^@\s]+@[^@\s]+$")
+    nome: str | None = Field(default=None, max_length=200)
+
+
+@router.post("/{project_id}/roles/{role_id}/in-attesa", status_code=201)
+def add_pending(project_id: uuid.UUID, role_id: uuid.UUID, body: InAttesaIn, c: Ctx = Depends(ctx)):
+    """Destina al ruolo una persona per email (scheda "Ruoli e permessi"). Se ha gia' un account utilizzabile nella
+    commessa entra subito ("creato"); altrimenti resta in attesa ed entra da sola quando l'account nasce (0049).
+    Nessuna email parte: l'invito resta una scelta di chi amministra."""
+    email = body.email.strip().lower()
+    with c.tx() as conn:
+        require_project(conn, project_id, "ADMIN", "PROJECT")
+        _role(conn, project_id, role_id)
+        conn.execute("""INSERT INTO cde.role_pending_members (project_id, role_id, email, nome, origine, created_by)
+                        VALUES (%s, %s, %s, %s, 'manuale', cde.current_app_user()) ON CONFLICT DO NOTHING""",
+                     [project_id, role_id, email, body.nome])
+        conn.execute("SELECT cde.apply_pending_roles_project(%s)", [project_id])
+        resta = conn.execute("SELECT 1 FROM cde.role_pending_members WHERE project_id = %s AND role_id = %s AND email = %s",
+                             [project_id, role_id, email]).fetchone()
+        security_event(conn, "ROLE_PENDING_ADDED", user_id=c.user_id, project_id=project_id, ip=c.ip, role=role_id,
+                       esito="in attesa" if resta else "creato")
+    return {"email": email, "esito": "in attesa" if resta else "creato"}
+
+
+@router.delete("/{project_id}/roles/{role_id}/in-attesa/{email}", status_code=204)
+def remove_pending(project_id: uuid.UUID, role_id: uuid.UUID, email: str, c: Ctx = Depends(ctx)):
+    with c.tx() as conn:
+        require_project(conn, project_id, "ADMIN", "PROJECT")
+        n = conn.execute("DELETE FROM cde.role_pending_members WHERE project_id = %s AND role_id = %s AND email = %s",
+                         [project_id, role_id, email.strip().lower()]).rowcount
+        if n == 0:
+            raise not_found("Persona in attesa")
+        security_event(conn, "ROLE_PENDING_REMOVED", user_id=c.user_id, project_id=project_id, ip=c.ip, role=role_id)
+    return Response(status_code=204)
 
 
 @router.post("/{project_id}/roles", status_code=201)

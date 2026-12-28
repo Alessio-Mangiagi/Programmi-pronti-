@@ -271,9 +271,17 @@ class WorkflowIn(BaseModel):
     tipo: str | None = Field(default=None, max_length=60)   # WorkflowType di Viewpoint (DOCUMENTREVISION, ...)
 
 
+class PersonaIn(BaseModel):
+    """Una persona di un gruppo: l'email decide chi e' in SkyTower (stessa regola dell'ingresso dal portale)."""
+    email: str = Field(min_length=3, max_length=200, pattern=r"^[^@\s]+@[^@\s]+$")
+    nome: str | None = Field(default=None, max_length=200)
+
+
 class GruppoIn(BaseModel):
     nome: str = Field(min_length=1, max_length=200)
     tipo: Literal["sicurezza", "distribuzione"]
+    # i membri del gruppo in Viewpoint; vuoto = il ruolo resta senza persone (le si sceglie in "Ruoli e permessi")
+    persone: list[PersonaIn] = Field(default_factory=list, max_length=200)
 
 
 class CampoIn(BaseModel):
@@ -341,12 +349,15 @@ def suite_struttura(codice: str, body: StrutturaIn, c: Ctx = Depends(ctx_suite))
     - **gruppi** -> ruoli del progetto ``SIC_<nome>`` (sicurezza) e ``DIST_<nome>`` (distribuzione), senza permessi
       e senza persone: servono come assegnatari nei workflow; permessi e membri li decide il Project Admin.
     - **campi** -> proprieta' dello schema dei metadati dei documenti (``_proprieta_campo``), mai obbligatorie.
+    - **persone dei gruppi** -> appartenenze al ruolo del gruppo: ``creato`` (entrata ora), ``esistente`` (c'era gia'),
+      ``in attesa`` (nessun account utilizzabile nella commessa: entra da sola quando nasce, migrazione 0049),
+      in prova ``da creare``. Nessuna email parte da qui: inviti e account restano una scelta di chi amministra.
 
     Idempotente: quello che c'e' gia' (stesso codice, stessa proprieta') non si tocca, cosi' le modifiche fatte in
     SkyTower restano. Con ``prova`` dice cosa creerebbe senza scrivere niente. Vuole il Project Admin (403)."""
     from . import workflows as wfm
 
-    esiti: dict[str, list[dict]] = {"workflow": [], "gruppi": [], "campi": []}
+    esiti: dict[str, list[dict]] = {"workflow": [], "gruppi": [], "campi": [], "persone": []}
     nuovo = "da creare" if body.prova else "creato"
     with c.tx() as conn:
         project = progetto_per_commessa(conn, codice, c.user.org_id)
@@ -376,22 +387,54 @@ def suite_struttura(codice: str, body: StrutturaIn, c: Ctx = Depends(ctx_suite))
                                template=tid, code=cod, version=1, subject=soggetto, suite=True)
             esiti["workflow"].append({**voce, "esito": nuovo, "soggetto": soggetto, "attivo": w.attivo})
 
-        ruoli = {r["code"] for r in conn.execute("SELECT code FROM cde.roles WHERE project_id = %s OR project_id IS NULL",
-                                                 [pid]).fetchall()}
+        ruoli = {r["code"]: r["id"] for r in conn.execute("SELECT id, code FROM cde.roles WHERE project_id = %s OR project_id IS NULL",
+                                                          [pid]).fetchall()}
+        persone_di: list[tuple[str, uuid.UUID | None, GruppoIn]] = []
         for g in body.gruppi:
             cod = codice_da_nome(PREFISSO_GRUPPO[g.tipo], g.nome)
             voce = {"nome": g.nome, "codice": cod, "tipo": g.tipo}
             if cod in ruoli:
                 esiti["gruppi"].append({**voce, "esito": "esistente"})
+                persone_di.append((cod, ruoli[cod], g))
                 continue
-            ruoli.add(cod)
+            rid = None if body.prova else uuid.uuid4()
+            ruoli[cod] = rid
             if not body.prova:
-                rid = uuid.uuid4()
                 conn.execute("INSERT INTO cde.roles (id, project_id, code, name, description) VALUES (%s, %s, %s, %s, %s)",
                              [rid, pid, cod, g.nome[:200], f"Gruppo di {g.tipo} di Viewpoint: permessi e persone da assegnare"])
                 security_event(conn, "ROLE_CREATED", user_id=c.user_id, project_id=pid, ip=c.ip, role=rid, permissions=[],
                                suite=True)
             esiti["gruppi"].append({**voce, "esito": nuovo})
+            persone_di.append((cod, rid, g))
+
+        # Persone dei gruppi -> appartenenze al ruolo. Chi ha gia' un account utilizzabile nella commessa entra subito
+        # (cde.apply_pending_roles_project); gli altri restano in cde.role_pending_members ed entrano da soli quando
+        # l'account nasce (migrazione 0049). Chi e' gia' nel ruolo non si tocca.
+        nel_ruolo = {(r["role_id"], r["email"]) for r in conn.execute(
+            """SELECT pm.role_id, lower(u.email) AS email FROM cde.project_memberships pm JOIN cde.users u ON u.id = pm.user_id
+               WHERE pm.project_id = %s""", [pid]).fetchall()}
+        da_mettere: list[dict] = []
+        for cod, rid, g in persone_di:
+            for p in g.persone:
+                email = p.email.strip().lower()
+                voce = {"gruppo": g.nome, "codice": cod, "email": email, "nome": p.nome}
+                if rid is not None and (rid, email) in nel_ruolo:
+                    esiti["persone"].append({**voce, "esito": "esistente"})
+                    continue
+                da_mettere.append(voce)
+                if not body.prova:
+                    conn.execute("""INSERT INTO cde.role_pending_members (project_id, role_id, email, nome, origine, created_by)
+                                    VALUES (%s, %s, %s, %s, 'viewpoint', cde.current_app_user()) ON CONFLICT DO NOTHING""",
+                                 [pid, rid, email, (p.nome or "")[:200] or None])
+        if da_mettere and not body.prova:
+            conn.execute("SELECT cde.apply_pending_roles_project(%s)", [pid])
+            ancora = {(r["role_id"], r["email"]) for r in conn.execute(
+                "SELECT role_id, email FROM cde.role_pending_members WHERE project_id = %s", [pid]).fetchall()}
+            for voce in da_mettere:
+                attesa = (ruoli[voce["codice"]], voce["email"]) in ancora
+                esiti["persone"].append({**voce, "esito": "in attesa" if attesa else "creato"})
+        else:
+            esiti["persone"] += [{**v, "esito": "da creare"} for v in da_mettere]
 
         riga = conn.execute("SELECT metadata_schema FROM cde.project_document_settings WHERE project_id = %s", [pid]).fetchone()
         schema = dict(riga["metadata_schema"]) if riga else {"type": "object", "additionalProperties": True}

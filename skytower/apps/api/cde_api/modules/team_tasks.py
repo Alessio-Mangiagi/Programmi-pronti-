@@ -6,6 +6,14 @@ modifiche; può nascere da un messaggio di una discussione. Lo vedono chi l'ha a
 (non gli altri membri, nemmeno il Project Admin). Lo stato lo cambiano tutti e due (la bacheca); titolo,
 descrizione, priorità, scadenza e persone solo chi l'ha assegnato, che lo supervisiona anche con il riepilogo del
 mattino (``notifier.send_team_task_digests``). Nomi tecnici "team task": ``cde.tasks`` sono i compiti dei workflow.
+
+**Incarichi** (richiesta dell'utente del 28/12/2026: "distribuire i lavori da uno a uno e da uno a più persone",
+migrazione 0049). Si assegna a persone e/o a **ruoli** della commessa (un ruolo vale le sue persone di quel momento,
+per esempio i ruoli ``DIST_*`` copiati dai gruppi di distribuzione di Viewpoint). Con più persone, ``modo``:
+
+* ``INSIEME`` (predefinito): un solo task con tutte le persone, uno stato comune; basta che uno lo chiuda;
+* ``A_CIASCUNO``: una copia per persona, ognuna col suo stato, legate dallo stesso ``incarico_id``; chi ha dato
+  l'incarico vede l'avanzamento (``incarico_fatti`` / ``incarico_totale``) e l'elenco con ``?incarico=``.
 """
 from __future__ import annotations
 
@@ -18,7 +26,7 @@ from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field
 
 from ..deps import Ctx, ctx, require_project
-from ..errors import not_found
+from ..errors import ApiError, not_found
 from ..events import security_event
 
 router = APIRouter(tags=["task"])
@@ -32,7 +40,10 @@ class TaskIn(BaseModel):
     description: str = Field(default="", max_length=20_000)
     priority: Priority = "NORMAL"
     due_on: date | None = None
-    assignee_ids: list[uuid.UUID] = Field(min_length=1, max_length=50)
+    assignee_ids: list[uuid.UUID] = Field(default_factory=list, max_length=50)
+    # ruoli della commessa: valgono le persone che li hanno ora (appartenenza attiva, account attivo)
+    role_ids: list[uuid.UUID] = Field(default_factory=list, max_length=20)
+    modo: Literal["INSIEME", "A_CIASCUNO"] = "INSIEME"
     items: list[str] = Field(default_factory=list, max_length=100)
     discussion_id: uuid.UUID | None = None
     message_id: uuid.UUID | None = None
@@ -79,6 +90,11 @@ LIST_SQL = """
            (SELECT count(*) FROM cde.team_task_items i WHERE i.task_id = t.id AND i.done_at IS NOT NULL) AS items_done,
            (SELECT count(*) FROM cde.team_task_items i WHERE i.task_id = t.id) AS items_total,
            (SELECT count(*) FROM cde.team_task_comments k WHERE k.task_id = t.id) AS comment_count,
+           t.incarico_id,
+           -- avanzamento dell'incarico "a ciascuno": chi l'ha dato vede tutte le copie, chi lo riceve solo la sua (RLS)
+           (SELECT count(*) FROM cde.team_tasks x WHERE x.incarico_id = t.incarico_id AND x.deleted_at IS NULL) AS incarico_totale,
+           (SELECT count(*) FROM cde.team_tasks x WHERE x.incarico_id = t.incarico_id AND x.deleted_at IS NULL
+                                                    AND x.status = 'DONE') AS incarico_fatti,
            p.code AS project_code
     FROM cde.team_tasks t JOIN cde.projects p ON p.id = t.project_id
     LEFT JOIN cde.users cu ON cu.id = t.created_by"""
@@ -115,9 +131,12 @@ def _task(conn, task_id: uuid.UUID) -> dict:
 
 @router.get("/projects/{project_id}/team-tasks")
 def list_tasks(project_id: uuid.UUID, vista: Literal["tutti", "assegnati_a_me", "assegnati_da_me"] = "tutti",
-               completati: bool = True, c: Ctx = Depends(ctx)):
-    """Task della commessa che chi guarda può vedere: tutti i suoi, quelli che deve fare, quelli che ha dato."""
+               completati: bool = True, incarico: uuid.UUID | None = None, c: Ctx = Depends(ctx)):
+    """Task della commessa che chi guarda può vedere: tutti i suoi, quelli che deve fare, quelli che ha dato.
+    ``incarico``: solo le copie di quell'incarico "a ciascuno" (chi l'ha dato le vede tutte)."""
     where = ["t.project_id = %(p)s"]
+    if incarico:
+        where.append("t.incarico_id = %(i)s")
     if vista == "assegnati_a_me":
         where.append("EXISTS (SELECT 1 FROM cde.team_task_assignees a WHERE a.task_id = t.id"
                      " AND a.user_id = cde.current_app_user())")
@@ -127,7 +146,8 @@ def list_tasks(project_id: uuid.UUID, vista: Literal["tutti", "assegnati_a_me", 
         where.append("t.status <> 'DONE'")
     with c.tx() as conn:
         require_project(conn, project_id)
-        return conn.execute(LIST_SQL + " WHERE " + " AND ".join(where) + ORDER + " LIMIT 500", {"p": project_id}).fetchall()
+        return conn.execute(LIST_SQL + " WHERE " + " AND ".join(where) + ORDER + " LIMIT 500",
+                            {"p": project_id, "i": incarico}).fetchall()
 
 
 @router.get("/me/team-tasks")
@@ -141,16 +161,45 @@ def my_tasks(c: Ctx = Depends(ctx)):
 
 @router.post("/projects/{project_id}/team-tasks", status_code=201)
 def create_task(project_id: uuid.UUID, body: TaskIn, c: Ctx = Depends(ctx)):
+    """Nuovo task o incarico. Le persone sono quelle scelte più quelle dei ruoli scelti (senza doppioni); i controlli
+    (membro della commessa, almeno una persona) restano in ``cde.team_task_create``. ``A_CIASCUNO`` con più persone
+    crea una copia per persona e le lega con ``cde.team_task_set_incarico``; si restituisce la prima, con
+    ``incarico`` = {id, totale}."""
     with c.tx() as conn:
         require_project(conn, project_id)
-        tid = conn.execute(
-            "SELECT cde.team_task_create(%s, %s, %s, %s, %s, %s::uuid[], %s::text[], %s, %s) AS id",
-            [project_id, body.title, body.description, body.priority, body.due_on, body.assignee_ids,
-             [i for i in body.items if i.strip()], body.discussion_id, body.message_id]).fetchone()["id"]
-        security_event(conn, "TEAM_TASK_CREATED", user_id=c.user_id, project_id=project_id, ip=c.ip, task=tid,
-                       assignees=len(set(body.assignee_ids)), from_discussion=body.discussion_id is not None
-                       or body.message_id is not None)
-        return _task(conn, tid)
+        persone = list(dict.fromkeys(body.assignee_ids))
+        if body.role_ids:
+            dai_ruoli = conn.execute(
+                """SELECT DISTINCT pm.user_id FROM cde.project_memberships pm JOIN cde.users u ON u.id = pm.user_id
+                   JOIN cde.roles r ON r.id = pm.role_id
+                   WHERE pm.project_id = %s AND pm.role_id = ANY(%s) AND u.status = 'ACTIVE'
+                     AND (r.project_id IS NULL OR r.project_id = pm.project_id)
+                     AND (pm.expires_at IS NULL OR pm.expires_at > now())""", [project_id, body.role_ids]).fetchall()
+            persone += [r["user_id"] for r in dai_ruoli if r["user_id"] not in persone]
+        if not persone:
+            raise ApiError(422, "no_assignees", "Assegna ad almeno una persona: i ruoli scelti non hanno ancora persone")
+        if len(persone) > 50:
+            raise ApiError(422, "too_many_assignees", "Al massimo 50 persone per incarico")
+        voci = [i for i in body.items if i.strip()]
+
+        def crea(chi: list[uuid.UUID]) -> uuid.UUID:
+            return conn.execute(
+                "SELECT cde.team_task_create(%s, %s, %s, %s, %s, %s::uuid[], %s::text[], %s, %s) AS id",
+                [project_id, body.title, body.description, body.priority, body.due_on, chi, voci,
+                 body.discussion_id, body.message_id]).fetchone()["id"]
+
+        a_ciascuno = body.modo == "A_CIASCUNO" and len(persone) > 1
+        ids = [crea([p]) for p in persone] if a_ciascuno else [crea(persone)]
+        incarico = None
+        if a_ciascuno:
+            incarico = uuid.uuid4()
+            conn.execute("SELECT cde.team_task_set_incarico(%s::uuid[], %s)", [ids, incarico])
+        security_event(conn, "TEAM_TASK_CREATED", user_id=c.user_id, project_id=project_id, ip=c.ip, task=ids[0],
+                       assignees=len(persone), roles=len(body.role_ids), modo=body.modo, copie=len(ids),
+                       from_discussion=body.discussion_id is not None or body.message_id is not None)
+        out = _task(conn, ids[0])
+        out["incarico"] = {"id": incarico, "totale": len(ids)} if incarico else None
+        return out
 
 
 @router.get("/team-tasks/{task_id}")
