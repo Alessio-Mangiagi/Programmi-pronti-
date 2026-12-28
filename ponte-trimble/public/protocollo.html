@@ -135,9 +135,49 @@
         </table>
       </div>
     </section>
+    <!-- 4. struttura delle commesse da Viewpoint a SkyTower (src/struttura.js, API /api/struttura/*):
+         progetti, albero delle cartelle, workflow (scheletri), gruppi (come ruoli) e campi dei metadati.
+         Il JS sta in struttura-pagina.js. -->
+    <section class="riquadro" id="riquadroStruttura">
+      <div class="riquadro-testa">
+        <h2>Struttura delle commesse in SkyTower</h2>
+        <span id="badgeStruttura" class="badge badge-neutro">—</span>
+      </div>
+      <p class="spiega">
+        Copia in SkyTower le commesse di Viewpoint: crea il progetto se manca, poi l'albero completo delle cartelle
+        (vuote), i workflow, i gruppi di sicurezza e di distribuzione e i campi personalizzati.
+        Viewpoint non dà i passi dei workflow: arrivano con un solo passo di approvazione del Project Admin, da
+        completare nell'editor di SkyTower. I gruppi diventano ruoli senza permessi; i campi diventano metadati
+        non obbligatori. Quello che c'è già non viene toccato.
+      </p>
+      <div class="passo-azione senza-rientro">
+        <div class="azioni">
+          <button type="button" id="provaStruttura" class="grande">Prova (non crea niente)</button>
+          <button type="button" id="avviaStruttura" class="grande secondario">Copia adesso</button>
+        </div>
+        <p id="messaggioStruttura" class="messaggio" aria-live="polite"></p>
+      </div>
+      <p id="riassuntoStruttura" class="spiega"></p>
+      <div class="tabella-scorrevole" id="tabellaStrutturaBox" hidden>
+        <table>
+          <thead>
+            <tr>
+              <th>Commessa</th>
+              <th>Progetto SkyTower</th>
+              <th class="num">Cartelle</th>
+              <th class="num">Workflow</th>
+              <th class="num">Gruppi</th>
+              <th class="num">Campi</th>
+            </tr>
+          </thead>
+          <tbody id="tabellaStruttura"></tbody>
+        </table>
+      </div>
+    </section>
   </main>
 
   <script src="protocollo.js"></script>
+  <script src="struttura-pagina.js"></script>
   <script src="collegamenti.js"></script>
 </body>
 </html>
