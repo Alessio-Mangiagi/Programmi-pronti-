@@ -88,7 +88,13 @@ export function RolesTab({ project, canManage }: { project: Project; canManage: 
                   {persone.length
                     ? <Stack direction="row" gap={0.5} flexWrap="wrap">{persone.slice(0, 3).map((p) => <Chip key={p.user_id} size="small" label={nomeDi(p)} />)}
                         {persone.length > 3 && <Chip size="small" variant="outlined" label={`+${persone.length - 3}`} />}</Stack>
-                    : <Typography variant="caption" color="text.secondary">nessuna</Typography>}
+                    : !r.in_attesa?.length && <Typography variant="caption" color="text.secondary">nessuna</Typography>}
+                  {!!r.in_attesa?.length && (
+                    <Tooltip title={r.in_attesa.map((a) => a.nome || a.email).join(", ")}>
+                      <Chip size="small" variant="outlined" color="warning" sx={{ mt: persone.length ? 0.5 : 0 }}
+                            label={`${r.in_attesa.length} in attesa dell'account`} />
+                    </Tooltip>
+                  )}
                 </TableCell>
                 {matrix.actions.map((a) => (
                   <TableCell key={a} align="center">
@@ -144,13 +150,25 @@ function RoleDialog({ project, actions, role, people, onClose }: {
     mutationFn: (userId: string) => api(`/projects/${project.id}/members/${userId}/${role!.role_id}`, { method: "DELETE" }),
     onSuccess: aggiorna,
   });
+  // Persone senza ancora un account nella commessa (migrazione 0049): si destinano al ruolo per email ed entrano da
+  // sole quando l'account nasce. Nessuna email parte da SkyTower.
+  const [email, setEmail] = useState("");
+  const attesa = role?.in_attesa ?? [];
+  const aspetta = useMutation({
+    mutationFn: () => api<{ esito: string }>(`/projects/${project.id}/roles/${role!.role_id}/in-attesa`, { method: "POST", json: { email } }),
+    onSuccess: () => { setEmail(""); aggiorna(); },
+  });
+  const nonAspetta = useMutation({
+    mutationFn: (e: string) => api(`/projects/${project.id}/roles/${role!.role_id}/in-attesa/${encodeURIComponent(e)}`, { method: "DELETE" }),
+    onSuccess: aggiorna,
+  });
   // un ruolo con persone non si elimina (l'API risponde 409 role_in_use): il pulsante resta spento
   const elimina = useMutation({
     mutationFn: () => api(`/projects/${project.id}/roles/${role!.role_id}`, { method: "DELETE" }),
     onSuccess: () => { aggiorna(); onClose(); },
   });
   const giaDentro = new Set(people.map((p) => p.user_id));
-  const errore = (save.error || aggiungi.error || togli.error || elimina.error) as ApiError | null;
+  const errore = (save.error || aggiungi.error || togli.error || elimina.error || aspetta.error || nonAspetta.error) as ApiError | null;
   const modificabile = !role?.is_system;
 
   return (
@@ -199,6 +217,26 @@ function RoleDialog({ project, actions, role, people, onClose }: {
                 <Button startIcon={<PersonAddIcon />} disabled={!scelta || aggiungi.isPending} onClick={() => scelta && aggiungi.mutate(scelta.id)}>
                   Aggiungi
                 </Button>
+              </Stack>
+
+              <Divider />
+              <Typography variant="subtitle2">In attesa dell'account ({attesa.length})</Typography>
+              <Typography variant="caption" color="text.secondary">
+                Persone che non hanno ancora un account SkyTower in questa commessa: entrano nel ruolo da sole appena l'account
+                esiste (primo ingresso dal portale o invito). Quelle copiate dai gruppi di Viewpoint arrivano dal Ponte.
+              </Typography>
+              {attesa.map((a) => (
+                <Stack key={a.email} direction="row" alignItems="center" justifyContent="space-between">
+                  <Typography variant="body2">{a.nome || a.email} <Typography component="span" variant="caption" color="text.secondary">
+                    · {a.email}{a.origine === "viewpoint" ? " · da Viewpoint" : ""}</Typography></Typography>
+                  <IconButton size="small" aria-label={`togli ${a.email} dall'attesa`} disabled={nonAspetta.isPending}
+                              onClick={() => nonAspetta.mutate(a.email)}><DeleteIcon fontSize="small" /></IconButton>
+                </Stack>
+              ))}
+              <Stack direction="row" gap={1} alignItems="center">
+                <TextField size="small" fullWidth label="Email di una persona senza account" value={email}
+                           onChange={(e) => setEmail(e.target.value.trim())} />
+                <Button disabled={!/^[^@\s]+@[^@\s]+$/.test(email) || aspetta.isPending} onClick={() => aspetta.mutate()}>Destina</Button>
               </Stack>
             </>
           )}

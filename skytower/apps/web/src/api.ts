@@ -375,7 +375,9 @@ export interface ProjectOrganization {
 export interface Matrix {
   actions: Action[];
   roles: { role_id: string; code: string; name: string; description?: string | null; is_system: boolean;
-           cells: Record<Action, Scope | null> }[];
+           cells: Record<Action, Scope | null>;
+           /** persone destinate al ruolo senza ancora un account utilizzabile nella commessa (migrazione 0049) */
+           in_attesa?: { email: string; nome: string | null; origine: string }[] }[];
 }
 
 // ---------------------------------------------------------------------
@@ -444,6 +446,11 @@ export interface TeamTask {
   items_total: number;
   comment_count: number;
   project_code: string;
+  /** incarico "a ciascuno" (migrazione 0049): copie dello stesso lavoro, una per persona; null = task singolo */
+  incarico_id: string | null;
+  /** copie dell'incarico visibili a chi guarda (chi l'ha dato le vede tutte) e quante sono fatte */
+  incarico_totale: number;
+  incarico_fatti: number;
 }
 
 export interface TeamTaskDetail extends TeamTask {

@@ -15,7 +15,7 @@ import CloseIcon from "@mui/icons-material/Close";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
 import EditIcon from "@mui/icons-material/Edit";
 import ForumIcon from "@mui/icons-material/Forum";
-import { api, ApiError, TeamTaskDetail, TeamTaskStatus } from "../../api";
+import { api, ApiError, TeamTask, TeamTaskDetail, TeamTaskStatus } from "../../api";
 import { STATUS, STATUS_ORDER, frase, giorno, quando } from "./common";
 import { TaskDialog, useSpostaTask } from "./TaskDialog";
 import { PriorityChip } from "./PriorityChip";
@@ -101,6 +101,9 @@ export function TaskDrawer({ projectId, taskId, onClose }: { projectId: string; 
                   {task.assignees.map((a) => <Chip key={a.user_id} size="small" label={`${a.name}${a.organization_code ? ` · ${a.organization_code}` : ""}`} />)}
                 </Stack>
               </Riga>
+              {task.incarico_id && task.i_am_creator && task.incarico_totale > 1 && (
+                <Riga label="Incarico"><Incarico projectId={projectId} incaricoId={task.incarico_id} /></Riga>
+              )}
               <Riga label="Assegnato da"><Typography variant="body2">{task.created_by_name} · {quando(task.created_at)}</Typography></Riga>
               <Riga label="Priorità"><PriorityChip priority={task.priority} /></Riga>
               <Riga label="Scadenza">
@@ -204,6 +207,26 @@ export function TaskDrawer({ projectId, taskId, onClose }: { projectId: string; 
         </DialogActions>
       </Dialog>
     </Drawer>
+  );
+}
+
+/** Le copie di un incarico "a ciascuno" (GET ...team-tasks?incarico=): per chi l'ha dato, chi ha fatto e chi no. */
+function Incarico({ projectId, incaricoId }: { projectId: string; incaricoId: string }) {
+  const { data: copie = [] } = useQuery({
+    queryKey: ["team-tasks", projectId, "incarico", incaricoId],
+    queryFn: () => api<TeamTask[]>(`/projects/${projectId}/team-tasks?incarico=${incaricoId}`),
+  });
+  const fatte = copie.filter((c) => c.status === "DONE").length;
+  return (
+    <Stack spacing={0.5}>
+      <Typography variant="body2">A ciascuno · {fatte}/{copie.length} fatti</Typography>
+      <Stack direction="row" gap={0.5} flexWrap="wrap">
+        {copie.map((c) => (
+          <Chip key={c.id} size="small" color={STATUS[c.status].color} variant={c.status === "DONE" ? "filled" : "outlined"}
+                label={`${c.assignees[0]?.name ?? "—"} · ${STATUS[c.status].label}`} />
+        ))}
+      </Stack>
+    </Stack>
   );
 }
 

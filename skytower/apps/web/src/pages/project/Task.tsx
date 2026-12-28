@@ -143,6 +143,12 @@ function Scheda({ task: t, onOpen, onMove }: { task: TeamTask; onOpen: () => voi
       </Stack>
       <Typography variant="body2" fontWeight={600} mt={0.25}
                   sx={t.status === "DONE" ? { textDecoration: "line-through", color: "text.secondary" } : undefined}>{t.title}</Typography>
+      {/* incarico "a ciascuno": chi l'ha dato vede quante copie sono fatte (migrazione 0049) */}
+      {t.incarico_id && t.i_am_creator && t.incarico_totale > 1 && (
+        <Typography variant="caption" color={t.incarico_fatti === t.incarico_totale ? "success.main" : "text.secondary"} display="block">
+          Incarico a ciascuno · {t.incarico_fatti}/{t.incarico_totale} fatti
+        </Typography>
+      )}
       {t.items_total > 0 && (
         <Stack direction="row" alignItems="center" spacing={1} mt={1}>
           <LinearProgress variant="determinate" value={percent} sx={{ flexGrow: 1, height: 5, borderRadius: 3 }}

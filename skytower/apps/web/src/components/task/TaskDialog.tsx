@@ -3,13 +3,18 @@
 // priorità, scadenza e sotto-task (uno per riga); dalla discussione arriva già con il testo del messaggio e il
 // collegamento. Modifica (solo chi ha assegnato il task): gli stessi campi tranne i sotto-task, che si gestiscono
 // nella scheda del task.
+// Incarichi (migrazione 0049, 28/12/2026): un task nuovo si dà anche a uno o più RUOLI della commessa (valgono le
+// persone che li hanno ora, per esempio i DIST_* copiati da Viewpoint). Con più persone si sceglie il modo:
+// "Insieme" = un task solo, uno stato comune; "A ciascuno" = una copia per persona, ognuna col suo stato, e chi
+// l'ha dato vede l'avanzamento (3/5 fatti) sulla scheda e nel dettaglio.
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Alert, Autocomplete, Button, Dialog, DialogActions, DialogContent, DialogTitle, MenuItem, Stack, TextField,
+  ToggleButton, ToggleButtonGroup, Typography,
 } from "@mui/material";
-import { api, ApiError, TeamTask, TeamTaskDetail, TeamTaskPriority } from "../../api";
+import { api, ApiError, Member, Role, TeamTask, TeamTaskDetail, TeamTaskPriority } from "../../api";
 import { useAuth } from "../../auth";
 import { PRIORITY, nomeMembro, usePersone } from "./common";
 
@@ -34,6 +39,19 @@ export function TaskDialog({ projectId, task, origine, onClose, onSaved }: {
   const [priority, setPriority] = useState<TeamTaskPriority>(task?.priority ?? "NORMAL");
   const [due, setDue] = useState(task?.due_on ?? "");
   const [voci, setVoci] = useState("");
+  const [ruoliScelti, setRuoliScelti] = useState<string[]>([]);
+  const [modo, setModo] = useState<"INSIEME" | "A_CIASCUNO">("INSIEME");
+  // ruoli e appartenenze servono solo al task nuovo (in modifica le persone restano quelle del task)
+  const { data: ruoli = [] } = useQuery({
+    queryKey: ["roles", projectId], queryFn: () => api<Role[]>(`/projects/${projectId}/roles`), enabled: !task,
+  });
+  const { data: membri = [] } = useQuery({
+    queryKey: ["members", projectId], queryFn: () => api<Member[]>(`/projects/${projectId}/members`), enabled: !task,
+  });
+  const personeDelRuolo = (id: string) => new Set(membri.filter((m) => m.role_id === id).map((m) => m.user_id));
+  // le persone che riceveranno il lavoro: scelte + quelle dei ruoli, senza doppioni (come fa il server)
+  const tutte = new Set([...assegnati, ...ruoliScelti.flatMap((r) => [...personeDelRuolo(r)])]);
+  const conPersone = ruoli.filter((r) => personeDelRuolo(r.id).size > 0);
 
   const save = useMutation({
     mutationFn: () => {
@@ -42,7 +60,7 @@ export function TaskDialog({ projectId, task, origine, onClose, onSaved }: {
         ? api<TeamTaskDetail>(`/team-tasks/${task.id}`, { method: "PATCH", json: comuni })
         : api<TeamTaskDetail>(`/projects/${projectId}/team-tasks`, {
             method: "POST",
-            json: { ...comuni, items: voci.split("\n").map((v) => v.trim()).filter(Boolean),
+            json: { ...comuni, role_ids: ruoliScelti, modo, items: voci.split("\n").map((v) => v.trim()).filter(Boolean),
                     discussion_id: origine?.discussionId ?? null, message_id: origine?.messageId ?? null },
           });
     },
@@ -58,7 +76,7 @@ export function TaskDialog({ projectId, task, origine, onClose, onSaved }: {
   });
 
   const scelti = persone.filter((p) => assegnati.includes(p.user_id));
-  const valid = title.trim().length >= 3 && assegnati.length > 0;
+  const valid = title.trim().length >= 3 && (task ? assegnati.length > 0 : tutte.size > 0);
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="sm">
       <DialogTitle>{task ? `Modifica ${task.code}` : "Nuovo task"}</DialogTitle>
@@ -78,6 +96,27 @@ export function TaskDialog({ projectId, task, origine, onClose, onSaved }: {
                         getOptionLabel={(m) => (m.user_id === me?.id ? `${nomeMembro(m)} — io` : nomeMembro(m))}
                         isOptionEqualToValue={(a, b) => a.user_id === b.user_id}
                         renderInput={(p) => <TextField {...p} label="Assegnato a" helperText="Una o più persone della commessa" />} />
+          {!task && (
+            <Autocomplete multiple options={conPersone} value={conPersone.filter((r) => ruoliScelti.includes(r.id))}
+                          onChange={(_, v) => setRuoliScelti(v.map((r) => r.id))}
+                          getOptionLabel={(r) => `${r.name} (${personeDelRuolo(r.id).size})`}
+                          isOptionEqualToValue={(a, b) => a.id === b.id}
+                          renderInput={(p) => <TextField {...p} label="Oppure a un ruolo"
+                                                         helperText="Tutte le persone che hanno il ruolo, per esempio un gruppo DIST_ copiato da Viewpoint" />} />
+          )}
+          {!task && tutte.size > 1 && (
+            <Stack spacing={0.5}>
+              <ToggleButtonGroup size="small" exclusive value={modo} onChange={(_, v) => v && setModo(v)} aria-label="Come distribuire il lavoro">
+                <ToggleButton value="INSIEME">Insieme</ToggleButton>
+                <ToggleButton value="A_CIASCUNO">A ciascuno</ToggleButton>
+              </ToggleButtonGroup>
+              <Typography variant="caption" color="text.secondary">
+                {modo === "INSIEME"
+                  ? `Un solo task per ${tutte.size} persone, con uno stato comune: basta che uno lo chiuda.`
+                  : `${tutte.size} task, uno per persona, ognuno col suo stato: vedi chi ha finito e chi no.`}
+              </Typography>
+            </Stack>
+          )}
           <Stack direction={{ xs: "column", sm: "row" }} spacing={2}>
             <TextField select label="Priorità" value={priority} onChange={(e) => setPriority(e.target.value as TeamTaskPriority)}
                        sx={{ minWidth: 160 }}>
@@ -95,7 +134,7 @@ export function TaskDialog({ projectId, task, origine, onClose, onSaved }: {
       <DialogActions>
         <Button onClick={onClose}>Annulla</Button>
         <Button variant="contained" disabled={!valid || save.isPending} onClick={() => save.mutate()}>
-          {task ? "Salva" : "Crea il task"}
+          {task ? "Salva" : modo === "A_CIASCUNO" && tutte.size > 1 ? `Crea ${tutte.size} task` : "Crea il task"}
         </Button>
       </DialogActions>
     </Dialog>
