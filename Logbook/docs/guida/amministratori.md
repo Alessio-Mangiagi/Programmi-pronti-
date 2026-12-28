@@ -110,7 +110,7 @@ Pochi dipendenti: uno alla volta. Tanti: vedi il passo 5 bis.
 
 Menu **Dipendenti** → **+ Nuovo dipendente**.
 
-1. **Anagrafica**: nome, cognome, **codice fiscale** (Copilota lo controlla), **email** (serve per
+1. **Anagrafica**: nome, cognome, **codice fiscale** (facoltativo; se scritto Copilota lo controlla), **email** (serve per
    «password dimenticata», per gli avvisi e, per gli amministratori, per il codice di accesso).
 2. **Matricola**: Copilota propone il prossimo numero libero; la sigla dipende dal contratto
    (IND, DET, APP, SOM, COL, TIR). **Mansione** dall'elenco.

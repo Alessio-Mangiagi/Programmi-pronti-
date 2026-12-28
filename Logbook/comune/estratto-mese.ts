@@ -34,7 +34,8 @@ export type DipendenteEstratto = {
   matricola: string;
   nome: string;
   cognome: string;
-  codiceFiscale: string;
+  /** null se in anagrafica non è stato scritto (facoltativo dal 28/12/2026). */
+  codiceFiscale: string | null;
   email: string | null;
   telefono: string | null;
   mansione: string | null;

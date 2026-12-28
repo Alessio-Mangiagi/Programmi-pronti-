@@ -80,7 +80,7 @@ export function righeConsulente(dati: DatiReport): RigaConsulente[] {
         matricola: d.matricola,
         cognome: d.cognome,
         nome: d.nome,
-        codiceFiscale: d.codiceFiscale,
+        codiceFiscale: d.codiceFiscale ?? '', // facoltativo in anagrafica: cella vuota
         data,
         giorno: NOMI_GIORNI[g],
         tipoGiorno,

@@ -2298,3 +2298,10 @@ Su Vercel non si capiva perché una mail di «Password dimenticata» non arrivav
   di un altro (main `51ae0ba`).
 - Gli account elencati lì valgono solo per «Password dimenticata»: entrano con la sola password, senza codice
   all'accesso (main `6b834b4`).
+
+### Codice fiscale facoltativo in anagrafica (28/12/2026)
+
+- Scheda e import massivo si salvano senza codice fiscale (vuoto = NULL); se scritto resta controllato e unico.
+- Omonimi senza codice distinti dalla matricola; l'import riconosce «già presente» da numero di matricola + nome.
+- Migrazione `20261228120000_codice_fiscale_facoltativo` (SQLite ricrea la tabella; su Vercel la fa `prisma db push`).
+- **Verifica**: `codice-fiscale-facoltativo.test.ts`; migrazione provata su un database con dati, conteggi invariati.

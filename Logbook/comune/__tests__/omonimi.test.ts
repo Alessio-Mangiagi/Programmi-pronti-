@@ -7,9 +7,15 @@
 import { describe, expect, it } from 'vitest';
 import { dettaglioDipendente, nomiSenzaOmonimie } from '../omonimi';
 
-const d = (id: number, cognome: string, nome: string, codiceFiscale: string) => ({ id, cognome, nome, codiceFiscale });
+const d = (id: number, cognome: string, nome: string, codiceFiscale: string | null) => ({ id, cognome, nome, codiceFiscale, matricola: `IND-000${id}` });
 
 describe('nomiSenzaOmonimie', () => {
+  it('omonimi senza codice fiscale (facoltativo dal 28/12/2026): li distingue la matricola', () => {
+    const nomi = nomiSenzaOmonimie([d(1, 'Rossi', 'Mario', 'RSSMRA85C15C351M'), d(2, 'Rossi', 'Mario', null), d(3, 'Rossi', 'Mario', null)]);
+    expect([...nomi.values()]).toEqual(['Rossi Mario (CF RSSMRA)', 'Rossi Mario (matr. IND-0002)', 'Rossi Mario (matr. IND-0003)']);
+    expect(dettaglioDipendente({ matricola: 'IND-0002', codiceFiscale: null })).toBe('matr. IND-0002');
+  });
+
   it('senza omonimi: solo cognome e nome', () => {
     const nomi = nomiSenzaOmonimie([d(1, 'Rossi', 'Mario', 'RSSMRA85C15C351M'), d(2, 'Bianchi', 'Giulia', 'BNCGLI90L62F205X')]);
     expect(nomi.get(1)).toBe('Rossi Mario');

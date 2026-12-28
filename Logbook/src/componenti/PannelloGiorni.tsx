@@ -104,7 +104,7 @@ export function PannelloGiorni({
     () => progetti.filter((p) => p.stato !== 'CHIUSO').map((p) => ({ valore: String(p.id), etichetta: `${p.codice} · ${p.nome}`, dettaglio: p.cliente ?? undefined, colore: coloreProgetto(p) })),
     [progetti],
   );
-  const visibili = (assegnati ?? []).filter((a) => corrisponde(`${a.dipendente.cognome} ${a.dipendente.nome} ${a.dipendente.matricola} ${a.dipendente.codiceFiscale}`, filtro));
+  const visibili = (assegnati ?? []).filter((a) => corrisponde(`${a.dipendente.cognome} ${a.dipendente.nome} ${a.dipendente.matricola} ${a.dipendente.codiceFiscale ?? ''}`, filtro));
   const sovrapposte = new Set(coppieSovrapposte(fasce).flat());
   const fasceValide = fasce.length > 0 && fasce.every((f) => isOrarioValido(f.oraInizio) && isOrarioValido(f.oraFine) && f.oraFine > f.oraInizio) && sovrapposte.size === 0;
   const minutiGiorno = fasceValide ? fasce.reduce((s, f) => s + durataMinuti(f.oraInizio, f.oraFine), 0) : 0;

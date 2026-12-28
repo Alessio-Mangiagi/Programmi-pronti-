@@ -359,7 +359,7 @@ come testo sia come valori data/ora di Excel.
 | Dashboard | HR: richieste da approvare, giorni senza ore, ore del mese per dipendente e progetto. Dipendente: ore del mese e giorni da registrare |
 | Calendario | Mese/settimana, filtri dipendente/progetto/tipo assenza, colori per progetto e assenze, totali, dettaglio del giorno modificabile |
 | Ore | Più fasce al giorno, ore calcolate, sovrapposizioni bloccate con messaggio chiaro |
-| Anagrafiche | Dipendenti (codice fiscale validato, matricola unica, costo orario lordo e paga netta per periodo, account) e progetti |
+| Anagrafiche | Dipendenti (codice fiscale facoltativo e validato, matricola unica, costo orario lordo e paga netta per periodo, account) e progetti |
 | Assenze | Ferie, permessi (ore), malattia (solo protocollo); richiesta → approvazione/modifica/rifiuto di HR |
 | Festività | Nazionali calcolate per anno, locali (patrono) e aziendali inserite da HR |
 | Import | Modello Excel delle ore, anteprima con errori riga per riga, import "tutto o niente"; ricarica dell'Excel dei Riepiloghi (ore nuove, corrette, cancellate) |

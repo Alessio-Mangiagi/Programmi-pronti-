@@ -116,7 +116,7 @@ export function Esporta() {
           scelti={dipendenteIds}
           setScelti={setDipendenteIds}
           etichetta={(d) => `${nomi.get(d.id) ?? `${d.cognome} ${d.nome}`}${d.stato === 'CESSATO' ? ' (cessato)' : ''}`}
-          testo={(d) => `${d.cognome} ${d.nome} ${d.matricola} ${d.codiceFiscale} ${d.mansione ?? ''}`}
+          testo={(d) => `${d.cognome} ${d.nome} ${d.matricola} ${d.codiceFiscale ?? ''} ${d.mansione ?? ''}`}
         />
         <Selezione titolo="Progetti" elementi={progetti ?? []} scelti={progettoIds} setScelti={setProgettoIds} etichetta={(p) => `${p.codice} · ${p.nome}`} testo={(p) => `${p.codice} ${p.nome} ${p.cliente ?? ''}`} />
       </div>

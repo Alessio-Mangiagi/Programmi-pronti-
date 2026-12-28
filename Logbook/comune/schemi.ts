@@ -81,7 +81,10 @@ export const schemaDipendente = z
     matricola: testoObbligatorio('Matricola', 20),
     nome: testoObbligatorio('Nome', 80),
     cognome: testoObbligatorio('Cognome', 80),
-    codiceFiscale: z.string({ error: 'Codice fiscale: campo obbligatorio' }).transform((v, ctx) => {
+    // Facoltativo dal 28/12/2026: vuoto o assente = null (mai testo vuoto: il vincolo unico del database ammette più
+    // schede senza codice, non più schede con lo stesso ""). Se è scritto resta controllato per intero.
+    codiceFiscale: z.preprocess((v) => (typeof v === 'string' ? v.trim() : v) || null, z.string({ error: 'Codice fiscale non valido' }).nullable()).transform((v, ctx) => {
+      if (v === null) return null;
       const esito = validaCodiceFiscale(v);
       if (!esito.valido) {
         ctx.addIssue({ code: 'custom', message: esito.errore });

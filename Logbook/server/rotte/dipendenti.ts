@@ -116,7 +116,8 @@ export function rotteDipendenti(prisma: PrismaClient, proprietario?: string | st
       if (a.matricola === dati.matricola || (numero !== null && numeroMatricola(a.matricola) === numero)) {
         campi.matricola = `Numero di matricola già usato da ${a.cognome} ${a.nome} (${a.matricola})`;
       }
-      if (a.codiceFiscale === dati.codiceFiscale) campi.codiceFiscale = `Codice fiscale già registrato per ${a.cognome} ${a.nome}`;
+      // due schede senza codice fiscale (null) non sono un doppione
+      if (dati.codiceFiscale && a.codiceFiscale === dati.codiceFiscale) campi.codiceFiscale = `Codice fiscale già registrato per ${a.cognome} ${a.nome}`;
     }
     if (Object.keys(campi).length) throw new ErroreHttp(409, 'Dati già presenti in un\'altra scheda', campi);
   }

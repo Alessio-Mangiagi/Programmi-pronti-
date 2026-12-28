@@ -28,7 +28,8 @@ export type Dipendente = {
   matricola: string;
   nome: string;
   cognome: string;
-  codiceFiscale: string;
+  /** Facoltativo dal 28/12/2026: null se non è stato scritto. */
+  codiceFiscale: string | null;
   email: string | null;
   telefono: string | null;
   mansione: string | null;
@@ -196,6 +197,6 @@ export type Segnalazione = {
   rispostaHr: string | null;
   risoltaIl: string | null;
   creatoIl: string;
-  dipendente: { id: number; nome: string; cognome: string; matricola: string; codiceFiscale: string };
+  dipendente: { id: number; nome: string; cognome: string; matricola: string; codiceFiscale: string | null };
   risoltaDa: { username: string } | null;
 };

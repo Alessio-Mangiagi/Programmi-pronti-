@@ -52,7 +52,7 @@ function righeAnagrafica(e: EstrattoDipendente): [string, string][] {
   const d = e.dipendente;
   return [
     ['Matricola', d.matricola],
-    ['Codice fiscale', d.codiceFiscale],
+    ['Codice fiscale', d.codiceFiscale ?? '—'],
     ['Mansione', d.mansione ?? '—'],
     ['Reparto', d.reparto ?? '—'],
     ['Contratto', d.tipoContratto],

@@ -66,7 +66,7 @@ describe('dalla griglia', () => {
       ['150', 'Verdi', 'Anna', cf('VRDNNA90A41H501'), 'Tempo indeterminato', '40', '02/11/2026', '', 'Saldatrice', 'Produzione', '', '', '21,50', '12'],
       ['DET 151', 'Neri', 'Bruno', cf('NREBRN88C12F205'), 'determinato', '30', '2026-11-02', '', 'Operaio', 'Produzione', '', '', '', ''],
       ['', '', '', '', '', '', '', '', '', '', '', '', '', ''], // riga vuota: non conta
-      ['1', mario.cognome, mario.nome, mario.codiceFiscale, 'IND', '40', '03/02/2020', '', '', '', '', '', '', ''], // già presente
+      ['1', mario.cognome, mario.nome, mario.codiceFiscale!, 'IND', '40', '03/02/2020', '', '', '', '', '', '', ''], // già presente
       ['152', 'Gialli', 'Carla', 'CODICEFISCALE00', 'a progetto', '40', '31/11/2026', '', '', '', '', '', '', ''], // tre errori
     ];
     const a = await invia(admin, 'anteprima', 'dipendenti', righe);
