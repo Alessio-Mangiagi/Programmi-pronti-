@@ -126,11 +126,13 @@ async function esegui() {
     righeTotali = r.mostrate;
     $('#query').classList.remove('sbagliato');
     messaggioQuery(r.mostrate ? `${numero(r.mostrate)} righe${r.altre ? ' mostrate: ce ne sono altre, il file le avrà tutte' : ''}.` : 'La query va bene ma non restituisce righe.');
+    // «Apri documento» e' l'ultima colonna e con oggetti lunghi finirebbe fuori schermo: resta fissa a destra
+    const classe = (c) => (c === 'Apri documento' ? ' class="est-apri"' : numerica(c) ? ' class="num"' : '');
     const numerica = (c) => r.righe.length && r.righe.every((x) => x[c] == null || typeof x[c] === 'number');
     $('#risultato').hidden = !r.colonne.length;
     $('#risultato').innerHTML = `<table><caption class="nascosto-vista">Risultato della query</caption>
-      <thead><tr>${r.colonne.map((c) => `<th>${esc(c)}</th>`).join('')}</tr></thead>
-      <tbody>${r.righe.map((x) => `<tr>${r.colonne.map((c) => `<td${numerica(c) ? ' class="num"' : ''}>${contenutoCella(c, x[c])}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+      <thead><tr>${r.colonne.map((c) => `<th${c === 'Apri documento' ? ' class="est-apri"' : ''}>${esc(c)}</th>`).join('')}</tr></thead>
+      <tbody>${r.righe.map((x) => `<tr>${r.colonne.map((c) => `<td${classe(c)}>${contenutoCella(c, x[c])}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
   } catch (e) {
     eseguita = '';
     righeTotali = 0;
