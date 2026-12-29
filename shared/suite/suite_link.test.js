@@ -205,6 +205,12 @@ test('chiama con timeout lungo (oltre i 300 s di fetch): stessa risposta ed erro
   try {
     const r = await suite.chiama('ocr', 'POST', '/api/suite/ocr', { corpoFile: { dati: Buffer.alloc(1234), tipo: 'application/pdf', nome: 'a b.pdf' }, timeout: 600000 });
     assert.deepStrictEqual(r, { byte: 1234, nome: 'a%20b.pdf' });
+    // dal disco, a flusso: i file grandi non passano dalla memoria
+    const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'suite-flusso-')), 'grande.zip');
+    fs.writeFileSync(f, Buffer.alloc(300000, 7));
+    const d = await suite.chiama('ocr', 'POST', '/api/suite/ocr', { corpoFile: { percorso: f, nome: 'grande.zip' } });
+    assert.deepStrictEqual(d, { byte: 300000, nome: 'grande.zip' });
+    fs.rmSync(path.dirname(f), { recursive: true });
     await assert.rejects(suite.chiama('ocr', 'POST', '/errore', { dati: { x: 1 }, timeout: 600000 }), (e) => e.stato === 415 && /formato/.test(e.message));
   } finally {
     delete process.env.SUITE_URL_OCR;

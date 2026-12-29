@@ -189,7 +189,8 @@ function messaggioErrore(app, codice, testo) {
  *  - parametri: oggetto → query string (valori vuoti/null saltati)
  *  - utente, nome, email: chi è l'utente del portale (header X-Suite-*)
  *  - corpoFile: { dati: Buffer, tipo, nome } → il file è il corpo della richiesta,
- *               nome in X-Suite-Nome-File, metadati in `parametri` (come in Python)
+ *               nome in X-Suite-Nome-File, metadati in `parametri` (come in Python).
+ *               Con { percorso, tipo, nome } il file si legge dal disco a flusso (file da gigabyte)
  *  - grezzo:    ritorna { dati: Buffer, tipo } invece del JSON
  *  - timeout:   ms (default 10000)
  * Lancia SuiteError con lo stato HTTP; 503 se l'app non risponde.
@@ -200,13 +201,14 @@ function messaggioErrore(app, codice, testo) {
 const OLTRE_FETCH_MS = 290000;
 
 /** Come fetch, ma con http/https di Node e un solo timeout totale. Rende {status, ok, tipo, corpo: Buffer}. */
-function richiestaLunga(url, { method, headers, body, timeout }) {
+function richiestaLunga(url, { method, headers, body, percorso, timeout }) {
   return new Promise((risolvi, rifiuta) => {
     const u = new URL(url);
     const modulo = u.protocol === 'https:' ? require('https') : require('http');
     const dati = body === undefined ? null : Buffer.isBuffer(body) ? body : Buffer.from(String(body));
     const h = { ...headers };
     if (dati) h['Content-Length'] = String(dati.length);
+    if (percorso) h['Content-Length'] = String(fs.statSync(percorso).size);
     const req = modulo.request(u, { method, headers: h }, (res) => {
       const pezzi = [];
       res.on('data', (c) => pezzi.push(c));
@@ -217,6 +219,11 @@ function richiestaLunga(url, { method, headers, body, timeout }) {
     const timer = setTimeout(() => req.destroy(Object.assign(new Error('timeout'), { code: 'TimeoutError' })), timeout);
     req.on('error', (e) => { clearTimeout(timer); rifiuta(e); });
     req.on('close', () => clearTimeout(timer));
+    if (percorso) {
+      // il disco che non si legge chiude la richiesta: chi chiama riceve l'errore, non un file tagliato
+      fs.createReadStream(percorso).on('error', (e) => req.destroy(e)).pipe(req);
+      return;
+    }
     if (dati) req.write(dati);
     req.end();
   });
@@ -234,7 +241,7 @@ async function chiama(app, metodo, percorso, { dati, parametri, utente, nome, em
   const headers = intestazioni({ utente, nome, email });
   let body;
   if (corpoFile) {
-    body = corpoFile.dati;
+    if (!corpoFile.percorso) body = corpoFile.dati;
     headers['Content-Type'] = corpoFile.tipo || 'application/octet-stream';
     headers[HEADER_NOME_FILE] = encodeURIComponent(corpoFile.nome || 'file');
   } else if (dati !== undefined && dati !== null) {
@@ -243,8 +250,8 @@ async function chiama(app, metodo, percorso, { dati, parametri, utente, nome, em
   }
   let status, ok, tipo, buf;
   try {
-    if (timeout > OLTRE_FETCH_MS) {
-      ({ status, ok, tipo, corpo: buf } = await richiestaLunga(url, { method: metodo.toUpperCase(), headers, body, timeout }));
+    if (timeout > OLTRE_FETCH_MS || corpoFile?.percorso) {
+      ({ status, ok, tipo, corpo: buf } = await richiestaLunga(url, { method: metodo.toUpperCase(), headers, body, percorso: corpoFile?.percorso, timeout }));
     } else {
       const res = await fetch(url, { method: metodo.toUpperCase(), headers, body, signal: AbortSignal.timeout(timeout) });
       ({ status, ok } = res);

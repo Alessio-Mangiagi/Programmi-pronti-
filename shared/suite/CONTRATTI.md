@@ -194,7 +194,8 @@ nella home come **Da fare oggi**, raggruppate per app, clic → `url`.
     `container_id` diverso dalla cartella del documento = 409.
   Il documento si riconosce dal **titolo** (= nome del file senza estensione), perché il nome
   del file diventa il codice a norma. Il file passa tutto in una richiesta: tetto
-  `CDE_SUITE_UPLOAD_MAX_BYTES` (200 MB), lato Ponte `SKYTOWER_MAX_FILE_MB`.
+  `CDE_SUITE_UPLOAD_MAX_BYTES` (200 MB; `skytower/avvia.bat` lo porta a 4 GB in locale), lato Ponte
+  `SKYTOWER_MAX_FILE_MB` (4096). I due capi leggono e scrivono a flusso, senza tenere il file in memoria.
 * **Ponte Trimble, protocollo automatico verso SkyTower** (28/12/2026): porta il protocollo del
   DMS nel progetto SkyTower di ogni commessa, con le rotte qui sopra, e crea i progetti che mancano:
   * `POST /suite/commesse` `{codice, nome, descrizione?}` — crea il progetto della commessa con
