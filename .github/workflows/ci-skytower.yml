@@ -76,7 +76,8 @@ jobs:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: skytower/apps/api/requirements.lock
-      - run: pip install -r apps/api/requirements.lock -e "packages/iso19650" -e apps/api
+      # [dev]: `cde dev` usa pgserver (Postgres embedded) e moto (S3 emulato), che il lock di produzione non ha
+      - run: pip install -r apps/api/requirements.lock -e "packages/iso19650" -e "apps/api[dev]"
       - name: Avvio API con dati demo (Postgres embedded + S3 emulato)
         run: |
           nohup cde dev --reset > api.log 2>&1 &
