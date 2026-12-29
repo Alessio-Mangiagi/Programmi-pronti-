@@ -1,0 +1,54 @@
+{
+  "name": "ddt-magazzino-cloud",
+  "version": "1.0.0",
+  "private": true,
+  "description": "DDT e Magazzino Cosedil in versione cloud (Vercel + Postgres): lettura dei DDT con Claude, magazzino, prelievi, accesso singolo con account concessi dall'amministratore",
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "tsx watch server/locale.ts",
+    "start": "tsx server/locale.ts",
+    "build": "node scripts/build.mjs",
+    "build:web": "vite build --config web/ddt/vite.config.mjs",
+    "crea-admin": "tsx scripts/crea-admin.ts",
+    "demo": "tsx scripts/demo.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "node scripts/test.mjs",
+    "verifica": "tsc --noEmit && node scripts/test.mjs",
+    "vercel-build": "node scripts/build.mjs"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.11.0",
+    "exceljs": "^4.4.0",
+    "express": "^5.2.1",
+    "express-session": "^1.19.0",
+    "helmet": "^8.1.0",
+    "pg": "^8.23.1",
+    "qrcode": "^1.5.4"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.5.16",
+    "@types/express": "^5.0.6",
+    "@types/express-session": "^1.19.0",
+    "@types/node": "^22.10.0",
+    "@types/pg": "^8.23.1",
+    "@types/qrcode": "^1.5.5",
+    "@types/react": "^19.2.14",
+    "@types/react-dom": "^19.2.3",
+    "@types/supertest": "^6.0.3",
+    "@vitejs/plugin-react": "^4.7.0",
+    "react": "^19.2.6",
+    "react-dom": "^19.2.6",
+    "supertest": "^7.1.4",
+    "tsx": "^4.20.0",
+    "typescript": "^5.9.3",
+    "vite": "^7.1.0",
+    "vitest": "^4.1.12",
+    "zustand": "^4.5.0"
+  },
+  "overrides": {
+    "uuid": "^11.1.1"
+  }
+}

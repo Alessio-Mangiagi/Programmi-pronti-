@@ -1,0 +1,9 @@
+node_modules/
+public/
+.dati-locali/
+.env
+.env.*
+!.env.example
+.vercel/
+coverage/
+*.log

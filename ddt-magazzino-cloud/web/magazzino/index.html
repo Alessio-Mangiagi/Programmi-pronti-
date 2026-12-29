@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<!-- "><(((º> sabusabu <º)))><" -->
+<html lang="it">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Magazzino — DDT e Magazzino Cosedil</title>
+  <meta name="description" content="Magazzino Cosedil S.p.A. — giacenze materiali, prelievi e posizione mezzi con codice a barre">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%276%27 fill=%27%230c4577%27/%3E%3Cpath d=%27M16 6l9 5v10l-9 5-9-5V11z%27 fill=%27none%27 stroke=%27%2365bc7b%27 stroke-width=%272.2%27 stroke-linejoin=%27round%27/%3E%3Cpath d=%27M7 11l9 5 9-5M16 16v10%27 fill=%27none%27 stroke=%27%23fff%27 stroke-width=%272%27 stroke-linejoin=%27round%27/%3E%3C/svg%3E">
+  <meta name="theme-color" content="#0c4577">
+  <link rel="manifest" href="/magazzino/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/magazzino/static/icone/apple-touch-icon.png">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Magazzino">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Ubuntu:wght@400;500;700&family=Inter:wght@500;600&family=Open+Sans:wght@400;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/magazzino/static/css/style.css">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="testata">
+      <span class="logo">COSEDIL</span>
+      <span class="testata-divisore" aria-hidden="true"></span>
+      <!-- "DDT e Magazzino": la testata porta le due parti e la commessa scelta all'accesso (la commessa si
+           cambia dalla barra comune, guscio/barra.js, che rende cliccabile il riquadro della commessa). -->
+      <h1 class="testata-titolo">DDT e Magazzino<small>Giacenze, prelievi e mezzi</small></h1>
+      <nav class="testata-programma" aria-label="Parti del programma">
+        <a href="/">DDT</a>
+        <a href="/magazzino/" class="attiva" aria-current="page">Magazzino</a>
+      </nav>
+      <button class="testata-menu" id="btn-menu" type="button" aria-label="Menu">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
+      <span class="testata-spazio"></span>
+      <span class="testata-commessa" id="testata-commessa" title="Commessa di lavoro: si cambia con «Cambia commessa»"><span class="testata-commessa-et">Commessa</span> <strong id="testata-commessa-codice">—</strong></span>
+      <span class="testata-utente" id="testata-utente"></span>
+    </header>
+
+    <div class="corpo">
+      <nav class="sidebar" id="sidebar" aria-label="Navigazione principale"></nav>
+      <div class="sidebar-velo" id="sidebar-velo"></div>
+      <main class="contenuto" id="contenuto"></main>
+    </div>
+    <nav class="tabbar" id="tabbar" aria-label="Navigazione mobile"></nav>
+  </div>
+
+  <div class="toast-contenitore" id="toast" aria-live="polite"></div>
+  <div class="modale-sfondo" id="modale" hidden>
+    <div class="modale" role="dialog" aria-modal="true">
+      <div class="modale-testa"><h3 id="modale-titolo"></h3><button class="btn-icona" id="modale-chiudi" type="button" aria-label="Chiudi">&times;</button></div>
+      <div class="modale-corpo" id="modale-corpo"></div>
+    </div>
+  </div>
+
+  <!-- window.MAGAZZINO (base dei link, commessa di sessione): lo scrive il server per chi è entrato -->
+  <script src="/magazzino/config.js"></script>
+  <script src="/magazzino/static/js/grafici.js"></script>
+  <script src="/magazzino/static/js/targa.js"></script>
+  <script src="/magazzino/static/js/app.js"></script>
+  <script src="/guscio/barra.js" data-sezione="magazzino" defer></script>
+</body>
+</html>
