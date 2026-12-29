@@ -146,7 +146,9 @@ jobs:
           echo "SECRET_KEY=$(openssl rand -hex 32)" > .env
           echo "POSTGRES_PASSWORD=$(openssl rand -hex 16)" >> .env
       - name: Avvio db + app (attende i healthcheck)
-        run: $COMPOSE up -d --build --wait --wait-timeout 180 db app
+        run: |
+          set -o pipefail
+          $COMPOSE up -d --build --wait --wait-timeout 180 db app 2>&1 | tee /tmp/up.log
       - name: Healthcheck e frontend
         run: |
           curl -fsS http://127.0.0.1:8000/api/healthz
@@ -169,7 +171,8 @@ jobs:
         if: failure()
         run: |
           $COMPOSE logs --no-color
-          $COMPOSE logs --no-color --no-log-prefix app 2>&1 | tail -40 > /tmp/d.log
+          $COMPOSE logs --no-color --no-log-prefix app 2>&1 | tail -25 > /tmp/d.log
+          tail -40 /tmp/up.log >> /tmp/d.log
           python3 -c "import sys;t=open(sys.argv[1],errors='replace').read()[-3500:];print('::error title=diagnosi::'+t.replace('%','%25').replace(chr(13),'').replace(chr(10),'%0A'))" /tmp/d.log
       - name: Spegnimento
         if: always()
