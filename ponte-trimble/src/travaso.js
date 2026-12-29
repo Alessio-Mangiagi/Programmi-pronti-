@@ -82,7 +82,7 @@ async function censisci(radice, relativo = '', trovati = []) {
 async function censisciElenco(elenco) {
   const trovati = [];
   for (const v of elenco) {
-    const voce = { relativo: v.relativo, assoluto: v.assoluto, titolo: v.titolo, byte: 0, mtimeMs: 0 };
+    const voce = { relativo: v.relativo, assoluto: v.assoluto, titolo: v.titolo, impronta: v.impronta, byte: 0, mtimeMs: 0 };
     if (v.errore || !v.assoluto) { trovati.push({ ...voce, errore: v.errore || 'percorso del file mancante' }); continue; }
     try {
       const st = await fsp.stat(v.assoluto);
@@ -100,6 +100,23 @@ function motivoLettura(e) {
   if (e.code === 'ENOENT') return 'il file non c\'è più (spostato o cancellato durante il trasferimento)';
   if (['EBUSY', 'EPERM', 'EACCES'].includes(e.code)) return 'il file non si può leggere: è aperto da un altro programma, o mancano i permessi';
   return e.message;
+}
+
+/**
+ * Segna i doppioni: file con lo STESSO CONTENUTO di uno gia' portato (registro) o di uno che lo precede
+ * nell'elenco. Vale solo per le voci con `impronta` (l'MD5 che il DMS tiene di ogni file: la da' il
+ * protocollo automatico, richiesta del 29/12/2026 «ogni file deve essere differente»); cartelle e query
+ * della pagina Trasferimento non ce l'hanno e restano come prima. Un file gia' nel registro non diventa
+ * mai doppione, e uno che non si puo' leggere non «occupa» il contenuto al posto di una copia buona.
+ */
+function segnaDoppioni(file, registro) {
+  const portati = new Map();                // impronta -> percorso di chi la porta
+  for (const [relativo, voce] of Object.entries(registro)) if (voce.impronta) portati.set(voce.impronta, relativo);
+  for (const f of file) {
+    if (!f.impronta || f.errore || !f.byte || registro[f.relativo]) continue;
+    if (portati.has(f.impronta)) f.doppioneDi = portati.get(f.impronta);
+    else portati.set(f.impronta, f.relativo);
+  }
 }
 
 /**
@@ -157,7 +174,7 @@ function assegnaTitoli(file, registro, limite) {
  *
  * @param {object} p
  * @param {string} [p.sorgente]      cartella di partenza (non serve con `elenco`)
- * @param {Array<{relativo:string, assoluto?:string, titolo?:string, errore?:string}>} [p.elenco]
+ * @param {Array<{relativo:string, assoluto?:string, titolo?:string, errore?:string, impronta?:string}>} [p.elenco]
  *                                   file gia' scelti altrove (sorgente SQL) al posto della cartella; vuole `fileStato`
  * @param {'progetto'|'cartella'} p.tipo  cosa indica `id`
  * @param {string} p.id              UUID del progetto o della cartella di Viewpoint
@@ -175,7 +192,7 @@ function assegnaTitoli(file, registro, limite) {
  * @param {() => boolean} [p.fermati]  interrogata prima di ogni file: true = ci si ferma (il registro resta valido)
  * @returns {Promise<{righe:Array<{file:string, esito:string, documento:string|null, dettaglio:string, byte:number}>, conteggi:Record<string, number>, fermato:boolean}>}
  *          esito: creato | revisionato | completato | identico (era gia' in Viewpoint) | uguale (gia' portato, non toccato)
- *                 | ignorato (file vuoto) | errore | da_fare (solo in prova)
+ *                 | ignorato (file vuoto) | doppione (stesso contenuto di un altro, vedi segnaDoppioni) | errore | da_fare (solo in prova)
  */
 export async function travasa({
   sorgente, elenco, tipo, id, sotto = '', fileStato, prova = false, destinazione, vfp, sistema = 'vfp', paralleli = CONFIG.travaso.paralleli,
@@ -208,6 +225,7 @@ export async function travasa({
   stato = { destinazione: chiaveDestinazione, file: {}, ...stato };
 
   const file = elenco ? await censisciElenco(elenco) : await censisci(radice);
+  segnaDoppioni(file, stato.file);
   inizio({ totale: file.length, byte: file.reduce((n, f) => n + f.byte, 0) });
   const titoli = assegnaTitoli(file, stato.file, dest.LIMITI?.nome ?? 100);
 
@@ -253,6 +271,7 @@ export async function travasa({
     try {
       if (f.errore) return Object.assign(riga, { dettaglio: f.errore });
       if (!f.byte) return Object.assign(riga, { esito: 'ignorato', dettaglio: 'file vuoto (0 byte)' });
+      if (f.doppioneDi) return Object.assign(riga, { esito: 'doppione', dettaglio: 'stesso contenuto di: ' + f.doppioneDi });
       if (gia && gia.byte === f.byte && gia.mtimeMs === f.mtimeMs) {
         return Object.assign(riga, { esito: 'uguale', documento: gia.documento, dettaglio: 'già portato il ' + gia.quando });
       }
@@ -289,7 +308,7 @@ export async function travasa({
       if (!dopo || dopo.size !== f.byte || dopo.mtimeMs !== f.mtimeMs) {
         riga.dettaglio = 'modificato durante il trasferimento: sarà ricontrollato al prossimo giro';
       } else {
-        stato.file[f.relativo] = { sha256: sha, documento: esito.documento.id, titolo: titoli.get(f.relativo), byte: f.byte, mtimeMs: f.mtimeMs, quando: new Date().toISOString() };
+        stato.file[f.relativo] = { sha256: sha, documento: esito.documento.id, titolo: titoli.get(f.relativo), byte: f.byte, mtimeMs: f.mtimeMs, quando: new Date().toISOString(), ...(f.impronta ? { impronta: f.impronta } : {}) };
         cambiato = true;
       }
     } catch (e) {
