@@ -35,4 +35,7 @@ module.exports = {
   setupFiles: ['<rootDir>/src/__tests__/env.ts'],
   setupFilesAfterEnv: ['<rootDir>/src/__tests__/setup.ts'],
   forceExit: true,
+  // 20 s invece dei 5 predefiniti: i test che creano più account e fanno login usano bcrypt, lento apposta, e
+  // con il computer carico superavano i 5 s pur dando il risultato giusto.
+  testTimeout: 20000,
 };
