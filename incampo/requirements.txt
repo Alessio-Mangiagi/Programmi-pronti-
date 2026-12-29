@@ -12,7 +12,7 @@ pillow>=10
 pypdfium2>=5.15.0
 reportlab>=4        # PDF dei moduli compilati (app/pdf.py)
 openpyxl>=3.1       # import WBS da Excel (app/wbs_import.py)
-boto3>=1.43.126          # storage S3-compatible (STORAGE_S3_BUCKET)
+boto3>=1.45.8          # storage S3-compatible (STORAGE_S3_BUCKET)
 # test
 httpx>=0.27
 tzdata>=2024.1      # fusi orari per il riepilogo delle 7 (app/digest.py): su Windows e immagini slim non c'è il database di sistema
