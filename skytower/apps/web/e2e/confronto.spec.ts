@@ -10,7 +10,9 @@ test("le differenze tra due revisioni si vedono in rosso e blu", async ({ page, 
   const { projectId, folderId } = await projectAndFolder(des, (n) => n === "Tavole architettoniche");
   await loginUi(page, "des.lead@des.example");
   const name = "PRJ01-DES-ZZ-06-DR-A-0791.pdf";
-  await uploadPdf(page, des, projectId, folderId, name, "Pianta confronto e2e", ["Muro esistente", "Porta P1 larghezza 90"]);
+  // «in legno» sparisce nella seconda revisione: con il solo «90» i pixel blu erano 58 su Windows e 45 su Linux,
+  // a cavallo della soglia di 50 secondo come il sistema disegna i caratteri
+  await uploadPdf(page, des, projectId, folderId, name, "Pianta confronto e2e", ["Muro esistente", "Porta P1 larghezza 90 in legno"]);
 
   // seconda revisione con lo stesso identificativo: testo diverso sulla seconda riga
   await page.getByRole("button", { name: "Carica" }).first().click();
