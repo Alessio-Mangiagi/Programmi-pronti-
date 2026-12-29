@@ -122,6 +122,13 @@ jobs:
           print('ok', os.getuid())"
           docker run --rm -v "$PWD/shared:/shared:ro" cde-api:ci cde --help
 
+      - name: Diagnosi
+        if: failure()
+        run: |
+          docker run --rm --read-only --tmpfs /tmp -v "$PWD/shared:/shared:ro" cde-api:ci python -c 'import cde_api.main' > /tmp/d.log 2>&1 || true
+          docker run --rm -v "$PWD/shared:/shared:ro" cde-api:ci cde --help 2>&1 | tail -8 >> /tmp/d.log || true
+          python3 -c "import sys;t=open(sys.argv[1],errors='replace').read()[-3500:];print('::error title=diagnosi::'+t.replace('%','%25').replace(chr(13),'').replace(chr(10),'%0A'))" /tmp/d.log
+
   web:
     name: Web — typecheck, build, audit
     runs-on: ubuntu-24.04

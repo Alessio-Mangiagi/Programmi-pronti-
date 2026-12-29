@@ -167,7 +167,10 @@ jobs:
           test "$($COMPOSE exec -T db psql -U fieldview -tA restore_test -c "select count(*) from users where email='admin@ci.local'")" = 1
       - name: Log dei container
         if: failure()
-        run: $COMPOSE logs --no-color
+        run: |
+          $COMPOSE logs --no-color
+          $COMPOSE logs --no-color --no-log-prefix app 2>&1 | tail -40 > /tmp/d.log
+          python3 -c "import sys;t=open(sys.argv[1],errors='replace').read()[-3500:];print('::error title=diagnosi::'+t.replace('%','%25').replace(chr(13),'').replace(chr(10),'%0A'))" /tmp/d.log
       - name: Spegnimento
         if: always()
         run: $COMPOSE down -v
