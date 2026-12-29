@@ -107,15 +107,18 @@ function motivoLettura(e) {
  * nell'elenco. Vale solo per le voci con `impronta` (l'MD5 che il DMS tiene di ogni file: la da' il
  * protocollo automatico, richiesta del 29/12/2026 «ogni file deve essere differente»); cartelle e query
  * della pagina Trasferimento non ce l'hanno e restano come prima. Un file gia' nel registro non diventa
- * mai doppione, e uno che non si puo' leggere non «occupa» il contenuto al posto di una copia buona.
+ * mai doppione, e uno che non si puo' leggere non «occupa» il contenuto al posto di una copia buona; se
+ * pero' la copia buona c'e', e' lui il doppione (l'impronta viene dal database, non serve aprirlo): cosi' il
+ * richiamo dal DMS (src/richiamo.js) puo' prendere un file solo per contenuto.
  */
 function segnaDoppioni(file, registro) {
   const portati = new Map();                // impronta -> percorso di chi la porta
   for (const [relativo, voce] of Object.entries(registro)) if (voce.impronta) portati.set(voce.impronta, relativo);
-  for (const f of file) {
-    if (!f.impronta || f.errore || !f.byte || registro[f.relativo]) continue;
-    if (portati.has(f.impronta)) f.doppioneDi = portati.get(f.impronta);
-    else portati.set(f.impronta, f.relativo);
+  const daGuardare = file.filter((f) => f.impronta && !registro[f.relativo]);
+  for (const f of daGuardare) if (!f.errore && f.byte && !portati.has(f.impronta)) portati.set(f.impronta, f.relativo);
+  for (const f of daGuardare) {
+    const altro = portati.get(f.impronta);
+    if (altro && altro !== f.relativo) f.doppioneDi = altro;
   }
 }
 
@@ -269,9 +272,9 @@ export async function travasa({
     const assoluto = f.assoluto ?? (radice ? path.join(radice, f.relativo) : null);
     const gia = stato.file[f.relativo];
     try {
+      if (f.doppioneDi) return Object.assign(riga, { esito: 'doppione', dettaglio: 'stesso contenuto di: ' + f.doppioneDi });
       if (f.errore) return Object.assign(riga, { dettaglio: f.errore });
       if (!f.byte) return Object.assign(riga, { esito: 'ignorato', dettaglio: 'file vuoto (0 byte)' });
-      if (f.doppioneDi) return Object.assign(riga, { esito: 'doppione', dettaglio: 'stesso contenuto di: ' + f.doppioneDi });
       if (gia && gia.byte === f.byte && gia.mtimeMs === f.mtimeMs) {
         return Object.assign(riga, { esito: 'uguale', documento: gia.documento, dettaglio: 'già portato il ' + gia.quando });
       }
