@@ -34,6 +34,8 @@ jobs:
       matrix:
         # Allineato a "engines" in package.json e al target di pkg (node20).
         node-version: [20.x, 22.x]
+        giro: [1, 2, 3, 4, 5]
+      fail-fast: false
 
     steps:
       - name: Checkout
