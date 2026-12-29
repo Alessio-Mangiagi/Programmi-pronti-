@@ -17,7 +17,7 @@
 //  - il nome del file in SkyTower diventa il codice a norma ISO 19650: per riconoscere un
 //    documento gia' portato si usa il TITOLO (che qui e' il nome del file senza estensione);
 //  - un file passa tutto in una richiesta: tetto SKYTOWER_MAX_FILE_MB, uguale a quello che
-//    SkyTower accetta dalla suite (CDE_SUITE_UPLOAD_MAX_BYTES, 200 MB);
+//    SkyTower accetta dalla suite (CDE_SUITE_UPLOAD_MAX_BYTES, 4 GB in locale);
 //  - i documenti arrivano in stato WIP, come ogni caricamento in SkyTower.
 import fsp from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -53,6 +53,18 @@ function apriCartella(id) {
   if (resto.length || !CODICE.test(codice || '') || !UUID.test(cartella || '')) throw new RangeError('cartella di SkyTower non valida');
   return { codice, cartella };
 }
+
+// I file grandi si mandano uno per volta, anche se il travaso ne porta quattro insieme: SkyTower in locale li tiene
+// in memoria mentre li compone, e quattro da 1,9 GB insieme fermerebbero il computer.
+const GRANDE = 200 * 1024 * 1024;
+let codaGrandi = Promise.resolve();
+function unoPerVolta(lavoro) {
+  const mio = codaGrandi.then(lavoro);
+  codaGrandi = mio.catch(() => {});
+  return mio;
+}
+/** Tempo massimo di un caricamento: almeno 5 minuti, e per i file grandi 1 secondo ogni 2 MB. */
+const attesaCarico = (byte) => Math.max(CONFIG.vfp.timeoutMs, 300000, Math.ceil(byte / 2e6) * 1000);
 
 /** La destinazione indicata dalla pagina e' fatta bene? (non dice se esiste: quello lo dice SkyTower) */
 export function destinazioneValida(tipo, id) {
@@ -190,8 +202,8 @@ export function conUtente(chi = {}) {
       if (seEsiste === 'errore') throw new DocumentoEsistente(`nella cartella c'è già un documento «${nomeDocumento}»`);
     }
 
-    // Il file passa tutto in una richiesta (SkyTower lo legge cosi'), quindi entro SKYTOWER_MAX_FILE_MB.
-    const dati = contenuto ?? await fsp.readFile(percorso);
+    // Il file passa tutto in una richiesta, quindi entro SKYTOWER_MAX_FILE_MB; dal disco si legge a flusso.
+    const sorgente = contenuto ? { dati: contenuto } : { percorso };
     const tipoFile = /\.pdf$/i.test(file) ? 'application/pdf' : 'application/octet-stream';
     const revisionePrima = esistente?.revision_id ?? null;   // per riconoscere, a un nuovo tentativo, una revisione gia' arrivata
     for (let tentativo = 1; ; tentativo++) {
@@ -201,9 +213,10 @@ export function conUtente(chi = {}) {
             description: String(descrizione ?? '').trim().slice(0, LIMITI.descrizione) || undefined,
             attributes: JSON.stringify({ origine: 'trasferimento', nota: String(note ?? '').slice(0, 200) || undefined }) };
       try {
-        const r = await chiama('POST', `/suite/commesse/${encodeURIComponent(codice)}/documenti`,
-          { parametri, corpoFile: { dati, tipo: tipoFile, nome: file }, timeout: Math.max(CONFIG.vfp.timeoutMs, 300000) },
+        const manda = () => chiama('POST', `/suite/commesse/${encodeURIComponent(codice)}/documenti`,
+          { parametri, corpoFile: { ...sorgente, tipo: tipoFile, nome: file }, timeout: attesaCarico(byte) },
           { rifare: false, operazione: 'caricamento del file' });
+        const r = await (byte > GRANDE ? unoPerVolta(manda) : manda());
         log.info('file caricato in SkyTower', { commessa: codice, documento: r?.document_id, revisione: r?.revision_code, byte });
         return { esito: esistente ? 'revisionato' : 'creato', file: { nome: file, byte }, documento: riferimenti(r) };
       } catch (e) {

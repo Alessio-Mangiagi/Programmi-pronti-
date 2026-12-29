@@ -211,6 +211,8 @@ export const CONFIG = {
     cartella: (process.env.PROTOCOLLO_CARTELLA || '04_Segreteria').trim(),
     // database del DMS; vuoto = il primo di TRAVASO_SQL_DATABASE con "DMS" nel nome
     database: (process.env.PROTOCOLLO_DATABASE || '').trim(),
+    // Viewpoint: la sede in cui creare le commesse che mancano, se non c'e' una commessa sorella accanto a cui metterle
+    vfpSede: process.env.PROTOCOLLO_VFP_SEDE || '1 Cosedil Spa',
     // sedi Viewpoint da non considerare (inizio del nome): template e formazione
     sediEscluse: (process.env.PROTOCOLLO_SEDI_ESCLUSE ?? 'Zz').trim(),
     // dove va il protocollo: 'vfp' (Viewpoint, come all'inizio) o 'skytower' (28/12/2026). E' solo il
@@ -223,9 +225,9 @@ export const CONFIG = {
   // SkyTower come destinazione dei trasferimenti (src/destinazioni/skytower.js). Indirizzo e
   // token sono quelli della suite (SUITE_URL_SKYTOWER, SUITE_TOKEN o shared/suite/.token).
   skytower: {
-    // SkyTower legge ogni file dalla suite tutto in una volta: stesso tetto del suo
-    // CDE_SUITE_UPLOAD_MAX_BYTES (200 MB). Alzarlo qui serve solo se lo si alza anche la'.
-    maxFileByte: num(process.env.SKYTOWER_MAX_FILE_MB, 200) * 1024 * 1024,
+    // Stesso tetto di CDE_SUITE_UPLOAD_MAX_BYTES di SkyTower (4 GB in skytower/avvia.bat, 200 MB di suo): alzarlo
+    // qui serve solo se lo si alza anche la'. Gli allegati piu' grandi del DMS sono 1,9 GB (misurato il 29/12/2026).
+    maxFileByte: num(process.env.SKYTOWER_MAX_FILE_MB, 4096) * 1024 * 1024,
     // 1 = si sta parlando con lo SkyTower finto di strumenti-prova/: la pagina lo dice.
     prova: ['1', 'true', 'si', 'on'].includes(String(process.env.SKYTOWER_PROVA || '').toLowerCase()),
   },
