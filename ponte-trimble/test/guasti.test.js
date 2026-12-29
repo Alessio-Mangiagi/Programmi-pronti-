@@ -118,7 +118,9 @@ test('qualcun altro modifica il documento nello stesso momento (412): si rilegge
   await travasa(base);
   for (const f of file.slice(0, 3)) fs.appendFileSync(path.join(base.sorgente, f), '\nmodificato');
   const esito = await conGuasti({ ogni412: 2 }, async () => {
-    const r = await travasa(base);
+    // Un file alla volta, come nella prova dei guasti passeggeri qui sopra: con piu' file insieme l'alternanza
+    // «una modifica si' e una no» puo' toccare sempre allo stesso file (con Node 24 succede a ogni giro).
+    const r = await travasa({ ...base, paralleli: 1 });
     assert.ok(finto.provocati.ogni412 >= 1);
     return r;
   });

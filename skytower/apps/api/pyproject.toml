@@ -28,6 +28,7 @@ dependencies = [
   "filetype>=1.2",
   "clamd>=1.0.2",
   "jinja2>=3.1",
+  "httpx>=0.27",                 # chiamate al Document Server OnlyOffice (modules/office.py)
   "sse-starlette>=2.1",
   "fpdf2>=2.8",
   "pypdf>=6.21",
@@ -41,7 +42,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "httpx>=0.27", "pgserver>=0.1.4", "ruff>=0.6", "moto[server,s3]>=5.0"]
+dev = ["pytest>=8", "pgserver>=0.1.4", "ruff>=0.6", "moto[server,s3]>=5.0"]
 
 [project.scripts]
 cde = "cde_api.cli:main"

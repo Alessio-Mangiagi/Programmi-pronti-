@@ -155,6 +155,9 @@ test('compila "Ispezione sicurezza" con foto e firma dal pannello pin', async ({
   await expect(detail.locator('.photo-cell img')).toHaveCount(1)
   await detail.getByRole('button', { name: 'Modifica' }).click()
   const edit = page.getByRole('dialog', { name: /Modifica — Ispezione sicurezza/ })
+  // Foto e firma arrivano dal server dopo l'apertura e allungano il modulo: un clic dato in quel momento
+  // cade fuori dal pulsante, che si e' appena spostato, e non salva niente. Prima si aspettano entrambe.
+  await expect(edit.locator('img')).toHaveCount(2)
   await edit.getByLabel(/Area ispezionata/).fill('Vano scala B, piano 2')
   await edit.getByRole('button', { name: 'Salva modifiche' }).click()
   await expect(page.locator('.toast-success').last()).toContainText('Modulo aggiornato')
