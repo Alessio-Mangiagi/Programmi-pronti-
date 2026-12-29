@@ -66,6 +66,9 @@ jobs:
             comandi: npm run type-check && npm test && npm run build
           - nome: auto-scan-trimble
             cartella: ponte-trimble
+            # Trasferimento dal DMS: i percorsi nel database sono Windows (2464\tav-02.pdf). Su Windows girano
+            # anche i test dei segreti cifrati con DPAPI, che altrove si saltano.
+            sistema: windows-latest
             # pdfjs-dist 6 chiede Node >= 22.13: con Node 20 fallivano 29 test sulla lettura dei PDF
             node: 24.x
             installa: 'si'
