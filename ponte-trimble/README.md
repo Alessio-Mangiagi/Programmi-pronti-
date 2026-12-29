@@ -375,11 +375,18 @@ i documenti del protocollo in entrata e in uscita del DMS nei progetti Viewpoint
   amministratore) crea l'attività pianificata «Ponte Trimble Cosedil»: all'accesso a Windows e poi
   ogni 5 minuti lancia `guardiano.vbs`, che avvia il Ponte nascosto se la porta 3011 non è in
   ascolto (uscita in `data/avvio-automatico.log`). `-Remove` la toglie.
+- **Se l'archivio non si raggiunge come cartella: «Richiama i file e carica».** I documenti si aprono dal loro link
+  in KnoS con l'accesso dell'utente, quindi li scarica il browser: l'estensione [estensione-dms](estensione-dms/README.md)
+  prende i file che mancano (al massimo 200 per volta, uno per contenuto) e li passa al Ponte, che li tiene solo se
+  peso e MD5 sono quelli del DMS ([src/richiamo.js](src/richiamo.js)), li scrive in `TRAVASO_SQL_BASE` e avvia il
+  giro. I giri a orario non possono richiamare da soli: caricano i file che trovano già in quella cartella.
 - **Acceso solo con `PROTOCOLLO_AUTOMATICO=1`.** Prima si fa la prova, che non carica niente:
 
 ```
 POST /api/protocollo/prova     giro di prova (202, continua in sottofondo)
 POST /api/protocollo/avvia     giro vero, subito
+GET  /api/protocollo/richiamo  file che mancano nell'archivio, col link KnoS
+POST /api/protocollo/richiamo/<chiave>  un file richiamato (422 se non è quello del DMS)
 GET  /api/protocollo/stato     impostazioni, prossimo giro, giro in corso, ultimo giro con i conteggi
 POST /api/protocollo/quali     {"quali":"giorno"|"tutto"}  quali documenti portano i giri
 POST /api/protocollo/destinazione  {"sistema":"vfp"|"skytower"}  dove vanno i giri (si sceglie dalla pagina)

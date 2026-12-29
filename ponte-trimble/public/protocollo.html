@@ -94,10 +94,19 @@
 
       <div class="passo-azione senza-rientro">
         <div class="azioni">
-          <button type="button" id="prova" class="grande">Prova (non carica niente)</button>
+          <button type="button" id="richiama" class="grande">Richiama i file e carica</button>
+          <button type="button" id="prova" class="grande secondario">Prova (non carica niente)</button>
           <button type="button" id="avvia" class="grande secondario">Avvia adesso</button>
         </div>
         <p id="messaggio" class="messaggio" aria-live="polite"></p>
+        <!-- Richiamo dal DMS (richiamo-pagina.js + estensione-dms/): avanzamento e file non riusciti -->
+        <p id="statoRichiamo" class="spiega" aria-live="polite"></p>
+        <p id="installaEstensione" class="sottile" hidden>
+          Per richiamare i file serve l'estensione del Ponte, una volta sola: aprire <code>edge://extensions</code>,
+          attivare <strong>Modalità sviluppatore</strong>, <strong>Carica estensione non pacchettizzata</strong>,
+          scegliere la cartella <code>ponte-trimble\estensione-dms</code>, poi ricaricare questa pagina.
+        </p>
+        <ul id="erroriRichiamo" class="errore-riga" hidden></ul>
       </div>
     </section>
 
@@ -194,6 +203,7 @@
   </main>
 
   <script src="protocollo.js"></script>
+  <script src="richiamo-pagina.js"></script>
   <script src="struttura-pagina.js"></script>
   <script src="collegamenti.js"></script>
 </body>

@@ -1,0 +1,19 @@
+{
+  "manifest_version": 3,
+  "name": "Ponte Trimble: richiamo dal DMS",
+  "version": "1.0.0",
+  "description": "Dalla pagina Protocollo del Ponte scarica i documenti del DMS (KnoS) con il tuo accesso e li passa al Ponte.",
+  "host_permissions": [
+    "http://app-srv-doc:82/*",
+    "http://localhost:3011/*",
+    "http://127.0.0.1:3011/*"
+  ],
+  "background": { "service_worker": "sfondo.js" },
+  "content_scripts": [
+    {
+      "matches": ["http://localhost:3011/protocollo.html*", "http://127.0.0.1:3011/protocollo.html*"],
+      "js": ["pagina.js"],
+      "run_at": "document_start"
+    }
+  ]
+}

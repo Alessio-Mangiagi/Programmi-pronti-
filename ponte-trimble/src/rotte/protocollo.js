@@ -8,6 +8,9 @@
 //                                verso SkyTower lavorano a nome di chi la sceglie (28/12/2026)
 //   POST /api/protocollo/quali   {quali: giorno|tutto}  quali documenti: caricati nell'ultimo giorno, o tutti
 //                                (vale per prova, avvio a mano e giri automatici, 29/12/2026)
+//   GET  /api/protocollo/richiamo           file del DMS che mancano, con il link KnoS (src/richiamo.js)
+//   POST /api/protocollo/richiamo/:chiave   i byte di uno di quei file, mandati da estensione-dms/ (422 se non
+//                                sono quelli del DMS)
 //   GET  /api/protocollo/rapporto/:id[?prova=1]  CSV file per file dell'ultimo giro di quel progetto
 //                                (id = UUID del progetto Viewpoint, oppure skytower-<codice commessa>)
 // Le due POST rispondono subito (202) e il giro continua in sottofondo: lo si segue con /stato.
@@ -19,6 +22,7 @@ import { CONFIG } from '../config.js';
 import * as vfp from '../trimble/vfp.js';
 import { ErroreRichiesta } from './errori.js';
 import { eseguiProtocollo, statoProtocollo, scegliDestinazioneProtocollo, scegliQualiProtocollo, destinazioneProtocollo } from '../protocollo.js';
+import { daRichiamare, ricevi, FileNonValido } from '../richiamo.js';
 import { chiE } from './travaso.js';
 import * as skytower from '../destinazioni/skytower.js';
 import { log } from '../log.js';
@@ -67,6 +71,25 @@ rotteProtocollo.post('/protocollo/quali', (req, res) => {
     throw new ErroreRichiesta(e.message, statoProtocollo().inCorso ? 409 : 400);
   }
   res.json(statoProtocollo());
+});
+
+// Richiamo dei file dal DMS attraverso il browser dell'utente (estensione-dms/).
+rotteProtocollo.get('/protocollo/richiamo', async (req, res, next) => {
+  try {
+    if (statoProtocollo().inCorso) throw new ErroreRichiesta('il protocollo automatico sta girando: aspettare che finisca', 409);
+    if (!vfp.vfpConfigurato()) throw new ErroreRichiesta('Viewpoint non è collegato: ' + vfp.motivoVfp(), 503);
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(await daRichiamare(vfp));
+  } catch (e) {
+    next(e instanceof RangeError ? new ErroreRichiesta(e.message) : e);
+  }
+});
+rotteProtocollo.post('/protocollo/richiamo/:chiave', async (req, res, next) => {
+  try {
+    res.status(201).json(await ricevi(req.params.chiave, req));
+  } catch (e) {
+    next(e instanceof FileNonValido ? new ErroreRichiesta(e.message, 422) : e instanceof RangeError ? new ErroreRichiesta(e.message, 404) : e);
+  }
 });
 
 rotteProtocollo.post('/protocollo/prova', avvia(true));

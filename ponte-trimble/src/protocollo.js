@@ -130,7 +130,7 @@ const DATA_ORA = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/;
 export function queryProtocollo(codici, { dal = null } = {}) {
   if (dal && !DATA_ORA.test(dal)) throw new RangeError('data non valida: ' + dal);
   return `SELECT
-  d.FileName AS [File], d.MD5 AS Impronta,
+  d.FileName AS [File], d.MD5 AS Impronta, d.FileSize AS Byte,
   CASE WHEN c.ClassName LIKE '%IN ENTRATA%' THEN 'Protocollo Entrata' ELSE 'Protocollo Uscita' END AS Direzione,
   LTRIM(RTRIM(ISNULL(NULLIF(LTRIM(i.varchar_35), ''), 'senza numero ' + CAST(o.IdObject AS nvarchar(20)))
     + ' - ' + ISNULL(CAST(i.Title AS nvarchar(200)), ''))) AS Protocollo,
@@ -323,6 +323,44 @@ export const statoProtocollo = () => {
 };
 
 /**
+ * I file del protocollo da guardare, letti da Viewpoint (le commesse) e dal DMS (i file). Usata dal giro e
+ * dal richiamo dei file mancanti (src/richiamo.js), cosi' i due parlano sempre degli stessi documenti.
+ * @returns {Promise<{progetti:Map, ambigui:string[], dal:string|null, ultimoCaricamento:string|null, righe:object[],
+ *   commesse:object[], perProgetto:Map<string,{progetto:object, righe:object[]}>}>}
+ */
+export async function leggiProtocollo({ vfp, quali = qualiProtocollo(), dove = destinazioneProtocollo().sistema }) {
+  const { progetti, ambigui } = await progettiViewpoint(vfp);
+  if (!progetti.size) throw new RangeError('nessun progetto Viewpoint ha il codice commessa all\'inizio del nome');
+  const letto = await conDatabase(databaseDms(), async () => {
+    // prima l'ultimo caricamento, poi i file: cio' che arriva in mezzo si riprende al giro dopo
+    const ultimoCaricamento = (await leggiRighe({ query: controllaQuery(QUERY_ULTIMO) }))[0]?.UltimoCaricamento || null;
+    const dal = quali === 'giorno' ? dalQuando(ultimoCaricamento, leggiStato('orizzonte.json')[dove]) : null;
+    return {
+      ultimoCaricamento, dal,
+      righe: await leggiRighe({ query: controllaQuery(queryProtocollo([...progetti.keys()].sort(), { dal })) }),
+      commesse: await leggiRighe({ query: controllaQuery(QUERY_COMMESSE) }),
+    };
+  });
+  // Righe -> progetto Viewpoint della loro commessa
+  const perProgetto = new Map();
+  for (const r of letto.righe) {
+    const p = progetti.get(codiceDms(r.Commessa));
+    if (!p) continue;
+    if (!perProgetto.has(p.id)) perProgetto.set(p.id, { progetto: p, righe: [] });
+    perProgetto.get(p.id).righe.push(r);
+  }
+  return { progetti, ambigui, perProgetto, ...letto };
+}
+
+/** Righe del DMS -> voci del travaso (Direzione / Protocollo / file), con l'MD5 del DMS che riconosce i doppioni. */
+export function vociProtocollo(righe) {
+  const { voci } = vociDaRighe(righe, { colonnaFile: 'File', colonneCartelle: ['Direzione', 'Protocollo'], colonnaTitolo: '' });
+  // riga = posizione nella query, da 1
+  for (const v of voci) v.impronta = String(righe[v.riga - 1].Impronta || '').trim().toUpperCase() || undefined;
+  return voci;
+}
+
+/**
  * Un giro completo: progetti Viewpoint -> file del protocollo dal DMS -> travaso progetto per progetto.
  * Non lancia: l'esito (anche l'errore) finisce in `ultimo` e nel log, cosi' il timer non si ferma mai.
  *
@@ -365,27 +403,14 @@ export async function eseguiProtocollo({ vfp, prova = false, motivo = 'a mano', 
       sky = skytower || skytowerPer(scelta0.chi);
       suSkyTower = new Set((await sky.commesse()).map((c) => chiaveCommessa(c.commessa)));
     }
-    const { progetti, ambigui } = await progettiViewpoint(vfp);
-    mio.ambigui = ambigui;
-    if (!progetti.size) throw new RangeError('nessun progetto Viewpoint ha il codice commessa all\'inizio del nome');
-    const codici = [...progetti.keys()].sort();
-
-    const { righe, commesse, ultimoCaricamento } = await conDatabase(databaseDms(), async () => {
-      // prima l'ultimo caricamento, poi i file: cio' che arriva in mezzo si riprende al giro dopo
-      const fin = (await leggiRighe({ query: controllaQuery(QUERY_ULTIMO) }))[0]?.UltimoCaricamento || null;
-      if (quali === 'giorno') {
-        const orizzonti = leggiStato('orizzonte.json');
-        mio.dal = dalQuando(fin, orizzonti[dove]);
-        // Primo giro in assoluto: si segna da dove si parte. Se non riesce (per esempio l'archivio del DMS non
-        // e' ancora raggiungibile) i giorni che passano nel frattempo si recuperano quando riesce.
-        if (!prova && mio.dal && !orizzonti[dove]) scriviStato('orizzonte.json', { ...orizzonti, [dove]: mio.dal });
-      }
-      return {
-        ultimoCaricamento: fin,
-        righe: await leggiRighe({ query: controllaQuery(queryProtocollo(codici, { dal: mio.dal })) }),
-        commesse: await leggiRighe({ query: controllaQuery(QUERY_COMMESSE) }),
-      };
-    });
+    const letto = await leggiProtocollo({ vfp, quali, dove });
+    const { progetti, righe, commesse, ultimoCaricamento, perProgetto } = letto;
+    mio.ambigui = letto.ambigui;
+    mio.dal = letto.dal;
+    // Primo giro in assoluto: si segna da dove si parte. Se non riesce (per esempio i file del DMS non sono
+    // ancora arrivati) i giorni che passano nel frattempo si recuperano quando riesce.
+    const orizzonti = leggiStato('orizzonte.json');
+    if (!prova && mio.dal && !orizzonti[dove]) scriviStato('orizzonte.json', { ...orizzonti, [dove]: mio.dal });
     if (righe.length >= impostazioniSql().maxRighe) log.avviso('protocollo: righe al tetto TRAVASO_SQL_MAX_RIGHE, alcuni file arriveranno al giro dopo', { righe: righe.length });
 
     // Protocolli rimasti fuori: commessa vuota o assente in Viewpoint.
@@ -398,23 +423,12 @@ export async function eseguiProtocollo({ vfp, prova = false, motivo = 'a mano', 
     }
     mio.fuori = fuori;
 
-    // Righe -> progetto Viewpoint -> voci del travaso (cartelle: Direzione / Protocollo, poi il file).
-    const perProgetto = new Map();
-    for (const r of righe) {
-      const p = progetti.get(codiceDms(r.Commessa));
-      if (!p) continue;
-      if (!perProgetto.has(p.id)) perProgetto.set(p.id, { progetto: p, righe: [] });
-      perProgetto.get(p.id).righe.push(r);
-    }
-    const scelta = { colonnaFile: 'File', colonneCartelle: ['Direzione', 'Protocollo'], colonnaTitolo: '' };
     const cartellaRegistri = path.join(CONFIG.cartellaDati, 'protocollo');
     fs.mkdirSync(cartellaRegistri, { recursive: true });
     const { cliente, sonda } = sky || prova ? { cliente: sky || vfp, sonda: {} } : conVerifica(vfp);
 
     for (const { progetto, righe: sue } of perProgetto.values()) {
-      const { voci } = vociDaRighe(sue, scelta);
-      // l'MD5 del DMS accanto a ogni voce (riga = posizione nella query, da 1): riconosce i doppioni
-      for (const v of voci) v.impronta = String(sue[v.riga - 1].Impronta || '').trim().toUpperCase() || undefined;
+      const voci = vociProtocollo(sue);
       const codice = codiceViewpoint(progetto.nome);
       const registro = idRegistro(dove, progetto, codice);
       // id: serve alla pagina per scaricare il rapporto CSV del progetto (/api/protocollo/rapporto/:id)
