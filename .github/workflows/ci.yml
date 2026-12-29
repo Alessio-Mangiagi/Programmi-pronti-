@@ -58,7 +58,8 @@ jobs:
       # Con --coverage le soglie di jest.config.js diventano un vincolo vero:
       # senza, la copertura poteva scendere senza che nessuno se ne accorgesse.
       - name: Test
-        run: npm run test:coverage
+        # Il reporter github-actions scrive il nome del test fallito nella pagina del giro, senza aprire i log.
+        run: npm run test:coverage -- --reporters=default --reporters=github-actions
 
       - name: Build
         run: npm run build
