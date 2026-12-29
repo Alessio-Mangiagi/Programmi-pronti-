@@ -3,13 +3,16 @@ name: CI — SkyTower
 
 on:
   push:
-    branches: [main]
+    # ci/**: rami di prova, per vedere la CI verde prima di portare le correzioni su main
+    branches: [main, 'ci/**']
     paths:
       - 'skytower/**'
+      - 'shared/**'
       - '.github/workflows/ci-skytower.yml'
   pull_request:
     paths:
       - 'skytower/**'
+      - 'shared/**'
       - '.github/workflows/ci-skytower.yml'
 
 permissions:
@@ -46,7 +49,8 @@ jobs:
       - name: Motore naming ISO 19650 (copertura 100%)
         run: pytest -p no:cacheprovider ../../packages/iso19650 --cov=iso19650 --cov-fail-under=100
       - run: pytest -p no:cacheprovider
-      - run: pip-audit -r requirements.lock
+      # CVE-2026-137940 (pillow): al 29/12/2026 nessuna versione corretta pubblicata. Da togliere appena esce.
+      - run: pip-audit -r requirements.lock --ignore-vuln CVE-2026-137940
 
   semgrep:
     name: SAST (Semgrep)
@@ -109,13 +113,14 @@ jobs:
       - run: docker build -f skytower/apps/api/Dockerfile -t cde-api:ci skytower
       - name: L'immagine importa l'app e trova migrazioni e CA di RDS
         run: |
-          docker run --rm --read-only --tmpfs /tmp cde-api:ci python -c "
+          # shared/ si monta come in infra/docker/docker-compose.yml: l'API importa da li' suite_link e cosedil_sso
+          docker run --rm --read-only --tmpfs /tmp -v "$PWD/shared:/shared:ro" cde-api:ci python -c "
           import cde_api.main, os
           from cde_api.tooling import dbadmin
           assert dbadmin.MIGRATIONS_DIR.is_dir() and any(dbadmin.MIGRATIONS_DIR.glob('*.sql'))
           assert os.path.getsize(os.environ['PGSSLROOTCERT']) > 1000
           print('ok', os.getuid())"
-          docker run --rm cde-api:ci cde --help
+          docker run --rm -v "$PWD/shared:/shared:ro" cde-api:ci cde --help
 
   web:
     name: Web — typecheck, build, audit

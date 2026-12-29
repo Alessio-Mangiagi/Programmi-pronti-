@@ -11,7 +11,8 @@ name: CI — suite
 
 on:
   push:
-    branches: [main]
+    # ci/**: rami di prova, per vedere la CI verde prima di portare le correzioni su main
+    branches: [main, 'ci/**']
     paths:
       - 'portale/**'
       - 'ocr-documenti/**'
@@ -35,7 +36,8 @@ on:
 
 jobs:
   app:
-    runs-on: ubuntu-latest
+    # Linux dove basta; Windows (campo "sistema") per le app che lavorano su percorsi di Windows.
+    runs-on: ${{ matrix.sistema || 'ubuntu-latest' }}
     # Una app che si rompe non nasconde l'esito delle altre.
     continue-on-error: false
     strategy:
@@ -45,6 +47,9 @@ jobs:
           # Il portale non ha dipendenze (solo moduli core): niente npm ci.
           - nome: portale
             cartella: portale
+            # Le cartelle dei documenti di commessa sono percorsi Windows (D:\..., \\server\...): il portale
+            # rifiuta /tmp/..., quindi i test che creano cartelle vere passano solo su Windows, come in ufficio.
+            sistema: windows-latest
             node: 20.x
             installa: 'no'
             comandi: npm test
@@ -55,12 +60,14 @@ jobs:
             comandi: npm run lint && npm test && npm run build
           - nome: verifica-requisiti
             cartella: verifica-requisiti
-            node: 20.x
+            # pdfjs-dist 6 chiede Node >= 22.13 (Promise.withResolvers non esiste in Node 20)
+            node: 24.x
             installa: 'si'
             comandi: npm run type-check && npm test && npm run build
           - nome: auto-scan-trimble
             cartella: ponte-trimble
-            node: 20.x
+            # pdfjs-dist 6 chiede Node >= 22.13: con Node 20 fallivano 29 test sulla lettura dei PDF
+            node: 24.x
             installa: 'si'
             comandi: npm test
           # Auguri: server.js pilota Chromium e non si avvia in CI, quindi
@@ -117,7 +124,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20.x
+          node-version: 24.x
       - run: npm ci
       # Solo le dipendenze di produzione, e solo high: sono quelle che finiscono
       # sui PC dell'ufficio. Auguri resta fuori: le sue segnalazioni

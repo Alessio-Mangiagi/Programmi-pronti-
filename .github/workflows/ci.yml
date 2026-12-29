@@ -7,7 +7,8 @@ name: CI — lettore-ddt
 
 on:
   push:
-    branches: [main]
+    # ci/**: rami di prova, per vedere la CI verde prima di portare le correzioni su main
+    branches: [main, 'ci/**']
     paths:
       - 'lettore-ddt/**'
       - 'shared/**'
@@ -25,7 +26,9 @@ defaults:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    # Windows: l'app si installa sui PC dell'ufficio e i test sulle cartelle consentite usano percorsi come
+    # C:\Windows, che su Linux non sono assoluti e danno un esito diverso.
+    runs-on: windows-latest
 
     strategy:
       matrix:

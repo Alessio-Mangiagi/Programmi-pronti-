@@ -6,7 +6,8 @@ name: CI — InCampo
 
 on:
   push:
-    branches: [main]
+    # ci/**: rami di prova, per vedere la CI verde prima di portare le correzioni su main
+    branches: [main, 'ci/**']
     paths:
       - 'incampo/**'
       - 'shared/sso/**'
