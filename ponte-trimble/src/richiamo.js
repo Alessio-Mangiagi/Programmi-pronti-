@@ -18,12 +18,15 @@ import { Transform } from 'node:stream';
 import { CONFIG } from './config.js';
 import { log } from './log.js';
 import { sistema } from './destinazioni/index.js';
-import { motivoSql } from './sorgenti/sql.js';
+import { impostazioniSql, motivoSql } from './sorgenti/sql.js';
 import { sitoKnos } from './viste.js';
-import { codiceViewpoint, destinazioneProtocollo, idRegistro, leggiProtocollo, qualiProtocollo, vociProtocollo } from './protocollo.js';
+import { destinazioneProtocollo, idRegistro, leggiProtocollo, qualiProtocollo, vociProtocollo } from './protocollo.js';
 
 /** Quanti file si richiamano al massimo in una volta: non si carica il sito del DMS con migliaia di richieste. */
 export const MASSIMO = 200;
+
+/** Parte dello spazio libero che un richiamo puo' usare: i file finiscono qui E in SkyTower, sullo stesso disco. */
+const QUOTA_DISCO = 1 / 3;
 
 /** Errore del file ricevuto, da mostrare nella pagina (la rotta risponde 422). */
 export class FileNonValido extends Error {}
@@ -41,11 +44,16 @@ export function linkFile(nome) {
 // cosi' chi manda i byte non decide mai dove si scrive.
 let attesi = new Map();
 
+/** Byte liberi sul disco dell'archivio; se non si riesce a saperlo, nessun limite. */
+function spazioLibero(cartella) {
+  try { const s = fs.statfsSync(fs.existsSync(cartella) ? cartella : path.parse(path.resolve(cartella)).root); return s.bavail * s.bsize; } catch { return Infinity; }
+}
+
 /**
  * I file del protocollo che mancano, con la stessa scelta (ultimo giorno o tutto) e la stessa destinazione
  * del giro. Uno per contenuto e per commessa: gli altri sarebbero doppioni, che il giro non carica.
  * @returns {Promise<{file:Array<{chiave:string, nome:string, commessa:string, url:string, byte:number}>, altri:number,
- *   presenti:number, troppoGrandi:string[], senzaLink:number, dal:string|null, quali:string, destinazione:string}>}
+ *   discoPieno?:boolean, presenti:number, troppoGrandi:string[], senzaLink:number, dal:string|null, quali:string, destinazione:string}>}
  */
 export async function daRichiamare(vfp) {
   const manca = motivoSql();
@@ -56,8 +64,8 @@ export async function daRichiamare(vfp) {
   const tetto = sistema(dove).maxFileByte();
   const esito = { file: [], altri: 0, presenti: 0, troppoGrandi: [], senzaLink: 0, dal, quali, destinazione: dove };
   const nuovi = new Map();
-  for (const { progetto, righe } of perProgetto.values()) {
-    const codice = codiceViewpoint(progetto.nome);
+  let spazio = spazioLibero(impostazioniSql().base) * QUOTA_DISCO;
+  for (const { codice, progetto, righe } of perProgetto.values()) {
     let registro = {};
     try {
       registro = JSON.parse(fs.readFileSync(path.join(CONFIG.cartellaDati, 'protocollo', idRegistro(dove, progetto, codice) + '.json'), 'utf8')).file || {};
@@ -76,6 +84,8 @@ export async function daRichiamare(vfp) {
       if (!byte) continue;                                  // vuoto anche nel DMS: niente da prendere
       if (byte > tetto) { esito.troppoGrandi.push(riga.File); continue; }
       if (esito.file.length >= MASSIMO) { esito.altri++; continue; }
+      if (byte > spazio) { esito.altri++; esito.discoPieno = true; continue; }
+      spazio -= byte;
       const chiave = crypto.randomUUID();
       nuovi.set(chiave, { assoluto: v.assoluto, md5: v.impronta, byte });
       esito.file.push({ chiave, nome: riga.File, commessa: codice, url, byte });

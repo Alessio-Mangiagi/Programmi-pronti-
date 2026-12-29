@@ -2,7 +2,7 @@
 // Pulsante «Richiama i file e carica» della pagina Protocollo. I file del DMS si aprono solo con l'accesso
 // KnoS dell'utente, quindi li scarica il browser: questa pagina chiede al Ponte quali mancano
 // (GET /api/protocollo/richiamo), li passa uno alla volta a estensione-dms/ (window.postMessage) e alla fine
-// avvia il giro (POST /api/protocollo/avvia). Usa $, api, numero, esc, avvisa e aggiorna di protocollo.js,
+// avvia il giro (POST /api/protocollo/avvia). Usa $, api, numero, esc, mostraBarra e aggiorna di protocollo.js,
 // caricato prima. KnoS risponde uguale a chi non e' entrato e a chi non puo' vedere quel documento: un rifiuto
 // isolato si salta, dopo RIFIUTI_DI_FILA rifiuti consecutivi ci si ferma senza insistere sugli altri.
 const ATTESA_FILE_MS = 10 * 60_000;       // un file grande su una rete lenta
@@ -39,7 +39,7 @@ async function richiamaECarica() {
     stato.textContent = 'Cerco i file che mancano…';
     const r = await api('/api/protocollo/richiamo');
     const note = [
-      r.altri ? numero(r.altri) + ' restano per la prossima volta' : '',
+      r.altri ? numero(r.altri) + (r.discoPieno ? ' restano fuori: sul disco di questo computer non c\'è abbastanza spazio' : ' restano per la prossima volta') : '',
       r.troppoGrandi.length ? numero(r.troppoGrandi.length) + ' troppo grandi per ' + NOMI[r.destinazione] : '',
       r.senzaLink ? numero(r.senzaLink) + ' senza link' : '',
     ].filter(Boolean).join(', ');
@@ -52,10 +52,13 @@ async function richiamaECarica() {
     const errori = [];
     let presi = 0;
     let fermo = false;
+    let byteFatti = 0;
     let rifiuti = 0;
     for (const [i, f] of r.file.entries()) {
-      stato.textContent = `Richiamo ${i + 1} di ${r.file.length} (${mega(f.byte)}): ${f.nome}`;
+      stato.textContent = 'Fase 1 di 2: richiamo dei file dal DMS.';
+      mostraBarra({ fatti: byteFatti, totale, testo: `file ${i + 1} di ${r.file.length} (${mega(byteFatti)} di ${mega(totale)}): ${f.nome}` });
       const esito = await conEstensione(f);
+      byteFatti += f.byte;
       if (esito.ok) { presi++; rifiuti = 0; continue; }
       errori.push(f.commessa + ' · ' + f.nome + ': ' + esito.errore);
       rifiuti = esito.accesso ? rifiuti + 1 : 0;
@@ -65,13 +68,15 @@ async function richiamaECarica() {
     elencoErrori.hidden = !errori.length;
     elencoErrori.innerHTML = errori.map((e) => '<li>' + esc(e) + '</li>').join('');
     const riassunto = numero(presi) + ' file richiamati su ' + numero(r.file.length) + (note ? ' (' + note + ')' : '') + '.';
+    if (fermo || (!presi && !r.presenti)) $('#avanzamento').hidden = true;
     if (fermo) { stato.textContent = riassunto + ' Fermato: entrare in KnoS in questo browser e riprovare. Niente è stato caricato.'; return; }
     if (!presi && !r.presenti) { stato.textContent = riassunto + ' Niente da caricare.'; return; }
     await api('/api/protocollo/avvia', 'POST');
-    stato.textContent = riassunto + ' Caricamento avviato: l\'esito è qui sotto.';
+    stato.textContent = riassunto + ' Fase 2 di 2: caricamento, l\'esito è qui sotto.';
     aggiorna();
   } catch (e) {
     stato.textContent = 'Richiamo non riuscito: ' + e.message;
+    $('#avanzamento').hidden = true;
   } finally {
     richiamoInCorso = false;
     $('#richiama').disabled = false;

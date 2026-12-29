@@ -101,6 +101,11 @@
         <p id="messaggio" class="messaggio" aria-live="polite"></p>
         <!-- Richiamo dal DMS (richiamo-pagina.js + estensione-dms/): avanzamento e file non riusciti -->
         <p id="statoRichiamo" class="spiega" aria-live="polite"></p>
+        <!-- Avanzamento, unico per richiamo e caricamento: mostraBarra() in protocollo.js -->
+        <div id="avanzamento" class="avanzamento" hidden>
+          <progress id="barra" max="100" value="0" aria-label="Avanzamento del trasferimento"></progress>
+          <p class="avanzamento-testo"><strong id="barraPercento">0%</strong> <span id="barraTesto"></span></p>
+        </div>
         <p id="installaEstensione" class="sottile" hidden>
           Per richiamare i file serve l'estensione del Ponte, una volta sola: aprire <code>edge://extensions</code>,
           attivare <strong>Modalità sviluppatore</strong>, <strong>Carica estensione non pacchettizzata</strong>,
@@ -144,13 +149,14 @@
       <div class="riquadro-testa">
         <h2>Rimasti fuori <span id="totaleFuori" class="sottile"></span></h2>
       </div>
-      <p class="spiega">
+      <p class="spiega" id="spiegaFuori">
         Questi protocolli non vengono portati. Per farli arrivare basta creare in Viewpoint un progetto
         il cui nome comincia con il codice della commessa (es. <em>284-072 - …</em>): dal giro successivo si riempie da solo.
       </p>
       <p id="senzaCommessa" class="spiega"></p>
+      <ul id="elencoSenzaCommessa" class="spiega" hidden></ul>
       <p id="ambigui" class="errore-riga" hidden></p>
-      <div class="tabella-scorrevole">
+      <div class="tabella-scorrevole" id="tabellaFuoriBox">
         <table class="stretta">
           <thead><tr><th>Commessa del DMS</th><th class="num">Protocolli</th></tr></thead>
           <tbody id="tabellaFuori"></tbody>

@@ -43,6 +43,7 @@ process.env.TRAVASO_SQL_BASE = DMS;
 process.env.PROTOCOLLO_AUTOMATICO = '0';
 process.env.PROTOCOLLO_DATABASE = '';
 process.env.PROTOCOLLO_DESTINAZIONE = '';
+process.env.PROTOCOLLO_VERIFICA_MS = '20';
 
 // Progetti Viewpoint: le commesse del giro (anche verso SkyTower).
 const sede = finto.stato.sedi[0];
@@ -161,4 +162,120 @@ test('SkyTower non lascia creare il progetto: si ferma solo quella commessa, l\'
     sky.stato.creaVietato = false;
     protocollo.scegliDestinazioneProtocollo('vfp', CHI);
   }
+});
+
+// ── tutte le commesse del DMS (29/12/2026) ──────────────────────────────
+test('nome del progetto dal titolo del DMS', () => {
+  assert.equal(protocollo.nomeDaTitolo('195-137_3                 - ANAS - PA 27/22 -AQ Triennale'), '195-137-3 - ANAS - PA 27/22 -AQ Triennale');
+  assert.equal(protocollo.nomeDaTitolo('210-150'), '210-150');
+  assert.equal(protocollo.nomeDaTitolo('Senza codice'), null);
+  // due titoli per lo stesso codice: vale quello con piu' protocolli
+  const p = protocollo.progettiDms([{ Commessa: '141-103 - Vecchio', Protocolli: 2 }, { Commessa: '141-103 - Buono', Protocolli: 9 }, { Commessa: '', Protocolli: 5 }]);
+  assert.deepEqual([...p], [['141-103', { id: 'dms-141-103', nome: '141-103 - Buono', sede: '', daCreare: true }]]);
+});
+
+test('verso SkyTower una commessa che sta solo nel DMS ha il suo progetto, con la struttura comune', async () => {
+  protocollo.scegliDestinazioneProtocollo('skytower', CHI);
+  const TITOLO = '195-137_3                 - ANAS - Solo nel DMS';
+  sql._usaEsecutore((testo) => {
+    const esito = databaseFinto(testo);
+    if (/COUNT\(DISTINCT/.test(testo)) esito.push({ Commessa: TITOLO, Protocolli: 1 }, { Commessa: '300-001 - File non richiamato', Protocolli: 1 });
+    return esito;
+  });
+  RIGHE.push({ File: file('0000300010_0001) LT261228-Solo DMS.pdf', 'solo dms'), Direzione: 'Protocollo Entrata', Protocollo: '9100-26 - Solo DMS', Commessa: '195-137_3' });
+  RIGHE.push({ File: '0000300011_0001) manca.pdf', Direzione: 'Protocollo Entrata', Protocollo: '9101-26 - Manca', Commessa: '300-001' });
+  const prova = await protocollo.eseguiProtocollo({ vfp, prova: true });
+  assert.equal(prova.progetti.find((p) => p.codice === '195-137-3').daCreare, true);
+  const g = await protocollo.eseguiProtocollo({ vfp });
+  assert.equal(g.stato, 'finito', g.errore);
+  const riga = g.progetti.find((p) => p.codice === '195-137-3');
+  assert.deepEqual([riga.creato, riga.errore, riga.avviso, riga.conteggi], [true, null, undefined, { creato: 1 }]);
+  assert.equal(commessa('195-137-3').nome, '195-137-3 - ANAS - Solo nel DMS');
+  assert.ok(commessa('195-137-3').struttura, 'workflow, gruppi e campi chiesti a SkyTower');
+  assert.equal(Object.keys(commessa('195-137-3').struttura.persone).length, 0, 'le persone di altre commesse non si copiano');
+  assert.deepEqual(g.fuori.commesseNonInViewpoint, {});
+  // nessun file leggibile: niente progetto vuoto, l'errore si vede
+  assert.ok(!commessa('300-001'));
+  assert.deepEqual(g.progetti.find((p) => p.codice === '300-001').conteggi, { errore: 1 });
+  // avanzamento per la barra della pagina: alla fine tutti i file sono contati
+  assert.equal(g.avanzamento.fatti, g.avanzamento.totale);
+  assert.ok(g.avanzamento.totale >= 5);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(process.env.DATA_DIR, 'protocollo', 'strutture-da-completare.json'), 'utf8')), {});
+});
+
+// ── lo stesso verso Viewpoint (29/12/2026) ──────────────────────────────
+test('Viewpoint: commesse dentro le regioni trovate, doppioni e «da cancellare» risolti', async () => {
+  const sicilia = nuovoProgetto('SICILIA');
+  const dentro = (Name) => { const p = { Id: crypto.randomUUID(), Name, sopra: sicilia.Id }; finto.stato.progetti.push(p); return p; };
+  const augusta = dentro('208-148_Augusta - RFI');
+  dentro('212-152 - Point Blanche');                       // c'e' anche nella sede: vince quello
+  dentro('400-001 - Uno'); dentro('400-001 - Due');        // stesso livello: ambiguo
+  dentro('400-002 - Buono'); dentro('400-002 - Vecchio DA CANCELLARE');
+  const { progetti, ambigui, sedi } = await protocollo.progettiViewpoint(vfp);
+  assert.deepEqual([progetti.get('208-148').id, progetti.get('208-148').sopra], [augusta.Id, sicilia.Id]);
+  assert.equal(progetti.get('212-152').id, finto.stato.progetti.find((p) => p.sedeId && p.Name.startsWith('212-152')).Id);
+  assert.equal(progetti.get('400-002').nome, '400-002 - Buono');
+  assert.deepEqual(ambigui, ['400-001']);
+  // dove nasce una commessa nuova: accanto alla sorella, altrimenti nella sede configurata
+  assert.equal(protocollo.sopraPerNuova('208-148-2', progetti, sedi), sicilia.Id);
+  assert.equal(protocollo.sopraPerNuova('999-001', progetti, new Map([['1 Cosedil Spa', 'x']])), 'x');
+  assert.equal(protocollo.sopraPerNuova('999-001', progetti, new Map()), null);
+});
+
+test('verso Viewpoint una commessa che sta solo nel DMS ha il suo progetto; con i file vuoti non si crea niente', async () => {
+  const freno = path.join(process.env.DATA_DIR, 'protocollo', 'viewpoint-file-vuoti.json');
+  const nelFinto = () => finto.stato.progetti.filter((p) => p.Name.startsWith('195-137-3'));
+  const prova = await protocollo.eseguiProtocollo({ vfp, sistema: 'vfp', prova: true });
+  const attesa = prova.progetti.find((p) => p.codice === '195-137-3');
+  assert.deepEqual([attesa.daCreare, attesa.errore, attesa.conteggi], [true, null, { da_fare: 1 }]);
+  assert.equal(nelFinto().length, 0);
+
+  // guasto di Trimble: il primo file va in un progetto che c'era gia', resta vuoto e il giro si ferma li'
+  const guasto = await protocollo.eseguiProtocollo({ vfp: { ...vfp, pesoDocumento: async () => 0 }, sistema: 'vfp' });
+  assert.match(guasto.errore, /0 byte/);
+  assert.ok(fs.existsSync(freno));
+  assert.equal(nelFinto().length, 0, 'nessun progetto creato con i caricamenti guasti');
+
+  // guasto finito: il progetto nasce accanto alla sorella 195-137-4, con cartelle e gruppi comuni
+  fs.rmSync(path.join(process.env.DATA_DIR, 'struttura'), { recursive: true, force: true });
+  for (const p of finto.stato.progetti) if (/^\d/.test(p.Name)) {
+    finto.stato.cartelle.push({ Id: crypto.randomUUID(), Name: '01_Contratto', ParentId: p.Id });
+    (finto.stato.struttura ??= {})[p.Id] = { workflow: [{ Name: 'RdA', State: 'ACTIVE' }], distribuzione: [{ Id: crypto.randomUUID(), Name: 'DT & RUP', Members: [] }], sicurezza: [{ Name: 'Admin' }] };
+  }
+  const g = await protocollo.eseguiProtocollo({ vfp, sistema: 'vfp' });
+  assert.equal(g.stato, 'finito', g.errore);
+  const riga = g.progetti.find((p) => p.codice === '195-137-3');
+  assert.deepEqual([riga.creato, riga.errore, riga.conteggi], [true, null, { creato: 1 }]);
+  assert.match(riga.avviso, /RdA, Admin/, 'cio\' che l\'API non puo\' creare si dice');
+  const [nuovo] = nelFinto();
+  assert.equal(nuovo.Name, '195-137-3 - ANAS - Solo nel DMS');
+  assert.equal(riga.id, nuovo.Id);
+  assert.equal(nuovo.sedeId, sede.Id);
+  assert.deepEqual(finto.stato.cartelle.filter((c) => c.ParentId === nuovo.Id).map((c) => c.Name).sort(), ['01_Contratto', '04_Segreteria']);
+  assert.deepEqual(finto.stato.struttura[nuovo.Id].distribuzione.map((x) => x.Name), ['DT RUP']);
+  assert.ok(!fs.existsSync(freno));
+
+  // secondo giro: lo ritrova per nome, niente doppioni
+  const dopo = await protocollo.eseguiProtocollo({ vfp, sistema: 'vfp' });
+  assert.equal(nelFinto().length, 1);
+  assert.deepEqual(dopo.progetti.find((p) => p.codice === '195-137-3').conteggi, { uguale: 1 });
+});
+
+test('struttura comune: cio\' che hanno tre progetti su quattro, senza le cartelle di uno solo', async () => {
+  const { modelloStruttura } = await import('../src/struttura.js');
+  fs.rmSync(path.join(process.env.DATA_DIR, 'struttura'), { recursive: true, force: true });
+  const alberi = { a: ['04_Segreteria', '05_Solo A'], b: ['04_Segreteria'], c: ['04_segreteria'], d: ['04_Segreteria', '06_Meta\''] , };
+  const voce = (id, nome) => ({ id, nome });
+  const cliente = {
+    sfoglia: async (tipo, id) => ({ voci: tipo === 'radice' ? [voce('az', 'Azienda')] : tipo === 'azienda' ? [voce('se', 'Sede')]
+      : tipo === 'sede' ? ['a', 'b', 'c', 'd'].map((k, i) => voce(k, `10${i}-00${i} - ${k}`)) : tipo === 'progetto' ? alberi[id].map((n) => voce(id + '|' + n, n)) : [] }),
+    strutturaProgetto: async (id) => ({ workflow: id === 'd' ? [] : [{ nome: 'RdA', attivo: true, tipo: 'X' }], campi: [],
+      gruppi: [{ nome: 'DT', tipo: 'distribuzione', persone: [{ email: id + '@esempio.it' }] }] }),
+  };
+  const m = await modelloStruttura(cliente);
+  assert.deepEqual(m.cartelle, [['04_Segreteria']]);
+  assert.deepEqual(m.workflow.map((w) => w.nome), ['RdA']);
+  assert.deepEqual(m.gruppi, [{ nome: 'DT', tipo: 'distribuzione', persone: [] }]);
+  // ricordata: il secondo giro non rilegge Viewpoint
+  assert.deepEqual(await modelloStruttura({}), JSON.parse(JSON.stringify(m)));
 });

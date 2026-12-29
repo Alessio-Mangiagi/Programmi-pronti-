@@ -311,8 +311,8 @@ cartelle si creano dentro, il documento già portato si riconosce dal **titolo**
 cambiato diventa la revisione successiva. Usa il token della suite (`SUITE_TOKEN` o
 `shared/suite/.token`, indirizzo `SUITE_URL_SKYTOWER`) e porta l'utente che ha avviato il
 trasferimento: SkyTower lavora con i suoi permessi. Le rotte di SkyTower usate sono in
-`shared/suite/CONTRATTI.md` §5. Limiti: un file passa tutto in una richiesta, fino a 200 MB
-(`SKYTOWER_MAX_FILE_MB`); i documenti arrivano in WIP. Ogni destinazione ha il suo registro
+`shared/suite/CONTRATTI.md` §5. Limiti: un file passa tutto in una richiesta, fino a 4 GB
+(`SKYTOWER_MAX_FILE_MB`; quelli oltre 200 MB vanno uno per volta); i documenti arrivano in WIP. Ogni destinazione ha il suo registro
 nella cartella di partenza (`travaso-stato.json` per Viewpoint, `travaso-stato-skytower.json`).
 Per provarlo c'è anche uno SkyTower finto: `npm run skytower-finto`; `npm run
 demo-interfaccia` accende tutti e due.
@@ -345,8 +345,17 @@ i documenti del protocollo in entrata e in uscita del DMS nei progetti Viewpoint
 - **Abbinamento commessa → progetto.** Il nome del progetto Viewpoint comincia col codice
   (`195-137-4 - Morello 3`, `177-125_ANAS - CT 13_22`). Nel DMS il sotto-lotto si scrive `195-137_4`
   e si confronta come `195-137-4`. Le sedi che cominciano con `Zz` (template, formazione) non contano.
-  Se due progetti hanno lo stesso codice, nessuno dei due riceve documenti, e lo si dice. I protocolli
-  senza commessa, o con una commessa che in Viewpoint non c'è, restano fuori e vengono contati.
+  Si guardano anche i progetti dentro altri progetti: le commesse di «1 Cosedil Spa» stanno sotto la regione.
+  Se due progetti hanno lo stesso codice vale quello direttamente nella sede; allo stesso livello nessuno dei
+  due riceve documenti, e lo si dice. «DA CANCELLARE» nel nome = ignorato. I protocolli senza commessa
+  restano fuori e vengono contati.
+- **Commesse senza progetto.** Il Ponte crea il progetto, in SkyTower e in Viewpoint, quando c'è almeno un
+  file da metterci. La struttura è quella comune ad almeno tre progetti su quattro; in SkyTower, se la commessa
+  in Viewpoint c'è, è la sua. In Viewpoint nasce accanto a una commessa sorella (`195-137-3` dove sta
+  `195-137-4`), altrimenti nella sede `PROTOCOLLO_VFP_SEDE`, con cartelle e gruppi di distribuzione vuoti:
+  i workflow l'API li fa solo leggere e i gruppi di sicurezza danno permessi, quindi quelli non ereditati
+  dalla sede si elencano nel giro e si aggiungono a mano. Finché c'è il freno dei file vuoti in Viewpoint
+  non si crea nessun progetto.
 - **Quali documenti** (dalla pagina, vale anche per i giri automatici). «Ultimo giorno» (predefinito)
   porta i documenti caricati nel DMS nell'ultimo giorno presente nel database, che è una copia ferma
   alla sera prima. Dopo un fine settimana, a PC spento o dopo un giro con errori riparte dall'ultimo giro
@@ -576,7 +585,7 @@ credenziali Trimble. Senza credenziali l'app converte comunque, e il caricamento
 | `VFP_USERNAME` / `VFP_PASSWORD` | — | utente di Viewpoint For Projects (per caricare deve poter scrivere) |
 | `VFP_FOLDER_ID` | — | cartella di Viewpoint usata se la richiesta non ne indica una |
 | `VFP_MAX_UPLOAD_MB` | `100` | tetto per un file caricato in Viewpoint |
-| `SKYTOWER_MAX_FILE_MB` | `200` | peso massimo di un file trasferito in SkyTower (uguale al limite di SkyTower per la suite) |
+| `SKYTOWER_MAX_FILE_MB` | `4096` | peso massimo di un file trasferito in SkyTower (uguale a `CDE_SUITE_UPLOAD_MAX_BYTES`, 4 GB in `skytower/avvia.bat`; una SkyTower online ne accetta 200 MB se non lo si alza) |
 | `TRAVASO_PARALLELI` | `4` | quanti file il trasferimento porta insieme (1-16) |
 | `VFP_MAX_FILE_MB` / `VFP_MULTIPART_MB` / `VFP_PARTE_MB` | `5000` / `100` / `32` | trasferimento: peso massimo di un file, soglia del caricamento a pezzi, peso di un pezzo |
 | `VFP_TENTATIVI` / `VFP_ATTESA_MS` | `4` / `500` | guasti passeggeri di Viewpoint: tentativi in tutto e prima attesa (raddoppia) |

@@ -457,3 +457,16 @@ html { font-size: 100%; }
 .interruttore button[disabled]:not([aria-checked="true"]) { background: var(--sfondo); color: var(--grigio); }
 .riga-destinazione { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 1rem; margin: 0.75rem 0 1rem; }
 .riga-destinazione .etichetta { font-weight: 600; }
+
+/* avanzamento del protocollo (protocollo.html): richiamo dal DMS e caricamento */
+.avanzamento { margin-top: .75rem; }
+.avanzamento progress { appearance: none; -webkit-appearance: none; display: block; width: 100%; height: .75rem; border: 0; border-radius: 999px; background: var(--bordo); overflow: hidden; }
+.avanzamento progress::-webkit-progress-bar { background: var(--bordo); }
+.avanzamento progress::-webkit-progress-value { background: var(--blu); border-radius: 999px; transition: width .3s linear; }
+.avanzamento progress::-moz-progress-bar { background: var(--blu); }
+.avanzamento progress.finita::-webkit-progress-value { background: var(--verde); }
+.avanzamento progress.finita::-moz-progress-bar { background: var(--verde); }
+/* durata ignota (lettura del DMS): la barra pulsa, senza percentuale */
+.avanzamento progress:indeterminate { animation: avanzamento-pulsa 1.2s ease-in-out infinite alternate; }
+@keyframes avanzamento-pulsa { to { background: var(--blu); opacity: .55; } }
+.avanzamento-testo { margin: .4rem 0 0; font-size: .92rem; overflow-wrap: anywhere; }

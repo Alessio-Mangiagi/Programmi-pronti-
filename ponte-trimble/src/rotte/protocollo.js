@@ -97,9 +97,9 @@ rotteProtocollo.post('/protocollo/avvia', avvia(false));
 
 // Rapporto CSV di un progetto, scritto da eseguiProtocollo accanto al registro
 // (<cartellaDati>/protocollo/<id>[-prova]-rapporto.csv). L'id deve essere un UUID Viewpoint o
-// "skytower-" + codice commessa (195-137-4): cosi' nessun ".." o percorso arbitrario puo' uscire
+// "skytower-" (o "dms-", progetto Viewpoint ancora da creare) + codice commessa (195-137-4): cosi' nessun ".." o percorso arbitrario puo' uscire
 // dalla cartella dei registri.
-const ID_SKYTOWER = /^skytower-\d{3}-\d{3}(-\d+)?$/;
+const ID_SKYTOWER = /^(?:skytower|dms)-\d{3}-\d{3}(-\d+)?$/;
 rotteProtocollo.get('/protocollo/rapporto/:id', (req, res) => {
   const { id } = req.params;
   if (!vfp.UUID.test(id) && !ID_SKYTOWER.test(id)) throw new ErroreRichiesta('progetto non valido', 400);

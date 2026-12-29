@@ -115,6 +115,105 @@ async function copiaAlbero(sky, albero, tipo, id, prova, conti) {
   }
 }
 
+// ── modello per le commesse che in Viewpoint non ci sono (29/12/2026) ─────────────────────────────
+// Il protocollo verso SkyTower crea il progetto anche per le commesse che stanno solo nel DMS, «con la stessa
+// struttura di quelle esistenti»: cio' che hanno almeno tre progetti Viewpoint su quattro. Cosi' restano fuori le
+// cartelle e i workflow di un cantiere solo. Le persone dei gruppi NON si copiano: sono di un'altra commessa.
+const QUOTA = 0.75;
+const MODELLO_VALE_MS = 7 * 24 * 3600_000;   // leggere tutti i progetti e' lento: si rifa' una volta a settimana
+const fileModello = () => path.join(CONFIG.cartellaDati, 'struttura', 'modello.json');
+
+/** Le voci presenti in abbastanza progetti: [[voce, ...] per progetto] -> [voce], la prima incontrata per chiave. */
+function comuni(perProgetto, chiave) {
+  const conti = new Map();
+  for (const voci of perProgetto) for (const [k, v] of new Map(voci.map((x) => [chiave(x), x]))) {
+    const gia = conti.get(k);
+    if (gia) gia.n++; else conti.set(k, { n: 1, v });
+  }
+  const minimo = Math.ceil(perProgetto.length * QUOTA);
+  return [...conti.values()].filter((c) => c.n >= minimo).map((c) => c.v);
+}
+
+/** L'albero come elenco di percorsi: [['04_Segreteria'], ['04_Segreteria','Protocollo Entrata'], ...]. */
+const percorsi = (albero, sopra = []) => albero.flatMap((c) => [[...sopra, c.nome.trim()], ...percorsi(c.figli, [...sopra, c.nome.trim()])]);
+
+const leggiStruttura = async (vfp, id) => ({ cartelle: percorsi(await alberoVfp(vfp, 'progetto', id)), ...(await vfp.strutturaProgetto(id)) });
+
+/**
+ * La struttura di UN progetto Viewpoint, nella stessa forma di modelloStruttura: per una commessa che in Viewpoint
+ * c'e' il progetto SkyTower nasce uguale al suo, non alla media. Senza persone: quelle le porta «Copia struttura».
+ */
+export async function strutturaDi(vfp, id) {
+  const l = await leggiStruttura(vfp, id);
+  return {
+    cartelle: l.cartelle, campi: campiDocumento(l.campi),
+    workflow: unici(l.workflow, (w) => w.nome.trim().toLowerCase()).map(({ nome, descrizione, attivo, tipo }) => ({ nome, descrizione, attivo, tipo })),
+    gruppi: gruppiPerSkyTower(l.gruppi).map((g) => ({ ...g, persone: [] })),
+  };
+}
+
+/**
+ * Porta il modello in un progetto Viewpoint appena creato: le cartelle, e i gruppi di distribuzione (vuoti) che non
+ * eredita gia' dalla sede. I workflow Viewpoint li fa solo leggere, e i gruppi di sicurezza danno permessi: quelli
+ * che il progetto non eredita non si creano, si restituiscono per dirlo a chi amministra Viewpoint.
+ * @returns {Promise<string[]>} nomi di workflow e gruppi di sicurezza che mancano
+ */
+export async function applicaModelloVfp(vfp, id, modello) {
+  for (const nomi of modello.cartelle) await vfp.cartellaPerPercorso('progetto', id, nomi.join('/'));
+  const ha = await vfp.strutturaProgetto(id);
+  const nome = (x) => x.nome.trim().toLowerCase();
+  const gruppi = new Set(ha.gruppi.map((g) => g.tipo + ':' + nome(g)));
+  const workflow = new Set(ha.workflow.map(nome));
+  const mancano = modello.gruppi.filter((g) => !gruppi.has(g.tipo + ':' + nome(g)));
+  for (const g of mancano) if (g.tipo === 'distribuzione') await vfp.creaGruppoDistribuzione({ nome: g.nome, progettoId: id });
+  return [...modello.workflow.filter((w) => !workflow.has(nome(w))), ...mancano.filter((g) => g.tipo === 'sicurezza')].map((x) => x.nome);
+}
+
+/**
+ * La struttura comune ai progetti Viewpoint. Ricordata in <DATA_DIR>/struttura/modello.json per una settimana.
+ * @returns {Promise<{quando:string, progetti:number, cartelle:string[][], workflow:object[], gruppi:object[], campi:object[]}>}
+ */
+export async function modelloStruttura(vfp) {
+  try {
+    const m = JSON.parse(fs.readFileSync(fileModello(), 'utf8'));
+    if (Date.now() - Date.parse(m.quando) < MODELLO_VALE_MS) return m;
+  } catch { /* mai letto */ }
+  const { progetti } = await progettiViewpoint(vfp);
+  if (!progetti.size) throw new Error('nessun progetto Viewpoint da cui prendere la struttura');
+  const letti = [];
+  for (const p of progetti.values()) letti.push(await leggiStruttura(vfp, p.id));
+  const nome = (x) => x.nome.trim().toLowerCase();
+  const scelti = new Set(comuni(letti.map((l) => campiDocumento(l.campi)), nome).map(nome));
+  const m = {
+    quando: new Date().toISOString(), progetti: letti.length,
+    // una cartella comune ha sempre il padre comune: l'elenco resta un albero intero
+    cartelle: comuni(letti.map((l) => l.cartelle), (c) => c.join('/').toLowerCase()),
+    workflow: comuni(letti.map((l) => l.workflow), nome).map(({ nome: n, descrizione, attivo, tipo }) => ({ nome: n, descrizione, attivo, tipo })),
+    gruppi: comuni(letti.map((l) => l.gruppi), (g) => g.tipo + ':' + nome(g)).map((g) => ({ nome: g.nome, tipo: g.tipo, persone: [] })),
+    // le opzioni si uniscono fra tutti i progetti: un valore usato altrove non deve essere rifiutato
+    campi: campiDocumento(letti.flatMap((l) => l.campi)).filter((c) => scelti.has(nome(c))),
+  };
+  fs.mkdirSync(path.dirname(fileModello()), { recursive: true });
+  fs.writeFileSync(fileModello(), JSON.stringify(m, null, 1));
+  log.info('struttura: modello letto da Viewpoint', { progetti: m.progetti, cartelle: m.cartelle.length, workflow: m.workflow.length, gruppi: m.gruppi.length, campi: m.campi.length });
+  return m;
+}
+
+/** Porta il modello in un progetto SkyTower. Idempotente: quello che c'e' gia' non si tocca. */
+export async function applicaModello(sky, codice, modello) {
+  const albero = [];
+  for (const nomi of modello.cartelle) {
+    let livello = albero;
+    for (const n of nomi) {
+      let c = livello.find((x) => x.nome.toLowerCase() === n.toLowerCase());
+      if (!c) livello.push(c = { nome: n, figli: [] });
+      livello = c.figli;
+    }
+  }
+  await copiaAlbero(sky, albero, 'progetto', codice, false, {});
+  await sky.struttura(codice, { workflow: modello.workflow, gruppi: modello.gruppi, campi: modello.campi });
+}
+
 const contaEsiti = (voci) => voci.reduce((conti, v) => ({ ...conti, [v.esito]: (conti[v.esito] || 0) + 1 }), {});
 
 /**

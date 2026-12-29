@@ -270,6 +270,29 @@ export function creaViewpointFinto({ dati = path.join(QUI, 'dati-viewpoint-finto
     if (!scrive && p[0] === 'enterprises' && p[2] === 'organisations') return json(res, 200, []);
     if (!scrive && p[0] === 'enterprises' && p[2] === 'sites') return json(res, 200, stato.sedi.filter((s) => s.aziendaId === p[1]).map(({ Id, Name }) => ({ Id, Name })));
     if (!scrive && p[0] === 'sites' && p[2] === 'projects') return json(res, 200, stato.progetti.filter((x) => x.sedeId === p[1]).map(({ Id, Name }) => ({ Id, Name })));
+    // un progetto puo' stare dentro un altro (sopra = id del contenitore), come le commesse sotto le regioni
+    if (!scrive && p[0] === 'projects' && p[2] === 'childprojects') {
+      if (!stato.progetti.some((x) => x.Id === p[1])) return errore(res, 404, 'progetto inesistente');
+      return json(res, 200, stato.progetti.filter((x) => x.sopra === p[1]).map(({ Id, Name }) => ({ Id, Name })));
+    }
+    if (req.method === 'POST' && p[0] === 'projects' && p.length === 1) {
+      const dati = leggiJson();
+      const sede = stato.sedi.some((s) => s.Id === dati.ParentId);
+      if (!dati.Name || (!sede && !stato.progetti.some((x) => x.Id === dati.ParentId))) return errore(res, 404, 'ParentId non e\' una sede ne\' un progetto');
+      if (stato.progetti.some((x) => (x.sedeId === dati.ParentId || x.sopra === dati.ParentId) && stessoNome(x.Name, dati.Name))) return errore(res, 409, 'progetto gia\' presente');
+      const nuovo = { Id: uuid(), Name: String(dati.Name), ...(sede ? { sedeId: dati.ParentId } : { sopra: dati.ParentId }) };
+      stato.progetti.push(nuovo);
+      salva();
+      return json(res, 201, nuovo);
+    }
+    if (req.method === 'POST' && p[0] === 'distributiongroups' && p.length === 1) {
+      const dati = leggiJson();
+      if (!dati.Name || dati.Name.length > 50 || /[&<>,'"]/.test(dati.Name)) return errore(res, 422, 'nome del gruppo non valido');
+      const s = ((stato.struttura ??= {})[dati.ParentId] ??= {});
+      const gruppo = { Id: uuid(), Name: dati.Name, Members: [] };
+      (s.distribuzione ??= []).push(gruppo);
+      return json(res, 201, gruppo);
+    }
     if (!scrive && p[0] === 'projects' && p[2] === 'documentfolders') {
       if (!stato.progetti.some((x) => x.Id === p[1])) return errore(res, 404, 'progetto inesistente');
       return json(res, 200, filtra(stato.cartelle.filter((c) => c.ParentId === p[1]), url));

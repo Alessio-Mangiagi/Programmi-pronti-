@@ -44,7 +44,10 @@
 // («195-137-4 - Morello 3», «177-125_ANAS - CT 13_22»); nel DMS il sotto-lotto si scrive con "_"
 // (195-137_4), in Viewpoint con "-": si confrontano dopo aver portato "_" a "-". Le sedi Viewpoint
 // che cominciano con PROTOCOLLO_SEDI_ESCLUSE (predefinito "Zz": template e formazione) non contano.
-// Protocolli senza commessa, o con una commessa che in Viewpoint non c'e', restano fuori e si contano.
+// Protocolli senza commessa restano fuori e si contano. Le commesse invece si portano tutte (dal 29/12/2026), verso
+// SkyTower e verso Viewpoint: quelle senza progetto lo ricevono, col nome che hanno nel DMS e la struttura comune
+// agli altri progetti (modelloStruttura in src/struttura.js). In Viewpoint nascono accanto alle commesse sorelle
+// (195-137-3 dove sta 195-137-4), altrimenti nella sede PROTOCOLLO_VFP_SEDE.
 import fs from 'node:fs';
 import path from 'node:path';
 import { CONFIG } from './config.js';
@@ -52,6 +55,7 @@ import { log } from './log.js';
 import { conDatabase, controllaQuery, leggiRighe, vociDaRighe, impostazioniSql, motivoSql } from './sorgenti/sql.js';
 import { travasa, rapportoCsv, lavoroInCorso } from './travaso.js';
 import { conUtente as skytowerPer } from './destinazioni/skytower.js';
+import { modelloStruttura, strutturaDi, applicaModello, applicaModelloVfp } from './struttura.js';
 
 /** Codice commessa all'inizio del nome di un progetto Viewpoint: 177-125, 195-137-4, 194-092-3. */
 export function codiceViewpoint(nome) {
@@ -64,27 +68,58 @@ export function codiceDms(titolo) {
 }
 
 /**
- * I progetti Viewpoint abbinabili, per codice commessa. Due progetti con lo stesso codice sono
- * ambigui: nessuno dei due riceve documenti (meglio fermarsi che sbagliare progetto) e lo si dice.
+ * I progetti Viewpoint abbinabili, per codice commessa: quelli delle sedi e quelli dentro un altro progetto (le
+ * commesse di «1 Cosedil Spa» stanno sotto la regione). Con lo stesso codice vince quello piu' in alto, cioe'
+ * direttamente nella sede; due allo stesso livello sono ambigui: nessuno dei due riceve documenti (meglio fermarsi
+ * che sbagliare progetto) e lo si dice. Chi ha «DA CANCELLARE» nel nome non conta.
  * @param {object} vfp  client Viewpoint (src/trimble/vfp.js, o uno finto nei test)
- * @returns {Promise<{progetti: Map<string,{id:string,nome:string,sede:string}>, ambigui:string[]}>}
+ * @returns {Promise<{progetti: Map<string,{id:string,nome:string,sede:string,sopra:string}>, ambigui:string[], sedi:Map<string,string>}>}
+ *          `sopra` = id della sede o del progetto che lo contiene; `sedi` = nome della sede -> id
  */
 export async function progettiViewpoint(vfp, { escluse = CONFIG.protocollo.sediEscluse } = {}) {
   const trovati = new Map();
   const ambigui = new Set();
+  const sedi = new Map();
+  const guarda = async (voci, sede, sopra, livello) => {
+    for (const progetto of voci) {
+      const codice = codiceViewpoint(progetto.nome);
+      if (!codice || /da cancellare/i.test(progetto.nome)) continue;
+      const gia = trovati.get(codice);
+      if (gia && gia.livello < livello) continue;
+      if (gia && gia.livello === livello) { ambigui.add(codice); continue; }
+      ambigui.delete(codice);
+      trovati.set(codice, { id: progetto.id, nome: progetto.nome, sede, sopra, livello });
+    }
+    if (livello >= 3) return;                       // sede > regione > commessa: piu' giu' non si va
+    // una commessa non contiene altre commesse: si aprono solo i contenitori, a gruppi per non fare troppe richieste
+    const contenitori = voci.filter((v) => !codiceViewpoint(v.nome));
+    for (let i = 0; i < contenitori.length; i += 5) {
+      const letti = await Promise.all(contenitori.slice(i, i + 5).map(async (c) => ({ c, voci: (await vfp.sfoglia('sottoprogetti', c.id)).voci })));
+      for (const l of letti) await guarda(l.voci, sede, l.c.id, livello + 1);
+    }
+  };
   for (const azienda of (await vfp.sfoglia('radice')).voci) {
     for (const sede of (await vfp.sfoglia('azienda', azienda.id)).voci) {
       if (escluse && sede.nome.toLowerCase().startsWith(escluse.toLowerCase())) continue;
-      for (const progetto of (await vfp.sfoglia('sede', sede.id)).voci) {
-        const codice = codiceViewpoint(progetto.nome);
-        if (!codice) continue;
-        if (trovati.has(codice)) ambigui.add(codice);
-        else trovati.set(codice, { id: progetto.id, nome: progetto.nome, sede: sede.nome });
-      }
+      sedi.set(sede.nome, sede.id);
+      await guarda((await vfp.sfoglia('sede', sede.id)).voci, sede.nome, sede.id, 1);
     }
   }
   for (const c of ambigui) trovati.delete(c);
-  return { progetti: trovati, ambigui: [...ambigui].sort() };
+  for (const p of trovati.values()) delete p.livello;
+  return { progetti: trovati, ambigui: [...ambigui].sort(), sedi };
+}
+
+/**
+ * Dove creare in Viewpoint una commessa che manca: accanto a una sorella (stesso codice prima del lotto), se c'e',
+ * altrimenti nella sede PROTOCOLLO_VFP_SEDE.
+ * @returns {string|null} id della sede o del progetto, null se quella sede non esiste
+ */
+export function sopraPerNuova(codice, progetti, sedi) {
+  const radice = codice.slice(0, 7);
+  for (const [c, p] of progetti) if (p.sopra && c.slice(0, 7) === radice) return p.sopra;
+  const nome = CONFIG.protocollo.vfpSede.trim().toLowerCase();
+  return [...sedi].find(([n]) => n.trim().toLowerCase() === nome)?.[1] ?? null;
 }
 
 // Pezzo comune delle query: protocollo in entrata e in uscita, legato a una commessa (attributo 53).
@@ -160,10 +195,51 @@ export function dalQuando(ultimo, orizzonte = null) {
   return DATA_ORA.test(orizzonte || '') && orizzonte < giorno ? orizzonte : giorno;
 }
 
-/** Quanti protocolli per commessa (anche quelle che in Viewpoint non ci sono): per il riepilogo. */
-const QUERY_COMMESSE = `SELECT ${CODICE_SQL} AS Commessa, COUNT(DISTINCT o.IdObject) AS Protocolli
+/**
+ * Quanti protocolli per commessa (anche quelle che in Viewpoint non ci sono). `Commessa` e' il titolo intero del
+ * progetto del DMS («210-150      - RFI - …»): il codice lo ricava codiceDms, il nome nomeDaTitolo.
+ */
+const TITOLO_SQL = 'CAST(ip.Title AS nvarchar(200))';
+const QUERY_COMMESSE = `SELECT ${TITOLO_SQL} AS Commessa, COUNT(DISTINCT o.IdObject) AS Protocolli
 ${daDove()}
-GROUP BY ${CODICE_SQL}`;
+GROUP BY ${TITOLO_SQL}`;
+
+/** I protocolli caricati da `dal` che nel DMS non hanno una commessa con un codice: non si sa dove metterli. */
+const querySenzaCommessa = (dal) => `SELECT DISTINCT TOP 200 ISNULL(NULLIF(LTRIM(i.varchar_35), ''), 'senza numero') AS Numero,
+  CAST(i.Title AS nvarchar(200)) AS Oggetto
+FROM Object_Object o
+JOIN Class_Class c ON c.IdClass = o.IdClass
+JOIN Object_Index i ON i.IdObject = o.IdObject
+JOIN Object_Doc d ON d.IdObject = o.IdObject AND d.IdDoc = d.CurrentVersion
+WHERE (c.ClassName LIKE '%COMUNICAZIONI IN ENTRATA%' OR c.ClassName LIKE '%COMUNICAZIONI IN USCITA%')
+  AND d.DateVersion >= CONVERT(datetime, '${dal}', 120)
+  AND NOT EXISTS (SELECT 1 FROM Object_Linkage l JOIN Object_Index ip ON ip.IdObject = l.IdChild
+    WHERE l.IdParent = o.IdObject AND l.IdAttr = 53 AND LTRIM(${TITOLO_SQL}) LIKE '[0-9][0-9][0-9]-[0-9][0-9][0-9]%')
+ORDER BY Numero`;
+
+/** Nome del progetto SkyTower dal titolo del DMS: «195-137_3      - ANAS - …» -> «195-137-3 - ANAS - …». */
+export function nomeDaTitolo(titolo) {
+  const codice = codiceDms(titolo);
+  if (!codice) return null;
+  const resto = String(titolo).trim().slice(codice.length).replace(/\s+/g, ' ').replace(/^[\s-]+/, '').trim();
+  return resto ? codice + ' - ' + resto : codice;
+}
+
+/**
+ * Le commesse che nel DMS hanno un codice (richiesta dell'utente del 29/12/2026: portarle tutte, su SkyTower e su
+ * Viewpoint). `daCreare` = in Viewpoint non c'e' un progetto; l'id provvisorio non e' un UUID apposta. Se un codice ha piu' titoli vale quello con piu' protocolli.
+ * @param {Array<{Commessa:string, Protocolli:number}>} righe  esito di QUERY_COMMESSE
+ * @returns {Map<string,{id:string, nome:string, sede:string}>}
+ */
+export function progettiDms(righe) {
+  const scelti = new Map();
+  for (const r of righe) {
+    const codice = codiceDms(r.Commessa);
+    const n = Number(r.Protocolli) || 0;
+    if (codice && !(scelti.get(codice)?.n >= n)) scelti.set(codice, { n, nome: nomeDaTitolo(r.Commessa) });
+  }
+  return new Map([...scelti].map(([codice, { nome }]) => [codice, { id: 'dms-' + codice, nome, sede: '', daCreare: true }]));
+}
 
 /** Database del DMS: PROTOCOLLO_DATABASE, oppure il primo di TRAVASO_SQL_DATABASE con "DMS" nel nome. */
 export function databaseDms() {
@@ -179,6 +255,7 @@ let primo = null;         // primo controllo, poco dopo l'avvio del Ponte
 let ultimoTentativo = 0;  // ms dell'ultimo giro automatico tentato (per la pausa dopo un errore)
 
 const CONTROLLO_MS = 60_000;          // ogni quanto si guarda se e' ora di partire
+const COMMESSE_PER_QUERY = 8;         // con «tutto»: quante commesse per volta (vedi leggiProtocollo)
 const PRIMO_CONTROLLO_MS = 20_000;    // all'avvio: il tempo che rete e disco di rete siano pronti
 export const RIPROVA_MS = 30 * 60_000; // dopo un giro non riuscito si riprova fra 30 minuti
 
@@ -254,6 +331,8 @@ export function scegliQualiProtocollo(quali, chi = null) {
 
 // Freno dei file vuoti: c'e' questo file = l'ultimo caricamento controllato su Viewpoint era a 0 byte.
 const FRENO = 'viewpoint-file-vuoti.json';
+// Progetti SkyTower appena creati a cui manca ancora la struttura: { codice: quando }.
+const DA_COMPLETARE = 'strutture-da-completare.json';
 const frenoViewpoint = () => { const f = leggiStato(FRENO); return f.quando ? f : null; };
 
 const pausa = (ms) => new Promise((ok) => setTimeout(ok, ms));
@@ -266,7 +345,7 @@ const pausa = (ms) => new Promise((ok) => setTimeout(ok, ms));
  */
 export function conVerifica(vfp) {
   let primo = null;                         // promessa del controllo in corso o riuscito
-  const sonda = { vuoto: null };
+  const sonda = { vuoto: null, provato: false };       // provato = un file di questo giro e' arrivato pieno
   const rifiuta = () => { throw new Error('non caricato: Viewpoint ha lasciato vuoto (0 byte) il primo file del giro'); };
   const controlla = async (dati) => {
     const esito = await vfp.caricaDocumento(dati);
@@ -275,6 +354,7 @@ export function conVerifica(vfp) {
       if (Date.now() >= scadenza) { sonda.vuoto = esito.documento.id; rifiuta(); }
       await pausa(Math.min(15_000, Math.max(1, CONFIG.protocollo.verificaMs / 10)));
     }
+    sonda.provato = true;
     fs.rmSync(fileStato(FRENO), { force: true });     // i caricamenti funzionano: via il freno
     return esito;
   };
@@ -323,33 +403,48 @@ export const statoProtocollo = () => {
 };
 
 /**
- * I file del protocollo da guardare, letti da Viewpoint (le commesse) e dal DMS (i file). Usata dal giro e
- * dal richiamo dei file mancanti (src/richiamo.js), cosi' i due parlano sempre degli stessi documenti.
+ * I file del protocollo da guardare, di tutte le commesse che nel DMS hanno un codice; quelle senza progetto in
+ * Viewpoint hanno `daCreare`. Usata dal giro e dal richiamo dei file mancanti (src/richiamo.js), cosi' i due parlano sempre degli stessi documenti.
  * @returns {Promise<{progetti:Map, ambigui:string[], dal:string|null, ultimoCaricamento:string|null, righe:object[],
- *   commesse:object[], perProgetto:Map<string,{progetto:object, righe:object[]}>}>}
+ *   alTetto:boolean, commesse:object[], senzaCommessa:object[], perProgetto:Map<string,{codice:string, progetto:object, righe:object[]}>}>}
  */
 export async function leggiProtocollo({ vfp, quali = qualiProtocollo(), dove = destinazioneProtocollo().sistema }) {
-  const { progetti, ambigui } = await progettiViewpoint(vfp);
-  if (!progetti.size) throw new RangeError('nessun progetto Viewpoint ha il codice commessa all\'inizio del nome');
+  const { progetti, ambigui, sedi } = await progettiViewpoint(vfp);
+  // verso SkyTower un codice doppio in Viewpoint non e' un dubbio: la commessa si prende dal DMS
+  if (dove === 'skytower') ambigui.length = 0;
   const letto = await conDatabase(databaseDms(), async () => {
     // prima l'ultimo caricamento, poi i file: cio' che arriva in mezzo si riprende al giro dopo
     const ultimoCaricamento = (await leggiRighe({ query: controllaQuery(QUERY_ULTIMO) }))[0]?.UltimoCaricamento || null;
     const dal = quali === 'giorno' ? dalQuando(ultimoCaricamento, leggiStato('orizzonte.json')[dove]) : null;
-    return {
-      ultimoCaricamento, dal,
-      righe: await leggiRighe({ query: controllaQuery(queryProtocollo([...progetti.keys()].sort(), { dal })) }),
-      commesse: await leggiRighe({ query: controllaQuery(QUERY_COMMESSE) }),
-    };
+    const commesse = await leggiRighe({ query: controllaQuery(QUERY_COMMESSE) });
+    // Tutte le commesse del DMS. Per quelle che sono anche in Viewpoint resta il progetto di Viewpoint; quelle che
+    // li' sono ambigue restano fuori verso Viewpoint: crearne un terzo peggiorerebbe il dubbio.
+    for (const [codice, p] of progettiDms(commesse)) if (!progetti.has(codice) && !ambigui.includes(codice)) progetti.set(codice, p);
+    if (!progetti.size) throw new RangeError('nessuna commessa trovata: servono progetti col codice commessa all\'inizio del nome');
+    // Con «tutto» si legge a gruppi di commesse: in una query sola lo storico supererebbe TRAVASO_SQL_MAX_RIGHE
+    // e gli ultimi file, sempre gli stessi, non arriverebbero mai.
+    const codici = [...progetti.keys()].sort();
+    const passo = dal ? codici.length : COMMESSE_PER_QUERY;
+    const righe = [];
+    let alTetto = false;
+    for (let i = 0; i < codici.length; i += passo) {
+      const pezzo = await leggiRighe({ query: controllaQuery(queryProtocollo(codici.slice(i, i + passo), { dal })) });
+      if (pezzo.length >= impostazioniSql().maxRighe) alTetto = true;
+      for (const r of pezzo) righe.push(r);
+    }
+    const senzaCommessa = dal ? await leggiRighe({ query: controllaQuery(querySenzaCommessa(dal)) }) : [];
+    return { ultimoCaricamento, dal, righe, alTetto, commesse, senzaCommessa };
   });
-  // Righe -> progetto Viewpoint della loro commessa
+  // Righe -> progetto della loro commessa
   const perProgetto = new Map();
   for (const r of letto.righe) {
-    const p = progetti.get(codiceDms(r.Commessa));
+    const codice = codiceDms(r.Commessa);
+    const p = progetti.get(codice);
     if (!p) continue;
-    if (!perProgetto.has(p.id)) perProgetto.set(p.id, { progetto: p, righe: [] });
+    if (!perProgetto.has(p.id)) perProgetto.set(p.id, { codice, progetto: p, righe: [] });
     perProgetto.get(p.id).righe.push(r);
   }
-  return { progetti, ambigui, perProgetto, ...letto };
+  return { progetti, ambigui, sedi, perProgetto, ...letto };
 }
 
 /** Righe del DMS -> voci del travaso (Direzione / Protocollo / file), con l'MD5 del DMS che riconosce i doppioni. */
@@ -364,11 +459,13 @@ export function vociProtocollo(righe) {
  * Un giro completo: progetti Viewpoint -> file del protocollo dal DMS -> travaso progetto per progetto.
  * Non lancia: l'esito (anche l'errore) finisce in `ultimo` e nel log, cosi' il timer non si ferma mai.
  *
- * Le commesse sono sempre quelle dei progetti Viewpoint (anche verso SkyTower: e' l'elenco curato delle
- * commesse attive). Verso SkyTower ogni commessa va nel progetto SkyTower con quel codice; quelli che
- * mancano li crea (POST /suite/commesse, solo un amministratore dell'organizzazione) col nome del
- * progetto Viewpoint. In prova non crea niente: li segna `daCreare`. Stessa struttura di cartelle,
- * registro a parte (<DATA_DIR>/protocollo/skytower-<codice>.json).
+ * Le commesse sono tutte quelle del DMS (dal 29/12/2026) e ognuna va nel progetto con quel codice; i progetti che
+ * mancano li crea, ma solo se c'e' almeno un file da metterci. Verso SkyTower (POST /suite/commesse, solo un
+ * amministratore dell'organizzazione) con la struttura del progetto Viewpoint se c'e', altrimenti con quella comune
+ * (modelloStruttura di src/struttura.js). Verso Viewpoint con la struttura comune, e solo dopo che un file dello
+ * stesso giro e' arrivato pieno in un progetto che c'era gia', se l'ultimo caricamento era vuoto: un archivio
+ * aziendale non si riempie di progetti vuoti. In prova non crea niente: li segna `daCreare`. Registro a parte (<DATA_DIR>/protocollo/skytower-<codice>.json).
+ * `avanzamento` {fase, fatti, totale} dice alla pagina a che punto e' il giro.
  * @param {object} p
  * @param {object} p.vfp         client Viewpoint (serve sempre: da li' l'elenco delle commesse)
  * @param {boolean} [p.prova]    true = non carica niente, dice solo cosa farebbe
@@ -385,7 +482,7 @@ export async function eseguiProtocollo({ vfp, prova = false, motivo = 'a mano', 
   const dove = sistema || scelta0.sistema;
   const freno = dove === 'vfp' && automatico && !prova ? frenoViewpoint() : null;
   if (freno) prova = true;
-  const mio = { avviato: new Date().toISOString(), finito: null, prova, motivo, destinazione: dove, quali, dal: null, avviso: null, stato: 'in_corso', progetti: [], fuori: null, ambigui: [], errore: null, conteggi: {} };
+  const mio = { avviato: new Date().toISOString(), finito: null, prova, motivo, destinazione: dove, quali, dal: null, avviso: null, stato: 'in_corso', avanzamento: { fase: 'Lettura delle commesse e del DMS', fatti: 0, totale: 0 }, progetti: [], fuori: null, ambigui: [], errore: null, conteggi: {} };
   giro = mio;
   if (freno) mio.avviso = 'Solo prova, niente caricato: l\'ultimo file mandato a Viewpoint è rimasto vuoto (0 byte). I giri automatici riprendono dopo un «Avvia adesso» riuscito, oppure scegliendo SkyTower.';
   try {
@@ -405,13 +502,14 @@ export async function eseguiProtocollo({ vfp, prova = false, motivo = 'a mano', 
     }
     const letto = await leggiProtocollo({ vfp, quali, dove });
     const { progetti, righe, commesse, ultimoCaricamento, perProgetto } = letto;
+    mio.avanzamento.totale = righe.length;
     mio.ambigui = letto.ambigui;
     mio.dal = letto.dal;
     // Primo giro in assoluto: si segna da dove si parte. Se non riesce (per esempio i file del DMS non sono
     // ancora arrivati) i giorni che passano nel frattempo si recuperano quando riesce.
     const orizzonti = leggiStato('orizzonte.json');
     if (!prova && mio.dal && !orizzonti[dove]) scriviStato('orizzonte.json', { ...orizzonti, [dove]: mio.dal });
-    if (righe.length >= impostazioniSql().maxRighe) log.avviso('protocollo: righe al tetto TRAVASO_SQL_MAX_RIGHE, alcuni file arriveranno al giro dopo', { righe: righe.length });
+    if (letto.alTetto) log.avviso('protocollo: righe al tetto TRAVASO_SQL_MAX_RIGHE, alcuni file arriveranno al giro dopo', { righe: righe.length });
 
     // Protocolli rimasti fuori: commessa vuota o assente in Viewpoint.
     const fuori = { senzaCommessa: 0, commesseNonInViewpoint: {} };
@@ -421,35 +519,78 @@ export async function eseguiProtocollo({ vfp, prova = false, motivo = 'a mano', 
       if (!codice) fuori.senzaCommessa += n;
       else if (!progetti.has(codice)) fuori.commesseNonInViewpoint[codice] = (fuori.commesseNonInViewpoint[codice] || 0) + n;
     }
+    if (letto.senzaCommessa.length) fuori.elenco = letto.senzaCommessa.map((r) => ({ numero: String(r.Numero ?? ''), oggetto: String(r.Oggetto ?? '') }));
     mio.fuori = fuori;
 
     const cartellaRegistri = path.join(CONFIG.cartellaDati, 'protocollo');
     fs.mkdirSync(cartellaRegistri, { recursive: true });
     const { cliente, sonda } = sky || prova ? { cliente: sky || vfp, sonda: {} } : conVerifica(vfp);
 
-    for (const { progetto, righe: sue } of perProgetto.values()) {
+    // i progetti da creare per ultimi: verso Viewpoint prima si vede se i caricamenti funzionano
+    const inOrdine = [...perProgetto.values()].sort((a, b) => Boolean(a.progetto.daCreare) - Boolean(b.progetto.daCreare));
+    for (const { codice, progetto, righe: sue } of inOrdine) {
       const voci = vociProtocollo(sue);
-      const codice = codiceViewpoint(progetto.nome);
-      const registro = idRegistro(dove, progetto, codice);
+      const nuovoVfp = !sky && Boolean(progetto.daCreare);
+      let registro = idRegistro(dove, progetto, codice);
       // id: serve alla pagina per scaricare il rapporto CSV del progetto (/api/protocollo/rapporto/:id)
       const riga = { id: registro, codice, progetto: progetto.nome, file: voci.length, conteggi: {}, errore: null };
       mio.progetti.push(riga);
       try {
+        mio.avanzamento.fase = 'Caricamento di ' + progetto.nome;
         if (sky && !suSkyTower.has(chiaveCommessa(codice))) {
-          // il progetto SkyTower della commessa non c'e': in prova lo si dice, nel giro vero lo si crea
+          // il progetto SkyTower della commessa non c'e': in prova lo si dice, nel giro vero lo si crea. Se
+          // nessun file si puo' leggere non si crea: resterebbe un progetto vuoto (gli errori si vedono lo stesso)
           if (prova) riga.daCreare = true;
-          else {
+          else if (voci.some((v) => v.assoluto && fs.existsSync(v.assoluto))) {
+            mio.avanzamento.fase = 'Creazione del progetto ' + progetto.nome;
+            // segnata prima di creare: se la struttura non riesce, il giro dopo la completa
+            scriviStato(DA_COMPLETARE, { ...leggiStato(DA_COMPLETARE), [codice]: new Date().toISOString() });
             await sky.creaCommessa({ codice, nome: progetto.nome });
             suSkyTower.add(chiaveCommessa(codice));
             riga.creato = true;
             log.info('protocollo: progetto SkyTower creato', { commessa: codice, nome: progetto.nome });
           }
         }
+        if (nuovoVfp) {
+          if (prova) riga.daCreare = true;
+          else if (voci.some((v) => v.assoluto && fs.existsSync(v.assoluto))) {
+            if (frenoViewpoint() && !sonda.provato) throw new Error('progetto non creato: l\'ultimo file mandato a Viewpoint è rimasto vuoto. Si crea appena un caricamento arriva pieno in una commessa che c\'è già');
+            const sopra = sopraPerNuova(codice, progetti, letto.sedi);
+            if (!sopra) throw new Error(`progetto non creato: in Viewpoint non c'è la sede «${CONFIG.protocollo.vfpSede}» (PROTOCOLLO_VFP_SEDE)`);
+            mio.avanzamento.fase = 'Creazione del progetto ' + progetto.nome;
+            scriviStato(DA_COMPLETARE, { ...leggiStato(DA_COMPLETARE), ['vfp:' + codice]: new Date().toISOString() });
+            progetto.id = await vfp.creaProgetto({ nome: progetto.nome, sopra });
+            progetto.daCreare = false;
+            registro = riga.id = idRegistro(dove, progetto, codice);
+            riga.creato = true;
+          }
+        }
+        const daCompletare = sky ? codice : 'vfp:' + codice;
+        if (!prova && (sky ? suSkyTower.has(chiaveCommessa(codice)) : !progetto.daCreare) && leggiStato(DA_COMPLETARE)[daCompletare]) {
+          try {
+            mio.avanzamento.fase = 'Struttura del progetto ' + progetto.nome;
+            if (sky) await applicaModello(sky, codice, progetto.daCreare ? await modelloStruttura(vfp) : await strutturaDi(vfp, progetto.id));
+            else {
+              const mancano = await applicaModelloVfp(vfp, progetto.id, await modelloStruttura(vfp));
+              if (mancano.length) riga.avviso = 'da aggiungere a mano in Viewpoint (l\'API non lo permette o darebbe permessi): ' + mancano.join(', ');
+            }
+            const restano = leggiStato(DA_COMPLETARE);
+            delete restano[daCompletare];
+            scriviStato(DA_COMPLETARE, restano);
+          } catch (e) {
+            // i documenti si portano lo stesso: le cartelle del protocollo le crea il travaso
+            riga.avviso = 'struttura non completa, si riprova al prossimo giro: ' + e.message;
+            log.avviso('protocollo: struttura non completa', { commessa: codice, motivo: e.message });
+          }
+          mio.avanzamento.fase = 'Caricamento di ' + progetto.nome;
+        }
         const esito = await travasa({
+          avanzamento: () => { mio.avanzamento.fatti++; },
           elenco: voci,
           fileStato: path.join(cartellaRegistri, registro + '.json'),
           tipo: 'progetto', id: sky ? codice : progetto.id, sotto: CONFIG.protocollo.cartella,
-          destinazione: cliente, sistema: dove, prova,
+          // un progetto Viewpoint che non c'e' ancora non ha cartelle da cercare
+          destinazione: nuovoVfp && progetto.daCreare ? { ...cliente, cartellaPerPercorso: async () => null } : cliente, sistema: dove, prova,
           fermati: () => Boolean(sonda.vuoto),
         });
         riga.conteggi = esito.conteggi;

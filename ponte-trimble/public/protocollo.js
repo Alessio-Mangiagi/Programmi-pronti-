@@ -3,7 +3,7 @@
 // impostazioni (acceso/spento, orario, prossimo giro, database), giro in corso o ultimo giro
 // progetto per progetto, e cosa resta fuori. I bottoni chiamano POST /api/protocollo/prova e
 // /api/protocollo/avvia: il server risponde subito (202) e il giro continua in sottofondo,
-// quindi mentre c'e' un giro in corso la pagina rilegge lo stato ogni 3 secondi.
+// quindi mentre c'e' un giro in corso la pagina rilegge lo stato ogni secondo e mezzo.
 // Niente framework, JS in file esterno: la CSP del Ponte vieta gli script in linea.
 const $ = (sel) => document.querySelector(sel);
 const messaggio = $('#messaggio');
@@ -79,8 +79,8 @@ function disegnaDestinazione(s) {
   }
   $('#nomeDestinazione').textContent = NOMI[dove];
   $('#spiegaDestinazione').textContent = dove === 'skytower'
-    ? 'il progetto SkyTower con lo stesso codice commessa (le commesse sono quelle dei progetti Viewpoint; i progetti che mancano in SkyTower li crea il Ponte)'
-    : 'il progetto Viewpoint il cui nome comincia con lo stesso codice commessa';
+    ? 'il progetto SkyTower con lo stesso codice commessa (tutte le commesse del DMS; i progetti che mancano li crea il Ponte, con le stesse cartelle, workflow, gruppi e campi degli altri)'
+    : 'il progetto Viewpoint il cui nome comincia con lo stesso codice commessa, anche dentro una regione (tutte le commesse del DMS; i progetti che mancano li crea il Ponte, con le stesse cartelle e gli stessi gruppi di distribuzione degli altri)';
   $('#notaDestinazione').textContent = dove === 'skytower'
     ? 'Le chiamate a SkyTower girano a nome di ' + (s.destinazioneUtente || 'chi avvia il giro') + ': serve un amministratore dell\'organizzazione per creare i progetti.'
     : '';
@@ -119,6 +119,36 @@ async function scegli(sistema) {
     avvisa('Destinazione: ' + NOMI[sistema] + '. Vale anche per i giri automatici.');
   } catch (e) {
     avvisa('Destinazione non cambiata: ' + e.message, true);
+  }
+}
+
+// ── barra di avanzamento ────────────────────────────────────────────────
+/**
+ * La barra sotto i pulsanti. La usano il richiamo (richiamo-pagina.js, in byte) e il giro (in file).
+ * @param {{fatti?:number, totale?:number, testo:string, finita?:boolean}} p  totale 0 = lavoro in corso di durata ignota
+ */
+function mostraBarra({ fatti = 0, totale = 0, testo, finita = false }) {
+  const barra = $('#barra');
+  // mai 100% prima della fine: l'ultimo file puo' essere ancora in viaggio
+  const percento = finita ? 100 : totale ? Math.min(99, Math.floor((fatti / totale) * 100)) : null;
+  $('#avanzamento').hidden = false;
+  if (percento === null) barra.removeAttribute('value'); else barra.value = percento;
+  barra.classList.toggle('finita', finita);
+  $('#barraPercento').textContent = percento === null ? '' : percento + '%';
+  $('#barraTesto').textContent = testo;
+}
+
+let giroSeguito = false;     // la pagina ha visto il giro in corso: alla fine la barra si chiude, non sparisce
+function disegnaBarraGiro(g, inCorso) {
+  if (inCorso) {
+    giroSeguito = true;
+    const a = g.avanzamento || {};
+    mostraBarra({ fatti: a.fatti, totale: a.totale, testo: (a.totale ? numero(a.fatti) + ' di ' + numero(a.totale) + ' file · ' : '') + (a.fase || 'In corso') });
+  } else if (giroSeguito) {
+    giroSeguito = false;
+    const errori = somma(g?.conteggi, 'errori');
+    if (g?.stato === 'finito') mostraBarra({ finita: true, testo: (g.prova ? 'Prova finita' : 'Trasferimento finito') + (errori ? ' con ' + numero(errori) + (errori === 1 ? ' errore' : ' errori') : ', nessun errore') });
+    else $('#avanzamento').hidden = true;      // non riuscito: il motivo e' nel riquadro del giro
   }
 }
 
@@ -163,8 +193,9 @@ function disegnaGiro(g, inCorso) {
     const csv = p.id && fatto && !p.errore
       ? `<a class="finto-link" href="/api/protocollo/rapporto/${encodeURIComponent(p.id)}${g.prova ? '?prova=1' : ''}" download>Rapporto CSV</a>`
       : '';
+    const nome = NOMI[g.destinazione] || NOMI.vfp;
     return `<tr>
-      <td>${esc(p.progetto)}${p.daCreare ? ' <span class="badge badge-neutro">progetto SkyTower da creare</span>' : ''}${p.creato ? ' <span class="badge badge-ok">progetto SkyTower creato</span>' : ''}${p.errore ? `<span class="errore-riga">${esc(p.errore)}</span>` : ''}</td>
+      <td>${esc(p.progetto)}${p.daCreare ? ` <span class="badge badge-neutro">progetto ${nome} da creare</span>` : ''}${p.creato ? ` <span class="badge badge-ok">progetto ${nome} creato</span>` : ''}${p.errore || p.avviso ? `<span class="errore-riga">${esc(p.errore || p.avviso)}</span>` : ''}</td>
       <td class="num">${numero(p.file)}</td>
       <td class="num">${fatto ? numero(somma(c, 'nuovi')) : '…'}</td>
       <td class="num">${g.prova ? '—' : fatto ? numero(somma(c, 'versioni')) : '…'}</td>
@@ -191,6 +222,14 @@ function disegnaFuori(g) {
   $('#totaleFuori').textContent = numero(totale) + ' protocolli';
   $('#senzaCommessa').innerHTML = `<strong>${numero(fuori.senzaCommessa)}</strong> protocolli non hanno la commessa nel DMS (campo «Progetto» vuoto): non si sa in quale progetto metterli.`;
 
+  // Vanno tutte le commesse: resta fuori chi nel DMS non ce l'ha e, verso Viewpoint, i codici in due progetti.
+  $('#spiegaFuori').textContent = 'Si portano tutte le commesse con un codice nel DMS. Resta fuori solo chi non ha la commessa: va indicata nel DMS.';
+  $('#tabellaFuoriBox').hidden = !commesse.length;
+  const elenco = $('#elencoSenzaCommessa');
+  elenco.hidden = !fuori.elenco?.length;
+  elenco.innerHTML = (fuori.elenco || []).map((p) => '<li>' + esc(p.numero) + ' — ' + esc(p.oggetto) + '</li>').join('');
+  if (fuori.elenco?.length) $('#senzaCommessa').innerHTML += ' Quelli del periodo di questo giro:';
+
   // Codici presenti in due progetti Viewpoint: nessuno dei due riceve, per non sbagliare.
   const amb = $('#ambigui');
   amb.hidden = !g.ambigui?.length;
@@ -209,8 +248,9 @@ async function aggiorna() {
     disegnaImpostazioni(s);
     const g = s.inCorso || s.ultimo;
     disegnaGiro(g, !!s.inCorso);
+    disegnaBarraGiro(g, !!s.inCorso);
     disegnaFuori(g);
-    if (s.inCorso) attesa = setTimeout(aggiorna, 3000);
+    if (s.inCorso) attesa = setTimeout(aggiorna, 1500);
     else if (messaggio.dataset.attesa) { avvisa(''); delete messaggio.dataset.attesa; }
   } catch (e) {
     avvisa('Non riesco a leggere lo stato: ' + e.message, true);

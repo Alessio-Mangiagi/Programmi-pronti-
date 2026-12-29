@@ -446,6 +446,9 @@ const LIVELLI = {
   radice: { percorso: () => '/vfp/api/v1/enterprises', figli: 'azienda', nomi: ['enterprises'] },
   azienda: { percorso: (id) => `/vfp/api/v1/enterprises/${id}/sites`, figli: 'sede', nomi: ['sites'] },
   sede: { percorso: (id) => `/vfp/api/v1/sites/${id}/projects`, figli: 'progetto', nomi: ['projects'] },
+  // un progetto puo' contenere altri progetti: nell'archivio Cosedil le regioni (SICILIA, UMBRIA…) sono progetti e
+  // le commesse stanno dentro (visto il 29/12/2026)
+  sottoprogetti: { percorso: (id) => `/vfp/api/v1/projects/${id}/childprojects`, figli: 'progetto', nomi: ['childProjects', 'projects'] },
   progetto: { percorso: (id) => `/vfp/api/v1/projects/${id}/documentfolders`, figli: 'cartella', nomi: ['documentFolders', 'folders'] },
   cartella: { percorso: (id) => `/vfp/api/v1/documentfolders/${id}/childfolders`, figli: 'cartella', nomi: ['childFolders', 'documentFolders', 'folders'] },
 };
@@ -625,6 +628,32 @@ export async function cartellaPerPercorso(tipo, id, percorso = '', { crea = true
     livello = 'cartella';
   }
   return corrente;
+}
+
+/**
+ * Crea un progetto sotto una sede o un altro progetto (POST /vfp/api/v2/projects: solo ParentId e Name).
+ * Nasce vuoto: cartelle e gruppi li mette applicaModelloVfp di src/struttura.js.
+ * @param {{nome:string, sopra:string}} p  `sopra` = UUID della sede o del progetto che lo contiene
+ * @returns {Promise<string>} UUID del progetto
+ * @throws {ErroreVfp} stato 409 se li' c'e' gia' un progetto con quel nome
+ */
+export async function creaProgetto({ nome, sopra }) {
+  if (!UUID.test(String(sopra || ''))) throw new RangeError('manca la sede in cui creare il progetto');
+  const { dati } = await chiama('/vfp/api/v2/projects', 'creazione del progetto', { metodo: 'POST', corpo: { Name: pulisciNome(nome), ParentId: sopra } });
+  const id = String(campo(dati, 'Id') || '');
+  if (!UUID.test(id)) throw new ErroreVfp(`creazione del progetto «${nome}»: Viewpoint non ha restituito il codice`);
+  log.info('progetto creato in Viewpoint For Projects', { nome, sotto: sopra });
+  return id;
+}
+
+/**
+ * Crea un gruppo di distribuzione vuoto in un progetto (POST /vfp/api/v1/distributiongroups).
+ * Lo Swagger vuole al massimo 50 caratteri e rifiuta & < > , ' " : si tolgono qui.
+ */
+export async function creaGruppoDistribuzione({ nome, progettoId }) {
+  if (!UUID.test(String(progettoId || ''))) throw new RangeError('codice di progetto non valido');
+  const pulito = String(nome || '').replace(/[&<>,'"]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 50).trim();
+  await chiama('/vfp/api/v1/distributiongroups', 'creazione del gruppo di distribuzione', { metodo: 'POST', corpo: { Name: pulito, ParentId: progettoId } });
 }
 
 // ── caricamento ───────────────────────────────────────────────────────────

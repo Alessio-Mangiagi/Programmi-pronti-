@@ -61,7 +61,7 @@ const RIGHE = [
 const COMMESSE = [
   { Commessa: '177-125', Protocolli: 1 },
   { Commessa: '195-137_4', Protocolli: 1 },
-  { Commessa: '208-148', Protocolli: 7 },            // in Viewpoint non c'e'
+  { Commessa: '208-148', Protocolli: 7 },            // in Viewpoint non c'e': il progetto si crea quando ha un file
   { Commessa: '', Protocolli: 3 },                   // protocolli senza commessa
 ];
 const ricevute = [];
@@ -116,7 +116,7 @@ test('prova: dice cosa porterebbe, non carica niente', async () => {
   assert.equal(esito.stato, 'finito', esito.errore);
   assert.equal(finto.stato.documenti.length, 0);
   assert.deepEqual(esito.conteggi, { da_fare: 3 });
-  assert.deepEqual(esito.fuori, { senzaCommessa: 3, commesseNonInViewpoint: { '208-148': 7 } });
+  assert.deepEqual(esito.fuori, { senzaCommessa: 3, commesseNonInViewpoint: {} });
   assert.deepEqual(esito.ambigui, []);
   // solo letture verso il database del DMS
   assert.ok(ricevute.length >= 2);
