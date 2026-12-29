@@ -53,8 +53,8 @@
         Ogni protocollo del DMS va nel progetto della sua commessa, su <strong id="nomeDestinazione">Viewpoint</strong>:
         <span id="spiegaDestinazione">il progetto Viewpoint il cui nome comincia con lo stesso codice commessa</span>,
         in <strong id="percorso">04_Segreteria</strong> / Protocollo Entrata o Protocollo Uscita /
-        <em>numero - oggetto</em>, con lettera e allegati insieme. La prima volta porta tutto lo storico,
-        poi solo i protocolli nuovi e le nuove versioni.
+        <em>numero - oggetto</em>, con lettera e allegati insieme. Ciò che è già arrivato
+        non si ricarica, e due file con lo stesso contenuto nella stessa commessa si portano una volta sola.
       </p>
 
       <!-- Destinazione dei giri (anche automatici): POST /api/protocollo/destinazione. Verso SkyTower
@@ -67,6 +67,17 @@
         </div>
         <span class="sottile" id="notaDestinazione"></span>
       </div>
+
+      <!-- Quali documenti, anche nei giri automatici: POST /api/protocollo/quali -->
+      <div class="riga-destinazione">
+        <span class="etichetta" id="etichettaQuali">Quali documenti</span>
+        <div class="interruttore" role="radiogroup" aria-labelledby="etichettaQuali">
+          <button type="button" role="radio" aria-checked="true" data-quali="giorno">Ultimo giorno</button>
+          <button type="button" role="radio" aria-checked="false" data-quali="tutto">Tutto</button>
+        </div>
+        <span class="sottile" id="notaQuali"></span>
+      </div>
+      <p id="freno" class="errore-riga" hidden></p>
 
       <dl class="scheda-dati" id="impostazioni">
         <div><dt>Giro automatico</dt><dd id="valAutomatico">—</dd></div>
@@ -97,6 +108,7 @@
         <span id="badgeGiro" class="badge badge-neutro">—</span>
       </div>
       <p id="riassuntoGiro" class="spiega"></p>
+      <p id="avvisoGiro" class="errore-riga" hidden></p>
       <p id="erroreGiro" class="errore-riga" hidden></p>
 
       <div class="tabella-scorrevole">
@@ -108,6 +120,7 @@
               <th class="num">Nuovi</th>
               <th class="num">Nuove versioni</th>
               <th class="num">Già presenti</th>
+              <th class="num">Doppioni</th>
               <th class="num">Errori</th>
               <th></th>
             </tr>

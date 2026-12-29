@@ -347,9 +347,18 @@ i documenti del protocollo in entrata e in uscita del DMS nei progetti Viewpoint
   e si confronta come `195-137-4`. Le sedi che cominciano con `Zz` (template, formazione) non contano.
   Se due progetti hanno lo stesso codice, nessuno dei due riceve documenti, e lo si dice. I protocolli
   senza commessa, o con una commessa che in Viewpoint non c'è, restano fuori e vengono contati.
-- **Storico e giorni successivi.** Il primo giro porta tutto lo storico. Il registro di ogni progetto
-  (`<DATA_DIR>/protocollo/<id progetto>.json`) ricorda cosa è arrivato, quindi dal giro dopo partono
-  solo i nuovi e le nuove versioni. Accanto al registro c'è il rapporto CSV di ogni giro.
+- **Quali documenti** (dalla pagina, vale anche per i giri automatici). «Ultimo giorno» (predefinito)
+  porta i documenti caricati nel DMS nell'ultimo giorno presente nel database, che è una copia ferma
+  alla sera prima. Dopo un fine settimana, a PC spento o dopo un giro con errori riparte dall'ultimo giro
+  riuscito (`<DATA_DIR>/protocollo/orizzonte.json`), quindi non salta niente. «Tutto» porta lo storico.
+- **Ogni file è diverso.** Due file con lo stesso contenuto (MD5 del DMS) nella stessa commessa si
+  portano una volta sola. L'altro è un «doppione» nel rapporto CSV, che dice di quale file.
+- **Freno dei file vuoti.** Verso Viewpoint il primo file di ogni giro si ricontrolla: se dopo 5 minuti
+  (`PROTOCOLLO_VERIFICA_MS`) pesa ancora 0 byte il giro si ferma, e i giri automatici fanno solo la prova
+  finché un «Avvia adesso» non riesce o si sceglie SkyTower.
+- **Registro.** Il registro di ogni progetto
+  (`<DATA_DIR>/protocollo/<id progetto>.json`) ricorda cosa è arrivato, quindi un file
+  già portato non si ricarica. Accanto al registro c'è il rapporto CSV di ogni giro.
 - **I file.** Nel DMS `FileName` è relativo: il file si apre sotto `TRAVASO_SQL_BASE`, dentro
   `TRAVASO_SQL_RADICI`, cioè la cartella archivio del DMS. Senza quella cartella il giro si ferma e
   dice perché.
@@ -372,6 +381,7 @@ i documenti del protocollo in entrata e in uscita del DMS nei progetti Viewpoint
 POST /api/protocollo/prova     giro di prova (202, continua in sottofondo)
 POST /api/protocollo/avvia     giro vero, subito
 GET  /api/protocollo/stato     impostazioni, prossimo giro, giro in corso, ultimo giro con i conteggi
+POST /api/protocollo/quali     {"quali":"giorno"|"tutto"}  quali documenti portano i giri
 POST /api/protocollo/destinazione  {"sistema":"vfp"|"skytower"}  dove vanno i giri (si sceglie dalla pagina)
 ```
 

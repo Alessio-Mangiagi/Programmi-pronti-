@@ -937,6 +937,17 @@ export async function caricaDocumento({
   return { esito, file: { nome: file, byte }, documento: riferimenti(dati) };
 }
 
+/**
+ * Quanti byte Viewpoint dice di avere per il file corrente di un documento (il piu' grande, se sono piu' di uno).
+ * Serve al protocollo automatico per accorgersi del guasto dei file vuoti (docs/RICHIESTE-TRIMBLE.md): lo
+ * storage accetta i byte, ma il documento resta a 0.
+ */
+export async function pesoDocumento(id) {
+  const { dati } = await leggiDocumento(id);
+  const file = campo(dati, 'Files');
+  return Array.isArray(file) ? Math.max(0, ...file.map((f) => Number(campo(f, 'Size')) || 0)) : 0;
+}
+
 /** Solo per i test: azzera la cache del token. */
 export function _svuotaCacheToken() {
   tokenCache = { valore: null, scadenza: 0 };

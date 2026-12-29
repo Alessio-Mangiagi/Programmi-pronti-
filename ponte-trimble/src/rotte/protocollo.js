@@ -6,6 +6,8 @@
 //   POST /api/protocollo/avvia   giro vero, subito (oltre a quelli automatici agli orari di PROTOCOLLO_ORA)
 //   POST /api/protocollo/destinazione  {sistema: vfp|skytower}  dove vanno i giri (anche quelli automatici);
 //                                verso SkyTower lavorano a nome di chi la sceglie (28/12/2026)
+//   POST /api/protocollo/quali   {quali: giorno|tutto}  quali documenti: caricati nell'ultimo giorno, o tutti
+//                                (vale per prova, avvio a mano e giri automatici, 29/12/2026)
 //   GET  /api/protocollo/rapporto/:id[?prova=1]  CSV file per file dell'ultimo giro di quel progetto
 //                                (id = UUID del progetto Viewpoint, oppure skytower-<codice commessa>)
 // Le due POST rispondono subito (202) e il giro continua in sottofondo: lo si segue con /stato.
@@ -16,7 +18,7 @@ import express from 'express';
 import { CONFIG } from '../config.js';
 import * as vfp from '../trimble/vfp.js';
 import { ErroreRichiesta } from './errori.js';
-import { eseguiProtocollo, statoProtocollo, scegliDestinazioneProtocollo, destinazioneProtocollo } from '../protocollo.js';
+import { eseguiProtocollo, statoProtocollo, scegliDestinazioneProtocollo, scegliQualiProtocollo, destinazioneProtocollo } from '../protocollo.js';
 import { chiE } from './travaso.js';
 import * as skytower from '../destinazioni/skytower.js';
 import { log } from '../log.js';
@@ -51,6 +53,16 @@ function avvia(prova) {
 rotteProtocollo.post('/protocollo/destinazione', (req, res) => {
   try {
     scegliDestinazioneProtocollo(String(req.body?.sistema || ''), chiE(req));
+  } catch (e) {
+    throw new ErroreRichiesta(e.message, statoProtocollo().inCorso ? 409 : 400);
+  }
+  res.json(statoProtocollo());
+});
+
+// Quali documenti portare: stessa logica della destinazione, 409 se un giro e' in corso.
+rotteProtocollo.post('/protocollo/quali', (req, res) => {
+  try {
+    scegliQualiProtocollo(String(req.body?.quali || ''), chiE(req));
   } catch (e) {
     throw new ErroreRichiesta(e.message, statoProtocollo().inCorso ? 409 : 400);
   }

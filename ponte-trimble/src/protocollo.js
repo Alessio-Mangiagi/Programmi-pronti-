@@ -20,6 +20,18 @@
 // Si parte da tutto lo storico: il registro di ogni progetto (<DATA_DIR>/protocollo/<id>.json) ricorda
 // cosa e' gia' arrivato, quindi dal secondo giro in poi si portano solo i nuovi e le nuove versioni.
 //
+// QUALI documenti (29/12/2026, si sceglie dalla pagina e vale anche per i giri automatici):
+//  - «giorno»: solo quelli caricati nel DMS nell'ultimo giorno. L'ultimo giorno e' quello dei dati, non
+//    dell'orologio: il database e' una copia che si ferma alla sera prima, e «24 ore fa» ne perderebbe la
+//    mattina. Si torna piu' indietro, fino all'ultimo giro riuscito, dopo un fine settimana, a PC spento o
+//    dopo un giro con errori (dalQuando e orizzonte.json): cosi' non resta fuori niente;
+//  - «tutto»: tutto lo storico. In entrambi i casi il registro evita di ricaricare cio' che e' gia' arrivato.
+// Ogni file e' diverso: due file con lo stesso contenuto (MD5 del DMS) nella stessa commessa si portano una
+// volta sola, l'altro finisce nel rapporto come «doppione» (segnaDoppioni in src/travaso.js).
+// Viewpoint oggi puo' lasciare a 0 byte i file caricati con l'API (docs/RICHIESTE-TRIMBLE.md): il primo file
+// di ogni giro si ricontrolla (conVerifica) e, se e' vuoto, il giro si ferma e i giri automatici diventano
+// prove finche' un giro avviato a mano non riesce.
+//
 // Come si legge il DMS (sola lettura, struttura verificata sul database vero il 22/12/2026):
 //  - ogni documento e' un oggetto (Object_Object) di una classe (Class_Class); il protocollo sono le
 //    classi «<societa> - COMUNICAZIONI IN ENTRATA» / «… IN USCITA»;
@@ -107,10 +119,18 @@ export function condizioneCodici(codici) {
   return '(' + pezzi.join(' OR ') + ')';
 }
 
-/** Query dei file del protocollo per le commesse indicate (esportata per i test). */
-export function queryProtocollo(codici) {
+/** Data e ora come le scrive il DMS (ora locale del server SQL): «2026-12-28 17:53:40». */
+const DATA_ORA = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/;
+
+/**
+ * Query dei file del protocollo per le commesse indicate (esportata per i test).
+ * @param {string[]} codici
+ * @param {{dal?: string|null}} [p]  solo i file caricati (Object_Doc.DateVersion: anche le nuove versioni) da quel momento
+ */
+export function queryProtocollo(codici, { dal = null } = {}) {
+  if (dal && !DATA_ORA.test(dal)) throw new RangeError('data non valida: ' + dal);
   return `SELECT
-  d.FileName AS [File],
+  d.FileName AS [File], d.MD5 AS Impronta,
   CASE WHEN c.ClassName LIKE '%IN ENTRATA%' THEN 'Protocollo Entrata' ELSE 'Protocollo Uscita' END AS Direzione,
   LTRIM(RTRIM(ISNULL(NULLIF(LTRIM(i.varchar_35), ''), 'senza numero ' + CAST(o.IdObject AS nvarchar(20)))
     + ' - ' + ISNULL(CAST(i.Title AS nvarchar(200)), ''))) AS Protocollo,
@@ -118,8 +138,26 @@ export function queryProtocollo(codici) {
 ${daDove(`
 JOIN Object_Index i ON i.IdObject = o.IdObject
 JOIN Object_Doc d ON d.IdObject = o.IdObject AND d.IdDoc = d.CurrentVersion`)}
-  AND ${condizioneCodici(codici)}
+  AND ${condizioneCodici(codici)}${dal ? `
+  AND d.DateVersion >= CONVERT(datetime, '${dal}', 120)` : ''}
 ORDER BY o.IdObject, d.FileName`;
+}
+
+/** Quando e' stato caricato l'ultimo file del protocollo: dice fin dove arriva la copia del database. */
+const QUERY_ULTIMO = `SELECT CONVERT(varchar(19), MAX(d.DateVersion), 120) AS UltimoCaricamento
+${daDove(`
+JOIN Object_Doc d ON d.IdObject = o.IdObject AND d.IdDoc = d.CurrentVersion`)}`;
+
+/**
+ * Da quando prendere i documenti con la scelta «ultimo giorno».
+ * @param {string|null} ultimo     ultimo caricamento presente nel DMS
+ * @param {string|null} orizzonte  fin dove era arrivato l'ultimo giro riuscito verso la stessa destinazione
+ * @returns {string|null} la mezzanotte dell'ultimo giorno presente, o prima se l'ultimo giro si era fermato prima
+ */
+export function dalQuando(ultimo, orizzonte = null) {
+  if (!DATA_ORA.test(ultimo || '')) return null;
+  const giorno = ultimo.slice(0, 10) + ' 00:00:00';
+  return DATA_ORA.test(orizzonte || '') && orizzonte < giorno ? orizzonte : giorno;
 }
 
 /** Quanti protocolli per commessa (anche quelle che in Viewpoint non ci sono): per il riepilogo. */
@@ -193,6 +231,67 @@ export function scegliDestinazioneProtocollo(sistema, chi = null) {
   return voce;
 }
 
+// ── file di stato in <DATA_DIR>/protocollo/ ──────────────────────────────────────────────────────
+const fileStato = (nome) => path.join(CONFIG.cartellaDati, 'protocollo', nome);
+const leggiStato = (nome) => { try { return JSON.parse(fs.readFileSync(fileStato(nome), 'utf8')) || {}; } catch { return {}; } };
+function scriviStato(nome, dati) {
+  fs.mkdirSync(path.dirname(fileStato(nome)), { recursive: true });
+  fs.writeFileSync(fileStato(nome), JSON.stringify(dati, null, 2));
+}
+
+/** Quali documenti porta il giro: «giorno» (predefinito) o «tutto». La scelta sta in quali.json. */
+export const QUALI_PROTOCOLLO = ['giorno', 'tutto'];
+export function qualiProtocollo() {
+  const { quali } = leggiStato('quali.json');
+  return QUALI_PROTOCOLLO.includes(quali) ? quali : 'giorno';
+}
+export function scegliQualiProtocollo(quali, chi = null) {
+  if (!QUALI_PROTOCOLLO.includes(quali)) throw new RangeError(`scelta sconosciuta: ${quali} (valide: ${QUALI_PROTOCOLLO.join(', ')})`);
+  if (giro) throw new RangeError('il protocollo automatico sta girando: cambiare quando ha finito');
+  scriviStato('quali.json', { quali, utente: chi?.utente || null, quando: new Date().toISOString() });
+  log.info('protocollo: documenti scelti', { quali, utente: chi?.utente || null });
+}
+
+// Freno dei file vuoti: c'e' questo file = l'ultimo caricamento controllato su Viewpoint era a 0 byte.
+const FRENO = 'viewpoint-file-vuoti.json';
+const frenoViewpoint = () => { const f = leggiStato(FRENO); return f.quando ? f : null; };
+
+const pausa = (ms) => new Promise((ok) => setTimeout(ok, ms));
+
+/**
+ * Il client Viewpoint con il controllo sul PRIMO file del giro: gli altri aspettano che sia arrivato davvero.
+ * Se dopo CONFIG.protocollo.verificaMs pesa ancora 0 byte, `vuoto` prende il codice del documento e ogni
+ * caricamento successivo viene rifiutato: al massimo un documento vuoto per giro, invece di centinaia.
+ * Il file controllato non entra nel registro (caricaDocumento lancia), quindi si riprovera'.
+ */
+export function conVerifica(vfp) {
+  let primo = null;                         // promessa del controllo in corso o riuscito
+  const sonda = { vuoto: null };
+  const rifiuta = () => { throw new Error('non caricato: Viewpoint ha lasciato vuoto (0 byte) il primo file del giro'); };
+  const controlla = async (dati) => {
+    const esito = await vfp.caricaDocumento(dati);
+    const scadenza = Date.now() + CONFIG.protocollo.verificaMs;
+    while (!(await vfp.pesoDocumento(esito.documento.id))) {
+      if (Date.now() >= scadenza) { sonda.vuoto = esito.documento.id; rifiuta(); }
+      await pausa(Math.min(15_000, Math.max(1, CONFIG.protocollo.verificaMs / 10)));
+    }
+    fs.rmSync(fileStato(FRENO), { force: true });     // i caricamenti funzionano: via il freno
+    return esito;
+  };
+  const caricaDocumento = async (dati) => {
+    while (primo) {
+      // un errore diverso dal file vuoto (rete, permessi) non dice niente: il prossimo file rifa' il controllo
+      if (await primo.then(() => true, () => false)) return vfp.caricaDocumento(dati);
+      if (sonda.vuoto) rifiuta();
+    }
+    const mio = controlla(dati);
+    primo = mio;
+    mio.catch(() => { if (primo === mio && !sonda.vuoto) primo = null; });
+    return mio;
+  };
+  return { cliente: { ...vfp, caricaDocumento }, sonda };
+}
+
 /** Codice commessa per confrontare Viewpoint, DMS e SkyTower: "_" come "-", senza spazi, maiuscolo. */
 const chiaveCommessa = (c) => String(c ?? '').replace(/_/g, '-').replace(/\s+/g, '').toUpperCase();
 
@@ -206,6 +305,9 @@ export const statoProtocollo = () => {
     destinazione: dest.sistema,
     // a nome di chi girano le chiamate a SkyTower (solo l'email o lo username, niente altro)
     destinazioneUtente: dest.chi?.email || dest.chi?.utente || null,
+    quali: qualiProtocollo(),
+    // con destinazione Viewpoint e l'ultimo caricamento vuoto i giri automatici fanno solo la prova
+    freno: dest.sistema === 'vfp' ? frenoViewpoint() : null,
     automatico: CONFIG.protocollo.automatico,
     ora: CONFIG.protocollo.ora,
     orari: orariDelGiro(CONFIG.protocollo.ora),   // gli orari validi, in ordine: la pagina li mostra cosi'
@@ -232,17 +334,22 @@ export const statoProtocollo = () => {
  * @param {object} p
  * @param {object} p.vfp         client Viewpoint (serve sempre: da li' l'elenco delle commesse)
  * @param {boolean} [p.prova]    true = non carica niente, dice solo cosa farebbe
+ * @param {'giorno'|'tutto'} [p.quali]    quali documenti; predefinita la scelta della pagina (qualiProtocollo)
+ * @param {boolean} [p.automatico]  giro del timer: con il freno dei file vuoti diventa una prova
  * @param {'vfp'|'skytower'} [p.sistema]  destinazione; predefinita quella scelta (destinazioneProtocollo)
  * @param {object} [p.skytower]  client SkyTower (conUtente di src/destinazioni/skytower.js); predefinito
  *                               quello dell'utente che ha scelto la destinazione
  * @returns {Promise<object>} il riepilogo del giro
  */
-export async function eseguiProtocollo({ vfp, prova = false, motivo = 'a mano', sistema, skytower } = {}) {
+export async function eseguiProtocollo({ vfp, prova = false, motivo = 'a mano', sistema, skytower, quali = qualiProtocollo(), automatico = false } = {}) {
   if (giro) throw new RangeError('il protocollo automatico sta già girando: aspettare che finisca');
   const scelta0 = destinazioneProtocollo();
   const dove = sistema || scelta0.sistema;
-  const mio = { avviato: new Date().toISOString(), finito: null, prova, motivo, destinazione: dove, stato: 'in_corso', progetti: [], fuori: null, ambigui: [], errore: null, conteggi: {} };
+  const freno = dove === 'vfp' && automatico && !prova ? frenoViewpoint() : null;
+  if (freno) prova = true;
+  const mio = { avviato: new Date().toISOString(), finito: null, prova, motivo, destinazione: dove, quali, dal: null, avviso: null, stato: 'in_corso', progetti: [], fuori: null, ambigui: [], errore: null, conteggi: {} };
   giro = mio;
+  if (freno) mio.avviso = 'Solo prova, niente caricato: l\'ultimo file mandato a Viewpoint è rimasto vuoto (0 byte). I giri automatici riprendono dopo un «Avvia adesso» riuscito, oppure scegliendo SkyTower.';
   try {
     // La cartella dei file del DMS deve essere indicata: senza, ogni file sarebbe un errore.
     const manca = motivoSql();
@@ -250,6 +357,7 @@ export async function eseguiProtocollo({ vfp, prova = false, motivo = 'a mano', 
     if (lavoroInCorso()) throw new RangeError('c\'è un trasferimento in corso dalla pagina Trasferimento: il protocollo riparte al prossimo giro');
 
     if (!DESTINAZIONI_PROTOCOLLO.includes(dove)) throw new RangeError('destinazione sconosciuta: ' + dove);
+    if (!QUALI_PROTOCOLLO.includes(quali)) throw new RangeError('scelta sconosciuta: ' + quali);
     let sky = null;
     let suSkyTower = new Set();      // commesse che hanno gia' un progetto in SkyTower (chiaveCommessa)
     if (dove === 'skytower') {
@@ -262,10 +370,16 @@ export async function eseguiProtocollo({ vfp, prova = false, motivo = 'a mano', 
     if (!progetti.size) throw new RangeError('nessun progetto Viewpoint ha il codice commessa all\'inizio del nome');
     const codici = [...progetti.keys()].sort();
 
-    const { righe, commesse } = await conDatabase(databaseDms(), async () => ({
-      righe: await leggiRighe({ query: controllaQuery(queryProtocollo(codici)) }),
-      commesse: await leggiRighe({ query: controllaQuery(QUERY_COMMESSE) }),
-    }));
+    const { righe, commesse, ultimoCaricamento } = await conDatabase(databaseDms(), async () => {
+      // prima l'ultimo caricamento, poi i file: cio' che arriva in mezzo si riprende al giro dopo
+      const fin = (await leggiRighe({ query: controllaQuery(QUERY_ULTIMO) }))[0]?.UltimoCaricamento || null;
+      if (quali === 'giorno') mio.dal = dalQuando(fin, leggiStato('orizzonte.json')[dove]);
+      return {
+        ultimoCaricamento: fin,
+        righe: await leggiRighe({ query: controllaQuery(queryProtocollo(codici, { dal: mio.dal })) }),
+        commesse: await leggiRighe({ query: controllaQuery(QUERY_COMMESSE) }),
+      };
+    });
     if (righe.length >= impostazioniSql().maxRighe) log.avviso('protocollo: righe al tetto TRAVASO_SQL_MAX_RIGHE, alcuni file arriveranno al giro dopo', { righe: righe.length });
 
     // Protocolli rimasti fuori: commessa vuota o assente in Viewpoint.
@@ -289,9 +403,12 @@ export async function eseguiProtocollo({ vfp, prova = false, motivo = 'a mano', 
     const scelta = { colonnaFile: 'File', colonneCartelle: ['Direzione', 'Protocollo'], colonnaTitolo: '' };
     const cartellaRegistri = path.join(CONFIG.cartellaDati, 'protocollo');
     fs.mkdirSync(cartellaRegistri, { recursive: true });
+    const { cliente, sonda } = sky || prova ? { cliente: sky || vfp, sonda: {} } : conVerifica(vfp);
 
     for (const { progetto, righe: sue } of perProgetto.values()) {
       const { voci } = vociDaRighe(sue, scelta);
+      // l'MD5 del DMS accanto a ogni voce (riga = posizione nella query, da 1): riconosce i doppioni
+      for (const v of voci) v.impronta = String(sue[v.riga - 1].Impronta || '').trim().toUpperCase() || undefined;
       const codice = codiceViewpoint(progetto.nome);
       const registro = idRegistro(dove, progetto, codice);
       // id: serve alla pagina per scaricare il rapporto CSV del progetto (/api/protocollo/rapporto/:id)
@@ -312,7 +429,8 @@ export async function eseguiProtocollo({ vfp, prova = false, motivo = 'a mano', 
           elenco: voci,
           fileStato: path.join(cartellaRegistri, registro + '.json'),
           tipo: 'progetto', id: sky ? codice : progetto.id, sotto: CONFIG.protocollo.cartella,
-          destinazione: sky || vfp, sistema: dove, prova,
+          destinazione: cliente, sistema: dove, prova,
+          fermati: () => Boolean(sonda.vuoto),
         });
         riga.conteggi = esito.conteggi;
         for (const [k, n] of Object.entries(esito.conteggi)) mio.conteggi[k] = (mio.conteggi[k] || 0) + n;
@@ -323,6 +441,20 @@ export async function eseguiProtocollo({ vfp, prova = false, motivo = 'a mano', 
         riga.errore = e.message;
         log.avviso('protocollo: progetto non riuscito', { progetto: progetto.nome, motivo: e.message });
       }
+      if (sonda.vuoto) {
+        scriviStato(FRENO, { documento: sonda.vuoto, quando: new Date().toISOString() });
+        throw new RangeError('Viewpoint ha lasciato vuoto (0 byte) il primo file caricato: giro fermato. È il guasto delle API di Trimble (docs/RICHIESTE-TRIMBLE.md)');
+      }
+    }
+    const errori = mio.conteggi.errore || 0;
+    const totale = Object.values(mio.conteggi).reduce((n, x) => n + x, 0);
+    if (errori && errori === totale) {
+      mio.avviso = [mio.avviso, 'Nessun file si è potuto leggere: la cartella archivio del DMS (TRAVASO_SQL_BASE) è vuota o non è quella giusta.'].filter(Boolean).join(' ');
+    }
+    // Fin dove si e' arrivati: solo dopo un giro vero senza errori, altrimenti il prossimo «ultimo giorno»
+    // riparte da dove questo si era fermato e ritrova i file mancati.
+    if (!prova && !errori && ultimoCaricamento && !mio.progetti.some((p) => p.errore)) {
+      scriviStato('orizzonte.json', { ...leggiStato('orizzonte.json'), [dove]: ultimoCaricamento });
     }
     mio.stato = 'finito';
   } catch (e) {
@@ -333,7 +465,7 @@ export async function eseguiProtocollo({ vfp, prova = false, motivo = 'a mano', 
     mio.finito = new Date().toISOString();
     giro = null;
     ultimo = mio;
-    log.info('protocollo ' + (prova ? '(prova) ' : '') + mio.stato, { motivo, destinazione: dove, conteggi: mio.conteggi, errore: mio.errore });
+    log.info('protocollo ' + (prova ? '(prova) ' : '') + mio.stato, { motivo, destinazione: dove, quali, dal: mio.dal, conteggi: mio.conteggi, avviso: mio.avviso, errore: mio.errore });
   }
   return mio;
 }
@@ -423,7 +555,7 @@ async function controlla(prendiVfp) {
   // segnare fatto anche quello, altrimenti i documenti arrivati nel frattempo aspetterebbero.
   const turno = turnoCorrente(CONFIG.protocollo.ora, adesso);
   try {
-    const esito = await eseguiProtocollo({ vfp: prendiVfp(), motivo: 'automatico (turno delle ' + turno.slice(11) + ')' });
+    const esito = await eseguiProtocollo({ vfp: prendiVfp(), automatico: true, motivo: 'automatico (turno delle ' + turno.slice(11) + ')' });
     if (esito.stato === 'finito') segnaTurno(turno);
     else log.avviso('protocollo automatico non riuscito, si riprova fra ' + RIPROVA_MS / 60_000 + ' minuti: ' + esito.errore);
   } catch (e) {

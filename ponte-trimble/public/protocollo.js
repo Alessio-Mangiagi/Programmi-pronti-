@@ -27,12 +27,13 @@ function avvisa(testo, errore = false) {
   messaggio.classList.toggle('errore', errore);
 }
 
-// Esiti di src/travaso.js (e di caricaDocumento in src/trimble/vfp.js) raggruppati in quattro colonne.
+// Esiti di src/travaso.js (e di caricaDocumento in src/trimble/vfp.js) raggruppati in cinque colonne.
 // In prova esiste solo "da_fare": nuovo e nuova versione non si distinguono senza caricare.
 const GRUPPI = {
   nuovi: ['creato', 'completato', 'da_fare'],
   versioni: ['revisionato'],
   presenti: ['uguale', 'identico', 'saltato', 'ignorato'],
+  doppioni: ['doppione'],
   errori: ['errore'],
 };
 const somma = (conteggi, gruppo) => GRUPPI[gruppo].reduce((t, k) => t + (conteggi?.[k] || 0), 0);
@@ -60,6 +61,7 @@ function disegnaImpostazioni(s) {
     : quando(s.prossimo) + fatto;
   $('#valDatabase').textContent = s.database || 'non trovato';
   disegnaDestinazione(s);
+  disegnaQuali(s);
   $('#percorso').textContent = s.cartella || '04_Segreteria';
   $('#notaAccensione').hidden = s.automatico;
   // Un giro alla volta: con un giro in corso i bottoni restano spenti.
@@ -84,6 +86,32 @@ function disegnaDestinazione(s) {
     : '';
 }
 
+// Quali documenti (s.quali: 'giorno' | 'tutto', dal 29/12/2026) e freno dei file vuoti di Viewpoint (s.freno).
+let quali = 'giorno';
+function disegnaQuali(s) {
+  quali = s.quali || 'tutto';     // server vecchio senza il campo: portava tutto
+  for (const b of document.querySelectorAll('.interruttore [data-quali]')) {
+    b.setAttribute('aria-checked', String(b.dataset.quali === quali));
+    b.disabled = !!s.inCorso;
+  }
+  $('#notaQuali').textContent = quali === 'giorno'
+    ? 'Quelli caricati nel DMS nell\'ultimo giorno disponibile, più quelli rimasti indietro dall\'ultimo giro riuscito.'
+    : 'Tutto lo storico del protocollo: il primo giro può essere lungo.';
+  const freno = $('#freno');
+  freno.hidden = !s.freno;
+  freno.textContent = s.freno ? 'Viewpoint: l\'ultimo file caricato è rimasto vuoto (' + quando(s.freno.quando)
+    + '). I giri automatici fanno solo la prova finché un «Avvia adesso» non riesce. Con SkyTower il problema non c\'è.' : '';
+}
+
+async function scegliQuali(scelta) {
+  try {
+    disegnaImpostazioni(await api('/api/protocollo/quali', 'POST', { quali: scelta }));
+    avvisa((scelta === 'giorno' ? 'Solo i documenti dell\'ultimo giorno.' : 'Tutti i documenti.') + ' Vale anche per i giri automatici.');
+  } catch (e) {
+    avvisa('Scelta non cambiata: ' + e.message, true);
+  }
+}
+
 async function scegli(sistema) {
   try {
     const s = await api('/api/protocollo/destinazione', 'POST', { sistema });
@@ -101,7 +129,8 @@ function disegnaGiro(g, inCorso) {
   riquadro.hidden = false;
 
   $('#titoloGiro').textContent = (inCorso ? 'Giro in corso' : 'Ultimo giro') + (g.prova ? ' — prova' : '')
-    + (g.destinazione ? ' · ' + NOMI[g.destinazione] : '');
+    + (g.destinazione ? ' · ' + NOMI[g.destinazione] : '')
+    + (g.quali === 'giorno' ? ' · ultimo giorno' : g.quali === 'tutto' ? ' · tutto' : '');
   const badge = $('#badgeGiro');
   const etichette = { in_corso: ['in corso', 'badge-corso'], finito: ['finito', 'badge-ok'], errore: ['non riuscito', 'badge-errore'] };
   const [testo, classe] = etichette[g.stato] || [g.stato, 'badge-neutro'];
@@ -111,12 +140,18 @@ function disegnaGiro(g, inCorso) {
   const tot = (k) => somma(g.conteggi, k);
   const parti = ['Avviato ' + quando(g.avviato) + (g.motivo ? ' (' + g.motivo + ')' : '')];
   if (g.finito) parti.push('finito ' + quando(g.finito));
+  // g.dal e' l'ora locale del DMS («2026-12-28 00:00:00»): si mostra com'e', senza passare da un fuso
+  if (g.dal) parti.push('documenti caricati dal ' + g.dal.slice(8, 10) + '/' + g.dal.slice(5, 7) + '/' + g.dal.slice(0, 4) + ' ore ' + g.dal.slice(11, 16));
   if (g.progetti?.length) {
     parti.push(g.progetti.length + ' progetti');
     parti.push(numero(tot('nuovi')) + (g.prova ? ' file da portare' : ' file nuovi'));
+    if (tot('doppioni')) parti.push(numero(tot('doppioni')) + ' doppioni saltati');
     if (tot('errori')) parti.push(numero(tot('errori')) + ' errori');
   }
   $('#riassuntoGiro').textContent = parti.join(' · ') + '.';
+  const avviso = $('#avvisoGiro');
+  avviso.hidden = !g.avviso;
+  avviso.textContent = g.avviso || '';
   const err = $('#erroreGiro');
   err.hidden = !g.errore;
   err.textContent = g.errore || '';
@@ -134,13 +169,14 @@ function disegnaGiro(g, inCorso) {
       <td class="num">${fatto ? numero(somma(c, 'nuovi')) : '…'}</td>
       <td class="num">${g.prova ? '—' : fatto ? numero(somma(c, 'versioni')) : '…'}</td>
       <td class="num">${fatto ? numero(somma(c, 'presenti')) : '…'}</td>
+      <td class="num">${fatto ? numero(somma(c, 'doppioni')) : '…'}</td>
       <td class="num${somma(c, 'errori') ? ' ko' : ''}">${fatto ? numero(somma(c, 'errori')) : '…'}</td>
       <td>${csv}</td>
     </tr>`;
   });
   $('#tabellaProgetti').innerHTML = righe.length
     ? righe.join('')
-    : `<tr><td colspan="7" class="vuoto">${inCorso ? 'Lettura dei progetti Viewpoint e del DMS…' : 'Nessun progetto elaborato.'}</td></tr>`;
+    : `<tr><td colspan="8" class="vuoto">${inCorso ? 'Lettura dei progetti Viewpoint e del DMS…' : 'Nessun progetto elaborato.'}</td></tr>`;
 }
 
 // ── 3. rimasti fuori ────────────────────────────────────────────────────
@@ -184,7 +220,7 @@ async function aggiorna() {
 
 async function lancia(prova) {
   // Il giro vero carica davvero su Viewpoint: si chiede conferma, la prova no.
-  if (!prova && !confirm('Avviare adesso il giro vero?\n\nI documenti del protocollo verranno caricati nei progetti Viewpoint. Conviene fare prima una prova e controllarla.')) return;
+  if (!prova && !confirm('Avviare adesso il giro vero?\n\n' + (quali === 'giorno' ? 'I documenti dell\'ultimo giorno' : 'TUTTI i documenti del protocollo') + ' verranno caricati nei progetti ' + $('#nomeDestinazione').textContent + '. Conviene fare prima una prova e controllarla.')) return;
   try {
     avvisa(prova ? 'Prova avviata: nessun file viene caricato.' : 'Giro avviato.');
     messaggio.dataset.attesa = '1';
@@ -198,6 +234,9 @@ async function lancia(prova) {
 
 for (const b of document.querySelectorAll('.interruttore [data-sistema]')) {
   b.addEventListener('click', () => { if (b.getAttribute('aria-checked') !== 'true') scegli(b.dataset.sistema); });
+}
+for (const b of document.querySelectorAll('.interruttore [data-quali]')) {
+  b.addEventListener('click', () => { if (b.getAttribute('aria-checked') !== 'true') scegliQuali(b.dataset.quali); });
 }
 $('#prova').addEventListener('click', () => lancia(true));
 $('#avvia').addEventListener('click', () => lancia(false));

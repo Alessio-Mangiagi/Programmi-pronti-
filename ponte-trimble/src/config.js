@@ -217,6 +217,8 @@ export const CONFIG = {
     // valore di partenza: la scelta fatta dalla pagina Protocollo (<DATA_DIR>/protocollo/destinazione.json)
     // vale di piu', vedi destinazioneProtocollo() in src/protocollo.js
     destinazione: (process.env.PROTOCOLLO_DESTINAZIONE || 'vfp').trim().toLowerCase(),
+    // quanto si aspetta che Viewpoint elabori il primo file di un giro prima di dirlo vuoto (0 byte)
+    verificaMs: num(process.env.PROTOCOLLO_VERIFICA_MS, 5 * 60_000),
   },
   // SkyTower come destinazione dei trasferimenti (src/destinazioni/skytower.js). Indirizzo e
   // token sono quelli della suite (SUITE_URL_SKYTOWER, SUITE_TOKEN o shared/suite/.token).
