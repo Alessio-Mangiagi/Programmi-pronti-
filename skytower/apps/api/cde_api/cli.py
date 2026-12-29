@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import shutil
 import sys
 import threading
 from pathlib import Path
@@ -45,6 +46,7 @@ def cmd_dev(args) -> None:
     s3_state = data_dir / "s3-state.pkl"          # file dell'S3 emulato: vanno e vengono con il database
     if args.reset:
         s3_state.unlink(missing_ok=True)
+        shutil.rmtree(data_dir / "s3-oggetti", ignore_errors=True)     # i contenuti (dev_s3.cartella_oggetti)
     personal = data_dir / personal_accounts.FILENAME
     superuser = dbadmin.start_embedded(data_dir / "pg", cleanup_mode=None)
     urls = dbadmin.bootstrap(superuser, "cde", DEV_PASSWORDS, recreate=False)

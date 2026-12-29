@@ -47,6 +47,7 @@ import json
 import logging
 import mimetypes
 import sys
+import tempfile
 import time
 import uuid
 from datetime import datetime
@@ -55,6 +56,7 @@ from typing import Literal
 from urllib.parse import quote, unquote
 
 from fastapi import APIRouter, Depends, Header, Query, Request, Response
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field
@@ -684,18 +686,32 @@ async def suite_carica(codice: str, request: Request, title: str | None = Query(
     Il file è il corpo della richiesta (Content-Type = tipo del file), il nome nell'header X-Suite-Nome-File
     o in ?filename=; i metadati nella query. Niente multipart: nessuna dipendenza in più."""
     limite = c.svc.settings.suite_upload_max_bytes
-    dati = bytearray()
-    async for pezzo in request.stream():           # anche senza Content-Length: ci si ferma al tetto (B12)
-        dati += pezzo
-        if len(dati) > limite:
-            raise ApiError(413, "too_large", f"File oltre {limite // 1024 ** 2} MB: caricarlo da SkyTower")
-    dati = bytes(dati)
-    if not dati:
-        raise ApiError(422, "empty_file", "File vuoto")
-    nome_file = (filename or unquote(x_suite_nome_file or "") or "documento.pdf").strip()
+    # In un file temporaneo, non in memoria: dal DMS arrivano allegati da 1,9 GB. Il resto (database e S3) gira in un
+    # thread, altrimenti un file grande terrebbe ferma tutta l'API per minuti.
+    with tempfile.SpooledTemporaryFile(max_size=16 * 1024 ** 2) as corpo:
+        peso, impronta = 0, hashlib.sha256()
+        async for pezzo in request.stream():       # anche senza Content-Length: ci si ferma al tetto (B12)
+            peso += len(pezzo)
+            if peso > limite:
+                raise ApiError(413, "too_large", f"File oltre {limite // 1024 ** 2} MB: caricarlo da SkyTower")
+            impronta.update(pezzo)
+            corpo.write(pezzo)
+        if not peso:
+            raise ApiError(422, "empty_file", "File vuoto")
+        return await run_in_threadpool(_carica_corpo, c, request, codice, corpo, peso, impronta.hexdigest(), title=title,
+                                       description=description, tipo=tipo, attributes=attributes, cartella=cartella,
+                                       container_id=container_id, nome_file=filename or unquote(x_suite_nome_file or ""),
+                                       document_id=document_id)
+
+
+def _carica_corpo(c: Ctx, request: Request, codice: str, corpo, peso: int, sha: str, *, title, description, tipo, attributes,
+                  cartella, container_id, nome_file, document_id) -> dict:
+    """La parte di ``suite_carica`` dopo la ricezione: controlla i metadati, prepara documento o revisione e manda
+    ``corpo`` (file aperto, ``peso`` byte, impronta ``sha``) a S3 una parte per volta."""
+    nome_file = (nome_file or "documento.pdf").strip()
     ctype = request.headers.get("content-type", "").split(";")[0].strip() or mimetypes.guess_type(nome_file)[0] or "application/octet-stream"
     settings = c.svc.settings
-    if len(dati) > settings.upload_max_bytes:
+    if peso > settings.upload_max_bytes:
         raise ApiError(413, "too_large", "File oltre il limite")
     try:
         attr = json.loads(attributes) if attributes else {}
@@ -710,7 +726,6 @@ async def suite_carica(codice: str, request: Request, title: str | None = Query(
     docs.rifiuta_attributi_riservati(attr)
     attr.setdefault("origine_suite", request.headers.get(suite_link.HEADER_UTENTE) or "suite")
     tipo = (tipo or "RP").strip().upper()[:2]
-    sha = hashlib.sha256(dati).hexdigest()
 
     if document_id is None and not title:
         raise ApiError(422, "title_required", "Titolo obbligatorio per un nuovo documento")
@@ -729,7 +744,7 @@ async def suite_carica(codice: str, request: Request, title: str | None = Query(
             cont = _cartella_del_progetto(conn, project, doc["container_id"], "WRITE")
         else:
             cont = _cartella(conn, c, project, container_id, (cartella or CARTELLA_SUITE).strip()[:120])
-    base = {"container_id": cont["id"], "size_bytes": len(dati), "sha256": sha, "content_type": ctype,
+    base = {"container_id": cont["id"], "size_bytes": peso, "sha256": sha, "content_type": ctype,
             "title": None if doc else title, "description": None if doc else description, "attributes": attr,
             "comment": f"Caricato dalla suite Cosedil ({nome_file})"[:2000]}
     if doc:
@@ -753,9 +768,9 @@ async def suite_carica(codice: str, request: Request, title: str | None = Query(
     with c.tx() as conn:
         s = docs._session(conn, avvio["upload_id"])
     storage = c.svc.storage
-    part_size = s["part_size"]
+    corpo.seek(0)
     for n in range(s["part_count"]):
-        pezzo = dati[n * part_size:(n + 1) * part_size]
+        pezzo = corpo.read(s["part_size"])
         storage.client.upload_part(Bucket=storage.bucket, Key=s["storage_key"], UploadId=s["s3_upload_id"], PartNumber=n + 1,
                                    Body=pezzo, ChecksumSHA256=base64.b64encode(hashlib.sha256(pezzo).digest()).decode(),
                                    ChecksumAlgorithm="SHA256")

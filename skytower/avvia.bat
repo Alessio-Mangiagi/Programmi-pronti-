@@ -65,6 +65,9 @@ REM COM, la stessa della suite: la variabile decide anche l'organizzazione della
 REM (modules\portale.py), quindi un utente di un'altra organizzazione la sposterebbe. Sul server: un account dedicato.
 REM Gli e2e non passano da qui: li' resta vuota e una chiamata per un utente sconosciuto risponde 403 (U49).
 if not defined CDE_SUITE_USER_EMAIL set "CDE_SUITE_USER_EMAIL=com.im@com.example"
+REM Peso massimo di un file mandato dalle altre app (Ponte Trimble): 4 GB, perche' gli allegati del DMS arrivano a
+REM 1,9 GB. Lo stesso numero sta nel Ponte, SKYTOWER_MAX_FILE_MB. Online resta il predefinito di config.py.
+if not defined CDE_SUITE_UPLOAD_MAX_BYTES set "CDE_SUITE_UPLOAD_MAX_BYTES=4294967296"
 echo Avvio API su http://127.0.0.1:8100 ...
 start "" /b "%CDE%" dev %DEV_ARGS%
 

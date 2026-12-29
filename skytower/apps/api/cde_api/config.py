@@ -96,7 +96,8 @@ class Settings(BaseSettings):
     watermark_max_bytes: int = 200 * 1024 ** 2
     # Corpo massimo di una richiesta all'API (M4): i file vanno su S3 con URL firmati, all'API arrivano solo JSON.
     # Fa eccezione il caricamento dalla suite (POST /suite/commesse/{codice}/documenti), col suo tetto (B12):
-    # quel corpo si legge tutto in memoria per mandarlo a S3, non deve poter essere da gigabyte.
+    # quel corpo passa da un file temporaneo prima di S3, quindi il tetto dipende dal disco del server. In locale
+    # avvia.bat lo porta a 4 GB per gli allegati del DMS (fino a 1,9 GB); online resta questo, e Caddy ferma a 512 MB.
     request_max_bytes: int = 16 * 1024 ** 2
     suite_upload_max_bytes: int = 200 * 1024 ** 2
     zip_max_bytes: int = 2 * 1024 ** 3      # download multiplo: oltre si scarica in più parti

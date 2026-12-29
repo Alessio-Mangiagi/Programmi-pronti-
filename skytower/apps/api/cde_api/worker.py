@@ -12,10 +12,12 @@ Avvio: ``cde worker``.
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import logging
 import mimetypes
 import tempfile
+import threading
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -73,6 +75,10 @@ class _Tap:
             pass
 
 
+GRANDE = 200 * 1024 ** 2
+_GRANDI = threading.Lock()
+
+
 def verify_file(conn: psycopg.Connection, storage: Storage, scanner, file_id: UUID, *,
                 derivative_min_bytes: int | None = None, ocr: ocr_mod.OcrConfig | None = None,
                 dwg_converter: str | None = None, cad: bool = True, firma: dict | None = None) -> VerifyOutcome | None:
@@ -89,9 +95,11 @@ def verify_file(conn: psycopg.Connection, storage: Storage, scanner, file_id: UU
     if f is None or f["scan_status"] != "PENDING":
         return None
 
-    tap = _Tap(storage.iter_object(f["storage_key"], f["storage_version_id"]))
-    scan = scanner.scan(tap)
-    tap.drain()  # lo scanner può fermarsi alla prima firma trovata
+    # I file grandi uno per volta: con quattro job in parallelo l'S3 emulato li terrebbe tutti in memoria insieme
+    with _GRANDI if f["size_bytes"] > GRANDE else contextlib.nullcontext():
+        tap = _Tap(storage.iter_object(f["storage_key"], f["storage_version_id"]))
+        scan = scanner.scan(tap)
+        tap.drain()  # lo scanner può fermarsi alla prima firma trovata
 
     kind = filetype.guess(tap.head)
     detected = kind.mime if kind else None
@@ -438,7 +446,6 @@ def _firma(settings: Settings) -> dict:
 def run_worker() -> None:  # pragma: no cover - processo di lunga durata
     import asyncio
     import sys
-    import threading
 
     logging.basicConfig(level=logging.INFO)
     in_main_thread = threading.current_thread() is threading.main_thread()
