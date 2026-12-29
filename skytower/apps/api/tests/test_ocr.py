@@ -95,7 +95,8 @@ assert letti == [{0: "letto"}] * 100
 
 
 def test_piu_pdf_insieme_non_fermano_il_processo():
-    done = subprocess.run([sys.executable, "-c", QUATTRO_THREAD], capture_output=True, timeout=120, check=False)
+    done = subprocess.run([sys.executable, "-c", QUATTRO_THREAD],  # noqa: S603 - programma fisso, scritto qui sopra
+                          capture_output=True, timeout=120, check=False)
     assert done.returncode == 0, done.stderr.decode(errors="replace")[-2000:]
 
 
