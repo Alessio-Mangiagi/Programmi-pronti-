@@ -70,7 +70,7 @@ from . import documents as docs
 _SHARED = Path(__file__).resolve().parents[5] / "shared" / "suite"
 if str(_SHARED) not in sys.path:
     sys.path.insert(0, str(_SHARED))
-import suite_link
+import suite_link  # noqa: E402 - percorso della suite aggiunto qui sopra
 
 router = APIRouter(prefix="/suite", tags=["suite"])
 CARTELLA_SUITE = "Suite Cosedil"

@@ -116,6 +116,9 @@ resource "aws_s3_bucket_policy" "state" {
   policy = data.aws_iam_policy_document.state_tls.json
 }
 
+# Cifrata con la chiave gestita da AWS: la tabella tiene solo i lucchetti di Terraform (nessun dato, nessun
+# segreto), una chiave KMS dedicata sarebbe solo un costo.
+# nosemgrep: terraform.aws.security.aws-dynamodb-table-unencrypted.aws-dynamodb-table-unencrypted
 resource "aws_dynamodb_table" "lock" {
   name         = var.lock_table
   billing_mode = "PAY_PER_REQUEST"

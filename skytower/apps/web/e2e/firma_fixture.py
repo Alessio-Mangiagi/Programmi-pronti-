@@ -35,14 +35,14 @@ def uso(firma: bool):
 
 def main(cartella: Path) -> None:
     cartella.mkdir(parents=True, exist_ok=True)
-    ca_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    ca_key = rsa.generate_private_key(public_exponent=65537, key_size=3072)
     ca_nome = nome("Ente di Prova CA", "Ente di Prova S.p.A.")
     ca = (x509.CertificateBuilder().subject_name(ca_nome).issuer_name(ca_nome).public_key(ca_key.public_key())
           .serial_number(x509.random_serial_number()).not_valid_before(ORA - timedelta(days=30))
           .not_valid_after(ORA + timedelta(days=3650))
           .add_extension(x509.BasicConstraints(ca=True, path_length=None), critical=True)
           .add_extension(uso(False), critical=True).sign(ca_key, hashes.SHA256()))
-    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    key = rsa.generate_private_key(public_exponent=65537, key_size=3072)
     cert = (x509.CertificateBuilder()
             .subject_name(x509.Name([x509.NameAttribute(NameOID.COUNTRY_NAME, "IT"),
                                      x509.NameAttribute(NameOID.COMMON_NAME, "Mario Rossi"),

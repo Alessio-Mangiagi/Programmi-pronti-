@@ -10,7 +10,7 @@ import pytest
 
 from cde_api.tooling.demo_seed import DEMO_PASSWORD
 
-os.environ["SUITE_TOKEN"] = "token-di-prova-skytower"
+os.environ["SUITE_TOKEN"] = "token-di-prova-skytower"  # noqa: S105 - finto, solo per i test
 TOKEN = {"X-Suite-Token": "token-di-prova-skytower"}
 COMMESSA = "101-" + uuid.uuid4().hex[:5].upper()   # univoca: il DB di test è condiviso fra i moduli
 PDF = b"%PDF-1.4\n%suite\n1 0 obj << /Type /Catalog >> endobj\ntrailer << /Root 1 0 R >>\n%%EOF\n"

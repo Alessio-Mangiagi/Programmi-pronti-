@@ -98,6 +98,8 @@ def main() -> None:
     SEGRETI.mkdir(parents=True, exist_ok=True)
     # Il container dell'API gira come 10001 e deve poter creare master.key e jwt.pem al primo avvio
     shutil.chown(SEGRETI, user=UID_CONTAINER, group=UID_CONTAINER)
+    # 0700 = solo il proprietario: e' il permesso piu' stretto con cui una cartella si puo' ancora aprire
+    # nosemgrep: python.lang.security.audit.insecure-file-permissions.insecure-file-permissions
     os.chmod(SEGRETI, 0o700)
     for f in SEGRETI.iterdir():
         shutil.chown(f, user=UID_CONTAINER, group=UID_CONTAINER)

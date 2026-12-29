@@ -67,7 +67,7 @@ def _settings(**kw) -> Settings:
 
 
 def test_smtp_starttls_login_e_messaggio(smtp_finto):
-    m = mail.build_mailer(_settings(smtp_user="skytower", smtp_password="segreta"))
+    m = mail.build_mailer(_settings(smtp_user="skytower", smtp_password="segreta"))  # noqa: S106 - server SMTP finto
     assert isinstance(m, mail.SmtpMailer)
     m.send("marta.colombo@cosedilspa.com", "Invito a SkyTower", "Clicca qui: https://skytower/invito/abc")
     (s,) = smtp_finto.istanze

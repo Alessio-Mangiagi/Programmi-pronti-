@@ -12,6 +12,7 @@ from iso19650 import (
     shared_code_for,
     suitability_stage,
 )
+from iso19650.naming import PATTERN_MAX, pattern_insicuro
 from pydantic import ValidationError
 
 ORGS = {"ABC": "Studio ABC", "DES": "Progettista", "SUB1": "Impianti"}
@@ -254,3 +255,26 @@ def test_estensione_di_busta_firmata():
     r = scheme.validate_name("PRJ01-DES-ZZ-01-DR-A-0001.pdf.p7m")
     assert r.valid and r.identifier == "PRJ01-DES-ZZ-01-DR-A-0001" and r.extension == "pdf.p7m"
     assert scheme.compose(r.fields, "pdf.p7m") == "PRJ01-DES-ZZ-01-DR-A-0001.pdf.p7m"
+
+
+# ---------------------------------------------------------------------
+# Espressioni regolari dei campi: quelle che possono bloccare il server (ReDoS) si rifiutano al salvataggio
+# ---------------------------------------------------------------------
+@pytest.mark.parametrize(("pattern", "motivo"), [
+    ("A" * (PATTERN_MAX + 1), "massimo"),
+    (r"(A)\1", "all'indietro"),
+    (r"(?P<x>A)(?P=x)", "all'indietro"),
+    (r"(A+)+", "annidati"),
+])
+def test_pattern_rischioso_rifiutato(pattern, motivo):
+    assert motivo in pattern_insicuro(pattern)
+
+
+def test_pattern_non_ammessi_elenca_solo_i_campi_rischiosi():
+    schema = NamingScheme(fields=[
+        FieldSpec(key="libero", label="Libero", kind="regex", pattern=r"[A-Z]{2,4}"),
+        FieldSpec(key="lento", label="Lento", kind="regex", pattern=r"(A+)+"),
+    ])
+    assert pattern_insicuro(r"[A-Z]{2,4}") is None
+    (unico,) = schema.pattern_non_ammessi()
+    assert unico.startswith("Lento: ")

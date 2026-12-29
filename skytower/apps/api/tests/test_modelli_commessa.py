@@ -366,8 +366,10 @@ def test_scarica_e_ricarica_nella_stessa_organizzazione(client, mdl, come, worke
     assert sorted((p["email"], p["role_code"]) for p in client.get(f"/project-models/{copia['id']}/people", headers=h).json()) \
         == sorted((p["email"], p["role_code"]) for p in client.get(f"/project-models/{m['id']}/people", headers=h).json())
     # il workflow con la persona è rimasto identico (stessa persona, qui c'è)
-    wf = lambda pid: next(t for t in client.get(f"/projects/{pid}/workflow-templates", headers=h).json()
-                          if t["code"] == "VERIFICA_DES")["definition"]
+    def wf(pid):
+        modelli = client.get(f"/projects/{pid}/workflow-templates", headers=h).json()
+        return next(t for t in modelli if t["code"] == "VERIFICA_DES")["definition"]
+
     assert wf(copia["id"]) == wf(m["id"])
     assert not [x for x in copia["changes"] if "saltat" in x or "tolta" in x]
 

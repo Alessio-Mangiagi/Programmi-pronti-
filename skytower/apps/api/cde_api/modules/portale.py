@@ -90,8 +90,8 @@ _SHARED = Path(__file__).resolve().parents[5] / "shared"
 for _d in ("sso", "suite"):
     if str(_SHARED / _d) not in sys.path:
         sys.path.insert(0, str(_SHARED / _d))
-import cosedil_sso
-import suite_link
+import cosedil_sso  # noqa: E402 - percorso della suite aggiunto qui sopra
+import suite_link  # noqa: E402
 
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -117,8 +117,9 @@ def verifica_portale(cookie_header: str) -> dict:
             return dict(hit[1])
     try:
         url = cosedil_sso.PORTAL + "/api/verify?" + urllib.parse.urlencode({"app": APP_ID})
-        req = urllib.request.Request(url, headers={"Cookie": f"sid={sid}"})
-        with urllib.request.urlopen(req, timeout=2) as resp:
+        # S310: l'indirizzo e' quello del portale (COSEDIL_PORTAL, configurazione del server), mai dell'utente
+        req = urllib.request.Request(url, headers={"Cookie": f"sid={sid}"})  # noqa: S310
+        with urllib.request.urlopen(req, timeout=2) as resp:  # noqa: S310
             dati = json.loads(resp.read().decode("utf-8") or "{}")
         esito.update(ok=True, username=dati.get("username"), nome=dati.get("nome"), ruolo=dati.get("ruolo"),
                      admin=bool(dati.get("admin")), email=dati.get("email"))

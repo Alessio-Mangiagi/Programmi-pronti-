@@ -771,7 +771,7 @@ def _check_settings(model: ModelFile) -> None:
     try:
         schemes = [(model.impostazioni.naming_scheme, model.impostazioni.auto_number, "naming della commessa")]
         schemes += [(p.naming_scheme, p.auto_number, f"schema per cartelle «{p.name}»") for p in model.schemi_cartelle]
-        for raw, auto, label in schemes:
+        for raw, auto, label in schemes:  # noqa: B007 - label serve al messaggio d'errore, fuori dal ciclo
             if raw is None:
                 continue
             scheme = NamingScheme.model_validate(raw)

@@ -10,7 +10,9 @@ from datetime import UTC, datetime, timedelta
 import psycopg
 from jinja2 import Environment, PackageLoader, StrictUndefined
 
+# Email in testo semplice (template .txt): l'escape HTML rovinerebbe apostrofi e accenti, e non c'e' HTML da proteggere.
 _env = Environment(loader=PackageLoader("cde_api", "templates"), undefined=StrictUndefined,
+                   # nosemgrep: python.jinja2.security.audit.autoescape-disabled-false.incorrect-autoescape-disabled
                    autoescape=False, keep_trailing_newline=True)  # noqa: S701 - testo semplice: nessun HTML
 DIGEST_SUBJECT = {"it": "Riepilogo giornaliero CDE", "en": "CDE daily digest"}
 # sezioni del riepilogo, nell'ordine in cui compaiono (i tipi non elencati finiscono in "Altro")

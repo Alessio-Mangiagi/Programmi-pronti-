@@ -176,7 +176,9 @@ def test_task_visibilita_permessi_e_storia(client, api_world, as_user):  # noqa:
     assert not _avvisi(client, lead, "TEAM_TASK_COMMENT", "task_id", t["id"])
 
     # elenchi: "assegnati a me" e "assegnati da me", "Per me" fino a quando è fatto
-    ids = lambda h, vista: [x["id"] for x in client.get(f"/projects/{w.project_id}/team-tasks?vista={vista}", headers=h).json()]
+    def ids(h, vista):
+        return [x["id"] for x in client.get(f"/projects/{w.project_id}/team-tasks?vista={vista}", headers=h).json()]
+
     assert t["id"] in ids(lead, "assegnati_a_me") and t["id"] not in ids(lead, "assegnati_da_me")
     assert t["id"] in ids(im, "assegnati_da_me") and t["id"] not in ids(im, "assegnati_a_me")
     assert any(x["id"] == t["id"] for x in client.get("/me/team-tasks", headers=sub).json())

@@ -67,7 +67,8 @@ def fetch_json(url: str, form: dict | None = None, *, basic: tuple[str, str] | N
         raise OidcError("idp_error", "URL non HTTP")
     _public_host(url)
     data = urllib.parse.urlencode(form).encode() if form is not None else None
-    req = urllib.request.Request(url, data=data, headers={"Accept": "application/json"})
+    # S310: schema gia' limitato a http/https e host pubblico controllato qui sopra
+    req = urllib.request.Request(url, data=data, headers={"Accept": "application/json"})  # noqa: S310
     if basic:
         token = base64.b64encode(f"{urllib.parse.quote(basic[0])}:{urllib.parse.quote(basic[1])}".encode()).decode()
         req.add_header("Authorization", f"Basic {token}")

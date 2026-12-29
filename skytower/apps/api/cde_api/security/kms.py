@@ -19,13 +19,13 @@ import struct
 from pathlib import Path
 from typing import Protocol
 
-log = logging.getLogger("cde.kms")
-
 from cryptography.fernet import Fernet
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 
 from ..config import Settings
+
+log = logging.getLogger("cde.kms")
 
 
 class Kms(Protocol):

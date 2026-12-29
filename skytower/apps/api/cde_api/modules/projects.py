@@ -20,9 +20,9 @@ from ..validation import JsonObject
 _SHARED = Path(__file__).resolve().parents[5] / "shared" / "suite"
 if str(_SHARED) not in sys.path:
     sys.path.insert(0, str(_SHARED))
-import suite_link  # percorso della suite aggiunto qui sopra
+import suite_link  # noqa: E402 - percorso della suite aggiunto qui sopra
 
-from .organizations import patch_sql
+from .organizations import patch_sql  # noqa: E402
 
 router = APIRouter(prefix="/projects", tags=["projects"])
 
