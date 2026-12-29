@@ -116,7 +116,7 @@ jobs:
         env: { PYTHONUTF8: '1' }
         run: |
           node --test --test-reporter=tap > t.log 2>&1 || true
-          grep -A22 '^ *not ok' t.log | cut -c1-260 | head -70 > d.log
+          { grep -A22 '^ *not ok' t.log | cut -c1-260 | head -60; grep -E '^# (pass|fail|cancelled)' t.log; tail -12 t.log | cut -c1-260; } > d.log || true
           python -c "import sys;t=open('d.log',errors='replace').read()[-3500:];print('::error title=diagnosi::'+t.replace('%','%25').replace(chr(13),'').replace(chr(10),'%0A'))"
 
   audit:
