@@ -1,3 +1,4 @@
+# "><(((º> sabusabu <º)))><"
 # Produzione / staging: docker compose -f docker-compose.prod.yml up -d --build
 # Variabili da .env (vedi .env.example): SECRET_KEY obbligatoria, POSTGRES_PASSWORD, WEB_URL, SMTP_*, STORAGE_S3_*.
 # Il DB non è esposto; l'app ascolta su 127.0.0.1:${APP_PORT:-8000} dietro un reverse proxy (TLS).
@@ -36,6 +37,12 @@ services:
       SECRET_KEY: ${SECRET_KEY:?imposta SECRET_KEY in .env (openssl rand -hex 32)}
       ACCESS_TOKEN_HOURS: ${ACCESS_TOKEN_HOURS:-12}
       SEED_DEMO: ${SEED_DEMO:-0}
+      # Nel container il portale non c'e': senza "off" il gate chiuderebbe le pagine (503). Per usarlo:
+      # COSEDIL_SSO=on e COSEDIL_PORTAL=<indirizzo del portale raggiungibile dal container>.
+      COSEDIL_SSO: ${COSEDIL_SSO:-off}
+      COSEDIL_PORTAL: ${COSEDIL_PORTAL:-http://localhost:8080}
+      # Token di servizio della suite: /shared e' in sola lettura, quindi si passa da qui.
+      SUITE_TOKEN: ${SUITE_TOKEN:-}
       CORS_ORIGINS: ${CORS_ORIGINS:-}
       WEB_URL: ${WEB_URL:-http://localhost:8000}
       STORAGE_S3_BUCKET: ${STORAGE_S3_BUCKET:-}
@@ -48,6 +55,8 @@ services:
       AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
     volumes:
       - appdata:/data
+      # app/routers/suite.py importa suite_link e cosedil_sso da shared/ (fuori dalla cartella della build)
+      - ../shared:/shared:ro
     depends_on:
       db:
         condition: service_healthy
@@ -70,6 +79,8 @@ services:
       STORAGE_S3_BUCKET: ${STORAGE_S3_BUCKET:-}
     volumes:
       - appdata:/data
+      # app/routers/suite.py importa suite_link e cosedil_sso da shared/ (fuori dalla cartella della build)
+      - ../shared:/shared:ro
     depends_on:
       app:
         condition: service_started

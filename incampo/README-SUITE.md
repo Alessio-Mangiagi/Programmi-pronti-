@@ -27,8 +27,9 @@ Il gate guarda **solo le pagine** (`solo_pagine=True`): le chiamate `/api` le pr
 il JWT di InCampo, perché l'app mobile il cookie del portale non ce l'ha. `/invito/<token>`
 è pubblico: chi accetta un invito non ha ancora un account.
 
-Fuori dalla suite (container Docker, repo usata da sola) `shared/sso` non esiste e il
-gate non si monta. `COSEDIL_SSO=off` lo spegne anche qui (lo fa `scripts/e2e_server.py`).
+`COSEDIL_SSO=off` spegne il gate (lo fa `scripts/e2e_server.py`). Nei container Docker `shared/`
+è montata in sola lettura in `/shared`, perché `app/routers/suite.py` ne importa i moduli, e il
+gate è spento: lì il portale non c'è. Per usarlo: `COSEDIL_SSO=on` e `COSEDIL_PORTAL` nel `.env`.
 
 ## Configurazione
 
