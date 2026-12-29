@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { decifraSegreti } from '../src/config.js';
+import { ambientePowerShell, decifraSegreti } from '../src/config.js';
 
 const QUI = path.dirname(fileURLToPath(import.meta.url));
 const SCRIPT = path.join(QUI, '..', 'tools', 'cripta-segreto.ps1');
@@ -34,7 +34,7 @@ test('cripta-segreto.ps1 scrive la password cifrata nel .env e il Ponte la decif
     '& $env:SCRIPT_DI_PROVA -Chiave TRAVASO_SQL_PASSWORD | Out-Null',
   ].join('; ');
   execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', comando], {
-    env: { ...process.env, SEGRETO_DI_PROVA: segreto, SCRIPT_DI_PROVA: copia }, windowsHide: true, encoding: 'utf8',
+    env: { ...ambientePowerShell(), SEGRETO_DI_PROVA: segreto, SCRIPT_DI_PROVA: copia }, windowsHide: true, encoding: 'utf8',
   });
   const scritto = fs.readFileSync(fileEnv, 'utf8');
   try {
@@ -58,6 +58,10 @@ test('cripta-segreto.ps1 scrive la password cifrata nel .env e il Ponte la decif
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
+});
+
+test('ambientePowerShell toglie PSModulePath, comunque sia scritta, e lascia il resto', () => {
+  assert.deepEqual(ambientePowerShell({ PSModulePath: 'x', PSMODULEPATH: 'y', Path: 'z' }), { Path: 'z' });
 });
 
 test('senza valori dpapi: non si chiama PowerShell e niente cambia', () => {

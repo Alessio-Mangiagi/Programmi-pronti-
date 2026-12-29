@@ -26,6 +26,15 @@ function caricaEnv(file) {
 caricaEnv(path.join(RADICE, '.env'));
 
 /**
+ * Ambiente per lanciare Windows PowerShell 5.1 (powershell.exe): quello di partenza senza PSModulePath.
+ * Se il Ponte parte da una finestra di PowerShell 7, la variabile ereditata indica i moduli della 7 e la 5.1
+ * non riesce piu' a caricare i propri (ConvertTo-SecureString, ConvertFrom-Json): senza, se la ricostruisce.
+ */
+export function ambientePowerShell(base = process.env) {
+  return Object.fromEntries(Object.entries(base).filter(([k]) => k.toLowerCase() !== 'psmodulepath'));
+}
+
+/**
  * Segreti cifrati nel .env (18/12/2026, per non tenere le password in chiaro): un valore
  * "dpapi:utente:<base64>" o "dpapi:macchina:<base64>" scritto da cripta-segreto.bat
  * (tools/cripta-segreto.ps1) si decifra qui, all'avvio, con DPAPI di Windows, e da li' in poi il
@@ -64,7 +73,7 @@ export function decifraSegreti(ambiente = process.env) {
   let risposta;
   try {
     const uscita = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script], {
-      input: JSON.stringify(voci), encoding: 'utf8', timeout: 30000, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'],
+      env: ambientePowerShell(), input: JSON.stringify(voci), encoding: 'utf8', timeout: 30000, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'],
     });
     risposta = JSON.parse(uscita || '{}');
   } catch (e) {
