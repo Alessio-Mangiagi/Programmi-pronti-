@@ -105,6 +105,17 @@ test('un file mancante non si perde: la finestra non avanza finche\' non arriva'
   assert.deepEqual(nomi(), ['buono', 'dopo', 'manca']);
 });
 
+test('archivio irraggiungibile dal primo giro: i giorni di attesa si recuperano tutti', async () => {
+  carica('primo.pdf', 'A', '2026-12-21 09:00:00', { suDisco: false });
+  await p.eseguiProtocollo({ vfp });
+  carica('secondo.pdf', 'B', '2026-12-22 09:00:00', { suDisco: false });
+  carica('terzo.pdf', 'C', '2026-12-28 09:00:00');
+  await p.eseguiProtocollo({ vfp });
+  for (const n of ['primo', 'secondo']) fs.writeFileSync(path.join(DMS, n + '.pdf'), 'arrivato ' + n);
+  await p.eseguiProtocollo({ vfp });
+  assert.deepEqual(nomi(), ['primo', 'secondo', 'terzo']);
+});
+
 test('cartella archivio vuota: nessun caricamento e un avviso chiaro', async () => {
   carica('assente.pdf', 'A', '2026-12-28 09:00:00', { suDisco: false });
   const g = await p.eseguiProtocollo({ vfp });

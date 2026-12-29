@@ -373,7 +373,13 @@ export async function eseguiProtocollo({ vfp, prova = false, motivo = 'a mano', 
     const { righe, commesse, ultimoCaricamento } = await conDatabase(databaseDms(), async () => {
       // prima l'ultimo caricamento, poi i file: cio' che arriva in mezzo si riprende al giro dopo
       const fin = (await leggiRighe({ query: controllaQuery(QUERY_ULTIMO) }))[0]?.UltimoCaricamento || null;
-      if (quali === 'giorno') mio.dal = dalQuando(fin, leggiStato('orizzonte.json')[dove]);
+      if (quali === 'giorno') {
+        const orizzonti = leggiStato('orizzonte.json');
+        mio.dal = dalQuando(fin, orizzonti[dove]);
+        // Primo giro in assoluto: si segna da dove si parte. Se non riesce (per esempio l'archivio del DMS non
+        // e' ancora raggiungibile) i giorni che passano nel frattempo si recuperano quando riesce.
+        if (!prova && mio.dal && !orizzonti[dove]) scriviStato('orizzonte.json', { ...orizzonti, [dove]: mio.dal });
+      }
       return {
         ultimoCaricamento: fin,
         righe: await leggiRighe({ query: controllaQuery(queryProtocollo(codici, { dal: mio.dal })) }),
