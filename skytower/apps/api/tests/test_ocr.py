@@ -4,6 +4,11 @@ letto entra nella ricerca nel contenuto e in "Citato in" (anche con lo zero lett
 sistema i test che lo usano si saltano (la CI lo installa)."""
 from __future__ import annotations
 
+import asyncio
+import subprocess
+import sys
+
+import procrastinate
 import psycopg
 import pytest
 from psycopg.rows import dict_row
@@ -13,7 +18,7 @@ from cde_api import ocr, textextract
 from cde_api.modules.bim import _ocr_variant
 from cde_api.scanner import EicarScanner
 from cde_api.tooling.demo_content import drawing_pdf, scanned_pdf
-from cde_api.worker import reocr_text, verify_file
+from cde_api.worker import MAX_RIPRESE, reocr_text, riprendi_verifiche, verify_file
 
 TESSERACT = ocr.find_tesseract()
 needs_tesseract = pytest.mark.skipif(TESSERACT is None, reason="Tesseract non installato")
@@ -69,6 +74,55 @@ def test_configurazione(monkeypatch):
     monkeypatch.setattr(ocr, "WINDOWS_DEFAULT", "/non/esiste.exe")
     assert ocr.config_from(S()) is None                          # senza eseguibile l'OCR si salta
     ocr.find_tesseract.cache_clear()
+
+
+# PDFium con più thread insieme fa cadere l'intero processo (SkyTower spenta il 29/12/2026): si prova in un processo
+# a parte, così un ritorno del difetto fa fallire questo test e non tutta la suite.
+QUATTRO_THREAD = """
+import threading, types
+from cde_api import ocr
+from cde_api.tooling.demo_content import scanned_pdf
+ocr.subprocess = types.SimpleNamespace(TimeoutExpired=TimeoutError,
+    run=lambda *a, **k: types.SimpleNamespace(returncode=0, stdout=b"letto", stderr=b""))
+pdf, letti = scanned_pdf(1, "Verbale", ["riga"] * 5), []
+def giro():
+    for _ in range(25):
+        letti.append(ocr.read_pages(pdf, [0], ocr.OcrConfig("x", dpi=100)))
+t = [threading.Thread(target=giro) for _ in range(4)]
+[x.start() for x in t]; [x.join() for x in t]
+assert letti == [{0: "letto"}] * 100
+"""
+
+
+def test_piu_pdf_insieme_non_fermano_il_processo():
+    done = subprocess.run([sys.executable, "-c", QUATTRO_THREAD], capture_output=True, timeout=120, check=False)
+    assert done.returncode == 0, done.stderr.decode(errors="replace")[-2000:]
+
+
+def test_verifiche_interrotte_da_un_crash_ripartono(api_world):
+    """Un worker caduto lascia i suoi job in ``doing``: le verifiche tornano in coda, finché non sono troppe."""
+    urls, _ = api_world
+    nuovo = ("INSERT INTO jobs.procrastinate_jobs (queue_name, task_name, args, status, attempts) "
+             "VALUES ('prova-crash', %s, '{}', 'doing', %s) RETURNING id")
+    with psycopg.connect(urls.owner, autocommit=True) as owner:
+        ids = [owner.execute(nuovo, x).fetchone()[0] for x in
+               [("cde.verify_file", 0), ("cde.verify_file", MAX_RIPRESE), ("cde.send_notification_email", 0)]]
+
+    async def riprendi():
+        async with procrastinate.App(connector=procrastinate.PsycopgConnector(conninfo=urls.worker)).open_async() as a:
+            return await riprendi_verifiche(a.job_manager)
+
+    try:
+        with asyncio.Runner(loop_factory=asyncio.SelectorEventLoop) as runner:   # psycopg async su Windows
+            assert runner.run(riprendi()) == 1
+        with psycopg.connect(urls.owner) as owner:
+            stati = [owner.execute("SELECT status::text FROM jobs.procrastinate_jobs WHERE id = %s", [i]).fetchone()[0]
+                     for i in ids]
+        assert stati == ["todo", "failed", "doing"]
+    finally:
+        with psycopg.connect(urls.owner, autocommit=True) as owner:
+            owner.execute("SET search_path TO jobs, public")      # lo vuole il trigger di Procrastinate
+            owner.execute("DELETE FROM jobs.procrastinate_jobs WHERE id = ANY(%s)", [ids])
 
 
 def test_ri_ocr_dei_pdf_indicizzati_senza(client, api_app, api_world, as_user, monkeypatch):  # noqa: F811

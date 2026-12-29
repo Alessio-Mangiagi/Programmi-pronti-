@@ -404,6 +404,32 @@ def verify_file_task(file_id: str) -> None:
                     ocr=ocr_mod.config_from(settings), firma=_firma(settings))
 
 
+MAX_RIPRESE = 5              # oltre, il file stesso fa cadere il worker: si smette di riprovarlo
+
+
+async def riprendi_verifiche(job_manager) -> int:
+    """Rimette in coda le verifiche rimaste ``doing`` per un worker caduto (crash, PC spento): Procrastinate non lo
+    fa da solo e quei file resterebbero PENDING, cioè non scaricabili, per sempre. Solo ``cde.verify_file``, che si
+    può ripetere senza effetti doppi; le email no, e i job periodici ripartono comunque. Torna quante ne riprende."""
+    n = 0
+    for job in list(await job_manager.get_stalled_jobs(task_name="cde.verify_file")):
+        if job.attempts >= MAX_RIPRESE:
+            log.error("verifica %s interrotta %s volte: abbandonata (%s)", job.id, job.attempts, job.task_kwargs)
+            await job_manager.finish_job(job, procrastinate.jobs.Status.FAILED, delete_job=False)
+            continue
+        await job_manager.retry_job(job)
+        n += 1
+    if n:
+        log.warning("%s verifiche interrotte rimesse in coda", n)
+    return n
+
+
+@app.periodic(cron="* * * * *", periodic_id="riprendi-verifiche")
+@app.task(name="cde.riprendi_verifiche", queue="default", pass_context=True)
+async def riprendi_verifiche_task(context, timestamp: int) -> None:
+    await riprendi_verifiche(context.app.job_manager)
+
+
 def _firma(settings: Settings) -> dict:
     """Parametri dell'apertura delle buste .p7m (ADR-55) dalle impostazioni."""
     return {"rete": settings.firma_rete, "max_bytes": settings.firma_max_bytes}
