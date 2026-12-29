@@ -72,7 +72,7 @@ jobs:
             # pdfjs-dist 6 chiede Node >= 22.13: con Node 20 fallivano 29 test sulla lettura dei PDF
             node: 24.x
             installa: 'si'
-            comandi: npm test
+            comandi: npm test 2>&1 | Tee-Object t1.log
           # Auguri: server.js pilota Chromium e non si avvia in CI, quindi
           # si controlla la sintassi; la logica pura (date, celle, messaggi) ha i
           # suoi test in test/logica.test.js.
@@ -115,8 +115,7 @@ jobs:
         shell: bash
         env: { PYTHONUTF8: '1' }
         run: |
-          node --test --test-reporter=tap > t.log 2>&1 || true
-          { grep -A22 '^ *not ok' t.log | cut -c1-260 | head -60; grep -E '^# (pass|fail|cancelled)' t.log; tail -12 t.log | cut -c1-260; } > d.log || true
+          { grep -A24 'failing tests' t1.log | cut -c1-300; grep -E 'pass|fail|cancel' t1.log | tail -5; } > d.log || true
           python -c "import sys;t=open('d.log',errors='replace').read()[-3500:];print('::error title=diagnosi::'+t.replace('%','%25').replace(chr(13),'').replace(chr(10),'%0A'))"
 
   audit:
