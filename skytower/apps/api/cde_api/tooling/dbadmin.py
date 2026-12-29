@@ -12,7 +12,7 @@ import subprocess
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from urllib.parse import quote, urlsplit, urlunsplit
+from urllib.parse import parse_qs, quote, urlsplit, urlunsplit
 
 import psycopg
 from psycopg import sql
@@ -99,8 +99,14 @@ def start_embedded(data_dir: Path, cleanup_mode: str | None = "stop") -> str:
 
 
 def with_credentials(uri: str, user: str, password: str, dbname: str) -> str:
+    """URI di `uri` con altro utente, password e database.
+
+    Su Linux e macOS il Postgres embedded ascolta su un socket: pgserver restituisce `postgresql://…@/db?host=/cartella`,
+    senza nome host. Lì l'host va lasciato vuoto: con `127.0.0.1` libpq seguirebbe comunque `?host=`, ma yoyo (le
+    migrazioni) dà la precedenza al nome host e cercherebbe un Postgres sulla porta 5432, che non c'è.
+    """
     parts = urlsplit(uri)
-    host = parts.hostname or "127.0.0.1"
+    host = parts.hostname or ("" if "host" in parse_qs(parts.query) else "127.0.0.1")
     netloc = f"{quote(user)}:{quote(password)}@{host}" + (f":{parts.port}" if parts.port else "")
     return urlunsplit((parts.scheme, netloc, f"/{dbname}", parts.query, ""))
 

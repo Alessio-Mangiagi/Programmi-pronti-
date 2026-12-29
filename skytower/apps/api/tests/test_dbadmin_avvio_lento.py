@@ -129,3 +129,23 @@ def test_attesa_da_variabile_d_ambiente(monkeypatch):
     assert dbadmin._attesa_avvio_sec() == 45.0
     monkeypatch.setenv("CDE_PG_ATTESA_SEC", "non-un-numero")
     assert dbadmin._attesa_avvio_sec() == 180.0
+
+
+def test_uri_su_socket_senza_nome_host():
+    """Linux/macOS: il Postgres embedded sta su un socket; driver e migrazioni (yoyo) devono usarlo entrambi."""
+    from psycopg.conninfo import conninfo_to_dict
+    from yoyo.connections import parse_uri
+
+    uri = dbadmin.with_credentials("postgresql://postgres:@/postgres?host=/srv/cde/pg", "cde_owner", "p@ss", "cde")
+    info = conninfo_to_dict(uri)
+    assert (info["host"], info["user"], info["password"], info["dbname"]) == ("/srv/cde/pg", "cde_owner", "p@ss", "cde")
+    # yoyo preferisce il nome host dell'URI a `?host=`: se c'è, le migrazioni vanno sulla 5432 invece che sul socket
+    y = parse_uri(uri)
+    assert not y.hostname
+    assert (y.args["host"], y.username, y.password, y.database) == ("/srv/cde/pg", "cde_owner", "p@ss", "cde")
+
+
+def test_uri_tcp_conserva_host_e_porta():
+    """Windows e RDS: con un nome host nell'URI non cambia nulla."""
+    uri = dbadmin.with_credentials("postgresql://postgres:@127.0.0.1:5544/postgres", "cde_app", "x", "cde")
+    assert uri == "postgresql://cde_app:x@127.0.0.1:5544/cde"
