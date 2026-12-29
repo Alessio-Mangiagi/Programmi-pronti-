@@ -112,10 +112,12 @@ jobs:
 
       - name: Diagnosi
         if: failure() && matrix.nome == 'auto-scan-trimble'
+        shell: bash
+        env: { PYTHONUTF8: '1' }
         run: |
-          node --test --test-reporter=tap > /tmp/t.log 2>&1 || true
-          grep -A14 '^ *not ok' /tmp/t.log | cut -c1-260 | head -90 > /tmp/d.log
-          python3 -c "import sys;t=open(sys.argv[1],errors='replace').read()[-3500:];print('::error title=diagnosi::'+t.replace('%','%25').replace(chr(13),'').replace(chr(10),'%0A'))" /tmp/d.log
+          node --test --test-reporter=tap > t.log 2>&1 || true
+          grep -A22 '^ *not ok' t.log | cut -c1-260 | head -70 > d.log
+          python -c "import sys;t=open('d.log',errors='replace').read()[-3500:];print('::error title=diagnosi::'+t.replace('%','%25').replace(chr(13),'').replace(chr(10),'%0A'))"
 
   audit:
     runs-on: ubuntu-latest
