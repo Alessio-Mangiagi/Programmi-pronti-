@@ -51,9 +51,10 @@ nel browser (1600 px) prima dell'invio, perché una richiesta su Vercel non può
 
 ## Metterlo online su Vercel
 
-1. **Repository**: questa cartella è un repository git a sé. Caricalo su GitHub (un repository nuovo,
-   privato) oppure usa direttamente la riga di comando `vercel` dalla cartella.
-2. **Progetto Vercel**: *Add New → Project*, importa il repository. Vercel legge `vercel.json`:
+1. **Repository**: dal 29/12/2026 l'app sta nella repository unica della suite (`Programmi-pronti-`), nella
+   cartella `ddt-magazzino-cloud`. Il vecchio repository separato non si aggiorna più.
+2. **Progetto Vercel**: *Add New → Project*, importa il repository e imposta
+   **Root Directory** = `ddt-magazzino-cloud`. Vercel legge `vercel.json`:
    build `npm run build`, cartella `public`, funzione `api/index.ts`. Non serve scegliere un framework.
 3. **Database**: nel progetto, *Storage* (o *Marketplace*) → **Neon** → crea il database e collegalo al
    progetto. Vercel aggiunge da solo `DATABASE_URL` / `POSTGRES_URL`. Le tabelle si creano al primo avvio.

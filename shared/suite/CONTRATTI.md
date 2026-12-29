@@ -491,7 +491,7 @@ portale ha **firmato**. Codice: `portale/online.js`.
 |---|---|---|
 | `confronta` | Confronto Documenti online | `confronto-documenti-web/`: `portale_online.py`, `utenti.applica_elenco_portale` |
 | `logbook` | Copilota | `Logbook/server/auth/portale-online.ts` |
-| `ddt` | DDT e Magazzino cloud | repository `ddt-magazzino-cloud`: `server/sicurezza/portale.ts` |
+| `ddt` | DDT e Magazzino cloud | `ddt-magazzino-cloud/server/sicurezza/portale.ts` |
 
 Gli indirizzi predefiniti stanno in `PREDEFINITI` di `online.js`. Si cambiano o si spengono con
 `portale/data/online.json` (`{ "programmi": { "ddt": { "url": "https://..." }, "logbook": false } }`).

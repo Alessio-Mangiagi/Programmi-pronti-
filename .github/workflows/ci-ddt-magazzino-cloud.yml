@@ -1,0 +1,45 @@
+# "><(((º> sabusabu <º)))><"
+# CI di DDT e Magazzino cloud (l'app pubblicata su Vercel).
+#
+# Sta qui e non in ddt-magazzino-cloud/.github: GitHub legge i workflow solo dalla radice, e dal
+# 29/12/2026 l'app vive in questa repository. Su Vercel gli stessi test girano dentro la build
+# (vercel.json -> buildCommand): se falliscono, il sito resta alla versione precedente.
+name: CI — ddt-magazzino-cloud
+
+on:
+  push:
+    # ci/**: rami di prova, per vedere la CI verde prima di portare le correzioni su main
+    branches: [main, 'ci/**']
+    paths:
+      - 'ddt-magazzino-cloud/**'
+      - '.github/workflows/ci-ddt-magazzino-cloud.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'ddt-magazzino-cloud/**'
+      - '.github/workflows/ci-ddt-magazzino-cloud.yml'
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: ddt-magazzino-cloud
+
+jobs:
+  verifica:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ddt-magazzino-cloud/package-lock.json
+      - run: npm ci
+      # tipi + test (Postgres in memoria con PGlite: nessun database da collegare)
+      - run: npm run verifica
+      - run: npm run build
+      # Solo le dipendenze che vanno online, e solo gravità alta, come per le altre app
+      - run: npm audit --omit=dev --audit-level=high

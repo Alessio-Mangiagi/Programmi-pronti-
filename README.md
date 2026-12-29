@@ -21,6 +21,7 @@ Ogni cartella ha il nome dell'app, e sul server lo stesso nome diventa il suo in
 | `ponte-trimble/` | Ponte Trimble — PCQ, computi e SAL da PDF a Trimble (solo admin) | 3011 | Node.js |
 | `auguri/` | Auguri — compleanni su WhatsApp (solo admin) | 3000 | Node.js |
 | `Logbook/` (`logbook`) | Logbook — ore e presenze dei dipendenti, ferie/permessi, import/export Excel; login proprio | 5210 | Node.js + React |
+| `ddt-magazzino-cloud/` | DDT e Magazzino cloud — versione online su Vercel di Lettore DDT e Magazzino, con database Postgres; non la avvia il Portale | — | Node.js + React (Vercel) |
 
 Gli `id` interni del registro (`ddt`, `agente`, `confronta`, `ocr`, `trimble`...) non sono
 cambiati col rinomino delle cartelle: sono chiavi salvate nei dati del portale (utenti,

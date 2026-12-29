@@ -53,6 +53,14 @@ updates:
     schedule: { interval: weekly }
     open-pull-requests-limit: 3
 
+  - package-ecosystem: npm
+    directory: "/ddt-magazzino-cloud"
+    schedule: { interval: weekly }
+    open-pull-requests-limit: 3
+    groups:
+      sviluppo:
+        dependency-type: development
+
   # Auguri resta sempre in esecuzione (vedi README): gli aggiornamenti
   # vanno applicati a mano, in una finestra decisa, non mentre la sessione di
   # WhatsApp Web e' aperta. Dependabot apre comunque il PR, che aspetta.
