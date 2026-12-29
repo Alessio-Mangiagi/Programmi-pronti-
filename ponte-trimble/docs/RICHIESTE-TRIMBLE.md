@@ -9,7 +9,9 @@
 
 # Ponte Trimble: cosa non funziona e cosa chiedere a Trimble
 
-Stato al **28/12/2026**. Dati di Viewpoint ricontrollati oggi, in sola lettura, con l'API pubblica.
+Stato al **28/12/2026**, con una prova nuova il **29/12/2026**: uno zip di 147.460 byte caricato via API è
+arrivato anche lui a 0 byte. Cosa dicono documentazione e link su questo problema:
+[VERIFICA-FILE-VUOTI-VIEWPOINT.md](VERIFICA-FILE-VUOTI-VIEWPOINT.md).
 
 ## In breve
 

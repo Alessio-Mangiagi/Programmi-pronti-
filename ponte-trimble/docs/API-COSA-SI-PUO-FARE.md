@@ -36,8 +36,9 @@ Da sapere:
 
 - **Field View non ha cartelle.** Un documento ci entra solo attaccato a un form. Per un
   archivio di documenti le destinazioni giuste sono Viewpoint o Connect.
-- **Viewpoint elabora il file dopo il caricamento**: per qualche minuto il documento risulta
-  in attesa. È normale.
+- **I file caricati via API su Viewpoint oggi arrivano vuoti.** Lo Swagger parla di qualche minuto
+  di attesa, ma il file resta a 0 byte e non si riempie: vedi
+  [VERIFICA-FILE-VUOTI-VIEWPOINT.md](VERIFICA-FILE-VUOTI-VIEWPOINT.md).
 - **Connect chiede il login di una persona**, da fare una volta dal browser; poi il Ponte
   rinnova il permesso da solo. Se resta fermo più di nove giorni circa, il login va rifatto.
 - **Manca ancora la parte di partenza.** Il Ponte sa dove mettere i file; non sa ancora come

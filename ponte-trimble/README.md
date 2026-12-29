@@ -157,7 +157,9 @@ cartelle, `?tipo=cartella…` le sottocartelle. Connect: `GET /api/trimble/proge
 **Viewpoint** ([src/trimble/vfp.js](src/trimble/vfp.js)). Un file sta dentro un documento,
 che ha revisioni: il Ponte cerca nella cartella un documento con lo stesso titolo (predefinito:
 il nome del file senza estensione), lo crea o gli aggiunge una revisione, poi carica il file.
-Dopo il caricamento Viewpoint elabora il file per qualche minuto (risulta «Pending»). Se il
+Secondo lo Swagger, dopo il caricamento Viewpoint elabora il file per qualche minuto («Pending»).
+**Nella pratica oggi non succede**: i file caricati via API restano a 0 byte, stato `ACTV`, e non è
+un'attesa ([docs/VERIFICA-FILE-VUOTI-VIEWPOINT.md](docs/VERIFICA-FILE-VUOTI-VIEWPOINT.md)). Se il
 caricamento si interrompe dopo la creazione resta un documento senza file: ripetere la
 richiesta lo completa. L'utente `VFP_USERNAME` deve poter **scrivere** nella cartella.
 

@@ -13,7 +13,9 @@ dal portale di assistenza Trimble). È in inglese perché il supporto è interna
   contiene dati riservati da proteggere più di quanto già presente su Viewpoint.
 
 Dati verificati in sola lettura con l'API il 23/12/2026 e ricontrollati il **28/12/2026**: i file
-caricati via API sono ancora a 0 byte dopo 5 giorni. Quadro in italiano: [RICHIESTE-TRIMBLE.md](RICHIESTE-TRIMBLE.md).
+caricati via API sono ancora a 0 byte dopo 5 giorni. Il **29/12/2026** aggiunta una prova nuova (zip, stesso
+esito) e le prove del POC Python del 23/12. Quadro in italiano: [RICHIESTE-TRIMBLE.md](RICHIESTE-TRIMBLE.md);
+cosa dicono documentazione e link: [VERIFICA-FILE-VUOTI-VIEWPOINT.md](VERIFICA-FILE-VUOTI-VIEWPOINT.md).
 
 ---
 
@@ -59,6 +61,33 @@ We also tried: setting `Content-Type` to the xlsx MIME type, and the multipart f
 So downloading through the API works, and the tenant accepts the file from the web app; only
 the processing of API uploads fails.
 
+**Latest reproduction: 2026-12-29 (times in UTC)**
+
+| Item | Value |
+|---|---|
+| File | `.zip`, 147,460 bytes, single-part upload |
+| Document id | `04a3325b-c63f-4969-a55f-400752620254` |
+| Revision id | `859be54f-e040-47eb-9115-400752620265` |
+| File id | `020eaa01-2eeb-405c-b187-400752620368` |
+| Document created | 09:43:22.750 |
+| File record created and last updated | 09:43:23.700 (both, never updated afterwards) |
+| S3 `PUT` completed successfully | by 09:43:25.4 |
+| Checked at 09:52 and 10:08 | `Size: "0"`, `Status: ACTV`; `bloburl` → 500, `ApiCode 5000` |
+
+**The S3 `PUT` seems to have no effect at all**
+
+On 2026-12-23 we ran the same steps with two other clients, a Python script and Bruno (your API
+calls only, no code of ours), with the same result. We then requested an upload URL and
+deliberately did **not** send any file: the resulting file record looks exactly the same
+(`ACTV`, 0 bytes, created = last updated, `bloburl` 500). So the state we see after a real upload
+is the one created by `POST /files`; the arrival of the bytes on S3 is apparently never picked up.
+
+| Test (2026-12-23) | Document id |
+|---|---|
+| Python client | `dfa15572-6104-4aa4-9afc-400701509767` |
+| Bruno | `de2a455a-f62c-416b-bd34-400701519316` |
+| Upload URL requested, no `PUT` sent | `1fd4cab3-2a07-4390-a35d-400701599575` |
+
 Other documents affected (all `Size: "0"`, `Status: ACTV`):
 
 - `14c43210-16a9-4459-9500-400694754306` — Commesse Alyante.xlsx (2026-12-22)
@@ -71,6 +100,12 @@ Request ids of `bloburl` calls that returned 500:
 - `45ba6e41-226f-4ddd-936c-30fb45c8f6fd`
 - `7d37a061-4193-4a65-ae4f-046328906055`
 - `08471f30-8a1b-4383-bdad-ca5159be9d0e`
+- `23a78323-c4aa-4d49-b827-243dc8939f5b`
+- `5b46b5c4-e417-423e-8661-0ea996869f80`
+- `3f31830e-3251-4926-b845-5e815b4ede18`
+- `17f754f9-836d-4bc5-955c-ad975d4e0a1b` (test without `PUT`)
+- `b6b53c1b-f9e0-4bec-8742-b5f0a8e7489c` (2026-12-29, about 09:52 UTC)
+- `221ff277-5357-44ca-9c56-1e78f848991e` (2026-12-29, about 10:08 UTC)
 
 **Our questions**
 
@@ -79,12 +114,15 @@ Request ids of `bloburl` calls that returned 500:
    our tenant?
 2. Why does `POST /files/completemultipartupload` time out with **524**?
 3. Is STS authentication (username/password, application id) allowed for uploads, or are
-   uploads supported only with OAuth tokens?
+   uploads supported only with OAuth tokens? The Swagger only declares OAuth2 (authorization code)
+   and does not mention STS.
 4. Could you register an **OAuth client for our integration** (Authorization Code + PKCE, scopes
    `openid offline_access vfp.fullaccess`) with redirect URI
    `http://localhost:3011/api/vfp/ritorno`? We tried the web client `vfpweb-eu`, but it
    correctly rejects any redirect URI other than its own. Please also confirm the token endpoint
-   (we assume `https://identity-eu.team.viewpoint.com/connect/token`).
+   (we assume `https://identity-eu.team.viewpoint.com/connect/token`, but the EU Swagger says
+   `https://api-eu.vfp.viewpoint.com/token`, and we could not reach that host on 2026-12-29).
+5. Is this a known issue in the EU region? We found no mention of it in the Swagger.
 
 We can repeat the upload at any time and send you the exact timestamps.
 
