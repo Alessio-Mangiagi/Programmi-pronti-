@@ -45,10 +45,11 @@ import email
 import hashlib
 import os
 import re
+import zlib
 from datetime import UTC, datetime, timedelta
 from pathlib import PurePath
 
-from asn1crypto import cms, tsp, x509
+from asn1crypto import cms, crl, ocsp, tsp, x509
 from asn1crypto.algos import DigestAlgorithm
 from asn1crypto.core import Any, OctetString, Sequence, SequenceOf
 from pyhanko_certvalidator import CertificateValidator, ValidationContext
@@ -586,6 +587,664 @@ def _apri_staccata(dati: bytes, documento: bytes, nome, *, verifica, rete, crls,
             "elenchi": elenchi.descrizione() if elenchi is not None else None}
 
 
+# ---------------------------------------------------------------------------------------------------------------
+# PDF firmati: le aggiunte dopo l'ultima firma sono solo informazioni di verifica (DSS)?
+# ---------------------------------------------------------------------------------------------------------------
+# Un PDF si modifica accodando una "revisione": oggetti nuovi o riscritti, una tabella xref che dice dove stanno e
+# un trailer che indica il catalogo. Dopo l'ultima firma è normale trovare UNA sola cosa: le informazioni per la
+# verifica nel tempo (PAdES-LT), cioè un dizionario /DSS agganciato al catalogo con certificati, CRL e risposte
+# OCSP. Qualunque altra aggiunta può cambiare ciò che si vede (pagine, importi, note) senza toccare i byte firmati.
+#
+# Fino al 30/12/2026 bastava che nei byte aggiunti comparisse il testo "/DSS": un PDF firmato a cui si accodava
+# una pagina diversa e il commento "% /DSS" risultava ancora "Firma valida" (falla trovata nelle prove di
+# sicurezza). Adesso la coda si legge davvero, e vale come "solo DSS" soltanto se TUTTO quello che contiene è
+# riconosciuto e innocuo; al primo dubbio (sintassi non prevista, PDF cifrato, oggetto in più) la risposta è no e
+# l'esito torna "da verificare". Si sbaglia solo dalla parte prudente.
+#
+# Qui sotto c'è quel tanto di sintassi PDF che serve: valori, oggetti, tabelle xref (classiche e a flusso) e
+# flussi di oggetti compressi. Non è un lettore di PDF e non deve diventarlo (pyHanko completo avrebbe chiesto di
+# reinstallare l'ambiente su ogni PC, vedi README).
+class _PdfNonChiaro(Exception):
+    """La struttura del PDF non è quella prevista: chi chiama tratta l'aggiunta come una modifica."""
+
+
+_PDF_SPAZI = b"\x00\t\n\x0c\r "
+_PDF_DELIMITATORI = b"()<>[]{}/%"
+_S = rb"[\x00\t\n\x0c\r ]"                                              # uno spazio della sintassi PDF
+_FINE_PAROLA = rb"(?![^\x00\t\n\x0c\r ()<>\[\]{}/%])"                   # dopo non c'è un altro carattere "normale"
+_RX_PDF_RIF = re.compile(rb"(\d{1,10})" + _S + rb"+(\d{1,5})" + _S + rb"+R" + _FINE_PAROLA)
+_RX_PDF_NUMERO = re.compile(rb"[+-]?(?:\d+\.\d*|\.\d+|\d+)" + _FINE_PAROLA)
+_RX_PDF_PAROLA = re.compile(rb"(true|false|null)" + _FINE_PAROLA)
+_RX_PDF_OBJ = re.compile(rb"(\d{1,10})" + _S + rb"+(\d{1,5})" + _S + rb"+obj" + _FINE_PAROLA)
+_RX_PDF_SOTTOSEZIONE = re.compile(rb"(\d{1,10}) +(\d{1,10})[ \r\n]+")
+_RX_PDF_VOCE = re.compile(rb"(\d{10}) (\d{5}) ([nf])[ \r\n]{0,2}")
+_RX_PDF_STARTXREF = re.compile(rb"startxref" + _S + rb"+(\d{1,12})" + _S + rb"+%%EOF")
+_RX_PDF_FINE_REVISIONE = re.compile(rb"startxref" + _S + rb"+(\d{1,12})" + _S + rb"+%%EOF" + _S + rb"*\Z")
+_RX_PDF_CANCELLETTO_ROTTO = re.compile(rb"#(?![0-9A-Fa-f]{2})")
+_PDF_MAX_FLUSSO = 256 * 1024 * 1024                                     # tetto ai flussi decompressi (bombe zlib)
+_PDF_MAX_ANNIDAMENTO = 40
+# Chiavi ammesse negli oggetti di una revisione "solo DSS": una chiave in più = aggiunta non riconosciuta
+_CHIAVI_TRAILER = {"Size", "Root", "Prev", "Info", "ID"}
+_CHIAVI_XREF = _CHIAVI_TRAILER | {"Type", "W", "Index", "Length", "Filter", "DecodeParms"}
+_CHIAVI_OBJSTM = {"Type", "N", "First", "Length", "Filter"}
+_CHIAVI_FLUSSO_DSS = {"Length", "Filter", "DL"}
+_CHIAVI_DSS = {"Type", "VRI", "Certs", "OCSPs", "CRLs"}
+_CHIAVI_VRI = {"Type", "Cert", "CRL", "OCSP", "TU", "TS"}
+_CATALOGO_LIBERE = ("DSS", "Extensions", "Version")                     # le sole voci del catalogo che possono cambiare
+
+
+def _e_int(v) -> bool:
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
+def _e_rif(v) -> bool:
+    return isinstance(v, tuple) and len(v) == 3 and v[0] == "R"
+
+
+def _ha_riferimenti(v) -> bool:
+    """Vero se dentro il valore c'è un riferimento a un altro oggetto ("12 0 R")."""
+    if _e_rif(v):
+        return True
+    if isinstance(v, dict):
+        return any(_ha_riferimenti(x) for x in v.values())
+    return isinstance(v, list) and any(_ha_riferimenti(x) for x in v)
+
+
+def _pdf_salta(d: bytes, i: int, commenti: bool) -> int:
+    """Salta spazi e, se ammessi, commenti (% fino a fine riga). Nella coda da giudicare i commenti non sono
+    ammessi: è lì che si nascondeva la scritta "/DSS"."""
+    n = len(d)
+    while i < n:
+        c = d[i]
+        if c in _PDF_SPAZI:
+            i += 1
+        elif c == 0x25 and commenti:
+            while i < n and d[i] not in b"\r\n":
+                i += 1
+        else:
+            break
+    return i
+
+
+def _pdf_nome(d: bytes, i: int) -> tuple[str, int]:
+    """Un nome PDF (/Pages) come str senza la barra; "#41" vale "A", così /P#61ges e /Pages sono la stessa chiave."""
+    j, n = i + 1, len(d)
+    while j < n and d[j] not in _PDF_SPAZI and d[j] not in _PDF_DELIMITATORI:
+        j += 1
+    grezzo = d[i + 1:j]
+    if b"#" in grezzo:
+        if _RX_PDF_CANCELLETTO_ROTTO.search(grezzo):
+            raise _PdfNonChiaro("nome con # non valido")
+        grezzo = re.sub(rb"#([0-9A-Fa-f]{2})", lambda m: bytes([int(m.group(1), 16)]), grezzo)
+    return grezzo.decode("latin-1"), j
+
+
+def _pdf_stringa(d: bytes, i: int) -> tuple[tuple, int]:
+    """Una stringa fra parentesi, con le sequenze \\n, \\ddd e le parentesi annidate: ("s", byte)."""
+    out, livello, j, n = bytearray(), 1, i + 1, len(d)
+    while j < n:
+        c = d[j]
+        if c == 0x5C:                                                   # barra rovesciata
+            j += 1
+            if j >= n:
+                break
+            e = d[j]
+            if e in b"nrtbf":
+                out.append({0x6E: 10, 0x72: 13, 0x74: 9, 0x62: 8, 0x66: 12}[e])
+                j += 1
+            elif 0x30 <= e <= 0x37:                                     # fino a tre cifre ottali
+                k = j
+                while k < n and k < j + 3 and 0x30 <= d[k] <= 0x37:
+                    k += 1
+                out.append(int(d[j:k], 8) & 0xFF)
+                j = k
+            elif e == 13:                                               # barra a fine riga: la riga continua
+                j += 2 if d[j + 1:j + 2] == b"\n" else 1
+            elif e == 10:
+                j += 1
+            else:
+                out.append(e)
+                j += 1
+        elif c == 0x28:
+            livello += 1
+            out.append(c)
+            j += 1
+        elif c == 0x29:
+            livello -= 1
+            if livello == 0:
+                return ("s", bytes(out)), j + 1
+            out.append(c)
+            j += 1
+        else:
+            out.append(c)
+            j += 1
+    raise _PdfNonChiaro("stringa non chiusa")
+
+
+def _pdf_valore(d: bytes, i: int, commenti: bool = False, livello: int = 0):
+    """Legge un valore PDF da `i`: (valore, posizione dopo). Dizionario -> dict con chiavi str; lista -> list;
+    nome -> str; stringa -> ("s", byte); riferimento "12 0 R" -> ("R", 12, 0); numeri, True/False, None.
+    Una chiave ripetuta nello stesso dizionario è un errore: i lettori non sono d'accordo su quale valga."""
+    if livello > _PDF_MAX_ANNIDAMENTO:
+        raise _PdfNonChiaro("valori troppo annidati")
+    i = _pdf_salta(d, i, commenti)
+    if d.startswith(b"<<", i):
+        i += 2
+        diz = {}
+        while True:
+            i = _pdf_salta(d, i, commenti)
+            if d.startswith(b">>", i):
+                return diz, i + 2
+            if d[i:i + 1] != b"/":
+                raise _PdfNonChiaro("dizionario non chiuso")
+            chiave, i = _pdf_nome(d, i)
+            if chiave in diz:
+                raise _PdfNonChiaro("chiave ripetuta")
+            diz[chiave], i = _pdf_valore(d, i, commenti, livello + 1)
+    c = d[i:i + 1]
+    if c == b"[":
+        i += 1
+        lista = []
+        while True:
+            i = _pdf_salta(d, i, commenti)
+            if d[i:i + 1] == b"]":
+                return lista, i + 1
+            v, i = _pdf_valore(d, i, commenti, livello + 1)
+            lista.append(v)
+    if c == b"/":
+        return _pdf_nome(d, i)
+    if c == b"(":
+        return _pdf_stringa(d, i)
+    if c == b"<":
+        fine = d.find(b">", i)
+        if fine < 0:
+            raise _PdfNonChiaro("stringa esadecimale non chiusa")
+        cifre = bytes(x for x in d[i + 1:fine] if x not in _PDF_SPAZI)
+        return ("s", bytes.fromhex((cifre + b"0" * (len(cifre) % 2)).decode("ascii"))), fine + 1
+    if m := _RX_PDF_RIF.match(d, i):
+        return ("R", int(m.group(1)), int(m.group(2))), m.end()
+    if m := _RX_PDF_NUMERO.match(d, i):
+        testo = m.group(0)
+        return (float(testo) if b"." in testo else int(testo)), m.end()
+    if m := _RX_PDF_PAROLA.match(d, i):
+        return {b"true": True, b"false": False, b"null": None}[m.group(1)], m.end()
+    raise _PdfNonChiaro("valore non riconosciuto")
+
+
+def _pdf_oggetto(d: bytes, i: int, stretto: bool):
+    """Un oggetto "N G obj … endobj" che inizia a `i`: (numero, generazione, valore, byte del flusso o None, fine).
+    stretto=True (coda da giudicare): niente commenti, /Length scritto come numero e giusto. stretto=False
+    (revisione firmata, scritta da chi ha firmato): se /Length è un riferimento si cerca "endstream"."""
+    m = _RX_PDF_OBJ.match(d, i)
+    if not m:
+        raise _PdfNonChiaro("oggetto atteso")
+    v, j = _pdf_valore(d, m.end(), not stretto)
+    j = _pdf_salta(d, j, not stretto)
+    flusso = None
+    if d.startswith(b"stream", j):
+        if not isinstance(v, dict):
+            raise _PdfNonChiaro("flusso senza dizionario")
+        j += 6
+        if d.startswith(b"\r\n", j):
+            j += 2
+        elif d.startswith(b"\n", j):
+            j += 1
+        else:
+            raise _PdfNonChiaro("flusso senza a capo")
+        lunghezza, fine, k = v.get("Length"), None, None
+        if _e_int(lunghezza) and 0 <= lunghezza <= len(d) - j:
+            fine = j + lunghezza
+            k = _pdf_salta(d, fine, False)
+            if not d.startswith(b"endstream", k):
+                k = None
+        if k is None:
+            if stretto:
+                raise _PdfNonChiaro("lunghezza del flusso non chiara")
+            k = d.find(b"endstream", j)
+            if k < 0:
+                raise _PdfNonChiaro("flusso non chiuso")
+            fine = k - 2 if d[k - 2:k] == b"\r\n" else k - 1 if d[k - 1:k] in (b"\n", b"\r") else k
+        flusso = d[j:fine]
+        j = _pdf_salta(d, k + 9, not stretto)
+    if not d.startswith(b"endobj", j):
+        raise _PdfNonChiaro("oggetto non chiuso")
+    return int(m.group(1)), int(m.group(2)), v, flusso, j + 6
+
+
+def _pdf_dati_flusso(diz: dict, grezzo: bytes) -> bytes:
+    """I byte veri di un flusso: così com'è, oppure decompresso (/FlateDecode, con il predittore PNG che usano
+    le tabelle xref a flusso). Altri filtri non servono qui: non riconosciuti."""
+    filtro, parametri = diz.get("Filter"), diz.get("DecodeParms")
+    if isinstance(filtro, list) and len(filtro) == 1:
+        filtro = filtro[0]
+    if isinstance(parametri, list) and len(parametri) == 1:
+        parametri = parametri[0]
+    if filtro is None:
+        if parametri is not None:
+            raise _PdfNonChiaro("parametri senza filtro")
+        return grezzo
+    if filtro != "FlateDecode":
+        raise _PdfNonChiaro("filtro non gestito")
+    z = zlib.decompressobj()
+    dati = z.decompress(grezzo, _PDF_MAX_FLUSSO)
+    if z.unconsumed_tail or not z.eof:
+        raise _PdfNonChiaro("flusso compresso troppo grande o troncato")
+    if parametri is None:
+        return dati
+    if not isinstance(parametri, dict):
+        raise _PdfNonChiaro("parametri del filtro non validi")
+    predittore = parametri.get("Predictor", 1)
+    if predittore == 1:
+        return dati
+    colonne = parametri.get("Columns", 1)
+    if (not _e_int(predittore) or predittore < 10 or not _e_int(colonne) or colonne < 1
+            or parametri.get("Colors", 1) != 1 or parametri.get("BitsPerComponent", 8) != 8
+            or len(dati) % (colonne + 1)):
+        raise _PdfNonChiaro("predittore non gestito")
+    # Predittore PNG, un byte per colonna: ogni riga inizia con il tipo di filtro (0 nessuno, 1 sinistra, 2 sopra,
+    # 3 media, 4 Paeth) e si ricostruisce dalla riga precedente
+    prima, out = bytearray(colonne), bytearray()
+    for r in range(0, len(dati), colonne + 1):
+        tipo, riga = dati[r], bytearray(dati[r + 1:r + 1 + colonne])
+        if tipo == 1:
+            for x in range(1, colonne):
+                riga[x] = (riga[x] + riga[x - 1]) & 0xFF
+        elif tipo == 2:
+            for x in range(colonne):
+                riga[x] = (riga[x] + prima[x]) & 0xFF
+        elif tipo == 3:
+            for x in range(colonne):
+                riga[x] = (riga[x] + (((riga[x - 1] if x else 0) + prima[x]) >> 1)) & 0xFF
+        elif tipo == 4:
+            for x in range(colonne):
+                a, b, c = (riga[x - 1] if x else 0), prima[x], (prima[x - 1] if x else 0)
+                p = a + b - c
+                pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+                riga[x] = (riga[x] + (a if pa <= pb and pa <= pc else b if pb <= pc else c)) & 0xFF
+        elif tipo != 0:
+            raise _PdfNonChiaro("riga del predittore non valida")
+        out += riga
+        prima = riga
+    return bytes(out)
+
+
+def _pdf_voci_flusso(tr: dict, flusso: bytes) -> dict:
+    """Le voci di una tabella xref a flusso (PDF 1.5+): numero -> ("f",) libero, ("n", posizione, generazione)
+    oggetto nel file, ("c", numero del contenitore, indice) oggetto dentro un flusso di oggetti compressi."""
+    dati = _pdf_dati_flusso(tr, flusso)
+    w, misura = tr.get("W"), tr.get("Size")
+    indice = tr.get("Index", [0, misura])
+    if (not isinstance(w, list) or len(w) != 3 or not all(_e_int(x) and 0 <= x <= 8 for x in w) or not sum(w)
+            or not isinstance(indice, list) or len(indice) % 2 or not all(_e_int(x) and x >= 0 for x in indice)):
+        raise _PdfNonChiaro("tabella xref a flusso non valida")
+    riga = sum(w)
+    if len(dati) != riga * sum(indice[1::2]):
+        raise _PdfNonChiaro("tabella xref a flusso di lunghezza sbagliata")
+    voci, p = {}, 0
+    for primo, quanti in zip(indice[0::2], indice[1::2]):
+        for k in range(quanti):
+            tipo = int.from_bytes(dati[p:p + w[0]], "big") if w[0] else 1
+            c1 = int.from_bytes(dati[p + w[0]:p + w[0] + w[1]], "big")
+            c2 = int.from_bytes(dati[p + w[0] + w[1]:p + riga], "big")
+            p += riga
+            if primo + k in voci or tipo > 2:
+                raise _PdfNonChiaro("voce xref non valida")
+            voci[primo + k] = ("f",) if tipo == 0 else ("n", c1, c2) if tipo == 1 else ("c", c1, c2)
+    return voci
+
+
+def _pdf_sezione(d: bytes, pos: int, stretto: bool):
+    """La tabella xref che inizia a `pos`, classica ("xref … trailer << >>") o a flusso (oggetto /Type /XRef):
+    (trailer, voci come in _pdf_voci_flusso, posizione dopo)."""
+    if not d.startswith(b"xref", pos):
+        _, _, tr, flusso, fine = _pdf_oggetto(d, pos, stretto)
+        if flusso is None or tr.get("Type") != "XRef":
+            raise _PdfNonChiaro("tabella xref attesa")
+        return tr, _pdf_voci_flusso(tr, flusso), fine
+    i, voci = pos + 4, {}
+    while True:
+        i = _pdf_salta(d, i, not stretto)
+        if d.startswith(b"trailer", i):
+            break
+        m = _RX_PDF_SOTTOSEZIONE.match(d, i)
+        if not m or int(m.group(2)) > 10_000_000:
+            raise _PdfNonChiaro("tabella xref non valida")
+        primo, i = int(m.group(1)), m.end()
+        for k in range(int(m.group(2))):
+            mv = _RX_PDF_VOCE.match(d, i)
+            if not mv or primo + k in voci:
+                raise _PdfNonChiaro("voce xref non valida")
+            voci[primo + k] = ("n", int(mv.group(1)), int(mv.group(2))) if mv.group(3) == b"n" else ("f",)
+            i = mv.end()
+    tr, i = _pdf_valore(d, i + 7, not stretto)
+    if not isinstance(tr, dict):
+        raise _PdfNonChiaro("trailer non valido")
+    return tr, voci, i
+
+
+def _pdf_membri(diz: dict, flusso: bytes, stretto: bool) -> list:
+    """Gli oggetti dentro un flusso di oggetti compressi (/Type /ObjStm): [(numero, valore), …] nell'ordine
+    dell'intestazione, che è l'indice usato dalle voci "c" della tabella xref."""
+    quanti, primo = diz.get("N"), diz.get("First")
+    if diz.get("Type") != "ObjStm" or not _e_int(quanti) or not _e_int(primo) or not 0 <= quanti <= 1_000_000:
+        raise _PdfNonChiaro("flusso di oggetti non valido")
+    dati = _pdf_dati_flusso(diz, flusso)
+    testa = dati[:primo].split()
+    if len(testa) < 2 * quanti or (stretto and len(testa) != 2 * quanti):
+        raise _PdfNonChiaro("intestazione del flusso di oggetti non valida")
+    membri = []
+    for k in range(quanti):
+        v, _ = _pdf_valore(dati, primo + int(testa[2 * k + 1]), not stretto)
+        membri.append((int(testa[2 * k]), v))
+    return membri
+
+
+class _RevisionePdf:
+    """La revisione firmata di un PDF (i byte fino alla fine dell'ultima firma) letta attraverso le sue tabelle
+    xref, come fa un lettore: serve a sapere com'erano il trailer, il catalogo e il vecchio /DSS prima
+    dell'aggiunta. Cercare "1 0 obj" nel testo non basta: lo stesso testo può stare dentro un flusso."""
+
+    def __init__(self, d: bytes):
+        self.d = d
+        m = _RX_PDF_FINE_REVISIONE.search(d, max(0, len(d) - 96))
+        if not m:                                                       # la firma non arriva alla fine della sua revisione
+            raise _PdfNonChiaro("la revisione firmata non finisce con startxref")
+        self.inizio_xref = int(m.group(1))
+        self._sezioni = {}
+        self.trailer = self._sezione(self.inizio_xref)[0]
+
+    def _sezione(self, pos):
+        if pos not in self._sezioni:
+            if not _e_int(pos) or not 0 <= pos < len(self.d):
+                raise _PdfNonChiaro("posizione della tabella xref fuori dal file")
+            tr, voci, _ = _pdf_sezione(self.d, pos, stretto=False)
+            self._sezioni[pos] = (tr, voci)
+        return self._sezioni[pos]
+
+    def _voce(self, num):
+        """La voce xref più recente dell'oggetto: tabella dell'ultima revisione, poi le precedenti (/Prev)."""
+        pos, viste = self.inizio_xref, set()
+        while pos is not None:
+            if pos in viste or len(viste) > 500:
+                raise _PdfNonChiaro("catena delle tabelle xref non valida")
+            viste.add(pos)
+            tr, voci = self._sezione(pos)
+            voce = voci.get(num)
+            if "XRefStm" in tr and (voce is None or voce[0] == "f"):  # file ibrido: gli oggetti compressi stanno lì
+                voce = self._sezione(tr["XRefStm"])[1].get(num) or voce
+            if voce is not None:
+                return voce
+            pos = tr.get("Prev")
+        return None
+
+    def _leggi(self, num):
+        voce = self._voce(num)
+        if voce is None or voce[0] == "f":
+            return None, None
+        if voce[0] == "n":
+            n, _, v, flusso, _ = _pdf_oggetto(self.d, voce[1], stretto=False)
+            if n != num:
+                raise _PdfNonChiaro("la tabella xref indica un altro oggetto")
+            return v, flusso
+        diz, flusso = self._leggi_contenitore(voce[1])
+        membri = _pdf_membri(diz, flusso, stretto=False)
+        if voce[2] >= len(membri) or membri[voce[2]][0] != num:
+            raise _PdfNonChiaro("oggetto compresso non trovato")
+        return membri[voce[2]][1], None
+
+    def _leggi_contenitore(self, num):
+        voce = self._voce(num)
+        if voce is None or voce[0] != "n":                             # un contenitore non sta dentro un contenitore
+            raise _PdfNonChiaro("flusso di oggetti non trovato")
+        n, _, diz, flusso, _ = _pdf_oggetto(self.d, voce[1], stretto=False)
+        if n != num or flusso is None:
+            raise _PdfNonChiaro("flusso di oggetti non valido")
+        return diz, flusso
+
+    def oggetto(self, num):
+        """Il valore dell'oggetto `num` (non un flusso) com'era nella revisione firmata; None se non c'era."""
+        v, flusso = self._leggi(num)
+        if flusso is not None:
+            raise _PdfNonChiaro("atteso un oggetto senza flusso")
+        return v
+
+
+def _dss_gia_firmato(vecchia: _RevisionePdf, catalogo: dict) -> set:
+    """I numeri degli oggetti che formavano il /DSS già presente nella revisione firmata (dizionario, liste,
+    voci VRI): un secondo giro di informazioni di verifica può riscriverli, tutti gli altri oggetti firmati no."""
+    numeri = set()
+
+    def apri(v):
+        if not _e_rif(v):
+            return v
+        numeri.add(v[1])
+        return vecchia.oggetto(v[1])
+
+    dss = apri(catalogo.get("DSS"))
+    if isinstance(dss, dict):
+        for chiave in ("Certs", "OCSPs", "CRLs"):
+            apri(dss.get(chiave))
+        vri = apri(dss.get("VRI"))
+        if isinstance(vri, dict):
+            for voce in vri.values():
+                voce = apri(voce)
+                if isinstance(voce, dict):
+                    for chiave in ("Cert", "CRL", "OCSP"):
+                        apri(voce.get(chiave))
+    return numeri
+
+
+def _controlla_der(tipo: str, dati: bytes) -> None:
+    """Un flusso elencato nel /DSS deve essere davvero un certificato, una CRL, una risposta OCSP o una marca in
+    DER, senza byte in più: non un flusso qualunque (per esempio il contenuto di una pagina) messo in lista."""
+    if tipo == "cert":
+        c = x509.Certificate.load(dati, strict=True)
+        _ = c["tbs_certificate"]["subject"], c["signature_value"]
+    elif tipo == "crl":
+        c = crl.CertificateList.load(dati, strict=True)
+        _ = c["tbs_cert_list"]["issuer"], c["signature"]
+    elif tipo == "ocsp":
+        _ = ocsp.OCSPResponse.load(dati, strict=True)["response_status"].native
+    else:
+        _ = cms.ContentInfo.load(dati, strict=True)["content_type"].native
+
+
+def _controlla_coda_dss(dati: bytes, ultima: int) -> None:
+    """Solleva un'eccezione se i byte dopo `ultima` (fine dell'ultima firma) non sono, per intero, una o più
+    revisioni che aggiungono soltanto il /DSS. Le regole, tutte necessarie:
+      1. la coda è fatta solo di oggetti, tabelle xref, trailer, startxref e %%EOF (niente commenti né altro);
+      2. ogni tabella prosegue la precedente (/Prev), tiene lo stesso catalogo (/Root), non libera oggetti e ogni
+         sua voce porta a un oggetto letto nella coda, a quella posizione e con quel numero (una voce non può
+         "spostare" un oggetto firmato né puntare dentro un flusso);
+      3. gli oggetti della coda hanno numeri nuovi, tranne il catalogo, le informazioni del documento (/Info) e
+         i pezzi del /DSS che c'era già;
+      4. il catalogo riscritto è uguale a quello firmato salvo /DSS (e /Extensions, /Version senza riferimenti);
+      5. tutti gli oggetti nuovi sono raggiunti dal /DSS e hanno la sua forma: dizionari con le sole chiavi
+         previste, liste di riferimenti, flussi che sono davvero DER di certificati, CRL, OCSP, marche;
+      6. in più è ammesso solo il dizionario /Info riscritto (data di modifica, programma: lo fa pyHanko, visto
+         sui file veri del 30/12/2026), purché senza riferimenti: sono proprietà del file, non ciò che si legge."""
+    vecchia = _RevisionePdf(dati[:ultima])
+    trailer0 = vecchia.trailer
+    radice, misura0 = trailer0.get("Root"), trailer0.get("Size")
+    if "Encrypt" in trailer0 or not _e_rif(radice) or not _e_int(misura0):
+        raise _PdfNonChiaro("trailer della revisione firmata non gestito")   # PDF cifrato: flussi non leggibili
+    catalogo0 = vecchia.oggetto(radice[1])
+    if not isinstance(catalogo0, dict) or catalogo0.get("Type") != "Catalog":
+        raise _PdfNonChiaro("catalogo della revisione firmata non trovato")
+    ridefinibili = _dss_gia_firmato(vecchia, catalogo0)
+
+    # 1. leggere la coda, un pezzo dopo l'altro
+    definiti, membri_di, sezioni = {}, {}, []      # posizione -> oggetto; posizione del contenitore -> membri; tabelle
+    i, n, in_sospeso = ultima, len(dati), 0        # in_sospeso: tabelle lette e non ancora chiuse da startxref
+    while True:
+        i = _pdf_salta(dati, i, False)
+        if i >= n:
+            break
+        if dati.startswith(b"xref", i):
+            tr, voci, fine = _pdf_sezione(dati, i, stretto=True)
+            if set(tr) - _CHIAVI_TRAILER:
+                raise _PdfNonChiaro("trailer con voci non previste")
+            sezioni.append((i, tr, voci))
+            in_sospeso += 1
+            i = fine
+        elif dati.startswith(b"startxref", i):
+            m = _RX_PDF_STARTXREF.match(dati, i)
+            if not m or in_sospeso != 1 or int(m.group(1)) != sezioni[-1][0]:
+                raise _PdfNonChiaro("startxref non coerente")
+            in_sospeso, i = 0, m.end()
+        else:
+            num, gen, v, flusso, fine = _pdf_oggetto(dati, i, stretto=True)
+            if in_sospeso:
+                raise _PdfNonChiaro("oggetto dopo la tabella xref")
+            definiti[i] = (num, gen, v, flusso)
+            if flusso is not None and v.get("Type") == "XRef":
+                if set(v) - _CHIAVI_XREF:
+                    raise _PdfNonChiaro("tabella xref con voci non previste")
+                sezioni.append((i, v, _pdf_voci_flusso(v, flusso)))
+                in_sospeso += 1
+            elif flusso is not None and v.get("Type") == "ObjStm":
+                if set(v) - _CHIAVI_OBJSTM:
+                    raise _PdfNonChiaro("flusso di oggetti con voci non previste")
+                membri_di[i] = _pdf_membri(v, flusso, stretto=True)
+            i = fine
+    if in_sospeso or not sezioni:
+        raise _PdfNonChiaro("revisione non chiusa")
+
+    # 2. le tabelle: cosa vede alla fine un lettore, e nient'altro in giro
+    finali, posizione = {}, {}                     # numero -> (valore, flusso, generazione); numero -> posizione
+    usati = {pos for pos, _, _ in sezioni}         # le tabelle a flusso si trovano da startxref
+    precedente, misura = vecchia.inizio_xref, misura0
+    for pos, tr, voci in sezioni:
+        info = tr.get("Info")                                          # le stesse di prima, o un oggetto nuovo
+        if (tr.get("Prev") != precedente or tr.get("Root") != radice or not _e_int(tr.get("Size")) or tr["Size"] < misura
+                or not (info == trailer0.get("Info") or (_e_rif(info) and info[1] >= misura0))):
+            raise _PdfNonChiaro("trailer che non prosegue la revisione firmata")
+        precedente, misura = pos, tr["Size"]
+        for num, voce in voci.items():
+            if voce[0] == "f":
+                if num != 0:                                           # liberare un oggetto = cancellarlo
+                    raise _PdfNonChiaro("la revisione cancella un oggetto")
+            elif num == 0 or num >= misura:
+                raise _PdfNonChiaro("numero di oggetto fuori misura")
+            elif voce[0] == "n":
+                ogg = definiti.get(voce[1])
+                if ogg is None or ogg[0] != num or ogg[1] != voce[2]:
+                    raise _PdfNonChiaro("voce xref che non porta a un oggetto della revisione")
+                finali[num], posizione[num] = (ogg[2], ogg[3], ogg[1]), voce[1]
+                usati.add(voce[1])
+        for num, voce in voci.items():                                 # dopo: i contenitori sono già in `posizione`
+            if voce[0] == "c":
+                membri = membri_di.get(posizione.get(voce[1]))
+                if membri is None or voce[2] >= len(membri) or membri[voce[2]][0] != num:
+                    raise _PdfNonChiaro("voce xref che non porta a un oggetto compresso della revisione")
+                finali[num] = (membri[voce[2]][1], None, 0)
+                usati.add((posizione[voce[1]], voce[2]))
+    if (any(pos not in usati for pos in definiti)
+            or any((pos, k) not in usati for pos, membri in membri_di.items() for k in range(len(membri)))):
+        raise _PdfNonChiaro("oggetto fuori dalle tabelle xref")
+
+    # 3. il catalogo: lo stesso di prima, a parte il /DSS
+    catalogo = catalogo0
+    if radice[1] in finali:
+        catalogo, flusso, gen = finali[radice[1]]
+        senza = lambda c: {k: v for k, v in c.items() if k not in _CATALOGO_LIBERE}   # noqa: E731
+        if flusso is not None or gen != radice[2] or not isinstance(catalogo, dict) or senza(catalogo) != senza(catalogo0):
+            raise _PdfNonChiaro("catalogo cambiato")
+        estensioni, versione = catalogo.get("Extensions"), catalogo.get("Version")
+        if estensioni != catalogo0.get("Extensions") and (not isinstance(estensioni, dict) or _ha_riferimenti(estensioni)):
+            raise _PdfNonChiaro("estensioni del catalogo non previste")
+        if versione != catalogo0.get("Version") and not isinstance(versione, str):
+            raise _PdfNonChiaro("versione del catalogo non prevista")
+
+    # 4. dal /DSS in giù: forma degli oggetti e contenuto dei flussi
+    visti = set()
+
+    def apri(v):
+        """Segue un riferimento dentro il /DSS: (valore, flusso, da_controllare). Un oggetto della revisione
+        firmata rimasto com'è non si controlla (lo copre la firma); uno della coda deve avere un numero nuovo
+        oppure essere un pezzo del /DSS che c'era già."""
+        if not _e_rif(v):
+            return v, None, True
+        num = v[1]
+        if num not in finali:
+            return None, None, False
+        valore, flusso, gen = finali[num]
+        if num == radice[1] or gen != v[2] or (num < misura0 and num not in ridefinibili):
+            raise _PdfNonChiaro("il DSS riscrive un oggetto firmato")
+        visti.add(num)
+        return valore, flusso, True
+
+    def un_flusso(rif, tipo):
+        if not _e_rif(rif):
+            raise _PdfNonChiaro("atteso un riferimento a un flusso")
+        valore, flusso, nuovo = apri(rif)
+        if nuovo:
+            if flusso is None or set(valore) - _CHIAVI_FLUSSO_DSS:
+                raise _PdfNonChiaro("flusso del DSS non previsto")
+            _controlla_der(tipo, _pdf_dati_flusso(valore, flusso))
+
+    def lista_di_flussi(v, tipo):
+        if v is None:
+            return
+        valore, flusso, nuovo = apri(v)
+        if nuovo:
+            if flusso is not None or not isinstance(valore, list):
+                raise _PdfNonChiaro("lista del DSS non valida")
+            for elemento in valore:
+                un_flusso(elemento, tipo)
+
+    dss, flusso, nuovo = apri(catalogo.get("DSS"))
+    if dss is None and nuovo:
+        raise _PdfNonChiaro("nessun DSS")
+    if nuovo:
+        if flusso is not None or not isinstance(dss, dict) or set(dss) - _CHIAVI_DSS or dss.get("Type", "DSS") != "DSS":
+            raise _PdfNonChiaro("dizionario DSS non valido")
+        for chiave, tipo in (("Certs", "cert"), ("CRLs", "crl"), ("OCSPs", "ocsp")):
+            lista_di_flussi(dss.get(chiave), tipo)
+        vri, flusso, nuovo = apri(dss.get("VRI"))
+        if nuovo and vri is not None:
+            if flusso is not None or not isinstance(vri, dict):
+                raise _PdfNonChiaro("VRI non valido")
+            for chiave, voce in vri.items():                           # una voce per firma (impronta della firma)
+                if chiave == "Type" and voce == "VRI":
+                    continue
+                voce, flusso, nuovo = apri(voce)
+                if not nuovo:
+                    continue
+                if (flusso is not None or not isinstance(voce, dict) or set(voce) - _CHIAVI_VRI
+                        or voce.get("Type", "VRI") != "VRI" or _ha_riferimenti(voce.get("TU"))):
+                    raise _PdfNonChiaro("voce VRI non valida")
+                for nome, tipo in (("Cert", "cert"), ("CRL", "crl"), ("OCSP", "ocsp")):
+                    lista_di_flussi(voce.get(nome), tipo)
+                if "TS" in voce:
+                    un_flusso(voce["TS"], "marca")
+
+    # 5. le informazioni del documento (quelle indicate dall'ultimo trailer), se riscritte: un dizionario semplice
+    info = sezioni[-1][1].get("Info")
+    if _e_rif(info) and info[1] in finali and info[1] != radice[1] and info[1] not in visti:
+        valore, flusso, gen = finali[info[1]]
+        if flusso is not None or gen != info[2] or not isinstance(valore, dict) or _ha_riferimenti(valore):
+            raise _PdfNonChiaro("informazioni del documento non previste")
+        visti.add(info[1])
+
+    # 6. niente oggetti in più: catalogo, pezzi del DSS, informazioni, e i contenitori della revisione stessa
+    for num, (valore, flusso, _) in finali.items():
+        if num == radice[1] or num in visti:
+            continue
+        if not (num >= misura0 and flusso is not None and valore.get("Type") in ("XRef", "ObjStm")):
+            raise _PdfNonChiaro("oggetto che non fa parte del DSS")
+
+
+def _coda_solo_dss(dati: bytes, ultima: int) -> bool:
+    """Vero se dopo l'ultima firma il PDF contiene soltanto le informazioni di verifica nel tempo (PAdES-LT).
+    Qualunque errore di lettura vale "no": nel dubbio l'aggiunta è una modifica e l'esito non resta "valida"."""
+    try:
+        _controlla_coda_dss(dati, ultima)
+        return True
+    except Exception:                                                   # noqa: BLE001 - sintassi non prevista, DER rotto, zlib…
+        return False
+
+
 def _firme_pdf(dati: bytes) -> list[dict]:
     """I dizionari di firma di un PDF, in ordine di revisione: per ognuno i byte firmati e la busta CMS staccata
     scritta in /Contents. /ByteRange [0 b c d] copre tutto il file della sua revisione tranne la stringa
@@ -615,15 +1274,18 @@ def _apri_pdf(dati: bytes, nome, *, verifica, rete, crls, elenchi, adesso) -> di
 
     Ogni firma copre la revisione del file fino alla sua fine; le aggiunte successive (altre firme, campi
     compilati) sono revisioni nuove. Le marche del documento (TSTInfo in /Contents) valgono come data certa per
-    le firme delle revisioni precedenti. Se dopo l'ultima firma il file ha aggiunte non firmate: con /DSS sono le
-    informazioni di verifica nel tempo (PAdES-LT, normali), altrimenti il PDF è stato modificato dopo la firma e
-    l'esito non può essere "valida" (vale la versione firmata)."""
+    le firme delle revisioni precedenti. Se dopo l'ultima firma il file ha aggiunte non firmate: quando sono
+    soltanto il /DSS (informazioni di verifica nel tempo, PAdES-LT: lo stabilisce _coda_solo_dss leggendo la
+    struttura dell'aggiunta) sono normali, altrimenti il PDF è stato modificato dopo la firma e l'esito non può
+    essere "valida" (vale la versione firmata)."""
     firme_pdf = _firme_pdf(dati)
     if not firme_pdf:
         return None
     ultima = max(fp["fine"] for fp in firme_pdf)
     coda = dati[ultima:]
-    coda_con_dss = bool(coda.strip()) and b"/DSS" in coda
+    # Solo DSS = aggiunta innocua. Si controlla la struttura della coda, non la presenza della scritta "/DSS"
+    # (che chiunque può aggiungere in un commento): vedi _controlla_coda_dss
+    coda_con_dss = bool(coda.strip()) and _coda_solo_dss(dati, ultima)
     coda_modificata = bool(coda.strip()) and not coda_con_dss
     marche, firme = [], []
     for fp in firme_pdf:
