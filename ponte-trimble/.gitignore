@@ -11,3 +11,6 @@ FieldView_Viewpoint_Connect_POC/
 strumenti-prova/dati-*/
 # registrazioni del browser (HAR): contengono dati della sessione Viewpoint dell'utente
 *.har
+# Cartella dati del Ponte (DATA_DIR): log, registri e rapporti con protocolli, oggetti e nomi di fornitori.
+# La repo e' pubblica: non deve finirci mai. Lo / iniziale vale solo per questa cartella, non per altre data/.
+/data/
