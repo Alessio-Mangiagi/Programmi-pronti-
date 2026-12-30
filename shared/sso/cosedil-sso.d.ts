@@ -40,6 +40,8 @@ export interface CosedilSSOOptions {
 // "><(((º> sabusabu <º)))><"
 export interface VerifyResult {
   ok: boolean;
+  /** 403 del portale con motivo "cambia-password": sessione valida ma password ancora provvisoria */
+  cambiaPassword?: boolean;
   reachable: boolean;
   admin: boolean;
   username: string | null;
@@ -88,6 +90,10 @@ export declare function cosedilSocketIO(
 export declare function verificaSessione(cookie: string | undefined, app?: string): Promise<VerifyResult>;
 export declare function profiloPortale(login: string, app: string, opzioni?: { timeout?: number }): Promise<ProfiloPortale>;
 export declare function leggiSid(cookie?: string): string;
+/** True se la richiesta è per un file statico che il gate lascia passare senza login (regole nel README). */
+export declare function eAsset(url?: string, metodo?: string): boolean;
+/** Il percorso come lo instrada Express (minuscolo, decodificato, senza barre doppie); null se è un trucco ("#", ".."). */
+export declare function percorsoNormale(url?: string): string | null;
 export declare const PORTAL: string;
 export declare const PORTAL_PUBBLICO: string;
 export declare const FAIL_OPEN: boolean;

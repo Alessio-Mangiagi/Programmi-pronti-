@@ -87,8 +87,23 @@ const CACHE_MAX = 5000;    // oltre: via le voci scadute (e tutte, se non basta)
 // Tutto il resto (pagine, API con qualunque nome o maiuscole, download, websocket) richiede il login dal
 // portale: prima si proteggevano solo le navigazioni HTML e i percorsi "/api", e una rotta con dati fuori
 // da /api (o "/API" maiuscolo, che Express instrada lo stesso) rispondeva senza login (revisione del 03/11/2026).
-const ESTENSIONI_ASSET = /\.(css|js|mjs|map|png|jpe?g|gif|svg|ico|webp|woff2?|ttf|webmanifest|txt)$/i;
-const PREFISSI_ASSET = ['/static/', '/assets/', '/@vite', '/@react-refresh', '/node_modules/', '/favicon'];
+//
+// Revisione di sicurezza del 30/12/2026 (falle «GET che sembra un file statico» e «# nel percorso»):
+//  - `.txt` non è più un'estensione libera: un export o un rapporto in testo è un dato, non un file del sito;
+//  - codice, stili e font (ESTENSIONI_CODICE) passano ovunque: sono uguali per tutti e non portano dati;
+//  - le immagini passano solo al primo livello ("/logo.png", "/favicon-32.png") o sotto le cartelle statiche:
+//    "/documenti/7/anteprima.png" è l'anteprima di un documento e vuole il login;
+//  - sotto /static/ e /assets/ passa solo ciò che ha un'estensione da file del sito (ESTENSIONI_STATICHE):
+//    "/static/rapporto/42" è una rotta, e un allegato messo lì per sbaglio non esce senza login;
+//  - un percorso con "#", "..", "\" o una codifica % rotta non è mai un file statico: un browser non li manda,
+//    li scrive solo chi cerca di far leggere al gate un percorso diverso da quello che leggerà il router.
+// Chi è loggato non nota differenze: il browser manda il cookie anche per le immagini e i file statici.
+const ESTENSIONI_CODICE = /\.(css|js|mjs|map|ico|woff2?|ttf|otf|eot|webmanifest)$/i;
+const ESTENSIONI_IMMAGINE = /\.(png|jpe?g|gif|svg|webp)$/i;
+const ESTENSIONI_STATICHE = /\.(css|js|mjs|map|ico|woff2?|ttf|otf|eot|webmanifest|png|jpe?g|gif|svg|webp|json|wasm)$/i;
+const CARTELLE_STATICHE = ['/static/', '/assets/'];
+// Il dev server di Vite (HMR): percorsi senza estensione ("/@vite/client"), presenti solo in sviluppo.
+const PREFISSI_VITE = ['/@vite', '/@react-refresh', '/node_modules/'];
 // La scorciatoia vale solo per le richieste che un browser fa per un file: GET e HEAD. Un POST, PUT o
 // DELETE verso "/qualcosa.png" non chiede un file, chiama una rotta. E un percorso con un segmento "api"
 // è una rotta con dati anche se finisce come un'immagine (/api/foto/12.jpg, /api/lavori/<id>.txt):
@@ -96,12 +111,33 @@ const PREFISSI_ASSET = ['/static/', '/assets/', '/@vite', '/@react-refresh', '/n
 const METODI_ASSET = new Set(['GET', 'HEAD']);
 const SEGMENTO_API = /(^|\/)api(\/|$)/i;
 
-// True se la richiesta è per un file statico che non porta dati dell'utente.
+/**
+ * Il percorso come lo leggerà il router dell'app: senza query, decodificato (%61 → a), con "\" girata in "/",
+ * senza barre doppie, in minuscolo. Ritorna null se il percorso è un trucco ("#", "..", codifica % rotta):
+ * il chiamante lo tratta come «non è un file statico» / «non è un percorso libero».
+ * Serve a eAsset e al confronto con adminPaths: Express instrada "/API/Admin" e "/%61pi/admin" come
+ * "/api/admin", quindi il gate deve ragionare sulla stessa forma.
+ */
+function percorsoNormale(url) {
+  const grezzo = String(url || '/');
+  if (grezzo.includes('#')) return null;
+  let p = grezzo.split('?')[0];
+  try { p = decodeURIComponent(p); } catch { return null; }
+  p = p.replace(/\\/g, '/').replace(/\/{2,}/g, '/').toLowerCase();
+  if (p.includes('#') || p.includes('\0') || /(^|\/)\.\.(\/|$)/.test(p)) return null;
+  return p;
+}
+
+// True se la richiesta è per un file statico che non porta dati dell'utente (regole in testa al blocco).
 function eAsset(url, metodo = 'GET') {
   if (!METODI_ASSET.has(String(metodo || 'GET').toUpperCase())) return false;
-  const path = (url || '/').split('?')[0].toLowerCase();
-  if (SEGMENTO_API.test(path)) return false;
-  return PREFISSI_ASSET.some((p) => path.startsWith(p)) || ESTENSIONI_ASSET.test(path);
+  const path = percorsoNormale(url);
+  if (path === null || SEGMENTO_API.test(path)) return false;
+  if (PREFISSI_VITE.some((p) => path.startsWith(p))) return true;
+  if (CARTELLE_STATICHE.some((p) => path.startsWith(p))) return ESTENSIONI_STATICHE.test(path);
+  if (ESTENSIONI_CODICE.test(path)) return true;
+  // immagine al primo livello: logo, icone, favicon. Più in profondità può essere un dato.
+  return ESTENSIONI_IMMAGINE.test(path) && path.lastIndexOf('/') === 0;
 }
 
 const MSG_NON_LOGGATO = 'Accesso riservato: accedi dal Portale Suite Cosedil';
@@ -110,6 +146,10 @@ const MSG_PORTALE_GIU = 'Portale Suite Cosedil non raggiungibile: impossibile ve
 const MSG_NON_ADMIN = 'Riservato agli amministratori';
 const MSG_NON_ABILITATO = 'Accesso riservato: questa app è abilitata solo ad alcuni utenti. '
   + 'Chiedi l\'abilitazione a un amministratore del portale.';
+// Password provvisoria data da un amministratore: il portale risponde 403 con motivo "cambia-password"
+// finché la persona non ne sceglie una sua (30/12/2026). Senza questo una password passata per email o a
+// voce apriva subito tutte le app.
+const MSG_CAMBIA_PASSWORD = 'Prima scegli la tua password nel Portale Suite Cosedil: quella che hai è provvisoria.';
 
 function leggiSid(cookie) {
   const m = (cookie || '').split(';').map((c) => c.trim()).find((c) => c.startsWith('sid='));
@@ -131,11 +171,22 @@ async function verificaSessione(cookie, app) {
     const r = await fetch(u, { headers: { Cookie: cookie || '' } });
     let data = {};
     try { data = await r.json(); } catch { /* corpo non-JSON: ignora */ }
+    if (!data || typeof data !== 'object') data = {};
+    // «Loggato» lo dice solo il portale, con la sua forma di risposta: 200, JSON, ok === true e uno
+    // username. Prima bastava lo stato 200: se all'indirizzo del portale rispondeva un altro programma
+    // (portale spento e porta occupata, COSEDIL_PORTAL sbagliato) con una pagina qualsiasi, le app
+    // facevano entrare chiunque con utente null (revisione del 30/12/2026). Un 200 con un'altra forma
+    // non è il portale: vale come «portale non raggiungibile».
+    const eIlPortale = r.status !== 200
+      || (data.ok === true && typeof data.username === 'string' && data.username.trim() !== '');
+    if (!eIlPortale) throw new Error('risposta 200 che non è del portale');
     out = {
-      ok: r.status === 200, reachable: true, admin: !!data.admin,
+      ok: r.status === 200, reachable: true, admin: r.status === 200 && data.admin === true,
       // 403 = sessione valida ma app riservata a cui questo utente non ha accesso:
       // rimandarlo al login non servirebbe a niente, il login ce l'ha già fatto.
       vietato: r.status === 403,
+      // 403 con motivo "cambia-password": la sessione c'è, ma la password è ancora quella provvisoria
+      cambiaPassword: r.status === 403 && data.motivo === 'cambia-password',
       username: data.username || null, nome: data.nome || null, ruolo: data.ruolo || null,
       email: data.email || null,   // per le app con utenti propri (InCampo, SkyTower)
       // abilitato proprio a questo id e non solo a un'app che contiene (portale dal 09/11/2026; un portale
@@ -217,11 +268,22 @@ function cosedilSSO(opts = {}) {
       if (v.ok) req.cosedil = { username: v.username, nome: v.nome, ruolo: v.ruolo, email: v.email, admin: v.admin, app: esito.app, diretto: v.diretto, proprietario: !!v.proprietario };
 
       if (v.ok) {
-        const rottaAdmin = adminOnly || adminPaths.some((pre) => url.startsWith(pre));
+        // Il confronto con adminPaths si fa sul percorso come lo instrada Express (minuscolo, decodificato,
+        // senza barre doppie): prima "/API/admin/utenti" non cominciava per "/api/admin" e un utente normale
+        // riceveva i dati degli amministratori. Un percorso-trucco (null) vale come rotta admin: si rifiuta.
+        const normale = percorsoNormale(url);
+        const rottaAdmin = adminOnly
+          || (adminPaths.length > 0 && (normale === null
+            || adminPaths.some((pre) => normale.startsWith(String(pre).toLowerCase()))));
         if (rottaAdmin && !v.admin) return rispondi(res, 403, isDoc, MSG_NON_ADMIN);
         return next();
       }
 
+      if (v.cambiaPassword) {
+        // La pagina va al portale, che apre da sé il cambio password; le chiamate ricevono il motivo.
+        if (isDoc) { res.statusCode = 302; res.setHeader('Location', portal + '/'); return res.end(); }
+        return rispondi(res, 403, isDoc, MSG_CAMBIA_PASSWORD);
+      }
       if (v.vietato) return rispondi(res, 403, isDoc, MSG_NON_ABILITATO);
 
       if (!v.reachable) {
@@ -264,6 +326,7 @@ function cosedilSocketIO(opts = {}) {
         socket.cosedil = { username: v.username, nome: v.nome, ruolo: v.ruolo, email: v.email, admin: v.admin, proprietario: !!v.proprietario };
         return next();
       }
+      if (v.cambiaPassword) return next(new Error(MSG_CAMBIA_PASSWORD));
       if (v.vietato) return next(new Error(MSG_NON_ABILITATO));
       // "><(((º> sabusabu <º)))><"
       if (!v.reachable) return failOpen ? next() : next(new Error(MSG_PORTALE_GIU));
@@ -416,6 +479,8 @@ module.exports.cosedilSocketIO = cosedilSocketIO;
 module.exports.verificaSessione = verificaSessione;
 module.exports.profiloPortale = profiloPortale;
 module.exports.leggiSid = leggiSid;
+module.exports.eAsset = eAsset;
+module.exports.percorsoNormale = percorsoNormale;
 module.exports.PORTAL = PORTAL;
 module.exports.soloQuestoPc = soloQuestoPc;
 module.exports.PORTAL_PUBBLICO = PORTAL_PUBBLICO;

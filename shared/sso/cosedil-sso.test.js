@@ -56,6 +56,20 @@ function avviaFintoPortale() {
         res.writeHead(200, { 'Content-Type': 'application/json' });
         return res.end(JSON.stringify({ ok: true, username: 'mario', nome: 'Mario', ruolo: 'utente', admin: false }));
       }
+      // Casi della revisione del 30/12/2026: password provvisoria, e risposte 200 che NON sono del portale
+      // (una pagina qualsiasi, un JSON senza utente) come le darebbe un altro programma sulla sua porta.
+      if (cookie === 'sid=provvisoria') {
+        res.writeHead(403, { 'Content-Type': 'application/json' });
+        return res.end(JSON.stringify({ ok: false, motivo: 'cambia-password', error: 'Prima scegli la tua password' }));
+      }
+      if (cookie === 'sid=pagina-qualsiasi') {
+        res.writeHead(200, { 'Content-Type': 'text/html' });
+        return res.end('<html>benvenuto</html>');
+      }
+      if (cookie === 'sid=json-senza-utente') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        return res.end(JSON.stringify({ ok: true, admin: true }));
+      }
       res.writeHead(401, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ ok: false }));
     });
@@ -202,6 +216,62 @@ test('adminPaths: blocca solo le rotte elencate', async () => {
   assert.equal(libera.status, 200);
   const admin = await richiesta('/api/admin/utenti', { cookie: COOKIE_OK });
   assert.equal(admin.status, 403);
+  await chiudi(appServer);
+});
+
+test('adminPaths: maiuscole, codifica % e barre doppie non scavalcano il controllo', async () => {
+  // Express instrada "/API/admin/utenti" come "/api/admin/utenti": il gate confrontava l'URL grezzo e un
+  // utente normale riceveva i dati degli amministratori (revisione del 30/12/2026).
+  await avviaApp({ app: 'test', adminPaths: ['/api/admin'] });
+  for (const path of ['/API/admin/utenti', '/api/Admin/utenti', '/%61pi/admin/utenti', '//api//admin/utenti', '/api/admin/../admin/utenti']) {
+    assert.equal((await richiesta(path, { cookie: COOKIE_OK })).status, 403, path);
+    assert.equal((await richiesta(path, { cookie: COOKIE_ADMIN })).status, 200, path + ' (admin)');
+  }
+  assert.equal((await richiesta('/api/dati', { cookie: COOKIE_OK })).status, 200);
+  await chiudi(appServer);
+});
+
+test('un file statico è tale solo se lo è davvero: niente .txt, immagini profonde, "#" o ".." nel percorso', async () => {
+  await avviaApp({ app: 'test' });
+  // Senza cookie: prima queste rispondevano 200 perché «sembravano» file statici.
+  const chiuse = [
+    '/esporta/clienti.txt',              // un export in testo è un dato
+    '/documenti/7/anteprima.png',        // anteprima di un documento
+    '/static/rapporto/42',               // rotta sotto /static, non un file
+    '/static/allegati/contratto.pdf',    // un allegato finito fra gli statici
+    '/pagina#.png', '/#.js', '/index.html#.png',   // "#": il router legge /pagina, il gate leggeva ".png"
+    '/%61pi/dati.js',                    // "/api/dati.js" scritto con la codifica %
+    '/static/../segreti/chiave.js', '/static/..%2Fsegreti/chiave.js', '/a%zz.js',
+  ];
+  for (const path of chiuse) assert.equal((await richiesta(path)).status, 401, path);
+  // Restano liberi i file del sito veri.
+  for (const path of ['/logo.png', '/favicon-32.png', '/app.js', '/css/stile.css', '/static/img/logo.png',
+    '/assets/font/a.woff2', '/static/locales/it.json', '/manifest.webmanifest', '/@vite/client']) {
+    assert.equal((await richiesta(path)).status, 200, path);
+  }
+  // Con la sessione tutto risponde come prima.
+  assert.equal((await richiesta('/documenti/7/anteprima.png', { cookie: COOKIE_OK })).status, 200);
+  await chiudi(appServer);
+});
+
+test('«loggato» lo dice solo una risposta del portale: un 200 qualsiasi non apre le app', async () => {
+  // Portale spento e un altro programma sulla sua porta che risponde 200: prima le app facevano entrare
+  // chiunque, con utente null. Ora vale come portale non raggiungibile (503 col gate chiuso).
+  await avviaApp({ app: 'forma-1' });
+  assert.equal((await richiesta('/api/dati', { cookie: 'sid=pagina-qualsiasi' })).status, 503);
+  assert.equal((await richiesta('/api/dati', { cookie: 'sid=json-senza-utente' })).status, 503);
+  assert.equal((await richiesta('/api/dati', { cookie: COOKIE_OK })).status, 200);
+  await chiudi(appServer);
+});
+
+test('password provvisoria: la pagina torna al portale, le chiamate ricevono 403 col motivo', async () => {
+  await avviaApp({ app: 'provv-1' });
+  const pagina = await richiesta('/', { cookie: 'sid=provvisoria', html: true });
+  assert.equal(pagina.status, 302);
+  assert.equal(pagina.location, `http://127.0.0.1:${portalePort}/`);
+  const api = await richiesta('/api/dati', { cookie: 'sid=provvisoria' });
+  assert.equal(api.status, 403);
+  assert.match(JSON.parse(api.body).error, /provvisoria/);
   await chiudi(appServer);
 });
 

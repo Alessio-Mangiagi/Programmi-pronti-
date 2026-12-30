@@ -25,12 +25,29 @@ cookie `sid` del browser a `<portale>/api/verify`. Gli asset statici passano sem
 GET/HEAD e mai sotto un segmento `/api/`: un `POST /x.png` o un `/api/foto/12.jpg` sono rotte con
 dati, non file (13/11/2026).
 
+Cosa conta come file statico (revisione di sicurezza del 30/12/2026):
+
+- codice, stili e font (`.css .js .mjs .map .ico .woff .woff2 .ttf .otf .eot .webmanifest`), ovunque;
+- immagini (`.png .jpg .gif .svg .webp`) solo al primo livello (`/logo.png`) o sotto `/static/` e `/assets/`:
+  `/documenti/7/anteprima.png` è un dato e vuole il login;
+- sotto `/static/` e `/assets/` solo i file con un'estensione da sito (quelle sopra più `.json` e `.wasm`):
+  `/static/rapporto/42` è una rotta, un PDF messo lì non esce senza login;
+- `.txt` non è più libero; un percorso con `#`, `..`, `\` o una codifica `%` rotta non è mai un file statico.
+
+Chi è loggato non nota differenze: il browser manda il cookie anche per immagini e file statici. **Non mettere
+dati degli utenti sotto `/static/` o `/assets/`**: quelle cartelle si leggono senza login.
+
+«Loggato» vale solo se il portale risponde 200 con JSON `ok: true` e uno `username`: un 200 con un'altra forma
+(un altro programma in ascolto sulla porta del portale) conta come portale non raggiungibile. I websocket
+dell'app ASGI passano dallo stesso controllo (chiusura 1008), tranne con `solo_pagine=True`.
+
 | Situazione | Esito |
 |---|---|
 | Loggato nel portale | passa; identità in `req.cosedil` (JS) o `g.cosedil` (Python) |
 | Non loggato, portale raggiungibile | pagina → 302 al portale; API → 401 |
 | Portale irraggiungibile | 503 (**fail-closed**, default) oppure passa se `COSEDIL_SSO_FAIL=open` |
-| Rotta admin e utente non admin | 403 |
+| Rotta admin e utente non admin | 403 (`adminPaths` si confronta senza badare a maiuscole, codifica `%` e barre doppie) |
+| Password provvisoria ancora da cambiare | pagina → 302 al portale; API → 403 «Prima scegli la tua password…» |
 
 Il fail-closed è il default perché in LAN il fail-open significava: spegni il portale,
 usi le app senza login. Su un PC singolo, dove l'app deve restare autonoma, si torna

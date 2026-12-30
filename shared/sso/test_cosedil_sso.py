@@ -32,6 +32,15 @@ class FintoPortale(http.server.BaseHTTPRequestHandler):
         VERIFICHE.append(app_chiesta)
         if cookie == COOKIE_OK and app_chiesta.startswith("vietata"):
             self.send_response(403); self.end_headers(); return
+        # Casi della revisione del 30/12/2026: password provvisoria, e una risposta 200 che NON è del portale
+        # (una pagina qualsiasi, come la darebbe un altro programma in ascolto sulla sua porta).
+        if cookie == "sid=provvisoria":
+            dati = json.dumps({"ok": False, "motivo": "cambia-password", "error": "Prima scegli la tua password"}).encode()
+            self.send_response(403); self.send_header("Content-Type", "application/json"); self.end_headers()
+            self.wfile.write(dati); return
+        if cookie in ("sid=pagina-qualsiasi", "sid=json-senza-utente"):
+            dati = b"<html>benvenuto</html>" if cookie == "sid=pagina-qualsiasi" else b'{"ok": true, "admin": true}'
+            self.send_response(200); self.end_headers(); self.wfile.write(dati); return
         if cookie in (COOKIE_OK, COOKIE_ADMIN):
             corpo = {"ok": True, "username": "mario", "nome": "Mario",
                      "ruolo": "admin" if cookie == COOKIE_ADMIN else "utente",
@@ -251,7 +260,39 @@ r = get(c, "/api/foto/12.jpg", COOKIE_OK, headers={})
 controlla("con la sessione /api/foto/12.jpg risponde (404 di Flask)", r.status_code == 404)
 controlla("e_asset: GET di un file statico sì, POST no, segmento api no",
           cosedil_sso.e_asset("/static/a.js") and not cosedil_sso.e_asset("/static/a.js", "POST")
-          and not cosedil_sso.e_asset("/api/foto/1.jpg") and cosedil_sso.e_asset("/img/x.png", "head"))
+          and not cosedil_sso.e_asset("/api/foto/1.jpg") and cosedil_sso.e_asset("/logo.png", "head"))
+
+# --- Revisione del 30/12/2026: un file statico è tale solo se lo è davvero ---
+for percorso in ("/esporta/clienti.txt", "/documenti/7/anteprima.png", "/static/rapporto/42",
+                 "/static/allegati/contratto.pdf", "/pagina#.png", "/%61pi/dati.js",
+                 "/static/../segreti/chiave.js", "/static/..%2Fsegreti/chiave.js", "/img/x.png"):
+    controlla(f"e_asset: non è un file del sito {percorso}", not cosedil_sso.e_asset(percorso))
+for percorso in ("/logo.png", "/favicon-32.png", "/app.js", "/css/stile.css", "/static/img/logo.png",
+                 "/assets/font/a.woff2", "/static/locales/it.json", "/manifest.webmanifest", "/@vite/client"):
+    controlla(f"e_asset: file del sito {percorso}", cosedil_sso.e_asset(percorso))
+c = crea_app(app_id="test")
+r = get(c, "/esporta/clienti.txt", headers={})
+controlla("senza login un .txt fuori dagli statici -> 401 (prima passava)", r.status_code == 401)
+r = get(c, "/documenti/7/anteprima.png", headers={})
+controlla("senza login un'immagine in profondità -> 401 (prima passava)", r.status_code == 401)
+
+# --- «Loggato» lo dice solo una risposta del portale: un 200 qualsiasi non apre le app ---
+c = crea_app(app_id="forma-1")
+r = get(c, "/api/dati", "sid=pagina-qualsiasi")
+controlla("200 con una pagina qualsiasi all'indirizzo del portale -> 503, non si entra", r.status_code == 503)
+r = get(c, "/api/dati", "sid=json-senza-utente")
+controlla("200 JSON senza username -> 503, non si entra", r.status_code == 503)
+v = cosedil_sso.verifica_sessione("sid=pagina-qualsiasi", "forma-2")
+controlla("verifica_sessione: risposta non del portale = non raggiungibile, mai ok",
+          v["ok"] is False and v["reachable"] is False and v["admin"] is False)
+
+# --- Password provvisoria: la pagina torna al portale, le chiamate ricevono 403 col motivo ---
+c = crea_app(app_id="provv-1")
+r = get(c, "/api/dati", "sid=provvisoria")
+controlla("password provvisoria: API 403 col messaggio", r.status_code == 403 and "provvisoria" in r.get_json()["error"])
+r = get(c, "/", "sid=provvisoria", headers={"Accept": "text/html"})
+controlla("password provvisoria: pagina 302 al portale",
+          r.status_code == 302 and r.headers["Location"].startswith(os.environ["COSEDIL_PORTAL"]))
 c = crea_app(app_id="test", admin_only=True)
 r = get(c, "/api/dati", COOKIE_OK)
 controlla("admin_only: utente normale 403", r.status_code == 403)
@@ -343,6 +384,51 @@ controlla("asgi solo_pagine: pagina loggata passa", s == 200 and b == b"STATO")
 a = cosedil_sso.asgi(app_asgi, app_id="test", admin_only=True)
 s, h, b = get_asgi(a, "/api/dati", COOKIE_OK)
 controlla("asgi admin_only: utente normale 403", s == 403)
+
+# admin_paths: maiuscole, codifica % e barre doppie non scavalcano il controllo (30/12/2026)
+a = cosedil_sso.asgi(app_asgi, app_id="test", admin_paths=("/api/admin",))
+for percorso in ("/api/admin/utenti", "/API/admin/utenti", "/api/Admin/utenti", "/%61pi/admin/utenti",
+                 "//api//admin/utenti", "/api/admin/../admin/utenti"):
+    s, h, b = get_asgi(a, percorso, COOKIE_OK)
+    controlla(f"asgi admin_paths: utente normale 403 su {percorso}", s == 403)
+s, h, b = get_asgi(a, "/API/admin/utenti", COOKIE_ADMIN)
+controlla("asgi admin_paths: l'admin passa", s == 200)
+s, h, b = get_asgi(a, "/api/dati", COOKIE_OK)
+controlla("asgi admin_paths: le altre rotte restano libere per l'utente", s == 200)
+
+# percorsi liberi: solo se scritti puliti
+a = cosedil_sso.asgi(app_asgi, app_id="test", percorsi_liberi=("/invito/",))
+s, h, b = get_asgi(a, "/invito/../api/dati")
+controlla("asgi: /invito/../api/dati non è un percorso libero", s == 401)
+
+
+def ws_asgi(app, path, cookie=None):
+    """Apre un websocket finto: ritorna "app" se la richiesta arriva all'app, altrimenti il codice di chiusura."""
+    headers = [(b"cookie", cookie.encode())] if cookie else []
+    uscita = []
+
+    async def receive():
+        return {"type": "websocket.connect"}
+
+    async def send(msg):
+        uscita.append(msg)
+
+    async def dentro(scope, receive, send):
+        uscita.append({"type": "app"})
+
+    asyncio.run(cosedil_sso.asgi(dentro, **app)({"type": "websocket", "path": path, "headers": headers}, receive, send))
+    return "app" if uscita[0]["type"] == "app" else uscita[0].get("code")
+
+
+controlla("asgi websocket: senza login il socket viene chiuso (1008), prima arrivava all'app",
+          ws_asgi({"app_id": "ws-1"}, "/ws/aggiornamenti") == 1008)
+controlla("asgi websocket: un nome da file statico non salta il controllo",
+          ws_asgi({"app_id": "ws-1"}, "/assets/socket.js") == 1008)
+controlla("asgi websocket: loggato arriva all'app", ws_asgi({"app_id": "ws-2"}, "/ws/aggiornamenti", COOKIE_OK) == "app")
+controlla("asgi websocket admin_only: utente normale chiuso",
+          ws_asgi({"app_id": "ws-3", "admin_only": True}, "/ws/x", COOKIE_OK) == 1008)
+controlla("asgi websocket solo_pagine: lasciato all'app (che ha il suo JWT)",
+          ws_asgi({"app_id": "ws-4", "solo_pagine": True}, "/ws/x") == "app")
 
 s, h, b = get_asgi(cosedil_sso.asgi(app_asgi, app_id=("vietata-l", "permessa-m")), "/api/dati", COOKIE_OK)
 controlla("asgi più id: abilitato al secondo -> passa", s == 200 and b == b"STATO")

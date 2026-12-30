@@ -109,9 +109,23 @@ CACHE_MAX = 5000  # oltre questo si buttano le voci scadute (e tutto, se non bas
 # Tutto il resto (pagine, API con qualunque nome, download, websocket) richiede il login dal portale:
 # prima si proteggevano solo le navigazioni HTML e i percorsi /api, e una rotta con dati fuori da /api
 # (o /API in maiuscolo su Express) rispondeva senza login (revisione di sicurezza del 03/11/2026).
-ESTENSIONI_ASSET = (".css", ".js", ".mjs", ".map", ".png", ".jpg", ".jpeg", ".gif", ".svg", ".ico",
-                    ".webp", ".woff", ".woff2", ".ttf", ".webmanifest", ".txt")
-PREFISSI_ASSET = ("/static/", "/assets/", "/@vite", "/@react-refresh", "/node_modules/", "/favicon")
+#
+# Revisione di sicurezza del 30/12/2026 (falle «GET che sembra un file statico» e «# nel percorso»), uguale a
+# cosedil-sso.js:
+#  - ".txt" non è più un'estensione libera: un export o un rapporto in testo è un dato, non un file del sito;
+#  - codice, stili e font (ESTENSIONI_CODICE) passano ovunque: sono uguali per tutti e non portano dati;
+#  - le immagini passano solo al primo livello ("/logo.png") o sotto le cartelle statiche:
+#    "/documenti/7/anteprima.png" è l'anteprima di un documento e vuole il login;
+#  - sotto /static/ e /assets/ passa solo ciò che ha un'estensione da file del sito (ESTENSIONI_STATICHE):
+#    "/static/rapporto/42" è una rotta, e un allegato messo lì per sbaglio non esce senza login;
+#  - un percorso con "#", ".." o "\" non è mai un file statico né un percorso libero: un browser non li manda.
+# Chi è loggato non nota differenze: il browser manda il cookie anche per immagini e file statici.
+ESTENSIONI_CODICE = (".css", ".js", ".mjs", ".map", ".ico", ".woff", ".woff2", ".ttf", ".otf", ".eot", ".webmanifest")
+ESTENSIONI_IMMAGINE = (".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp")
+ESTENSIONI_STATICHE = ESTENSIONI_CODICE + ESTENSIONI_IMMAGINE + (".json", ".wasm")
+CARTELLE_STATICHE = ("/static/", "/assets/")
+# Il dev server di Vite (HMR): percorsi senza estensione ("/@vite/client"), presenti solo in sviluppo.
+PREFISSI_VITE = ("/@vite", "/@react-refresh", "/node_modules/")
 # La scorciatoia vale solo per le richieste che un browser fa per un file: GET e HEAD. Un POST, PUT o
 # DELETE verso "/qualcosa.png" non chiede un file, chiama una rotta. E un percorso con un segmento "api"
 # è una rotta con dati anche se finisce come un'immagine (/api/foto/12.jpg, /api/lavori/<id>.txt):
@@ -120,14 +134,38 @@ METODI_ASSET = ("GET", "HEAD")
 _SEGMENTO_API = re.compile(r"(^|/)api(/|$)", re.IGNORECASE)
 
 
+_SALITA = re.compile(r"(^|/)\.\.(/|$)")
+
+
+def _percorso_normale(path):
+    """Il percorso come lo leggerà il router: senza query, decodificato (%61 → a), "\\" girata in "/", senza
+    barre doppie, in minuscolo. None se è un trucco ("#", ".." come segmento, byte nullo): il chiamante lo
+    tratta come «non è un file statico» / «non è un percorso libero» / «è una rotta admin»."""
+    grezzo = str(path or "/")
+    if "#" in grezzo:
+        return None
+    p = urllib.parse.unquote(grezzo.split("?", 1)[0]).replace("\\", "/")
+    p = re.sub(r"/{2,}", "/", p).lower()
+    if "#" in p or "\x00" in p or _SALITA.search(p):
+        return None
+    return p
+
+
 def e_asset(path, metodo="GET"):
-    """True se la richiesta è per un file statico che non porta dati dell'utente."""
+    """True se la richiesta è per un file statico che non porta dati dell'utente (regole qui sopra)."""
     if str(metodo or "GET").upper() not in METODI_ASSET:
         return False
-    solo_path = (path or "/").split("?", 1)[0].lower()
-    if _SEGMENTO_API.search(solo_path):
+    p = _percorso_normale(path)
+    if p is None or _SEGMENTO_API.search(p):
         return False
-    return solo_path.startswith(PREFISSI_ASSET) or solo_path.endswith(ESTENSIONI_ASSET)
+    if p.startswith(PREFISSI_VITE):
+        return True
+    if p.startswith(CARTELLE_STATICHE):
+        return p.endswith(ESTENSIONI_STATICHE)
+    if p.endswith(ESTENSIONI_CODICE):
+        return True
+    # immagine al primo livello: logo, icone, favicon. Più in profondità può essere un dato.
+    return p.endswith(ESTENSIONI_IMMAGINE) and p.rfind("/") == 0
 
 MSG_NON_LOGGATO = "Accesso riservato: accedi dal Portale Suite Cosedil"
 MSG_PORTALE_GIU = ("Portale Suite Cosedil non raggiungibile: impossibile verificare "
@@ -135,6 +173,10 @@ MSG_PORTALE_GIU = ("Portale Suite Cosedil non raggiungibile: impossibile verific
 MSG_NON_ADMIN = "Riservato agli amministratori"
 MSG_NON_ABILITATO = ("Accesso riservato: questa app è abilitata solo ad alcuni utenti. "
                     "Chiedi l’abilitazione a un amministratore del portale.")
+
+# Password provvisoria data da un amministratore: il portale risponde 403 con motivo "cambia-password" finché
+# la persona non ne sceglie una sua (30/12/2026). Prima una password passata a voce apriva subito tutte le app.
+MSG_CAMBIA_PASSWORD = "Prima scegli la tua password nel Portale Suite Cosedil: quella che hai è provvisoria."
 
 
 def leggi_sid(cookie_header):
@@ -189,19 +231,30 @@ def verifica_sessione(cookie_header, app_id=""):
     # Magazzino"); None = il portale non lo dice (portale di prima del 09/11/2026).
     esito = {"ok": False, "reachable": True, "admin": False,
              "username": None, "nome": None, "ruolo": None, "email": None, "vietato": False,
-             "proprietario": False, "diretto": None}
+             "proprietario": False, "diretto": None, "cambia_password": False}
     try:
         url = PORTAL + "/api/verify"
         if app_id:
             url += "?" + urllib.parse.urlencode({"app": app_id})
         req = urllib.request.Request(url, headers={"Cookie": cookie_header or ""})
         with urllib.request.urlopen(req, timeout=2) as resp:
-            esito["ok"] = resp.status == 200
             try:
                 dati = json.loads(resp.read().decode("utf-8"))
             except (ValueError, UnicodeDecodeError):
-                dati = {}          # corpo non-JSON: l'utente resta loggato ma senza dettagli
-            esito["admin"] = bool(dati.get("admin"))
+                dati = {}
+            if not isinstance(dati, dict):
+                dati = {}
+            # «Loggato» lo dice solo il portale, con la sua forma di risposta: 200, JSON, ok vero e uno
+            # username. Prima bastava lo stato 200: se all'indirizzo del portale rispondeva un altro
+            # programma (portale spento e porta occupata, COSEDIL_PORTAL sbagliato) con una pagina
+            # qualsiasi, le app facevano entrare chiunque con utente None (revisione del 30/12/2026).
+            # Un 200 con un'altra forma non è il portale: vale come «portale non raggiungibile».
+            nome_utente = dati.get("username")
+            if resp.status != 200 or dati.get("ok") is not True or not isinstance(nome_utente, str) \
+                    or not nome_utente.strip():
+                raise ValueError("risposta che non è del portale")
+            esito["ok"] = True
+            esito["admin"] = dati.get("admin") is True
             esito["username"] = dati.get("username")
             esito["nome"] = dati.get("nome")
             esito["ruolo"] = dati.get("ruolo")
@@ -212,6 +265,13 @@ def verifica_sessione(cookie_header, app_id=""):
         # 403: sessione valida ma app riservata a cui l’utente non ha accesso.
         # Rimandarlo al login non servirebbe: il login lo ha già fatto.
         esito["vietato"] = errore.code == 403
+        if errore.code == 403:
+            # motivo "cambia-password": la sessione c'è, ma la password è ancora quella provvisoria
+            try:
+                corpo = json.loads(errore.read().decode("utf-8") or "{}")
+            except (ValueError, UnicodeDecodeError, OSError):
+                corpo = {}
+            esito["cambia_password"] = isinstance(corpo, dict) and corpo.get("motivo") == "cambia-password"
     except Exception:
         esito["reachable"] = False  # portale spento / irraggiungibile
 
@@ -355,7 +415,10 @@ def decidi(path, accept, cookie, app_id="", admin_only=False, admin_paths=(),
     # tutto il resto (pagine, API con qualunque nome o maiuscole, download) richiede la sessione del portale.
     # solo_pagine: le API le protegge l'app da sola (es. JWT per l'app mobile, che il cookie del portale
     # non ce l'ha): il gate guarda solo le navigazioni HTML.
-    if percorsi_liberi and path.startswith(tuple(percorsi_liberi)):
+    # Un percorso libero è tale solo se scritto pulito: "/invito/../api/dati" comincia per "/invito/" ma non
+    # è una pagina d'invito (normale è None per "#", ".." e simili).
+    normale = _percorso_normale(path)
+    if percorsi_liberi and normale is not None and path.startswith(tuple(percorsi_liberi)):
         return None, None
     if e_asset(path, metodo) and not is_doc:
         return None, None
@@ -364,10 +427,20 @@ def decidi(path, accept, cookie, app_id="", admin_only=False, admin_paths=(),
 
     v = verifica_sessione(cookie, app_id)
     if v["ok"]:
-        rotta_admin = admin_only or path.startswith(tuple(admin_paths or ()))
+        # Confronto sul percorso normalizzato (minuscolo, decodificato, senza barre doppie), come in
+        # cosedil-sso.js: "/API/admin" o "/%61pi/admin" non devono scavalcare admin_paths su un router che
+        # non distingue. Un percorso-trucco (None) vale come rotta admin: si rifiuta.
+        prefissi_admin = tuple(str(p).lower() for p in (admin_paths or ()))
+        rotta_admin = admin_only or (bool(prefissi_admin) and (normale is None or normale.startswith(prefissi_admin)))
         if rotta_admin and not v["admin"]:
             return v, (403, is_doc, MSG_NON_ADMIN)
         return v, None
+
+    if v.get("cambia_password"):
+        # La pagina va al portale, che apre da sé il cambio password; le chiamate ricevono il motivo.
+        if is_doc:
+            return v, ("redirect", PORTAL_PUBBLICO + "/")
+        return v, (403, is_doc, MSG_CAMBIA_PASSWORD)
 
     if v.get("vietato"):
         return v, (403, is_doc, MSG_NON_ABILITATO)
@@ -436,8 +509,24 @@ def asgi(app, app_id="", admin_only=False, admin_paths=(), fail_open=None,
     chiuso_se_giu = _chiuso_se_giu(fail_open)
 
     async def gate(scope, receive, send):
+        if scope["type"] == "websocket":
+            # I websocket non passano dal ramo HTTP: senza questo controllo chi apriva un socket parlava con
+            # l'app senza aver fatto login (30/12/2026). Con solo_pagine l'app protegge da sé anche i socket
+            # (JWT), come fa per le API. Il metodo "WEBSOCKET" tiene fuori la scorciatoia dei file statici.
+            if solo_pagine:
+                return await app(scope, receive, send)
+            headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope.get("headers", [])}
+            v, rifiuto = await asyncio.to_thread(
+                decidi, scope.get("path", ""), "", headers.get("cookie", ""),
+                app_id, admin_only, admin_paths, chiuso_se_giu, False, percorsi_liberi, "WEBSOCKET")
+            if v and v["ok"]:
+                scope.setdefault("state", {})["cosedil"] = v
+            if rifiuto is None:
+                return await app(scope, receive, send)
+            await receive()                                             # "websocket.connect"
+            return await send({"type": "websocket.close", "code": 1008})   # 1008 = violazione di policy
         if scope["type"] != "http":
-            return await app(scope, receive, send)
+            return await app(scope, receive, send)                      # lifespan e simili
         headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope.get("headers", [])}
         # verifica_sessione è sincrona (urllib, timeout 2s): fuori dal loop.
         v, rifiuto = await asyncio.to_thread(
