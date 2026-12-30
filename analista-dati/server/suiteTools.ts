@@ -23,7 +23,28 @@ import type { SchemaInfo, LlmProvider } from './types.ts'
 
 // ── Config ───────────────────────────────────────────────────────────────────
 export const SUITE_ENABLED = (process.env.SUITE_TOOLS || 'on').toLowerCase() !== 'off'
-const PORTAL_URL = (process.env.COSEDIL_PORTAL || 'http://localhost:8080').replace(/\/+$/, '')
+
+/**
+ * Indirizzo da usare per le CHIAMATE dal server (mai per i link del browser): "localhost" diventa 127.0.0.1.
+ *
+ * Portale e app ascoltano su 127.0.0.1, ma su Windows il nome "localhost" si risolve prima in ::1: lì non c'è
+ * nessuno di loro, e un qualunque programma del PC in ascolto su [::1]:<porta> riceverebbe queste chiamate, che
+ * portano il cookie di sessione del Portale dell'utente (headersFor). Con l'indirizzo in cifre non c'è un nome da
+ * risolvere. Stessa regola di shared/sso (soloQuestoPc). I link "Apri …" restano com'erano (app.base): al browser
+ * serve "localhost", perché il cookie del portale vale per quel nome.
+ */
+export function soloQuestoPc(url: string): string {
+  try {
+    const u = new URL(url)
+    if (u.hostname.toLowerCase() !== 'localhost') return url
+    u.hostname = '127.0.0.1'
+    return u.toString().replace(/\/+$/, '')
+  } catch {
+    return url // URL malformato: resta com'è, la chiamata fallirà da sola
+  }
+}
+
+const PORTAL_URL = soloQuestoPc((process.env.COSEDIL_PORTAL || 'http://localhost:8080').replace(/\/+$/, ''))
 const CALL_TIMEOUT_MS = Number(process.env.SUITE_CALL_TIMEOUT_MS) || 60_000
 const LAUNCH_WAIT_MS = Number(process.env.SUITE_LAUNCH_WAIT_MS) || 25_000
 
@@ -32,7 +53,8 @@ export type AppId = 'scadenzario' | 'ocr' | 'confronta' | 'ddt' | 'incampo' | 's
 interface SuiteApp {
   id: AppId
   nome: string
-  base: string             // URL base (override via env SUITE_<ID>_URL)
+  base: string             // URL base (override via env SUITE_<ID>_URL): è quello dei link per il browser;
+                           // le chiamate dal server passano da soloQuestoPc(base)
   health: string           // endpoint per il check "online"
   launchId?: string        // id nel Portale per l'avvio on-demand (se registrata)
 }
@@ -124,7 +146,7 @@ export async function callApp(
 ): Promise<AppResponse> {
   const app = APPS[id]
   try {
-    const r = await fetchTimeout(`${app.base}${path}`, {
+    const r = await fetchTimeout(`${soloQuestoPc(app.base)}${path}`, {
       method, headers: headersFor(ctx.cookie),
       body: body === undefined ? undefined : JSON.stringify(body),
     }, CALL_TIMEOUT_MS)
@@ -146,7 +168,7 @@ export async function callAppFile(
 ): Promise<{ ok: boolean; base64?: string; contentType?: string; error?: string }> {
   const app = APPS[id]
   try {
-    const r = await fetchTimeout(`${app.base}${path}`, {
+    const r = await fetchTimeout(`${soloQuestoPc(app.base)}${path}`, {
       method, headers: headersFor(ctx.cookie, body !== undefined),
       body: body === undefined ? undefined : JSON.stringify(body),
     }, CALL_TIMEOUT_MS)
@@ -174,7 +196,7 @@ export async function callAppForm(
     const headers: Record<string, string> = {}
     const sid = portalCookie(ctx.cookie)
     if (sid) headers['Cookie'] = sid
-    const r = await fetchTimeout(`${app.base}${path}`, { method: 'POST', headers, body: form }, CALL_TIMEOUT_MS)
+    const r = await fetchTimeout(`${soloQuestoPc(app.base)}${path}`, { method: 'POST', headers, body: form }, CALL_TIMEOUT_MS)
     let data: any = null
     try { data = await r.json() } catch { /* non-JSON */ }
     if (!r.ok) return { status: r.status, ok: false, error: String(data?.error || `HTTP ${r.status}`) }
@@ -206,7 +228,7 @@ export async function appOnline(id: AppId, ctx: SuiteCtx): Promise<boolean> {
   const app = APPS[id]
   let online = false
   try {
-    const r = await fetchTimeout(`${app.base}${app.health}`, { headers: headersFor(ctx.cookie, false) }, 4000)
+    const r = await fetchTimeout(`${soloQuestoPc(app.base)}${app.health}`, { headers: headersFor(ctx.cookie, false) }, 4000)
     online = r.status < 500
   } catch { online = false }
   healthCache.set(id, { exp: Date.now() + (online ? HEALTH_TTL_UP_MS : HEALTH_TTL_DOWN_MS), online })

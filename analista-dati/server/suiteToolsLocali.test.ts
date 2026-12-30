@@ -107,6 +107,24 @@ describe('apri_app', () => {
   })
 })
 
+describe('chiamate dal server verso portale e app', () => {
+  // Su Windows "localhost" è prima ::1, dove portale e app non ascoltano: chi si mette lì in ascolto riceverebbe
+  // il cookie di sessione dell'utente. Le chiamate usano 127.0.0.1; i link per il browser restano su localhost.
+  it('"localhost" diventa 127.0.0.1 solo per le chiamate; gli altri indirizzi restano come sono', () => {
+    expect(suite.soloQuestoPc('http://localhost:5180')).toBe('http://127.0.0.1:5180')
+    expect(suite.soloQuestoPc('http://LocalHost:5180/base/')).toBe('http://127.0.0.1:5180/base')
+    expect(suite.soloQuestoPc('https://ocr.cosedil.example')).toBe('https://ocr.cosedil.example')
+    expect(suite.soloQuestoPc('http://[::1]:5180')).toBe('http://[::1]:5180')
+    expect(suite.soloQuestoPc('http://localhost.esempio.it:5180')).toBe('http://localhost.esempio.it:5180')
+    expect(suite.soloQuestoPc('non un url')).toBe('non un url')
+  })
+
+  it('il link "Apri …" di un\'app senza indirizzo configurato resta su localhost (lì vale il cookie del portale)', () => {
+    const prima = process.env.SUITE_DDT_URL
+    if (prima === undefined) expect(suite.appInfo('ddt')?.url).toBe('http://localhost:5050')
+  })
+})
+
 describe('crea_report_excel', () => {
   it('senza DB collegato lo dice, invece di fallire', async () => {
     const out = await suite.runTool('crea_report_excel', { tema: 'vendite' }, ctx())
