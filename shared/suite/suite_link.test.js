@@ -267,3 +267,24 @@ test('gestionali: chiede al Ponte il dato del catalogo, col token e i filtri', a
     server.close();
   }
 });
+
+// Revisione di sicurezza del 30/12/2026: il token può stare fuori dalla cartella sincronizzata (SUITE_TOKEN_FILE).
+test('token: con SUITE_TOKEN_FILE sta nel file scelto, creato con la sua cartella', () => {
+  const prima = { t: process.env.SUITE_TOKEN, f: process.env.SUITE_TOKEN_FILE };
+  delete process.env.SUITE_TOKEN;
+  const scelto = path.join(tmp, 'fuori-da-onedrive', 'sotto', 'suite.token');
+  process.env.SUITE_TOKEN_FILE = scelto;
+  try {
+    assert.strictEqual(suite.fileToken(), path.resolve(scelto));
+    const t = suite.token();
+    assert.ok(t.length >= 32);
+    assert.strictEqual(fs.readFileSync(scelto, 'utf8').trim(), t, 'scritto nel file scelto');
+    assert.strictEqual(suite.token(), t, 'riletto uguale');
+    assert.ok(suite.verifica(t) && !suite.verifica('altro'));
+    delete process.env.SUITE_TOKEN_FILE;
+    assert.strictEqual(suite.fileToken(), suite.FILE_TOKEN, 'senza la variabile resta shared/suite/.token');
+  } finally {
+    if (prima.t === undefined) delete process.env.SUITE_TOKEN; else process.env.SUITE_TOKEN = prima.t;
+    if (prima.f === undefined) delete process.env.SUITE_TOKEN_FILE; else process.env.SUITE_TOKEN_FILE = prima.f;
+  }
+});

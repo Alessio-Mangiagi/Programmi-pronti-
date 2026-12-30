@@ -9,6 +9,7 @@ il Magazzino sull'ubicazione (``ubicazioni.commessa``).
 
 Autenticazione server-to-server: un token di servizio condiviso.
   * ``SUITE_TOKEN`` nell'ambiente, oppure
+  * il file indicato da ``SUITE_TOKEN_FILE`` (un file di questo PC fuori dalla cartella sincronizzata), oppure
   * il file ``shared/suite/.token`` (creato alla prima richiesta da chi lo legge:
     tutte le app girano sullo stesso server e sulla stessa cartella, quindi lo
     condividono senza configurare nulla; è escluso da git).
@@ -297,22 +298,46 @@ def commessa_per_email(indirizzo, lista=None):
     return None
 
 
+def file_token():
+    """Il file del token: quello indicato da SUITE_TOKEN_FILE, altrimenti shared/suite/.token.
+
+    shared/suite sta nella cartella del repo, sincronizzata con OneDrive: chi legge la libreria (un altro PC, un
+    backup, l'account compromesso) legge anche il token e può presentarsi alle app come qualunque utente
+    (revisione di sicurezza del 30/12/2026). Con SUITE_TOKEN_FILE il token sta in un file di QUESTO PC fuori
+    dalla sincronizzazione (es. %LOCALAPPDATA%\\CosedilSuite\\suite.token). Va impostata come variabile
+    d'ambiente dell'utente o di sistema, così la vedono tutti i programmi. Stessa regola in suite_link.js."""
+    scelto = (os.environ.get("SUITE_TOKEN_FILE") or "").strip()
+    return Path(scelto).resolve() if scelto else FILE_TOKEN
+
+
 def token():
-    """Token di servizio: ambiente, altrimenti file condiviso (creato se manca)."""
+    """Token di servizio: ambiente (SUITE_TOKEN), altrimenti il file di file_token() (creato se manca)."""
     t = (os.environ.get("SUITE_TOKEN") or "").strip()
     if t:
         return t
+    file = file_token()
     try:
-        t = FILE_TOKEN.read_text(encoding="utf-8").strip()
+        t = file.read_text(encoding="utf-8").strip()
         if t:
             return t
     except OSError:
         pass
-    t = secrets.token_urlsafe(32)
-    try:
-        FILE_TOKEN.write_text(t + "\n", encoding="utf-8")
+    # File nuovo in una posizione scelta con SUITE_TOKEN_FILE: se c'è ancora il vecchio shared/suite/.token si
+    # parte dal suo valore, così lo spostamento non cambia il token ai programmi già accesi. Il file vecchio lo
+    # cancella poi a mano chi amministra, a suite riavviata.
+    t = ""
+    if file != FILE_TOKEN:
         try:
-            os.chmod(FILE_TOKEN, 0o600)
+            t = FILE_TOKEN.read_text(encoding="utf-8").strip()
+        except OSError:
+            t = ""
+    t = t or secrets.token_urlsafe(32)
+    try:
+        if file != FILE_TOKEN:                      # la cartella si crea solo per il file scelto: shared/suite c'è già
+            file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(t + "\n", encoding="utf-8")
+        try:
+            os.chmod(file, 0o600)
         except OSError:
             pass
     except OSError:

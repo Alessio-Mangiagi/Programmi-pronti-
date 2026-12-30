@@ -120,16 +120,40 @@ function conHostRichiesta(url, host) {
   return !/^[a-z]+:\/\/[^/]+\//i.test(url) && s.endsWith('/') ? s.slice(0, -1) : s;
 }
 
-/** Token di servizio: ambiente, altrimenti file condiviso (creato se manca). */
-function token(file = FILE_TOKEN) {
+/**
+ * Il file del token: quello indicato da SUITE_TOKEN_FILE, altrimenti shared/suite/.token.
+ *
+ * shared/suite sta nella cartella del repo, che su questi PC è sincronizzata con OneDrive: chi legge la
+ * libreria (un altro PC, un backup, l'account compromesso) legge anche il token e può presentarsi alle app
+ * come qualunque utente (revisione di sicurezza del 30/12/2026). Con SUITE_TOKEN_FILE il token sta in un
+ * file di QUESTO PC fuori dalla sincronizzazione (es. %LOCALAPPDATA%\CosedilSuite\suite.token). Va impostata
+ * come variabile d'ambiente dell'utente o di sistema, così la vedono tutti i programmi della suite, comunque
+ * siano avviati. Stessa regola in suite_link.py.
+ */
+function fileToken() {
+  const scelto = String(process.env.SUITE_TOKEN_FILE || '').trim();
+  return scelto ? path.resolve(scelto) : FILE_TOKEN;
+}
+
+/** Token di servizio: ambiente (SUITE_TOKEN), altrimenti il file di fileToken() (creato se manca). */
+function token(file = fileToken()) {
   const env = String(process.env.SUITE_TOKEN || '').trim();
   if (env) return env;
   try {
     const t = fs.readFileSync(file, 'utf8').trim();
     if (t) return t;
   } catch { /* manca: lo creiamo */ }
-  const t = crypto.randomBytes(32).toString('base64url');
+  // File nuovo in una posizione scelta con SUITE_TOKEN_FILE: se c'è ancora il vecchio shared/suite/.token si
+  // parte dal suo valore, così lo spostamento non cambia il token ai programmi già accesi (che lo hanno letto
+  // dal file vecchio). Il file vecchio lo cancella poi a mano chi amministra, a suite riavviata.
+  let t = '';
+  if (file !== FILE_TOKEN) {
+    try { t = fs.readFileSync(FILE_TOKEN, 'utf8').trim(); } catch { /* nessun file vecchio */ }
+  }
+  if (!t) t = crypto.randomBytes(32).toString('base64url');
   try {
+    // la cartella si crea solo per il file scelto con SUITE_TOKEN_FILE: shared/suite c'è già
+    if (file !== FILE_TOKEN && file === fileToken()) fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, t + '\n', { encoding: 'utf8', mode: 0o600 });
   } catch {
     process.env.SUITE_TOKEN = t;   // cartella non scrivibile: vale per questo processo
@@ -138,7 +162,7 @@ function token(file = FILE_TOKEN) {
 }
 
 /** True se `valore` (header X-Suite-Token) è il token di servizio. */
-function verifica(valore, file = FILE_TOKEN) {
+function verifica(valore, file = fileToken()) {
   if (!valore) return false;
   const a = Buffer.from(String(valore).trim());
   const b = Buffer.from(token(file));
@@ -487,7 +511,7 @@ async function gestionali(percorso, { parametri, utente, nome, email, timeout = 
 module.exports = {
   NOMI, APP, SALUTE, HEADER_TOKEN, HEADER_UTENTE, HEADER_NOME, HEADER_EMAIL, HEADER_NOME_FILE,
   FILE_TOKEN, FILE_COMMESSE, STATI_COMMESSA,
-  urlApi, urlPubblico, conHostRichiesta, hostDaRichiesta, token, verifica, normalizzaCommessa, SuiteError, intestazioni, chiama, raggiungibile,
+  urlApi, urlPubblico, conHostRichiesta, hostDaRichiesta, token, fileToken, verifica, normalizzaCommessa, SuiteError, intestazioni, chiama, raggiungibile,
   accendi, AVVIABILI, envPulito,
   gestionali,
   commesse, salvaCommesse, trovaCommessa,

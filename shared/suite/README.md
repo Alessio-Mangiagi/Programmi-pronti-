@@ -34,9 +34,27 @@ passano dal cookie del portale: le protegge un token condiviso, header
 `X-Suite-Token`.
 
 * `SUITE_TOKEN` nell'ambiente, oppure
+* il file indicato da `SUITE_TOKEN_FILE` (dal 30/12/2026), oppure
 * il file `shared/suite/.token`, creato alla prima richiesta da chi lo legge
   (le app girano sullo stesso server e sulla stessa cartella: lo condividono
   senza configurare nulla; è escluso da git).
+
+### Tenere il token fuori dalla cartella sincronizzata (`SUITE_TOKEN_FILE`)
+
+`shared/suite/.token` sta nella cartella del repo: se quella cartella è sincronizzata (OneDrive) o finisce in un
+backup, chi la legge ha il token e può chiamare le rotte fra programmi come qualunque utente. Sul PC di esercizio
+conviene spostarlo:
+
+1. impostare la variabile **dell'utente che avvia la suite** (o di sistema), per esempio da PowerShell:
+   `setx SUITE_TOKEN_FILE "$env:LOCALAPPDATA\CosedilSuite\suite.token"`
+2. chiudere e riavviare portale e programmi (la variabile vale per i processi avviati dopo);
+3. al primo uso il file nuovo nasce con lo **stesso valore** di `shared/suite/.token`, se c'è ancora: niente si
+   scollega. Quando tutto è ripartito, cancellare a mano `shared/suite/.token`.
+
+Va impostata dove la vedono **tutti** i programmi (anche quelli avviati dal loro `avvia.bat` e i servizi): un
+programma che non la vede userebbe il file vecchio e, se è stato cancellato, ne creerebbe uno diverso. Su due PC
+che condividono la cartella ognuno ha così il suo token. La leggono `suite_link.js`, `suite_link.py` e Logbook
+(`server/auth/password-portale.ts`); gli script di installazione Docker di SkyTower usano ancora `shared/suite/.token`.
 
 Chi chiama manda anche l'utente del portale (`X-Suite-Utente`, `X-Suite-Nome`):
 l'app chiamata attribuisce l'azione a lui e, dove ha utenti propri (InCampo,

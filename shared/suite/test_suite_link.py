@@ -292,3 +292,19 @@ def test_gestionali_dal_ponte(server, monkeypatch):
     assert r["path"] == "/api/suite/gestionali/anagrafiche?piva=01234567890"
     _, _, testata, _ = _Finto.ricevute[0]
     assert testata["X-Suite-Token"] == suite_link.token()
+
+
+def test_token_nel_file_scelto_con_suite_token_file(token_tmp, tmp_path, monkeypatch):
+    """Revisione del 30/12/2026: con SUITE_TOKEN_FILE il token sta in un file fuori dalla cartella sincronizzata;
+    se c'è ancora il vecchio shared/suite/.token si riparte dal suo valore, così lo spostamento non lo cambia."""
+    token_tmp.write_text("token-di-prima-dello-spostamento\n", encoding="utf-8")
+    scelto = tmp_path / "fuori-da-onedrive" / "sotto" / "suite.token"
+    monkeypatch.setenv("SUITE_TOKEN_FILE", str(scelto))
+    assert suite_link.file_token() == scelto.resolve()
+    assert suite_link.token() == "token-di-prima-dello-spostamento"
+    assert scelto.read_text(encoding="utf-8").strip() == "token-di-prima-dello-spostamento"
+    token_tmp.unlink()                                   # il file vecchio viene tolto: il token resta quello
+    assert suite_link.token() == "token-di-prima-dello-spostamento"
+    assert suite_link.verifica("token-di-prima-dello-spostamento") and not suite_link.verifica("altro")
+    monkeypatch.delenv("SUITE_TOKEN_FILE")
+    assert suite_link.file_token() == token_tmp
