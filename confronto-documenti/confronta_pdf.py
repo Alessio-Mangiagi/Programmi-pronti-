@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# "><(((º> sabusabu <º)))><"
 """
 Confronta due documenti (PDF, immagini, Word/.docx, testo): usa il testo
 embedded quando disponibile, altrimenti OCR (Tesseract, PaddleOCR o modello
@@ -90,10 +91,10 @@ PADDLE_APP_DIR = Path(os.environ.get(
     app_dir().parent / "ocr-documenti",   # cartella sorella nella suite
 ))
 PADDLE_WORKER = PADDLE_APP_DIR / "ocr_worker.py"
-PADDLE_PYTHON_CANDIDATES = [
-    PADDLE_APP_DIR / ".venv-gpu" / "Scripts" / "python.exe",
-    PADDLE_APP_DIR / ".venv" / "Scripts" / "python.exe",
-]
+# Ambienti Python della webapp OCR, dal più veloce: paddle per CUDA 12.9 (l'unico che legge
+# sulle RTX serie 50), paddle per CUDA 12.6 (schede più vecchie), solo CPU. Stesso ordine di
+# ocr-documenti/server/config.ts (pythonOcr): i due programmi devono leggere con lo stesso motore.
+PADDLE_VENV_NAMES = (".venv-cu129", ".venv-gpu", ".venv")
 
 
 class OcrCancelled(Exception):
@@ -491,14 +492,51 @@ def ocr_image_tesseract(image_png: bytes, lang: str = "ita+eng",
 # Motore PaddleOCR opzionale (sottoprocesso worker persistente)
 # --------------------------------------------------------------------------
 
-def _paddle_python() -> Path | None:
-    """Interprete del venv Paddle: PADDLE_PYTHON, poi .venv-gpu, poi .venv."""
+def _nome_pc() -> str:
+    """Nome di questo PC come lo scrive %COMPUTERNAME% nei .bat (maiuscolo)."""
+    import platform
+    return (os.environ.get("COMPUTERNAME") or platform.node() or "").upper()
+
+
+def _venv_parte(cartella: Path) -> bool:
+    """Dice se il venv in `cartella` può partire su questo PC, senza lanciarlo.
+
+    La suite può stare in una cartella condivisa fra due PC (OneDrive): un venv creato
+    sull'altro PC arriva qui ma non parte ("No Python at ..."). Un venv di Windows non ha
+    un Python suo: Scripts/python.exe è un lanciatore che legge `home = ...` da pyvenv.cfg
+    e avvia il Python installato lì; se quella cartella non ha python.exe il venv è di un
+    altro PC. pyvenv.cfg illeggibile (file di OneDrive non ancora scaricato): si dà per
+    buono, come prima di questo controllo. Chiamata a ogni richiesta da server.py
+    (_allowed_models): per questo niente sottoprocessi, solo due letture.
+    """
+    if not (cartella / "Scripts" / "python.exe").is_file():
+        return False
+    try:
+        cfg = (cartella / "pyvenv.cfg").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return True
+    m = re.search(r"^\s*home\s*=\s*(.+?)\s*$", cfg, re.MULTILINE)
+    return m is None or (Path(m.group(1)) / "python.exe").is_file()
+
+
+def _paddle_python(app: Path | None = None, pc: str | None = None) -> Path | None:
+    """Interprete del venv Paddle della webapp OCR, o None se non ce n'è uno che parte.
+
+    PADDLE_PYTHON lo forza. Altrimenti, per ogni nome di PADDLE_VENV_NAMES, prima l'ambiente
+    di questo PC (`<nome>-<NOMEPC>`, lo crea ocr-documenti\\avvia.bat quando quello comune
+    arriva da un altro PC) e poi quello comune (`<nome>`): vince il primo che può partire.
+    Stessa regola di shared\\avvia\\ambiente-python.bat e di ocr-documenti/server/config.ts.
+    `app` e `pc` si passano solo nei test.
+    """
     env = os.environ.get("PADDLE_PYTHON")
     if env and Path(env).is_file():
         return Path(env)
-    for cand in PADDLE_PYTHON_CANDIDATES:
-        if cand.is_file():
-            return cand
+    app = PADDLE_APP_DIR if app is None else app
+    pc = _nome_pc() if pc is None else pc
+    for nome in PADDLE_VENV_NAMES:
+        for cartella in ([f"{nome}-{pc}"] if pc else []) + [nome]:
+            if _venv_parte(app / cartella):
+                return app / cartella / "Scripts" / "python.exe"
     return None
 
 

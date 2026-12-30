@@ -340,3 +340,67 @@ def test_data_cambiata_in_intestazione_non_e_nascosta():
 def test_codice_voce_non_e_un_numero_cambiato():
     ops = c.line_ops(["A.01.003 Scavo di sbancamento", "B.02.010 Muratura"], ["B.02.010 Muratura"])
     assert c.numeri_cambiati(ops) == []
+
+
+# ----- motore PaddleOCR: quale ambiente Python della webapp OCR si usa -----
+# La suite può stare su due PC insieme (OneDrive): il venv creato sull'altro PC arriva qui ma
+# non parte. I venv qui sono finti (Scripts/python.exe vuoto e pyvenv.cfg con `home`): nessun
+# Python viene avviato, si prova solo la scelta di _paddle_python.
+
+def _venv_finto(app: Path, nome: str, home: Path) -> Path:
+    """Crea il venv finto `nome` sotto `app`; `home` è il Python da cui dice di venire."""
+    (app / nome / "Scripts").mkdir(parents=True)
+    py = app / nome / "Scripts" / "python.exe"
+    py.write_bytes(b"")
+    (app / nome / "pyvenv.cfg").write_text(f"home = {home}\nversion = 3.12.10\n", encoding="utf-8")
+    return py
+
+
+@pytest.fixture
+def python_vero(tmp_path, monkeypatch):
+    """Cartella con un python.exe: il Python installato su «questo PC». Toglie PADDLE_PYTHON."""
+    monkeypatch.delenv("PADDLE_PYTHON", raising=False)
+    home = tmp_path / "Python312"
+    home.mkdir()
+    (home / "python.exe").write_bytes(b"")
+    return home
+
+
+def test_paddle_python_un_pc_solo(tmp_path, python_vero):
+    app = tmp_path / "ocr"
+    gpu = _venv_finto(app, ".venv-gpu", python_vero)
+    _venv_finto(app, ".venv", python_vero)
+    assert c._paddle_python(app, "PC-PROVA") == gpu
+
+
+def test_paddle_python_scarta_il_venv_di_un_altro_pc(tmp_path, python_vero):
+    app = tmp_path / "ocr"
+    _venv_finto(app, ".venv-gpu", tmp_path / "non-esiste" / "Python312")
+    assert c._paddle_python(app, "PC-PROVA") is None
+    mio = _venv_finto(app, ".venv-cu129-PC-PROVA", python_vero)
+    assert c._paddle_python(app, "PC-PROVA") == mio
+    # l'ambiente col nome di un altro PC non si guarda
+    assert c._paddle_python(app, "ALTRO-PC") is None
+
+
+def test_paddle_python_ordine_e_ambiente_del_pc(tmp_path, python_vero):
+    app = tmp_path / "ocr"
+    cpu = _venv_finto(app, ".venv", python_vero)
+    assert c._paddle_python(app, "PC-PROVA") == cpu
+    gpu = _venv_finto(app, ".venv-gpu", python_vero)
+    assert c._paddle_python(app, "PC-PROVA") == gpu
+    mio = _venv_finto(app, ".venv-gpu-PC-PROVA", python_vero)
+    assert c._paddle_python(app, "PC-PROVA") == mio
+    cu129 = _venv_finto(app, ".venv-cu129", python_vero)
+    assert c._paddle_python(app, "PC-PROVA") == cu129
+
+
+def test_paddle_python_override_e_cfg_mancante(tmp_path, python_vero, monkeypatch):
+    app = tmp_path / "ocr"
+    gpu = _venv_finto(app, ".venv-gpu", python_vero)
+    (app / ".venv-gpu" / "pyvenv.cfg").unlink()      # senza pyvenv.cfg si dà per buono
+    assert c._paddle_python(app, "PC-PROVA") == gpu
+    forzato = tmp_path / "altro-python.exe"
+    forzato.write_bytes(b"")
+    monkeypatch.setenv("PADDLE_PYTHON", str(forzato))
+    assert c._paddle_python(app, "PC-PROVA") == forzato
