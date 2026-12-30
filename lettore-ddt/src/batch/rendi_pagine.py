@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# "><(((º> sabusabu <º)))><"
 """
 rendi_pagine.py — Rasterizza le pagine di un PDF in PNG per batchOllama.ts.
 
@@ -45,7 +46,7 @@ def main():
     except ImportError:
         sys.exit(
             "Ne' pypdfium2 ne' PyMuPDF installati in questo Python. "
-            "Usa il Python del progetto OCR (ocr-documenti/.venv-gpu) "
+            "Usa il Python del progetto OCR (l'ambiente creato da ocr-documenti\\avvia.bat) "
             "oppure: pip install pymupdf"
         )
     with fitz.open(pdf) as doc:

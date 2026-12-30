@@ -9,8 +9,8 @@
 
 import { spawn } from 'child_process';
 import fs from 'fs';
-import os from 'os';
 import path from 'path';
+import { nomePc, pythonDelPc, pythonDelVenv } from '../utils/ambientePython';
 // APP_DIR da '../config', non PROJECT_ROOT da './config': quest'ultimo
 // importa engine.ts, che importa questo file — un ciclo che a runtime lascia
 // PROJECT_ROOT undefined e fa fallire l'avvio dell'app. '../config' non
@@ -38,38 +38,9 @@ function trovaScript(): string | null {
 const CARTELLA_OCR = path.join(PROJECT_ROOT, '..', 'ocr-documenti');
 const AMBIENTI_OCR = ['.venv-cu129', '.venv-gpu', '.venv'];
 
-/** Nome di questo PC come lo scrive %COMPUTERNAME% nei .bat (maiuscolo). */
-export function nomePc(): string {
-  return (process.env.COMPUTERNAME || os.hostname() || '').toUpperCase();
-}
-
-/**
- * Interprete del venv nella cartella `dir` se puo' partire su questo PC, altrimenti null.
- * Non lo lancia: trovaPython gira a ogni richiesta di stato della pagina.
- *
- * La suite puo' stare in una cartella condivisa fra due PC (OneDrive): un venv creato
- * sull'altro PC arriva qui ma non parte ("No Python at ..."). Un venv di Windows non ha
- * un Python suo: Scripts/python.exe e' un lanciatore che legge `home = ...` da pyvenv.cfg
- * e avvia il Python installato li'; se quella cartella non ha python.exe il venv e' di un
- * altro PC. pyvenv.cfg illeggibile (file di OneDrive non ancora scaricato): si da' per
- * buono, come prima di questo controllo. Su Linux/macOS bin/python e' un collegamento al
- * Python vero: se e' rotto existsSync risponde gia' false.
- */
-export function pythonDelVenv(dir: string): string | null {
-  const win = path.join(dir, 'Scripts', 'python.exe');
-  if (fs.existsSync(win)) {
-    let cfg: string;
-    try {
-      cfg = fs.readFileSync(path.join(dir, 'pyvenv.cfg'), 'utf8');
-    } catch {
-      return win;
-    }
-    const home = /^\s*home\s*=\s*(.+?)\s*$/m.exec(cfg)?.[1];
-    return !home || fs.existsSync(path.join(home, 'python.exe')) ? win : null;
-  }
-  const unix = path.join(dir, 'bin', 'python');
-  return fs.existsSync(unix) ? unix : null;
-}
+// La scelta fra ambiente comune e ambiente di questo PC (cartella condivisa fra due PC) sta in
+// utils/ambientePython.ts, usata anche per avviare il Magazzino. Riesportate: i test le prendono da qui.
+export { nomePc, pythonDelVenv };
 
 /**
  * Interprete con PaddleOCR del progetto OCR: per ogni ambiente di AMBIENTI_OCR prima quello
@@ -79,10 +50,8 @@ export function pythonDelVenv(dir: string): string | null {
  */
 export function pythonOcr(cartellaOcr = CARTELLA_OCR, pc = nomePc()): string | null {
   for (const nome of AMBIENTI_OCR) {
-    for (const cartella of pc ? [`${nome}-${pc}`, nome] : [nome]) {
-      const python = pythonDelVenv(path.join(cartellaOcr, cartella));
-      if (python) return python;
-    }
+    const python = pythonDelPc(cartellaOcr, nome, pc);
+    if (python) return python;
   }
   return null;
 }

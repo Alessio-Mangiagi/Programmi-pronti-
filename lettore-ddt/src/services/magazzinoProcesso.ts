@@ -5,7 +5,8 @@
  * a sua volta accende il Magazzino (Flask, ../magazzino-operativo) se sulla sua porta non risponde nessuno.
  *
  *  - Avvio: come il suo avvia.bat, senza la finestra: `python database.py` (crea o aggiorna il database)
- *    e poi `python app.py`, col Python di magazzino-operativo/.venv se c'è. In ascolto solo in locale
+ *    e poi `python app.py`, col Python dell'ambiente del Magazzino se c'è (.venv, o .venv-<NOMEPC> quando
+ *    la cartella è condivisa fra due PC: vedi pythonMagazzino). In ascolto solo in locale
  *    (HOST=127.0.0.1, porta 5200): da fuori ci si arriva dal proxy /magazzino del Lettore DDT, dietro il
  *    login del portale; le altre app (portale, InCampo, Analista) lo chiamano su 127.0.0.1:5200.
  *  - Già acceso da qualcun altro (avviato a mano, dal portale, su un altro processo): si usa quello e
@@ -22,6 +23,7 @@ import { ChildProcess, spawn, spawnSync } from 'child_process';
 import fs from 'fs';
 import path from 'path';
 import logger from '../utils/logger';
+import { pythonDelPc } from '../utils/ambientePython';
 import { BASE_DIR } from '../routes/helpers';
 
 interface SuiteIndirizzi {
@@ -47,15 +49,16 @@ export function cartellaMagazzino(): string {
   return process.env.DDT_MAGAZZINO_DIR || path.resolve(BASE_DIR, '..', 'magazzino-operativo');
 }
 
-/** Interprete: DDT_MAGAZZINO_PYTHON, poi il .venv del Magazzino (come il suo avvia.bat), poi quello di sistema. */
-export function pythonMagazzino(dir = cartellaMagazzino()): string {
+/**
+ * Interprete: DDT_MAGAZZINO_PYTHON, poi l'ambiente del Magazzino che può partire su questo PC, poi
+ * quello di sistema. L'ambiente è quello che sceglie anche il suo avvia.bat
+ * (shared\avvia\ambiente-python.bat): `.venv-<NOMEPC>` se c'è, altrimenti `.venv`. Un `.venv` arrivato da
+ * un altro PC (cartella condivisa) esiste ma non parte ("No Python at ..."): prima lo si prendeva lo
+ * stesso e il Magazzino non si accendeva; ora si scarta (utils/ambientePython.ts). `pc` solo nei test.
+ */
+export function pythonMagazzino(dir = cartellaMagazzino(), pc?: string): string {
   if (process.env.DDT_MAGAZZINO_PYTHON) return process.env.DDT_MAGAZZINO_PYTHON;
-  const venv =
-    process.platform === 'win32'
-      ? path.join(dir, '.venv', 'Scripts', 'python.exe')
-      : path.join(dir, '.venv', 'bin', 'python');
-  if (fs.existsSync(venv)) return venv;
-  return process.platform === 'win32' ? 'python' : 'python3';
+  return pythonDelPc(dir, '.venv', pc) || (process.platform === 'win32' ? 'python' : 'python3');
 }
 
 let figlio: ChildProcess | null = null;

@@ -1,3 +1,4 @@
+// "><(((º> sabusabu <º)))><"
 // batchClaude.ts — Conversione batch PDF → Excel tramite API Claude (con API key).
 // Interfaccia a riga di comando: la logica sta in batch/engine.ts, condivisa con
 // la pagina "Conversione automatica" dell'app web (batch/jobs.ts).
@@ -112,7 +113,7 @@ contiene DDT (copertine, bianche, certificati, doppioni) ma viene letta e pagata
 lo stesso. Con --pulisci le pagine vengono lette in locale con PaddleOCR e solo
 quelle con un DDT finiscono all'API. Serve soprattutto per i registri lunghi:
 oltre ~100 pagine l'API rifiuta il PDF, ripulito ci sta sotto. Richiede
-l'ambiente Python del progetto OCR (ocr-documenti/.venv-gpu); i PDF
+l'ambiente Python del progetto OCR (lo crea ocr-documenti\\avvia.bat); i PDF
 originali non vengono toccati, i ripuliti finiscono in <output>/.ddt-puliti/.
 
 Le stesse conversioni si possono lanciare dalla pagina "Conversione automatica"

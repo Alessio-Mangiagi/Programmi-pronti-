@@ -83,6 +83,7 @@ import {
   avviatoDaNoi,
   fermaMagazzino,
   magazzinoAcceso,
+  pythonMagazzino,
 } from '../services/magazzinoProcesso';
 
 const PW = 'password-lunga-1';
@@ -678,6 +679,73 @@ describe('commessa delle cartelle sorvegliate', () => {
         .status
     ).toBe(403);
     fs.rmSync(CONFIG_PATH, { force: true });
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Cartella della suite condivisa fra due PC (OneDrive): il .venv del Magazzino creato sull'altro PC
+// arriva qui ma non parte. I venv sono finti (Scripts/python.exe vuoto e pyvenv.cfg con `home`):
+// nessun Python viene avviato, si prova solo la scelta.
+describe('interprete del Magazzino (pythonMagazzino)', () => {
+  let radice: string;
+  let pythonVero: string; // cartella con un python.exe: il Python installato su «questo PC»
+  let n = 0;
+  const PC = 'PC-PROVA';
+  const prima = process.env.DDT_MAGAZZINO_PYTHON;
+  const diSistema = process.platform === 'win32' ? 'python' : 'python3';
+
+  const nuovoMagazzino = () => {
+    const dir = path.join(radice, `magazzino-${++n}`);
+    fs.mkdirSync(dir);
+    return dir;
+  };
+  const venvFinto = (dir: string, nome: string, home: string) => {
+    fs.mkdirSync(path.join(dir, nome, 'Scripts'), { recursive: true });
+    const py = path.join(dir, nome, 'Scripts', 'python.exe');
+    fs.writeFileSync(py, '');
+    fs.writeFileSync(path.join(dir, nome, 'pyvenv.cfg'), `home = ${home}\r\n`);
+    return py;
+  };
+
+  beforeAll(() => {
+    radice = fs.mkdtempSync(path.join(os.tmpdir(), 'ddt-python-magazzino-'));
+    pythonVero = path.join(radice, 'Python312');
+    fs.mkdirSync(pythonVero);
+    fs.writeFileSync(path.join(pythonVero, 'python.exe'), '');
+    delete process.env.DDT_MAGAZZINO_PYTHON;
+  });
+  afterAll(() => {
+    if (prima === undefined) delete process.env.DDT_MAGAZZINO_PYTHON;
+    else process.env.DDT_MAGAZZINO_PYTHON = prima;
+    fs.rmSync(radice, { recursive: true, force: true });
+  });
+
+  test('un PC solo: il .venv del Magazzino; senza ambiente, il Python di sistema', () => {
+    const dir = nuovoMagazzino();
+    expect(pythonMagazzino(dir, PC)).toBe(diSistema);
+    const comune = venvFinto(dir, '.venv', pythonVero);
+    expect(pythonMagazzino(dir, PC)).toBe(comune);
+  });
+
+  test('.venv di un altro PC: scartato; con .venv-<NOMEPC> si usa quello', () => {
+    const dir = nuovoMagazzino();
+    venvFinto(dir, '.venv', path.join(radice, 'non-esiste', 'Python312'));
+    expect(pythonMagazzino(dir, PC)).toBe(diSistema);
+    const mio = venvFinto(dir, `.venv-${PC}`, pythonVero);
+    expect(pythonMagazzino(dir, PC)).toBe(mio);
+    // l'ambiente col nome di un altro PC non si guarda
+    expect(pythonMagazzino(dir, 'ALTRO-PC')).toBe(diSistema);
+  });
+
+  test('DDT_MAGAZZINO_PYTHON vince su tutto', () => {
+    const dir = nuovoMagazzino();
+    venvFinto(dir, '.venv', pythonVero);
+    process.env.DDT_MAGAZZINO_PYTHON = 'un-altro-python';
+    try {
+      expect(pythonMagazzino(dir, PC)).toBe('un-altro-python');
+    } finally {
+      delete process.env.DDT_MAGAZZINO_PYTHON;
+    }
   });
 });
 
