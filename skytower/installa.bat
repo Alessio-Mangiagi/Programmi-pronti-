@@ -26,12 +26,16 @@ where npm >nul 2>&1 || (
     goto errore
 )
 
-if not exist ".venv\Scripts\python.exe" (
-    echo [1/3] Creazione ambiente virtuale .venv ...
-    %PYBASE% -m venv .venv
+REM Ambiente di questo PC: .venv, oppure .venv-NOMEPC se .venv c'e' ma e' di un altro PC (cartella
+REM condivisa) e qui non parte: in quel caso .venv resta com'e' e si crea l'altro accanto.
+REM Regola in shared\avvia\ambiente-python.bat. --clear: un ambiente che non parte piu' si rifa'.
+call "%~dp0..\shared\avvia\ambiente-python.bat" "%~dp0"
+if not defined VENV_PRONTO (
+    echo [1/3] Creazione ambiente virtuale %VENV% ...
+    %PYBASE% -m venv --clear "%VENV_DIR%"
     if errorlevel 1 goto errore
 )
-set "PY=%~dp0.venv\Scripts\python.exe"
+set "PY=%VENV_PY%"
 
 echo [2/3] Dipendenze Python ^(API + iso19650^) ...
 "%PY%" -m pip install --upgrade pip

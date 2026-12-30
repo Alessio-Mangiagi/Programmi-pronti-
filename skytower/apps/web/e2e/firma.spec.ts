@@ -16,7 +16,9 @@ import { apiAs, loginUi, openInTab, projectAndFolder, uploadFile } from "./helpe
 const QUI = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(QUI, "../../..");
 const PYTHON = process.env.PYTHON
-  ?? [resolve(ROOT, ".venv/Scripts/python.exe"), resolve(ROOT, ".venv/bin/python")].find(existsSync) ?? "python";
+  // prima l'ambiente di questo PC (.venv-<NOMEPC>): con la cartella condivisa fra due PC il .venv dell'altro
+  // esiste ma non parte (shared/avvia/ambiente-python.bat spiega la regola)
+  ?? [resolve(ROOT, `.venv-${(process.env.COMPUTERNAME ?? "").toUpperCase()}/Scripts/python.exe`), resolve(ROOT, ".venv/Scripts/python.exe"), resolve(ROOT, ".venv/bin/python")].find(existsSync) ?? "python";
 const MOTORE = resolve(ROOT, "../shared/firma/.venv");
 
 test("PDF firmato .p7m: documento contenuto nel visualizzatore e badge della firma", async ({ page, baseURL }) => {

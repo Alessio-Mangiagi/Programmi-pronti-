@@ -8,11 +8,19 @@ echo  SkyTower - CDE ISO 19650 - Avvio
 echo ============================================
 echo.
 
-set "PY=%~dp0.venv\Scripts\python.exe"
-set "CDE=%~dp0.venv\Scripts\cde.exe"
+REM Ambiente Python di questo PC: .venv, oppure .venv-NOMEPC se .venv arriva da un altro PC con la
+REM cartella condivisa e qui non parte (shared\avvia\ambiente-python.bat spiega la regola).
+call "%~dp0..\shared\avvia\ambiente-python.bat" "%~dp0"
+set "PY=%VENV_PY%"
+set "CDE=%VENV_DIR%\Scripts\cde.exe"
 set "VITE=%~dp0apps\web\node_modules\.bin\vite.cmd"
+if not defined VENV_PRONTO (
+    echo ERRORE: ambiente %VENV% non trovato, o non parte su questo PC.
+    echo Eseguire prima installa.bat.
+    goto errore
+)
 if not exist "%CDE%" (
-    echo ERRORE: ambiente .venv non trovato o incompleto.
+    echo ERRORE: ambiente %VENV% incompleto ^(manca cde.exe^).
     echo Eseguire prima installa.bat.
     goto errore
 )
@@ -45,7 +53,10 @@ call "%~dp0onlyoffice.bat"
 REM PDF firmati .p7m (ADR-55): il worker apre le buste con il motore comune shared\firma. Al primo avvio se ne
 REM crea l'ambiente (serve la rete); se non riesce SkyTower parte lo stesso e le buste restano "da aprire"
 REM finche' il motore non c'e' (le riprende da solo il giro periodico del worker).
-if not exist "%~dp0..\shared\firma\.venv\Scripts\python.exe" (
+REM Pronto = il motore ha un ambiente che parte su questo PC (.venv o .venv-NOMEPC): un .venv arrivato da
+REM un altro PC esiste ma non parte, e installa.bat gli crea accanto quello di questo PC.
+call "%~dp0..\shared\avvia\ambiente-python.bat" "%~dp0..\shared\firma"
+if not defined VENV_PRONTO (
     if exist "%~dp0..\shared\firma\installa.bat" (
         echo Preparo il motore della firma digitale ^(shared\firma^) ...
         call "%~dp0..\shared\firma\installa.bat" >nul 2>&1

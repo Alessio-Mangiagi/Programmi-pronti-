@@ -27,7 +27,12 @@ from cde_api.scanner import EicarScanner
 from cde_api.worker import make_p7m_derivatives, verify_file
 
 MOTORE = Path(__file__).resolve().parents[4] / "shared" / "firma"
-PY_MOTORE = MOTORE / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+# Interprete del motore: l'ambiente di questo PC (.venv-<NOMEPC>) se c'è, altrimenti .venv, come python_firma in
+# shared/firma/busta.py. Con la cartella della suite su due PC il .venv dell'altro esiste ma non parte.
+_PY_VENV = "Scripts/python.exe" if os.name == "nt" else "bin/python"
+PY_MOTORE = MOTORE / f".venv-{os.environ.get('COMPUTERNAME', '').upper()}" / _PY_VENV
+if not PY_MOTORE.exists():
+    PY_MOTORE = MOTORE / ".venv" / _PY_VENV
 BUSTA = b"\x30\x82\x01\x00\x06\x09\x2a\x86\x48\x86\xf7\x0d\x01\x07\x02" + os.urandom(512)   # finta: la apre il finto
 
 

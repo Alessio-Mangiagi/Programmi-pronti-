@@ -11,7 +11,9 @@ import { apiAs, loginUi, projectAndFolder, uploadFile, openInTab } from "./helpe
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const PYTHON = process.env.PYTHON
-  ?? [resolve(ROOT, ".venv/Scripts/python.exe"), resolve(ROOT, ".venv/bin/python")].find(existsSync) ?? "python";
+  // prima l'ambiente di questo PC (.venv-<NOMEPC>): con la cartella condivisa fra due PC il .venv dell'altro
+  // esiste ma non parte (shared/avvia/ambiente-python.bat spiega la regola)
+  ?? [resolve(ROOT, `.venv-${(process.env.COMPUTERNAME ?? "").toUpperCase()}/Scripts/python.exe`), resolve(ROOT, ".venv/Scripts/python.exe"), resolve(ROOT, ".venv/bin/python")].find(existsSync) ?? "python";
 
 const canvasShot = (page: Page) => page.locator("canvas").first().screenshot();
 

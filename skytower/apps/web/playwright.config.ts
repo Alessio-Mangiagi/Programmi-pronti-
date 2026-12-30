@@ -9,7 +9,9 @@ import { defineConfig, devices } from "@playwright/test";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const PYTHON = process.env.PYTHON
-  ?? [resolve(ROOT, ".venv/Scripts/python.exe"), resolve(ROOT, ".venv/bin/python")].find(existsSync)
+  // prima l'ambiente di questo PC (.venv-<NOMEPC>): con la cartella condivisa fra due PC il .venv dell'altro
+  // esiste ma non parte (shared/avvia/ambiente-python.bat spiega la regola)
+  ?? [resolve(ROOT, `.venv-${(process.env.COMPUTERNAME ?? "").toUpperCase()}/Scripts/python.exe`), resolve(ROOT, ".venv/Scripts/python.exe"), resolve(ROOT, ".venv/bin/python")].find(existsSync)
   ?? "python";
 const API_PORT = 8310;
 const WEB_PORT = 4310;
