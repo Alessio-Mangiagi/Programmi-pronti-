@@ -1058,6 +1058,19 @@ function emailUtente(u) {
   return e || `${u.username}@${SUITE_EMAIL_DOMINIO}`;
 }
 const emailValida = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(e || ''));
+/**
+ * True se `mail` è già l'email EFFETTIVA di un altro utente (`tranne` = lo username di chi la sta prendendo).
+ * Effettiva vuol dire quella impostata dall'admin oppure quella dedotta <username>@dominio (emailUtente):
+ * prima si confrontavano solo le email impostate, e un admin qualunque poteva creare «spia» con l'email
+ * dedotta del proprietario. L'email è l'identità che /api/verify dà alle app con utenti propri (InCampo,
+ * SkyTower): due utenti con la stessa email sarebbero la stessa persona di là, e chi entra con l'email
+ * non entrerebbe più (trovaUtentePerLogin la scarta se è doppia). Revisione di sicurezza del 30/12/2026.
+ */
+function emailOccupata(lista, mail, tranne) {
+  const m = String(mail || '').trim().toLowerCase();
+  if (!m) return false;
+  return (lista || []).some((x) => x && x.username && x.username !== tranne && emailUtente(x) === m);
+}
 
 // ---------------------------------------------------------------------------
 // Registro unico delle commesse (shared/suite/commesse.json): lo scrive solo il
@@ -1736,8 +1749,17 @@ function chiudiSessioni(username) {
 // risposta del login non deve dire quali account ci sono.
 const SALT_FINTO = 'a3f1c9e2b7d4085e6f2a1c0b9d8e7f61';
 
+// Quello che la persona ha scritto come username, ridotto a una stringa corta: minuscolo, senza spazi ai
+// lati, al massimo LOGIN_NOME_MAX caratteri, vuoto se non è testo. Uno username vero ne ha al più 40
+// (USERNAME_RE) e un'email sta comodamente in 100. Prima il testo intero (fino a 1 MB di corpo) finiva
+// nelle chiavi dei contatori, in login-fails.json e in accessi.log: due richieste da 300 KB a un IP
+// bloccato facevano crescere il registro di 600 KB (revisione di sicurezza del 30/12/2026).
+const LOGIN_NOME_MAX = 100;
+function nomeLogin(v) {
+  return typeof v === 'string' ? v.toLowerCase().trim().slice(0, LOGIN_NOME_MAX) : '';
+}
 function loginKey(username, ip) {
-  return `${String(username || '').toLowerCase().trim()}|${ip}`;
+  return `${nomeLogin(String(username || ''))}|${ip}`;
 }
 // Millisecondi di blocco residui (0 = può provare).
 function loginBlockedMs(key, now = Date.now()) {
@@ -1750,6 +1772,10 @@ function noteLoginFail(key, now = Date.now(), maxFail = LOGIN_MAX_FAIL) {
   ricaricaLoginFails();
   const e = loginFails.get(key) || { n: 0, until: 0, ts: now };
   if (e.until && e.until <= now) e.n = 0;    // blocco scaduto: riparte da zero
+  // Errori più vecchi di LOGIN_LOCK_MS non si sommano a quelli di adesso. Serve da quando il contatore
+  // per IP non si azzera più al login riuscito (vedi /api/login): senza questa finestra un PC usato da
+  // più persone arriverebbe a 50 errori sommando quelli di settimane.
+  if (now - e.ts > LOGIN_LOCK_MS) e.n = 0;
   e.n++;
   e.ts = now;
   if (e.n >= maxFail) { e.until = now + LOGIN_LOCK_MS; e.n = 0; }
@@ -1902,8 +1928,7 @@ function verificaPasswordApp(corpo, ipChiamante, now = Date.now()) {
     notaErroreVerificaApp(appId, now);
     return { status: 401, body: { ok: false, error: 'Credenziali non valide' } };
   }
-  clearLoginFails(key);
-  clearLoginFails(keyIp);
+  clearLoginFails(key);   // solo il contatore di questa persona: quello del PC resta (vedi /api/login)
   if (user.disattivato) {
     logAccesso({ ts: new Date(now).toISOString(), username: user.username, nome: user.nome, appId, appNome: nomeApp, azione: 'login-disattivato', ip });
     return { status: 403, body: { ok: false, motivo: 'disattivato', error: 'Account del Portale disattivato: rivolgiti a un amministratore' } };
@@ -2953,7 +2978,14 @@ async function handle(req, res) {
 
   // ---- Login ----
   if (p === '/api/login' && req.method === 'POST') {
-    const { username, password } = await readJsonBody(req);
+    // Stessa difesa delle rotte con sessione (motivoCsrf): JSON e stessa origine. Senza, una pagina di un
+    // altro sito poteva far fare il login al browser della vittima con l'account di chi attacca (login CSRF).
+    const csrfLogin = motivoCsrf(req, p);
+    if (csrfLogin) return sendJson(res, 403, { ok: false, error: 'Richiesta rifiutata: ' + csrfLogin });
+    const corpoLogin = await readJsonBody(req, 16 * 1024);   // username e password stanno in poche centinaia di byte
+    // username accorciato e solo testo (nomeLogin): è la chiave dei contatori e finisce nel registro
+    const username = nomeLogin(corpoLogin.username);
+    const password = typeof corpoLogin.password === 'string' ? corpoLogin.password : '';
     const ip = clientIp(req);
     const key = loginKey(username, ip);
     // Chiave del contatore per solo IP: '*' non può collidere con uno username
@@ -2990,8 +3022,12 @@ async function handle(req, res) {
       noteLoginFail(keyIp, Date.now(), LOGIN_MAX_FAIL_IP);
       return sendJson(res, 401, { ok: false, error: 'Credenziali non valide' });
     }
+    // Si azzera solo il contatore di questa persona da questo PC. Quello per IP NO: prima un login
+    // riuscito lo azzerava, e chi aveva un account suo provava una password comune su tutti gli
+    // username intercalando ogni tanto il proprio login valido, senza mai arrivare a LOGIN_MAX_FAIL_IP
+    // (prova del 30/12/2026: 98 errori, 0 blocchi). Il contatore del PC si svuota da solo: gli errori
+    // più vecchi di LOGIN_LOCK_MS non contano (noteLoginFail).
     clearLoginFails(key);
-    clearLoginFails(keyIp);   // login riuscito: il PC non è (più) sospetto
     // Disattivato da un admin: lo si dice solo a chi ha la password giusta,
     // così il messaggio non rivela quali account esistono.
     if (user.disattivato) {
@@ -3055,6 +3091,21 @@ async function handle(req, res) {
     // Gate SSO vero e proprio: se l'app è riservata e questa sessione non vi ha
     // accesso, 403 — l'app la rifiuterà anche a chi ne digita l'indirizzo.
     const appChiesta = appId ? APPS.find((a) => a.id === appId) : null;
+    // Password provvisoria (data da un admin, da cambiare al primo accesso): non apre nessun programma
+    // finché la persona non ne sceglie una sua, come già fa /api/verifica-password. Prima una password
+    // passata a voce o per email, se intercettata, apriva subito tutte le app (30/12/2026). Il gate
+    // riconosce il motivo e rimanda la pagina al portale.
+    const uVerifica = loadUtenti().find((x) => x.username === s.username);
+    if (uVerifica && uVerifica.mustChange) {
+      return sendJson(res, 403, { ok: false, motivo: 'cambia-password', error: 'Prima scegli la tua password nel Portale' }, cors);
+    }
+    // Id presente ma non nel registro: prima passava senza controllo d'accesso (appChiesta null), quindi
+    // un programma riservato montato con l'id sbagliato o con maiuscole diverse ("Requisiti") si apriva
+    // a ogni utente loggato. Ora è un rifiuto, con una riga a console per chi deve capire perché.
+    if (appId && !appChiesta) {
+      console.log(`  [verify] id programma sconosciuto "${appId.slice(0, 60)}" chiesto per ${s.username}: accesso rifiutato`);
+      return sendJson(res, 403, { ok: false, motivo: 'programma-sconosciuto', error: 'Programma sconosciuto', app: appId.slice(0, 60) }, cors);
+    }
     if (appChiesta && !accessoApp(appChiesta, s)) {
       return sendJson(res, 403, { ok: false, error: 'Accesso riservato', app: appId }, cors);
     }
@@ -3106,6 +3157,19 @@ async function handle(req, res) {
   if (csrf) {
     console.log(`  [CSRF] ${req.method} ${p} rifiutata (${csrf}) per ${session.username} da ${clientIp(req)}`);
     return sendJson(res, 403, { ok: false, error: 'Richiesta rifiutata: ' + csrf });
+  }
+
+  // Password provvisoria: finché non è cambiata la sessione serve solo a cambiarla. Le pagine già
+  // rimandano a /password (me.mustChange); qui lo impone il server, perché chi chiama le API a mano
+  // la pagina non la guarda. Restano /api/me (lo legge la pagina del cambio) e /api/password; il logout
+  // è più su, fuori da questo controllo.
+  if (p.startsWith('/api/') && p !== '/api/me' && p !== '/api/password') {
+    const uSessione = loadUtenti().find((x) => x.username === session.username);
+    if (uSessione && uSessione.mustChange) {
+      // una navigazione (es. /api/online/apri/<id>) va alla pagina del cambio, una chiamata riceve il motivo
+      if (wantsHtml) { res.writeHead(302, { Location: '/password' }); return res.end(); }
+      return sendJson(res, 403, { ok: false, motivo: 'cambia-password', error: 'Prima scegli la tua password: quella che hai è provvisoria' });
+    }
   }
 
   // admin "vero" (utenti.json) OPPURE elevato dall'IP per l'app "portale".
@@ -3586,6 +3650,10 @@ async function handle(req, res) {
         if (no) return sendJson(res, no.status, { ok: false, error: no.error });
       }
       if (list.some((u) => u.username === uname)) return sendJson(res, 409, { ok: false, error: 'Username già esistente' });
+      // L'email che il nuovo utente avrà (scritta, o dedotta dallo username) non deve essere già di un altro
+      if (emailOccupata(list, mail || `${uname}@${SUITE_EMAIL_DOMINIO}`, uname)) {
+        return sendJson(res, 409, { ok: false, error: 'Email già usata da un altro utente' });
+      }
       // mustChange: il nuovo utente dovrà impostare una propria password al primo accesso.
       const nuovo = makeUser(uname, String(nome).trim().slice(0, NOME_MAX), String(password), ruolo === 'admin' ? 'admin' : 'utente', true);
       // apps assente = niente campo: quell'utente segue il default, e se un
@@ -3636,6 +3704,8 @@ async function handle(req, res) {
       if (pw.length < MIN_PW_LEN) { scartati.push({ riga: r.riga, username: uname, motivo: `password assente o < ${MIN_PW_LEN} caratteri` }); continue; }
       if (noti.has(uname)) { scartati.push({ riga: r.riga, username: uname, motivo: 'username già esistente' }); continue; }
       if (ruolo === 'admin' && !creaAdmin) { scartati.push({ riga: r.riga, username: uname, motivo: 'ruolo admin: gli amministratori li crea solo il proprietario della suite' }); continue; }
+      // l'email dedotta dallo username (dal foglio non arriva un'email) non deve essere quella impostata per un altro
+      if (emailOccupata(list, `${uname}@${SUITE_EMAIL_DOMINIO}`, uname)) { scartati.push({ riga: r.riga, username: uname, motivo: `la sua email (${uname}@${SUITE_EMAIL_DOMINIO}) è già di un altro utente` }); continue; }
       list.push(makeUser(uname, nome, pw, ruolo, true));
       noti.add(uname);
       aggiunti.push(uname);
@@ -3666,7 +3736,9 @@ async function handle(req, res) {
     // L'email è la chiave con cui InCampo e SkyTower aprono la sessione senza
     // password: due utenti del portale con la stessa email sarebbero la stessa
     // persona di là. E ogni cambio resta nel registro accessi, con chi l'ha fatto.
-    if (mail && list.some((x) => x.username !== uname && String(x.email || '').toLowerCase() === mail)) {
+    // Si confronta l'email EFFETTIVA di tutti (emailOccupata): anche quella dedotta <username>@dominio di chi
+    // non ne ha una impostata, e anche quando qui la si svuota (torna quella dedotta di questo utente).
+    if (emailOccupata(list, mail || `${uname}@${SUITE_EMAIL_DOMINIO}`, uname)) {
       return sendJson(res, 409, { ok: false, error: 'Email già usata da un altro utente' });
     }
     const prima = u.email || '';
@@ -3965,7 +4037,7 @@ module.exports = {
   motivoNoDisattiva,                               // utenti disattivati dagli admin
   segnaPresenza, chiudiPresenzeScadute, inUso, pulisciTestoEvento, PRESENZA_TIMEOUT_MS,   // presenza/azioni nelle app
   APPS, COOKIE_FLAGS, sottodominio,                 // indirizzi a sottodominio
-  emailUtente, emailValida, SUITE_EMAIL_DOMINIO,    // identità per le app con utenti propri
+  emailUtente, emailValida, emailOccupata, SUITE_EMAIL_DOMINIO, nomeLogin,   // identità per le app con utenti propri
   registroCommesse, commessaDaApp, unisciRegistro, importaCommesse,   // registro commesse
   // documenti delle commesse (CONTRATTI §14): indirizzo, cartella, selettore delle cartelle del server
   preparaDocumentiCommesse, validaCartellaDocumenti, analizzaPercorso, motivoNomeCartella, assegnaEmailNuove,

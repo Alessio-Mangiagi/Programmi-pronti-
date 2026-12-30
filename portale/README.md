@@ -311,6 +311,13 @@ La funzione è `pathDalRegistro()` in `server.js`; fuori da Windows restituisce 
 - Le password sono salvate con hash **scrypt** + salt; nessuna password in chiaro.
 - Le sessioni sono cookie **HttpOnly** firmati **HMAC-SHA256**. **Esci** chiude tutte le sessioni dell'utente su tutti i PC (istante salvato in `sessioniDa` in `utenti.json`: i cookie emessi prima non valgono più); lo stesso fa il cambio password.
 - Dopo **15 tentativi di login falliti** quella coppia utente+PC resta bloccata **15 minuti** (dallo stesso PC, 50 tentativi in tutto su username diversi). Chi resta bloccato chiede aiuto dal login ("Password dimenticata o account bloccato?") e l'admin lo sblocca dalla plancia reimpostando la password. Il conteggio sta in `data/login-fails.json`: sopravvive al riavvio ed è condiviso con la plancia 8090. Lo stesso freno vale sul cambio password e su `/api/verifica-password` (la password del portale usata dagli altri programmi).
+- Revisione di sicurezza del 30/12/2026:
+  - un login riuscito azzera solo il contatore di quella persona, **non quello del PC** (prima bastava intercalare il proprio login valido per provare password all'infinito sugli altri account); gli errori più vecchi di 15 minuti non si sommano;
+  - lo username scritto al login è accorciato a 100 caratteri prima di finire nei contatori e in `accessi.log`, e il corpo del login è limitato a 16 KB;
+  - `POST /api/login` accetta solo JSON dalla stessa origine, come le rotte con sessione;
+  - **password provvisoria** (`mustChange`): finché non è cambiata la sessione apre solo `/api/me` e `/api/password`; `/api/verify` risponde `403` con `motivo: "cambia-password"` e il gate delle app rimanda la pagina al portale;
+  - `/api/verify?app=<id>` con un id che non è nel registro risponde `403` (`motivo: "programma-sconosciuto"`): un programma montato con l'id sbagliato non si apre più a tutti;
+  - un'email non si può dare a due utenti, contando anche quella dedotta `<username>@dominio` (creazione, importazione dal foglio, modifica).
 - **Su HTTP le password viaggiano in chiaro sulla LAN.** Chi vuole cifrarle imposta `TLS_CERT`/`TLS_KEY` (basta un certificato interno) oppure mette davanti un reverse proxy HTTPS con `COOKIE_SECURE=1`. Le app della suite restano su HTTP: il link dal portale è una normale navigazione e il browser non la blocca.
 - `GET /api/verify` risponde in CORS solo alle app sullo **stesso host del portale** (o su IP privati di LAN), mai a un sito su internet.
 - L'IP **non è una password**: chi usa una postazione "fidata" ne eredita i privilegi. Usare IP fissi/prenotazione DHCP per le postazioni admin, e mantenere comunque il login.

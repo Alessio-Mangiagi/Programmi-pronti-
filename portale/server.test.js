@@ -1527,3 +1527,124 @@ test('POST /api/cartelle: crea la sottocartella; nomi cattivi, doppioni e percor
 test('il registro vero (shared/suite/commesse.json) non è stato toccato dai test', () => {
   assert.deepEqual(fotoRegistroVero(), REGISTRO_VERO_PRIMA);
 });
+
+// ---------------------------------------------------------------------------
+// Revisione di sicurezza del 30/12/2026: email doppie, blocco dei tentativi di login, password provvisoria,
+// id di programma sconosciuto in /api/verify. Rotte vere, come qui sopra, con utenti di prova scritti in
+// utenti.json (e rimessi com'erano alla fine di ogni test).
+// ---------------------------------------------------------------------------
+const cryptoProva = require('node:crypto');
+const conPassword = (password) => {
+  const salt = cryptoProva.randomBytes(16).toString('hex');
+  return { salt, hash: cryptoProva.scryptSync(password, salt, 64).toString('hex') };
+};
+const DOMINIO_EMAIL = suiteSrv.SUITE_EMAIL_DOMINIO;
+
+/** Esegue `fn` con questi utenti in più in utenti.json e i contatori dei tentativi di 127.0.0.1 azzerati. */
+async function conUtentiDiProva(extra, fn) {
+  const fileUtenti = path.join(DATA_TMP, 'utenti.json');
+  const prima = fs.readFileSync(fileUtenti, 'utf8');
+  fs.writeFileSync(fileUtenti, JSON.stringify([...JSON.parse(prima), ...extra]));
+  const azzera = () => { for (const u of ['*', ...extra.map((x) => x.username)]) for (const ip of ['127.0.0.1', '::1', '::ffff:127.0.0.1']) clearLoginFails(loginKey(u, ip)); };
+  azzera();
+  try { return await fn(); } finally { fs.writeFileSync(fileUtenti, prima); azzera(); }
+}
+const UTENTI_SICUREZZA = () => [
+  { username: 'boss', nome: 'Il Titolare', ruolo: 'admin', proprietario: true, sv: 1, ...conPassword('Titolare-2026!') },
+  { username: 'adm2', nome: 'Secondo Admin', ruolo: 'admin', sv: 1, ...conPassword('Secondo-2026!') },
+  { username: 'mario', nome: 'Mario Bianchi', ruolo: 'utente', email: 'mario.bianchi@ditta.test', sv: 1, ...conPassword('Mario-2026!!') },
+  { username: 'tizio', nome: 'Tizio Caio', ruolo: 'utente', email: `spia2@${DOMINIO_EMAIL}`, sv: 1, ...conPassword('Tizio-2026!!') },
+  { username: 'provv', nome: 'Appena Arrivato', ruolo: 'utente', mustChange: true, sv: 1, ...conPassword('Provvisoria-1') },
+];
+
+test('utenti: un admin non può dare a un utente l\'email (impostata o dedotta) di un altro', () => conUtentiDiProva(UTENTI_SICUREZZA(), async () => {
+  const crea = (corpo) => rotta('POST', '/api/utenti', { chi: 'adm2', corpo: Object.assign({ nome: 'Spia', password: 'Password-lunga-1' }, corpo) });
+  // l'email DEDOTTA del titolare (boss@dominio): prima passava, e /api/verify presentava «spia» alle app con quell'email
+  const dedotta = await crea({ username: 'spia', email: `boss@${DOMINIO_EMAIL}` });
+  assert.equal(dedotta.status, 409, dedotta.testo);
+  assert.match(dedotta.json.error, /Email già usata/);
+  assert.equal((await crea({ username: 'spia', email: 'Mario.Bianchi@ditta.test' })).status, 409, 'email impostata di un altro, maiuscole diverse');
+  // lo username nuovo darebbe un'email dedotta che è quella impostata per tizio
+  assert.equal((await crea({ username: 'spia2' })).status, 409, 'email dedotta dal nuovo username già di un altro');
+  // modifica: stessa regola, anche svuotando il campo (torna l'email dedotta)
+  const cambia = (chi, email) => rotta('PUT', `/api/utenti/${chi}/email`, { chi: 'boss', corpo: { email } });
+  assert.equal((await cambia('mario', `boss@${DOMINIO_EMAIL}`)).status, 409);
+  assert.equal((await cambia('mario', `adm2@${DOMINIO_EMAIL}`)).status, 409);
+  // un'email libera si può dare, e la propria si può riscrivere
+  assert.equal((await crea({ username: 'nuova', email: 'nuova.persona@ditta.test' })).status, 200);
+  assert.equal((await cambia('mario', 'mario.bianchi@ditta.test')).status, 200);
+  assert.equal(suiteSrv.emailOccupata([{ username: 'a' }, { username: 'b', email: `a@${DOMINIO_EMAIL}` }], `a@${DOMINIO_EMAIL}`, 'a'), true);
+  assert.equal(suiteSrv.emailOccupata([{ username: 'a' }], `a@${DOMINIO_EMAIL}`, 'a'), false, 'la propria non conta');
+}));
+
+test('login: un accesso riuscito non azzera il contatore del PC', () => conUtentiDiProva(UTENTI_SICUREZZA(), async () => {
+  const login = (username, password) => rotta('POST', '/api/login', { chi: null, corpo: { username, password } });
+  // Chi ha un account suo prova una password comune su tanti username e ogni tanto fa il proprio login:
+  // prima il login riuscito azzerava il contatore per IP e il tetto di 50 non scattava mai.
+  for (let i = 0; i < LOGIN_MAX_FAIL_IP - 1; i++) assert.equal((await login(`vittima${i}`, 'Estate2026!')).status, 401);
+  assert.equal((await login('mario', 'Mario-2026!!')).status, 200, 'il login vero funziona ancora');
+  assert.equal((await login('vittima-ultima', 'Estate2026!')).status, 401, 'il cinquantesimo errore');
+  const dopo = await login('mario', 'Mario-2026!!');
+  assert.equal(dopo.status, 429, 'il PC è bloccato anche se in mezzo c\'è stato un login riuscito');
+}));
+
+test('login: username lungo o non testuale non gonfia il registro e non rompe il server', () => conUtentiDiProva(UTENTI_SICUREZZA(), async () => {
+  const fileLog = path.join(DATA_TMP, 'accessi.log');
+  const dimensione = () => { try { return fs.statSync(fileLog).size; } catch { return 0; } };
+  const login = (corpo, intestazioni) => rotta('POST', '/api/login', { chi: null, corpo, intestazioni });
+  // porta il PC al blocco: da bloccato ogni richiesta scrive una riga «login-bloccato» con lo username
+  for (let i = 0; i < LOGIN_MAX_FAIL_IP; i++) await login({ username: `x${i}`, password: 'sbagliata-1' });
+  const prima = dimensione();
+  const r = await login({ username: 'A'.repeat(10_000), password: 'x' });
+  assert.equal(r.status, 429);
+  assert.ok(dimensione() - prima < 1000, `il registro cresce di ${dimensione() - prima} byte per una richiesta con username da 10 KB`);
+  assert.equal(suiteSrv.nomeLogin('  MARIO  '), 'mario');
+  assert.equal(suiteSrv.nomeLogin({ a: 1 }), '', 'un oggetto non è uno username');
+  assert.ok(suiteSrv.nomeLogin('a'.repeat(5000)).length <= 100);
+  assert.equal(loginKey('A'.repeat(5000), '1.2.3.4').length <= 110, true);
+}));
+
+test('login: solo JSON dalla stessa origine (niente login fatto fare da un altro sito)', () => conUtentiDiProva(UTENTI_SICUREZZA(), async () => {
+  const corpo = { username: 'mario', password: 'Mario-2026!!' };
+  const testo = await rotta('POST', '/api/login', { chi: null, corpo, intestazioni: { 'Content-Type': 'text/plain' } });
+  assert.equal(testo.status, 403, 'un form di un altro sito manda text/plain');
+  const estranea = await rotta('POST', '/api/login', { chi: null, corpo, intestazioni: { Origin: 'http://sito-ostile.example' } });
+  assert.equal(estranea.status, 403);
+  const altroSito = await rotta('POST', '/api/login', { chi: null, corpo, intestazioni: { 'Sec-Fetch-Site': 'cross-site' } });
+  assert.equal(altroSito.status, 403);
+  assert.equal((await rotta('POST', '/api/login', { chi: null, corpo })).status, 200, 'la pagina di login continua a funzionare');
+  // campi non testuali: credenziali sbagliate, non un errore del server
+  assert.equal((await rotta('POST', '/api/login', { chi: null, corpo: { username: { $ne: '' }, password: ['x'] } })).status, 401);
+}));
+
+test('password provvisoria: la sessione serve solo a cambiarla, /api/verify non apre i programmi', () => conUtentiDiProva(UTENTI_SICUREZZA(), async () => {
+  const v = await rotta('GET', '/api/verify?app=ddt', { chi: 'provv' });
+  assert.equal(v.status, 403, v.testo);
+  assert.equal(v.json.motivo, 'cambia-password');
+  assert.equal((await rotta('GET', '/api/verify', { chi: 'provv' })).status, 403);
+  // le rotte del portale: solo /api/me e /api/password
+  assert.equal((await rotta('GET', '/api/me', { chi: 'provv' })).status, 200);
+  const apps = await rotta('GET', '/api/apps', { chi: 'provv' });
+  assert.equal(apps.status, 403);
+  assert.equal(apps.json.motivo, 'cambia-password');
+  assert.equal((await rotta('POST', '/api/launch/ddt', { chi: 'provv', corpo: {} })).status, 403);
+  // scelta la password, tutto si apre (il cookie di prima non vale più: sv è cambiata, se ne fa uno nuovo)
+  const cambio = await rotta('POST', '/api/password', { chi: 'provv', corpo: { attuale: 'Provvisoria-1', nuova: 'Una-mia-password-9' } });
+  assert.equal(cambio.status, 200, cambio.testo);
+  assert.equal((await rotta('GET', '/api/verify?app=ddt', { chi: 'provv' })).status, 200);
+  assert.equal((await rotta('GET', '/api/apps', { chi: 'provv' })).status, 200);
+  // chi non ha la password provvisoria non è toccato
+  assert.equal((await rotta('GET', '/api/verify?app=ddt', { chi: 'mario' })).status, 200);
+}));
+
+test('/api/verify: un id di programma sconosciuto è un rifiuto, non un via libera', () => conUtentiDiProva(UTENTI_SICUREZZA(), async () => {
+  // mrossi (in cima al file) ha un elenco suo con il solo "requisiti"; gverdi segue il default
+  assert.equal((await rotta('GET', '/api/verify?app=requisiti', { chi: 'mrossi' })).status, 200);
+  // prima "Requisiti" (maiuscola) o un id inventato non erano nel registro e passavano senza controllo
+  for (const id of ['Requisiti', 'REQUISITI', 'boh', 'ddt ', '../ddt']) {
+    const r = await rotta('GET', `/api/verify?app=${encodeURIComponent(id)}`, { chi: 'mario' });
+    assert.equal(r.status, 403, id);
+    assert.equal(r.json.motivo, 'programma-sconosciuto', id);
+  }
+  assert.equal((await rotta('GET', '/api/verify', { chi: 'mario' })).status, 200, 'senza ?app resta la verifica della sola sessione');
+}));
