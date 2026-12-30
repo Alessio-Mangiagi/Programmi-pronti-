@@ -119,6 +119,127 @@ test('controllaQuery: passano solo le letture', () => {
   ]) assert.throws(() => sql.controllaQuery(cattiva), motivo, cattiva);
 });
 
+// Prove di sicurezza del 30/12/2026: il commento «--» qui finiva solo a LF, per SQL Server anche al solo
+// CR. «SELECT 1 --x<CR>COMMIT DELETE FROM t» passava il controllo e il COMMIT avrebbe chiuso la
+// transazione prima del ROLLBACK. Insieme al CR si chiudono gli altri punti in cui controllaQuery e SQL
+// Server potrebbero leggere la stessa query in due modi (commenti annidati, numeri attaccati a parole,
+// caratteri invisibili): li' la query si rifiuta, in un senso e nell'altro.
+test('controllaQuery: dove SQL Server potrebbe leggere diversamente (CR, commenti annidati, numeri attaccati) la query e\' rifiutata', async () => {
+  for (const [cattiva, motivo] of [
+    // CR isolato dopo «--»: per SQL Server il commento e' finito e il resto e' un comando
+    ['SELECT 1 --x\rDELETE FROM t', /CR senza LF/],
+    ['SELECT 1 --x\rCOMMIT DELETE FROM t', /CR senza LF/],
+    ["SELECT 1 --x\rEXEC xp_cmdshell 'whoami'", /CR senza LF/],
+    // ...e il contrario: se il commento finisse al CR, l'apice aprirebbe un testo che nasconde il DELETE
+    ["SELECT 1 --x\r' \n DELETE FROM t --'", /CR senza LF/],
+    ['SELECT 1 --x\u0085DELETE FROM t', /a capo» insolito/],
+    ['SELECT 1 --x\u2028DELETE FROM t', /a capo» insolito/],
+    ['SELECT 1 --x\u2029DELETE FROM t', /a capo» insolito/],
+    // commenti annidati: per SQL Server il commento finisce al SECONDO «*/», poi c'e' un DELETE vero
+    ["SELECT 1 /* /* */ ' */ DELETE FROM t --'", /dentro un altro commento/],
+    ["SELECT 1 /* x /*/ ' */ */ DELETE FROM t --'", /dentro un altro commento/],
+    ['SELECT 1 /*/*/ FROM t', /dentro un altro commento|non chiuso/],
+    // numero attaccato a una parola: SQL Server li separa in numero + comando
+    ['SELECT 1e1DELETE FROM t', /numero attaccato/],
+    ['SELECT 1.e1DELETE FROM t', /numero attaccato/],
+    ['SELECT .5e1DELETE FROM t', /numero attaccato/],
+    ['SELECT 0x1GRANT SELECT ON t TO public', /numero attaccato/],
+    ['SELECT $1e1DELETE FROM t', /numero attaccato/],
+    ['SELECT 1DELETE FROM t', /numero attaccato/],
+    ["SELECT 1e--' \n -- ' DELETE FROM t", /numero attaccato/],      // «1e» senza esponente: non si sa dove finisce il numero
+    // caratteri che non si vedono o che somigliano ad altri
+    ['SELECT 1\u0000 FROM t', /carattere di controllo/],
+    ['SELECT 1 --x\u000BDELETE FROM t', /carattere di controllo/],  // tabulazione verticale
+    ['SELECT 1 --x\u000CDELETE FROM t', /carattere di controllo/],  // salto pagina
+    ['SELECT\u00A01 FROM t', /U\+00A0/],                             // spazio non separabile
+    ['SELECT a FROM t WHERE b = \u2019x\u2019', /U\+2019/],          // apici tipografici
+    ['SELECT 1 \uFF24\uFF25\uFF2C\uFF25\uFF34\uFF25 FROM t', /U\+FF24/],   // DELETE a larghezza piena
+  ]) assert.throws(() => sql.controllaQuery(cattiva), motivo, JSON.stringify(cattiva));
+
+  // le letture normali passano come prima: a capo di Windows, commenti semplici, numeri, lettere accentate
+  for (const buona of [
+    'SELECT a -- commento\r\nFROM t\r\nWHERE b = 1 -- fine',
+    "SELECT 'riga1\rriga2' AS x FROM t",                           // CR dentro un testo: e' un dato
+    'SELECT /* nota */ a /**/ FROM t /*/ ancora */',
+    'SELECT Quantità, Città FROM dbo.Ordini WHERE Importo >= 1000.50 AND Sconto < .5 AND Peso > 1e3 AND Id IN (1, 2, 3)',
+    'SELECT t1.a, t2.b AS col2 FROM tab1 t1 JOIN tab2 t2 ON t1.id = t2.id WHERE t1.x = 0x1F AND t2.y = 1e-5 AND t1.z = 1.',
+    "SELECT N'città \u2013 \u201Ctesto\u201D \u20AC' AS [Colonna \u20AC] FROM t -- commento con è, \u20AC e \u2013",
+    'SELECT TOP 10 * FROM altro_db..tabella WHERE a=1-1 AND @p1 = col$1 ORDER BY 1',
+    'SELECT CAST(a AS decimal(18,2)), CONVERT(varchar(10), d, 103) FROM t',
+  ]) assert.doesNotThrow(() => sql.controllaQuery(buona), JSON.stringify(buona));
+
+  // dalla pagina: 400 e al database non arriva niente
+  ricevute.length = 0;
+  for (const rotta of ['/api/estrazione/esegui', '/api/travaso/sql/query']) {
+    const r = await manda(rotta, { query: 'SELECT 1 --x\rCOMMIT DELETE FROM dbo.DOCUMENTI' });
+    assert.equal(r.status, 400, rotta);
+    assert.match((await r.json()).errore, /CR senza LF/);
+  }
+  assert.equal(ricevute.length, 0, 'una query rifiutata non arriva mai al database');
+});
+
+// Prove di sicurezza del 30/12/2026: senza TRAVASO_SQL_CERTIFICATO_FIDATO la verifica del certificato
+// del SQL Server era SPENTA (predefinito «1»). Ora e' accesa: si spegne solo scrivendolo nel .env.
+test('collegamento SQL: il certificato del server si verifica, salvo TRAVASO_SQL_CERTIFICATO_FIDATO=1 scritto apposta (e il log lo dice)', async () => {
+  const NOMI = ['TRAVASO_SQL_CERTIFICATO_FIDATO', 'TRAVASO_SQL_CIFRATURA', 'TRAVASO_SQL_CA'];
+  const prima = Object.fromEntries(NOMI.map((n) => [n, process.env[n]]));   // il .env vero puo' averle impostate
+  const fileLog = path.join(process.env.DATA_DIR, 'app.log');
+  const nelLog = (testo) => (fs.existsSync(fileLog) ? fs.readFileSync(fileLog, 'utf8') : '').split(testo).length - 1;
+  try {
+    for (const n of NOMI) delete process.env[n];
+    // senza la variabile: cifrato e verificato, nessun avviso
+    assert.equal(sql.impostazioniSql().fidati, false);
+    const predefinite = sql.opzioniCollegamento('TS_DMS_COPIA').options;
+    assert.deepEqual([predefinite.encrypt, predefinite.trustServerCertificate, predefinite.cryptoCredentialsDetails], [true, false, undefined]);
+    assert.deepEqual(sql.avvisiCollegamento(), []);
+    for (const spento of ['0', '', 'no', 'false']) {
+      process.env.TRAVASO_SQL_CERTIFICATO_FIDATO = spento;
+      assert.equal(sql.opzioniCollegamento('x').options.trustServerCertificate, false, JSON.stringify(spento));
+    }
+
+    // scritto apposta: la verifica si spegne e il log avvisa, una volta sola
+    process.env.TRAVASO_SQL_CERTIFICATO_FIDATO = '1';
+    assert.equal(sql.opzioniCollegamento('x').options.trustServerCertificate, true);
+    assert.match(sql.avvisiCollegamento()[0], /verifica del certificato del server SPENTA \(TRAVASO_SQL_CERTIFICATO_FIDATO=1\)/);
+    const righe = nelLog('verifica del certificato del server SPENTA');
+    sql.avvisaCollegamento();
+    sql.avvisaCollegamento();
+    assert.equal(nelLog('verifica del certificato del server SPENTA'), righe + 1, 'una riga di avviso nel log, non una per chiamata');
+    assert.match(fs.readFileSync(fileLog, 'utf8'), /\[AVVISO\] SQL: verifica del certificato del server SPENTA/);
+
+    // CA del server interno: verifica accesa, ci si fida di quel file; file che non c'e' = errore chiaro
+    const ca = path.join(TMP, 'ca-finta.pem');
+    fs.writeFileSync(ca, '-----BEGIN CERTIFICATE-----\nfinta\n-----END CERTIFICATE-----\n');
+    process.env.TRAVASO_SQL_CA = ca;
+    assert.equal(sql.opzioniCollegamento('x').options.cryptoCredentialsDetails, undefined, 'con la verifica spenta la CA non serve');
+    process.env.TRAVASO_SQL_CERTIFICATO_FIDATO = '0';
+    const conCa = sql.opzioniCollegamento('x').options;
+    assert.equal(conCa.trustServerCertificate, false);
+    assert.deepEqual(conCa.cryptoCredentialsDetails.ca, fs.readFileSync(ca));
+    process.env.TRAVASO_SQL_CA = path.join(TMP, 'non-esiste.pem');
+    assert.throws(() => sql.opzioniCollegamento('x'), /TRAVASO_SQL_CA: il file del certificato non si legge/);
+    delete process.env.TRAVASO_SQL_CA;
+
+    // collegamento non cifrato: avviso anche li'
+    process.env.TRAVASO_SQL_CIFRATURA = '0';
+    assert.match(sql.avvisiCollegamento()[0], /NON cifrato \(TRAVASO_SQL_CIFRATURA=0\)/);
+    delete process.env.TRAVASO_SQL_CIFRATURA;
+
+    // certificato rifiutato dal driver: la pagina dice che cosa fare, non «il server non risponde»
+    sql._usaEsecutore(() => { throw Object.assign(new Error('Failed to connect to srv-sql:1433 - self-signed certificate'), { code: 'ESOCKET' }); });
+    await assert.rejects(sql.eseguiQueryUtente('SELECT 1'), /certificato del SQL Server non è verificabile \(self-signed certificate\).*TRAVASO_SQL_CA.*TRAVASO_SQL_CERTIFICATO_FIDATO=1/);
+    sql._usaEsecutore(() => { throw Object.assign(new Error('Failed to connect to srv-sql:1433 - connect ECONNREFUSED'), { code: 'ESOCKET' }); });
+    await assert.rejects(sql.eseguiQueryUtente('SELECT 1'), /SQL Server non risponde/);
+    // un errore di una query che nomina una tabella «certificate» resta un errore del database
+    sql._usaEsecutore(() => { throw new Error("Invalid object name 'certificate'."); });
+    await assert.rejects(sql.eseguiQueryUtente('SELECT 1'), /errore del database: Invalid object name/);
+  } finally {
+    sql._usaEsecutore(databaseFinto);
+    for (const n of NOMI) if (prima[n] === undefined) delete process.env[n]; else process.env[n] = prima[n];
+    sql.avvisaCollegamento();        // rimette «gia' scritto» in pari con la configurazione di partenza
+  }
+});
+
 test('dalle righe ai file: cartelle dalle colonne, nomi ripuliti, fuori radice e doppioni segnalati', async () => {
   const s = await sql.controllaScelta({ tabella: 'dbo.DOCUMENTI', colonnaFile: 'PERCORSO', colonneCartelle: ['COMMESSA', 'CATEGORIA'], colonnaTitolo: 'DESCRIZIONE' });
   const { voci, righe, doppioni, fuori } = sql.vociDaRighe(RIGHE, s, { radici: [fs.realpathSync(DMS)], base: DMS });

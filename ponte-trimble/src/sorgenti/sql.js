@@ -62,8 +62,13 @@ export function impostazioniSql() {
     istanza: env('TRAVASO_SQL_ISTANZA'),             // es. SQLEXPRESS; vuota = istanza predefinita
     porta: Number(env('TRAVASO_SQL_PORTA')) || undefined,
     cifra: env('TRAVASO_SQL_CIFRATURA', '1') !== '0',
-    // certificato del server non verificato: tipico dei SQL Server interni con certificato autofirmato
-    fidati: vero(env('TRAVASO_SQL_CERTIFICATO_FIDATO', '1')),
+    // true = il certificato del server NON si verifica. Senza la variabile la verifica e' ACCESA (prove di
+    // sicurezza del 30/12/2026: prima il predefinito era «1», e un PC in rete che si spacciava per il SQL
+    // Server riceveva il login SQL o l'handshake NTLM di dominio). Si spegne solo scrivendo «1» nel .env,
+    // per un SQL Server interno con certificato autofirmato, e il log lo dice (avvisiCollegamento).
+    fidati: vero(env('TRAVASO_SQL_CERTIFICATO_FIDATO', '0')),
+    // file PEM con la CA (o il certificato) del SQL Server interno: la verifica resta accesa e si fida di quello
+    ca: env('TRAVASO_SQL_CA'),
     maxRighe: Math.max(1, Number(env('TRAVASO_SQL_MAX_RIGHE')) || 100000),
     // dove possono stare i file indicati dal database (separati da ";"); vuoto = TRAVASO_RADICE
     radici: env('TRAVASO_SQL_RADICI').split(';').map((r) => r.trim()).filter(Boolean),
@@ -181,19 +186,68 @@ export function _usaEsecutore(fn) {
   esecutore = fn;
 }
 
-async function collegamento(database) {
-  if (pools.has(database)) return pools.get(database);
-  const s = impostazioniSql();
-  // import dinamico: senza il pacchetto mssql il Ponte parte lo stesso, manca solo questa sorgente
-  const { default: mssql } = await import('mssql');
+/**
+ * Le opzioni del collegamento per il driver mssql (esportata per i test: senza un SQL Server e' l'unico
+ * modo di provare che cosa si chiede al driver).
+ * Il certificato del server si VERIFICA sempre (trustServerCertificate: false), tranne quando il .env dice
+ * TRAVASO_SQL_CERTIFICATO_FIDATO=1. Con TRAVASO_SQL_CA la verifica resta accesa ma ci si fida della CA (o
+ * del certificato) di quel file: e' la strada giusta per un SQL Server interno con certificato proprio.
+ * @param {string} database
+ * @param {ReturnType<typeof impostazioniSql>} [s]
+ */
+export function opzioniCollegamento(database, s = impostazioniSql()) {
   const opzioni = {
     server: s.server, database, port: s.porta,
     connectionTimeout: 15000, requestTimeout: 60000,
     pool: { max: 2, min: 0, idleTimeoutMillis: 60000 },
     options: { encrypt: s.cifra, trustServerCertificate: s.fidati, instanceName: s.istanza || undefined, appName: 'Ponte Trimble', readOnlyIntent: true },
   };
+  if (s.ca && s.cifra && !s.fidati) {
+    let ca;
+    try { ca = fs.readFileSync(s.ca); } catch (e) {
+      // niente ripiego silenzioso sulle CA di sistema: chi ha scritto TRAVASO_SQL_CA deve sapere che non vale
+      throw Object.assign(new Error('TRAVASO_SQL_CA: il file del certificato non si legge (' + s.ca + '): ' + e.code), { code: 'ECERTIFICATO' });
+    }
+    opzioni.options.cryptoCredentialsDetails = { ca };
+  }
   if (s.dominio) Object.assign(opzioni, { authentication: { type: 'ntlm', options: { domain: s.dominio, userName: s.utente, password: s.password } } });
   else Object.assign(opzioni, { user: s.utente, password: s.password });
+  return opzioni;
+}
+
+/**
+ * Che cosa non va nella protezione del collegamento, in parole (elenco vuoto = cifrato e verificato).
+ * Esportata per i test. Sono scelte ammesse ma rischiose: chi sta in mezzo sulla rete puo' fingersi il
+ * SQL Server e farsi consegnare le credenziali, quindi devono restare visibili nel log.
+ */
+export function avvisiCollegamento(s = impostazioniSql()) {
+  if (!s.cifra) return ['SQL: collegamento NON cifrato (TRAVASO_SQL_CIFRATURA=0): query e dati passano in chiaro sulla rete e il server non viene verificato. Rimettere TRAVASO_SQL_CIFRATURA=1'];
+  if (s.fidati) return ['SQL: verifica del certificato del server SPENTA (TRAVASO_SQL_CERTIFICATO_FIDATO=1): un PC in rete che si finge il SQL Server riceverebbe le credenziali. Da usare solo verso un SQL Server interno con certificato autofirmato; meglio indicare la sua CA in TRAVASO_SQL_CA e rimettere 0'];
+  return [];
+}
+
+/** Gli ultimi avvisi gia' scritti nel log: si ripetono solo se la configurazione cambia. */
+let avvisiScritti = '';
+/**
+ * Scrive nel log gli avvisi di avvisiCollegamento(), una volta sola per configurazione. La chiamano
+ * l'avvio del Ponte (server.js) e il primo collegamento a ogni database: cosi' l'avviso c'e' sia in testa
+ * al log sia vicino al momento in cui le credenziali partono davvero.
+ */
+export function avvisaCollegamento(s = impostazioniSql()) {
+  const avvisi = avvisiCollegamento(s);
+  if (avvisi.join('\n') === avvisiScritti) return avvisi;
+  avvisiScritti = avvisi.join('\n');
+  for (const a of avvisi) log.avviso(a);
+  return avvisi;
+}
+
+async function collegamento(database) {
+  if (pools.has(database)) return pools.get(database);
+  const s = impostazioniSql();
+  const opzioni = opzioniCollegamento(database, s);
+  avvisaCollegamento(s);
+  // import dinamico: senza il pacchetto mssql il Ponte parte lo stesso, manca solo questa sorgente
+  const { default: mssql } = await import('mssql');
   const nuovo = new mssql.ConnectionPool(opzioni);
   nuovo.on('error', (e) => { log.avviso('SQL: collegamento perso', { database, motivo: e.message }); pools.delete(database); });
   const pronto = nuovo.connect().catch((e) => { pools.delete(database); throw e; });
@@ -214,6 +268,17 @@ function motivoErrore(e, database = '') {
     const altri = [...entrati].filter((d) => d !== database && elenco.includes(d));
     if (database && altri.length) return nonAbilitato(database, altri);
     return 'SQL Server rifiuta l\'accesso' + (database ? ' a ' + database : '') + ': utente o password sbagliati (TRAVASO_SQL_UTENTE / TRAVASO_SQL_PASSWORD), oppure l\'utente non è abilitato su questo database';
+  }
+  // file di TRAVASO_SQL_CA illeggibile (opzioniCollegamento): il messaggio dice gia' tutto
+  if (e?.code === 'ECERTIFICATO') return m;
+  // Certificato non verificabile (autofirmato, CA sconosciuta, nome diverso da TRAVASO_SQL_SERVER). Va detto
+  // PRIMA del caso «non risponde»: il driver lo segnala con lo stesso codice ESOCKET, e da quando la verifica
+  // e' accesa di default e' l'errore che vede chi ha un SQL Server interno con certificato autofirmato.
+  // Solo per gli errori di collegamento: una query su una tabella «certificate» non deve finire qui.
+  const diCollegamento = e?.code === 'ESOCKET' || e?.name === 'ConnectionError';
+  if (diCollegamento && /certificate|self[- ]signed|altnames|CERT_|UNABLE_TO_VERIFY/i.test(m + ' ' + (e?.originalError?.code || ''))) {
+    return 'il certificato del SQL Server non è verificabile (' + m.replace(/^.* - /, '').slice(0, 120) + '): indicare la sua CA in TRAVASO_SQL_CA, '
+      + 'oppure, solo per un server interno con certificato autofirmato, scrivere TRAVASO_SQL_CERTIFICATO_FIDATO=1 nel .env del Ponte';
   }
   if (e?.code === 'ESOCKET' || e?.code === 'ETIMEOUT' || /getaddrinfo|ECONNREFUSED|timeout/i.test(m)) return 'SQL Server non risponde: controllare TRAVASO_SQL_SERVER, la porta e il firewall';
   if (/Cannot open database|Impossibile aprire il database/i.test(m)) return 'l\'utente SQL non può aprire questo database (manca l\'accesso o il nome è sbagliato)';
@@ -286,25 +351,91 @@ const PAROLE_VIETATE = [
 ];
 const MAX_QUERY = 20000;
 
+// ── come controllaQuery legge il testo (riscritto dopo le prove di sicurezza del 30/12/2026) ──
+// controllaQuery decide che cosa e' commento, testo o comando leggendo la query un carattere dopo
+// l'altro, come fa SQL Server. Il pericolo e' ogni punto in cui i due potrebbero leggere in modo DIVERSO:
+// se qui un pezzo risulta commento (o testo) e per SQL Server e' un comando, quel comando non viene
+// controllato; e vale anche al contrario, perche' un apice che qui «apre un testo» puo' inghiottire i
+// comandi che seguono. Non potendo provare su un SQL Server vero come legge ogni caso limite, la regola
+// e': dove la lettura e' dubbia la query si RIFIUTA, non si interpreta. Stesso criterio di separaCodice
+// in analista-dati/server/sqlGuard.ts, qui per il solo dialetto di SQL Server.
+
+// Caratteri di controllo: in una query servono solo tab, LF e CR. Gli altri (NUL, tabulazione verticale,
+// salto pagina…) non si vedono a schermo e non e' detto che SQL Server li tratti da semplici spazi.
+const RE_CONTROLLO = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/;
+// «A capo» fuori dall'ASCII (NEL U+0085 e gli altri controlli C1, separatori di riga e di paragrafo
+// Unicode): dentro un commento «--» non e' certo se per SQL Server lo chiudano.
+const RE_A_CAPO_INSOLITO = /[\u0080-\u009F\u2028\u2029]/;
+// Lettere accentate latine ammesse nei nomi scritti senza [ ] (Quantità, Città…). Restano fuori apposta
+// ı (U+0131), İ (U+0130) e ſ (U+017F): cambiando maiuscole/minuscole diventano I e S, e una parola vietata
+// scritta con quelle potrebbe non essere riconosciuta qui ma esserlo dal database.
+const LETTERE_ACCENTATE = '\\u00C0-\\u00D6\\u00D8-\\u00F6\\u00F8-\\u012F\\u0132-\\u017E';
+const RE_LETTERA_ACCENTATA = new RegExp('[' + LETTERE_ACCENTATE + ']');
+// Una cifra subito dopo uno di questi fa parte di un nome (t1, @p2, #tmp3), non apre un numero…
+const RE_PRIMA_DI_CIFRA = new RegExp('[A-Za-z0-9_#@' + LETTERE_ACCENTATE + ']');
+// …e un numero non puo' essere seguito da uno di questi (vedi «numero attaccato a una parola» sotto).
+const RE_DOPO_NUMERO = new RegExp('[A-Za-z0-9_$#@' + LETTERE_ACCENTATE + ']');
+// Un numero di SQL Server letto dal punto impostato con lastIndex: esadecimale (0x1F), intero o decimale
+// (12, 1.5, 1., .5), con esponente solo se COMPLETO (1e5, 1e-5). «1e» o «1e-» non sono presi come
+// numero: resta fuori la «e», che e' una lettera, e la query viene rifiutata (non e' certo dove SQL
+// Server chiuda il numero in «1e--…», e li' comincerebbe o no un commento).
+const RE_NUMERO = /(?:0x[0-9a-f]*|(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:e[+-]?[0-9]+)?)/iy;
+
+/** Un carattere in parole per i messaggi: «x» (U+00A0). Molti di quelli rifiutati a schermo non si vedono. */
+const nomeCarattere = (c) => '«' + c + '» (U+' + c.codePointAt(0).toString(16).toUpperCase().padStart(4, '0') + ')';
+
 /**
  * Controlla una query scritta dall'utente e la restituisce pulita (senza ";" finale).
  * Regole: una sola istruzione, che comincia con SELECT o WITH; nessuna parola di PAROLE_VIETATE
  * e nessuna procedura di sistema (sp_..., xp_...) fuori da testi fra apici, commenti e nomi fra [ ].
  * Il controllo e' volutamente severo: meglio rifiutare una lettura strana che lasciar passare una
  * scrittura. La seconda difesa e' il ROLLBACK di esegui(), la terza un utente SQL di sola lettura.
+ *
+ * Rifiutati perche' SQL Server potrebbe leggerli diversamente da qui (prove di sicurezza del 30/12/2026:
+ * «SELECT 1 --x<CR>COMMIT DELETE FROM t» passava, perche' qui il commento «--» finiva solo a LF mentre
+ * per SQL Server finisce anche al solo CR; il COMMIT chiudeva la transazione prima del ROLLBACK):
+ *  - CR non seguito da LF dentro un commento «--», e gli «a capo» fuori dall'ASCII nello stesso punto;
+ *  - commento dentro un commento: SQL Server li annida, quindi il commento finirebbe piu' in la' di qui;
+ *  - numero attaccato a una parola («1DELETE», «1e1DELETE», «0x1GRANT»): SQL Server li separa da solo
+ *    in numero + comando, mentre qui sarebbero una parola sola che non e' fra quelle vietate;
+ *  - caratteri di controllo ovunque, e caratteri non ASCII fuori da testi, commenti e nomi fra [ ] che
+ *    non siano lettere accentate latine (spazi «strani», apici tipografici, lettere a larghezza piena).
  * @throws {RangeError} con il motivo, in parole
  */
 export function controllaQuery(testo) {
   const query = String(testo ?? '').trim().replace(/;\s*$/, '').trim();
   if (!query) throw new RangeError('scrivere la query');
   if (query.length > MAX_QUERY) throw new RangeError('query troppo lunga (al massimo ' + MAX_QUERY + ' caratteri)');
+  const controllo = RE_CONTROLLO.exec(query);
+  if (controllo) throw new RangeError('la query contiene un carattere di controllo (U+' + controllo[0].charCodeAt(0).toString(16).toUpperCase().padStart(4, '0') + ') che non si vede: riscrivere quel punto a mano');
   // Si tolgono le parti che non sono comandi: commenti, testi fra apici, nomi fra [ ] o " ".
   // Un commento non chiuso o un apice non chiuso e' gia' un errore: potrebbe nascondere altro.
   let nuda = '';
   for (let i = 0; i < query.length;) {
     const due = query.slice(i, i + 2);
-    if (due === '--') { const fine = query.indexOf('\n', i); i = fine < 0 ? query.length : fine; nuda += ' '; continue; }
-    if (due === '/*') { const fine = query.indexOf('*/', i + 2); if (fine < 0) throw new RangeError('commento /* non chiuso'); i = fine + 2; nuda += ' '; continue; }
+    if (due === '--') {
+      // il commento finisce al primo «a capo», LF o CR+LF
+      let fine = i + 2;
+      while (fine < query.length && query[fine] !== '\n' && query[fine] !== '\r') fine++;
+      // CR da solo: per SQL Server chiude il commento, ma senza un server vero non lo si puo' provare, e
+      // sbagliare in un senso o nell'altro nasconderebbe comandi. Quindi non si sceglie: si rifiuta.
+      if (query[fine] === '\r' && query[fine + 1] !== '\n') throw new RangeError('ritorno a capo isolato (CR senza LF) dentro un commento «--»: riscrivere il commento o toglierlo');
+      if (RE_A_CAPO_INSOLITO.test(query.slice(i + 2, fine))) throw new RangeError('carattere di «a capo» insolito dentro un commento «--»: riscrivere il commento o toglierlo');
+      i = fine;                    // l'«a capo» resta nel testo come spazio
+      nuda += ' ';
+      continue;
+    }
+    if (due === '/*') {
+      const fine = query.indexOf('*/', i + 2);
+      if (fine < 0) throw new RangeError('commento /* non chiuso');
+      // «/*» dentro il commento: SQL Server apre un secondo livello e il primo «*/» non chiude tutto.
+      // Si guarda fino all'asterisco della chiusura compreso: in «/* a /*/» c'e' un «/*» anche se il
+      // primo «*/» che si incontra e' fatto con il suo asterisco.
+      if (query.slice(i + 2, fine + 1).includes('/*')) throw new RangeError('commento /* dentro un altro commento: non ammesso, toglierne uno');
+      i = fine + 2;
+      nuda += ' ';
+      continue;
+    }
     const c = query[i];
     const chiusura = { "'": "'", '[': ']', '"': '"' }[c];
     if (chiusura) {
@@ -317,6 +448,24 @@ export function controllaQuery(testo) {
         break;
       }
       nuda += c === "'" ? " '' " : ' x ';
+      continue;
+    }
+    // Da qui in poi il carattere e' un pezzo di comando.
+    if (c.charCodeAt(0) > 0x7e && !RE_LETTERA_ACCENTATA.test(c)) {
+      throw new RangeError('carattere ' + nomeCarattere(String.fromCodePoint(query.codePointAt(i))) + ' non ammesso fuori da testi fra apici, commenti e nomi fra [ ]: riscriverlo a mano (capita incollando da Word, posta o pagine web)');
+    }
+    // Numero: va letto tutto insieme e non puo' proseguire in una parola. SQL Server legge
+    // «SELECT 1DELETE FROM t» come «SELECT 1» + «DELETE FROM t»; qui «1DELETE», «E1DELETE» (da 1e1DELETE)
+    // o «X1GRANT» (da 0x1GRANT) sarebbero parole qualunque e il comando non verrebbe visto.
+    const apreNumero = (c >= '0' && c <= '9' && !RE_PRIMA_DI_CIFRA.test(nuda.slice(-1))) || (c === '.' && /[0-9]/.test(query[i + 1] || ''));
+    if (apreNumero) {
+      RE_NUMERO.lastIndex = i;
+      const numero = RE_NUMERO.exec(query)[0];
+      if (RE_DOPO_NUMERO.test(query[i + numero.length] || '')) {
+        throw new RangeError('numero attaccato a una parola («' + query.slice(i, i + numero.length + 12).split(/\s/)[0] + '»): separarli con uno spazio');
+      }
+      nuda += numero;
+      i += numero.length;
       continue;
     }
     nuda += c;

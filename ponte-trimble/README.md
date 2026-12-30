@@ -237,7 +237,12 @@ Il database **non si scrive mai**, con tre difese indipendenti:
 1. `controllaQuery`: una sola istruzione, che comincia con `SELECT` o `WITH`, senza parole che
    scrivono o eseguono (`INSERT`, `UPDATE`, `DELETE`, `MERGE`, `DROP`, `ALTER`, `CREATE`,
    `TRUNCATE`, `EXEC`, `INTO`, `GRANT`, `OPENROWSET`, `sp_…`/`xp_…`, `SET`, `USE`…), fuori da
-   testi fra apici, commenti e nomi fra `[ ]`;
+   testi fra apici, commenti e nomi fra `[ ]`. Dove SQL Server potrebbe leggere il testo in modo
+   diverso dal controllo la query è **rifiutata**, non interpretata (30/12/2026): ritorno a capo
+   isolato (CR senza LF) dentro un commento `--`, commento `/* */` dentro un altro commento, numero
+   attaccato a una parola (`1DELETE`, `1e1DELETE`, `0x1GRANT`), caratteri di controllo, e caratteri
+   non ASCII fuori da testi, commenti e nomi fra `[ ]` che non siano lettere accentate (spazi «strani»
+   e apici tipografici incollati da Word o dalla posta: il messaggio dice quale carattere riscrivere);
 2. ogni interrogazione, anche quelle del programma, gira in una **transazione sempre annullata**
    (`ROLLBACK`), con intento di sola lettura e `SET ROWCOUNT` come tetto alle righe;
 3. la pagina **avvisa** se l'utente SQL può scrivere: va usato un utente con il solo `db_datareader`.
@@ -246,6 +251,20 @@ filtro passa come parametro. I file indicati dal database si aprono solo sotto
 `TRAVASO_SQL_RADICI` (o `TRAVASO_RADICE`); righe con percorso vuoto, fuori da lì, o doppione
 (stessa cartella e stesso nome) finiscono nel rapporto come «non riuscite». Variabili
 `TRAVASO_SQL_*` in `.env.example`. `npm run demo-interfaccia` ha anche un database finto.
+**Collegamento cifrato e server verificato** (30/12/2026). Il collegamento è cifrato
+(`TRAVASO_SQL_CIFRATURA=1`) e il **certificato del SQL Server si verifica**: è il predefinito, vale
+anche se nel `.env` la riga manca (prima il predefinito era «non verificare», e un PC in rete che si
+fingeva il SQL Server avrebbe ricevuto il login SQL o l'handshake di dominio). Per un SQL Server interno:
+- strada giusta: `TRAVASO_SQL_CA=<file .pem>` con la CA aziendale, o con il certificato del server
+  esportato in Base64, e `TRAVASO_SQL_SERVER` scritto con il nome che sta nel certificato. La verifica
+  resta accesa (`opzioniCollegamento` in `src/sorgenti/sql.js`). Il certificato che SQL Server si crea
+  da solo a ogni avvio non va bene: sul server ne serve uno fisso;
+- ripiego: `TRAVASO_SQL_CERTIFICATO_FIDATO=1` accetta qualunque certificato. La verifica è **spenta** e
+  il Ponte lo scrive nel log (`[AVVISO] SQL: verifica del certificato del server SPENTA…`) a ogni avvio e
+  al primo collegamento; lo stesso per `TRAVASO_SQL_CIFRATURA=0`. Solo verso un server della rete interna.
+
+Se il certificato non è verificabile la pagina lo dice («il certificato del SQL Server non è
+verificabile…») invece di «SQL Server non risponde».
 **Password non in chiaro.** Qualunque valore del `.env` può essere scritto cifrato con DPAPI di
 Windows: `cripta-segreto.bat` (password SQL) o `cripta-segreto.bat VFP_PASSWORD` chiede il valore
 senza mostrarlo e lo scrive come `dpapi:utente:<base64>` (`tools/cripta-segreto.ps1`); il Ponte lo

@@ -26,6 +26,7 @@ import * as clientVfp from './src/trimble/vfp.js';
 import { ErroreTrimble } from './src/trimble/client.js';
 import { ErroreFieldView } from './src/trimble/fieldview.js';
 import { statoDestinazione } from './src/destinazione.js';
+import { impostazioniSql, avvisaCollegamento } from './src/sorgenti/sql.js';
 
 export const app = express();
 
@@ -142,6 +143,9 @@ async function avvia(tentativo = 0) {
     const dest = statoDestinazione();
     // "><(((º> sabusabu <º)))><"
     log.info('destinazione: ' + dest.nome + (dest.configurata ? '' : ' — NON configurata: ' + dest.motivo));
+    // Collegamento al SQL Server non cifrato o con la verifica del certificato spenta (TRAVASO_SQL_CIFRATURA=0,
+    // TRAVASO_SQL_CERTIFICATO_FIDATO=1): scelta ammessa ma rischiosa, va detta in testa al log a ogni avvio.
+    if (impostazioniSql().server) avvisaCollegamento();
     // Protocollo automatico: parte solo con PROTOCOLLO_AUTOMATICO=1 (src/protocollo.js). Solo qui,
     // non all'import: i test importano server.js e non devono accendere timer.
     pianificaProtocollo(() => clientVfp);
