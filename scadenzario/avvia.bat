@@ -8,12 +8,14 @@ echo  Scadenzario - Avvio
 echo ============================================
 echo.
 
-REM Attiva l'ambiente virtuale se esiste
-if exist ".venv\Scripts\activate.bat" (
-    call ".venv\Scripts\activate.bat"
-    echo Ambiente virtuale .venv attivato.
+REM Attiva l'ambiente virtuale di questo PC: .venv, oppure .venv-NOMEPC se .venv arriva da un altro
+REM PC con la cartella condivisa e qui non parte (regola in shared\avvia\ambiente-python.bat).
+call "%~dp0..\shared\avvia\ambiente-python.bat" "%~dp0"
+if defined VENV_PRONTO (
+    call "%VENV_DIR%\Scripts\activate.bat"
+    echo Ambiente virtuale %VENV% attivato.
 ) else (
-    echo ATTENZIONE: ambiente virtuale .venv non trovato.
+    echo ATTENZIONE: ambiente virtuale %VENV% non trovato, o non parte su questo PC.
     echo Eseguire prima installa.bat. Provo con il Python di sistema...
 )
 echo.
