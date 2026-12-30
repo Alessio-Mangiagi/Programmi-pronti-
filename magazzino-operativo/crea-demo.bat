@@ -12,9 +12,11 @@ REM Usa lo stesso database dell'app (magazzino.db o MAGAZZINO_DB). Meglio con l'
 setlocal
 chcp 65001 >nul
 title Magazzino Operativo - demo
-set "PY=%~dp0.venv\Scripts\python.exe"
-if not exist "%PY%" (
-    echo ERRORE: ambiente virtuale .venv non trovato. Lanciare prima installa.bat.
+REM .venv, oppure .venv-NOMEPC se questo PC ha il suo ambiente (shared\avvia\ambiente-python.bat)
+call "%~dp0..\shared\avvia\ambiente-python.bat" "%~dp0"
+set "PY=%VENV_PY%"
+if not defined VENV_PRONTO (
+    echo ERRORE: ambiente virtuale %VENV% non trovato, o non parte su questo PC. Lanciare prima installa.bat.
     pause
     exit /b 1
 )
