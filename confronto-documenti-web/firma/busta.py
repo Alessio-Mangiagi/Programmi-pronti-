@@ -13,7 +13,8 @@ prima busta: il messaggio dice di riprovare fra qualche minuto) e `BustaIllegibi
 .p7s manca il documento.
 Il motore si cerca in FIRMA_DIR, poi in <cartella dell'eseguibile>/shared/firma (programmi impacchettati con
 PyInstaller), poi nella cartella di questo file (vedi `candidati_motore`). Variabile FIRMA_PYTHON: un altro
-interprete con le librerie (es. nell'immagine Docker).
+interprete con le librerie (es. nell'immagine Docker). Se accanto a `.venv` c'è `.venv-<NOMEPC>` (ambiente di
+questo PC, creato da installa.bat quando `.venv` arriva da un altro PC) si usa quello: vedi `python_firma`.
 """
 from __future__ import annotations
 
@@ -21,6 +22,7 @@ import base64
 import binascii
 import json
 import os
+import platform
 import re
 import subprocess
 import sys
@@ -101,12 +103,27 @@ def cartella_motore() -> Path | None:
     return next((c for c in candidati_motore() if (c / "firma.py").is_file()), None)
 
 
+def nome_pc() -> str:
+    """Nome di questo PC, come lo scrive Windows in %COMPUTERNAME% (maiuscolo): è il suffisso dell'ambiente Python
+    "di questo PC" (.venv-<NOMEPC>). Gemella di nomePc in firma.js; installa.bat usa %COMPUTERNAME%."""
+    nome = os.environ.get("COMPUTERNAME") or platform.node() or ""
+    return re.sub(r"[^A-Z0-9._-]", "", nome.strip().upper())
+
+
 def python_firma() -> Path:
-    """L'interprete con le librerie di verifica: FIRMA_PYTHON, altrimenti il .venv del motore trovato."""
+    """L'interprete con le librerie di verifica, nell'ordine: FIRMA_PYTHON, l'ambiente di questo PC
+    (.venv-<NOMEPC>) se c'è, altrimenti il .venv del motore trovato.
+    Perché due ambienti (30/12/2026): un .venv contiene il percorso assoluto del Python con cui è stato creato.
+    Quando la cartella della suite è la stessa su due PC (OneDrive, copia) il .venv di uno non parte sull'altro
+    ("No Python at ..."): installa.bat crea allora .venv-<NOMEPC> accanto, senza toccare .venv."""
     if os.environ.get("FIRMA_PYTHON"):
         return Path(os.environ["FIRMA_PYTHON"])
     cartella = cartella_motore() or CARTELLA
-    return cartella / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    eseguibile = "Scripts/python.exe" if os.name == "nt" else "bin/python"
+    pc = nome_pc()
+    if pc and (cartella / f".venv-{pc}" / eseguibile).exists():
+        return cartella / f".venv-{pc}" / eseguibile
+    return cartella / ".venv" / eseguibile
 
 
 # Installazione automatica alla prima busta (solo Windows, solo senza FIRMA_PYTHON): i programmi lanciati dal repo
@@ -179,6 +196,11 @@ def apri(dati: bytes, nome: str | None = None, *, documento: bytes | None = None
         rapporto = json.loads(testo[-1]) if testo else {}
         if r.returncode == 2:
             raise BustaIllegibile(rapporto.get("errore") or "Busta firmata illeggibile")
+        # "No Python at '...'": lo scrive python.exe di un .venv quando il Python con cui è stato creato non c'è
+        # più (ambiente arrivato da un altro PC con la cartella condivisa, o Python disinstallato). Per chi usa
+        # il programma è un motore non installato: parte installa.bat, che crea l'ambiente di questo PC.
+        if r.returncode != 0 and b"No Python at " in r.stderr:
+            raise FirmaNonInstallata(_messaggio_non_installato(cartella))
         if r.returncode != 0:
             raise RuntimeError(f"Verifica della firma non riuscita: {r.stderr.decode('utf-8', 'replace')[-500:]}")
         return uscita.read_bytes(), rapporto.get("nome_contenuto") or "documento.pdf", rapporto
