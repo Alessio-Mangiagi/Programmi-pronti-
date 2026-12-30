@@ -39,7 +39,7 @@ const {
   accessoApp, accessoDiretto, appsUtente, appsPredefinite, appAssegnabili, filtraApps,
   riepilogoAttivita, riepilogoUtenti, calendarioAttivita,
   normalizzaAvviso, unisciAvviso, potaAvvisi, vistaAvvisi, raccogliAvvisi, loadAvvisi,
-  ipInterno, validaRichiesta, passwordTemporanea,
+  ipInterno, validaRichiesta, passwordTemporanea, emailPerRichiesta,
   motivoNoDisattiva,
   segnaPresenza, chiudiPresenzeScadute, inUso, pulisciTestoEvento, PRESENZA_TIMEOUT_MS,
 } = require('./server.js');
@@ -750,6 +750,29 @@ test("motivoNoDisattiva: non se stessi, non l'ultimo admin attivo", () => {
 // Suite: email degli utenti, registro commesse, "da fare oggi".
 // ---------------------------------------------------------------------------
 const suiteSrv = require('./server.js');
+
+// Falla del 30/12/2026: l'email di una richiesta di aiuto la sceglie chi la compila (senza login), e la
+// plancia proponeva di mandare lì la password temporanea. Vale solo l'email registrata nell'account.
+test('emailPerRichiesta: conta solo l\'email registrata nell\'account, non quella scritta nella richiesta', () => {
+  const utenti = [
+    { username: 'mrossi' },                                        // nessuna email registrata
+    { username: 'gverdi', email: ' Giulia.Verdi@Impresa.it ' },
+  ];
+  // l'email derivata mrossi@<dominio> NON vale: serve alle app, può non essere una casella vera
+  assert.deepStrictEqual(emailPerRichiesta({ username: 'mrossi', email: 'mrossi@' + suiteSrv.SUITE_EMAIL_DOMINIO }, utenti),
+    { emailAccount: '', emailVerificata: false });
+  assert.deepStrictEqual(emailPerRichiesta({ username: 'mrossi', email: 'chiunque@altrove.example' }, utenti),
+    { emailAccount: '', emailVerificata: false });
+  // account con email registrata: verificata solo se la richiesta indica proprio quella (maiuscole a parte)
+  assert.deepStrictEqual(emailPerRichiesta({ username: 'gverdi', email: 'GIULIA.VERDI@impresa.it' }, utenti),
+    { emailAccount: 'giulia.verdi@impresa.it', emailVerificata: true });
+  assert.deepStrictEqual(emailPerRichiesta({ username: 'gverdi', email: 'giulia.verdi@impresa.it.attaccante.example' }, utenti),
+    { emailAccount: 'giulia.verdi@impresa.it', emailVerificata: false });
+  // username che non esiste, o non indicato, o richiesta rovinata: niente a cui mandare
+  for (const r of [{ username: 'nessuno', email: 'x@y.it' }, { email: 'x@y.it' }, {}, null]) {
+    assert.deepStrictEqual(emailPerRichiesta(r, utenti), { emailAccount: '', emailVerificata: false });
+  }
+});
 
 test('emailUtente: quella impostata, altrimenti username@dominio', () => {
   assert.strictEqual(suiteSrv.emailUtente({ username: 'mrossi' }), 'mrossi@' + suiteSrv.SUITE_EMAIL_DOMINIO);

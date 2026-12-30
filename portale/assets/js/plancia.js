@@ -212,6 +212,17 @@ const AZIONI = Object.assign({}, AZIONI_PORTALE, {
 // ---------------------------------------------------------------- richieste di aiuto
 // Dal login (password dimenticata / account bloccato). Ogni avviso dice chi è,
 // come ricontattarlo e da dove scrive (IP interno o esterno alla rete aziendale).
+//
+// Attenzione all'email: la scrive chi compila il modulo, senza login. Chiunque può
+// chiedere la password di un collega indicando una casella propria. Per questo:
+//   - il server dice per ogni richiesta `emailAccount` (l'email registrata nell'account
+//     dalla pagina Utenti, '' se non c'è) e `emailVerificata` (la richiesta indica proprio
+//     quella): vedi emailPerRichiesta in server.js;
+//   - l'email della richiesta è un collegamento solo se verificata; altrimenti è testo
+//     con l'etichetta rossa «non verificata» e un avviso;
+//   - «Mandala per email» va SOLO all'email registrata, che torna dal server insieme alla
+//     password; se l'account non ne ha una, la password si comunica a voce o di persona.
+// Prima il collegamento usava l'indirizzo della richiesta (falla del 30/12/2026).
 
 async function caricaRichieste() {
   let r;
@@ -232,12 +243,20 @@ async function caricaRichieste() {
     const account = q.username
       ? (q.account ? `account <b>${esc(q.username)}</b>` : `username «${esc(q.username)}» <span class="tag no">non esiste</span>`)
       : '<span class="tag no">username non indicato</span>';
-    return `<li class="avviso" data-id="${esc(q.id)}">
+    const email = q.emailVerificata
+      ? `<a href="mailto:${esc(q.email)}">${esc(q.email)}</a> <span class="tag interno">email dell’account</span>`
+      : `<span class="email-non-verificata">${esc(q.email)}</span> <span class="tag esterno">email non verificata</span>`;
+    // L'avviso serve solo dove si può reimpostare (account esistente): lì un indirizzo sbagliato è un rischio.
+    const avvisoEmail = q.account && !q.emailVerificata
+      ? `<p class="msg attenzione">Questo indirizzo l’ha scritto chi ha compilato la richiesta e non è quello registrato per l’account${q.emailAccount ? ` (<b>${esc(q.emailAccount)}</b>)` : ' (che non ha un’email registrata)'}. Prima di reimpostare la password accertati, di persona o per telefono, che la richiesta venga davvero da ${esc(q.username)}.</p>`
+      : '';
+    return `<li class="avviso" data-id="${esc(q.id)}" data-verificata="${q.emailVerificata ? '1' : '0'}">
       <div class="chi">
         <b>${esc(q.nome)} ${esc(q.cognome)}</b> chiede di reimpostare la password
-        <p><a href="mailto:${esc(q.email)}">${esc(q.email)}</a> · ${account} · IP ${esc(q.ip)}
+        <p>${email} · ${account} · IP ${esc(q.ip)}
           <span class="tag ${q.interno ? 'interno' : 'esterno'}">${q.interno ? 'Interno' : 'Esterno'}</span> · ${esc(quando(q.ts))}</p>
         ${q.messaggio ? `<p class="msg">${esc(q.messaggio)}</p>` : ''}
+        ${avvisoEmail}
       </div>
       <div class="az">
         ${q.account ? `<button type="button" class="primario" data-reimposta="${esc(q.id)}">Reimposta password</button>` : ''}
@@ -252,7 +271,8 @@ async function caricaRichieste() {
 async function gestisciRichiesta(id, azione, btn) {
   const li = btn.closest('.avviso');
   const nome = li.querySelector('.chi b').textContent;
-  if (azione === 'reimposta' && !confirm(`Reimpostare la password di ${nome}?\n\nLa password attuale smette di funzionare e le sue sessioni aperte si chiudono. Riceverai una password temporanea da comunicargli.`)) return;
+  const dubbio = li.dataset.verificata === '1' ? '' : '\n\nATTENZIONE: l’email indicata nella richiesta non è quella registrata per l’account. Reimposta solo se hai verificato chi sta chiedendo.';
+  if (azione === 'reimposta' && !confirm(`Reimpostare la password di ${nome}?\n\nLa password attuale smette di funzionare e le sue sessioni aperte si chiudono. Riceverai una password temporanea da comunicargli.${dubbio}`)) return;
   li.querySelectorAll('button').forEach((b) => { b.disabled = true; });
   try {
     const res = await fetch(`/api/richieste/${encodeURIComponent(id)}/${azione}`, { method: 'POST', headers: { 'Content-Type': 'application/json' } });
@@ -260,14 +280,23 @@ async function gestisciRichiesta(id, azione, btn) {
     if (!data.ok) { toast(data.error || 'Operazione non riuscita'); li.querySelectorAll('button').forEach((b) => { b.disabled = false; }); return; }
     if (data.password) {
       // Mostrata una sola volta: il server non la conserva in chiaro.
-      const email = li.querySelector('.chi a').textContent;
+      // `data.email` è l'email registrata nell'account, decisa dal server: mai l'indirizzo scritto
+      // nella richiesta, che può essere di chiunque (vedi il commento in testa a questa sezione).
+      const email = typeof data.email === 'string' ? data.email : '';
       li.querySelector('.az').remove();
       const box = document.createElement('div');
       box.className = 'pwd-temp';
+      const invio = email
+        ? `<a href="mailto:${esc(encodeURIComponent(email).replace(/%40/g, '@'))}?subject=${encodeURIComponent('Portale Suite Cosedil — nuova password')}&body=${encodeURIComponent('Ciao,\n\nti ho reimpostato la password del portale.\nPassword temporanea: ' + data.password + '\n\nAl primo accesso ti verrà chiesto di sceglierne una nuova.\n')}">Mandala a ${esc(email)}</a>`
+        : '';
+      const nota = email
+        ? (li.dataset.verificata === '1' ? '' : '<span class="nota">Il messaggio va all’email registrata per l’account, non a quella scritta nella richiesta.</span>')
+        : '<span class="nota">Questo account non ha un’email registrata: comunica la password a voce o di persona, non all’indirizzo scritto nella richiesta. L’email si registra dalla pagina Utenti.</span>';
       box.innerHTML = `Password temporanea: <code>${esc(data.password)}</code>
         <button type="button" class="copia">Copia</button>
-        <a href="mailto:${esc(email)}?subject=${encodeURIComponent('Portale Suite Cosedil — nuova password')}&body=${encodeURIComponent('Ciao,\n\nti ho reimpostato la password del portale.\nPassword temporanea: ' + data.password + '\n\nAl primo accesso ti verrà chiesto di sceglierne una nuova.\n')}">Mandala per email</a>
-        <button type="button" class="fatto">Fatto</button>`;
+        ${invio}
+        <button type="button" class="fatto">Fatto</button>
+        ${nota}`;
       li.appendChild(box);
       box.querySelector('.copia').addEventListener('click', () => { navigator.clipboard.writeText(data.password).then(() => toast('Password copiata.'), () => toast('Copia non riuscita: selezionala a mano.')); });
       box.querySelector('.fatto').addEventListener('click', () => { li.remove(); caricaRichieste(); });

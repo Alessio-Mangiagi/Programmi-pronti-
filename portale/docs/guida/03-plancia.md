@@ -77,12 +77,26 @@ sua richiesta compare in cima alla plancia, nel riquadro blu **Richieste di aiut
 Per ogni richiesta vedi nome, email, se l'account esiste davvero, da quale computer è
 arrivata (**Interno** = rete aziendale, **Esterno** = da fuori) e il messaggio.
 
+> **L'email della richiesta non è una prova di identità.** La scrive chi compila il modulo,
+> e il modulo si compila senza accedere: chiunque può chiedere la password di un collega
+> indicando una casella propria. Accanto all'indirizzo trovi un'etichetta:
+>
+> - *email dell'account* (verde): è l'indirizzo che hai registrato tu per quell'utente
+>   nella pagina Utenti;
+> - *email non verificata* (rossa): è un altro indirizzo, o l'account non ha un'email
+>   registrata. Sotto compare un avviso: prima di reimpostare accertati, di persona o per
+>   telefono, che la richiesta venga davvero da quell'utente.
+
 - **Reimposta password**: dopo la conferma il Portale genera una **password temporanea**,
   toglie il blocco per tentativi e chiude le sessioni aperte di quell'utente. La password
   compare una volta sola, con il messaggio *«Password reimpostata e account sbloccato.»*:
-  **Copia** la copia, **Mandala per email** apre la tua posta con il messaggio già pronto,
+  **Copia** la copia, **Mandala a …** apre la tua posta con il messaggio già pronto,
   **Fatto** toglie il riquadro (la richiesta risulta già gestita). L'utente dovrà cambiarla
   al primo accesso.
+  Il pulsante **Mandala a …** scrive sempre e solo all'**email registrata nell'account**,
+  mai a quella della richiesta. Se l'account non ha un'email registrata il pulsante non
+  c'è: comunica la password a voce o di persona (l'email si registra dalla pagina Utenti,
+  capitolo 4).
 - **Segna gestita**: chiude la richiesta senza toccare la password (per esempio se hai
   risolto a voce).
 

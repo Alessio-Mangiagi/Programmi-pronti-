@@ -274,6 +274,47 @@ test('un admin che non è il proprietario: niente sugli amministratori, tutto su
   assert.ok(!leggiUtenti().some((u) => u.username === 'imp.admin'));
 });
 
+// Falla trovata nelle prove di sicurezza del 30/12/2026: /api/richiesta-password è senza login (chi è bloccato
+// non può entrare) e salva l'email scritta da chi compila il modulo; la plancia proponeva «Mandala per email»
+// proprio a quell'indirizzo. Bastava chiedere la password di un collega indicando la propria casella e
+// aspettare che un admin evadesse la richiesta. Ora il server dice qual è l'email registrata nell'account e
+// se la richiesta indica quella; la plancia manda la password solo lì (portale/assets/js/plancia.js).
+test('richiesta di aiuto: la password temporanea si può mandare solo all\'email registrata nell\'account', async () => {
+  daCapo();
+  fs.rmSync(path.join(DATA_TMP, 'richieste.json'), { force: true });
+  const anonimo = (corpo) => chiama('POST', '/api/richiesta-password', { corpo });
+  // un estraneo chiede la password di mrossi (che non ha email registrata) e di uff1 (che ce l'ha)
+  assert.equal((await anonimo({ nome: 'Mario', cognome: 'Rossi', username: 'mrossi', email: 'mario.rossi@posta-attaccante.example' })).status, 200);
+  assert.equal((await anonimo({ nome: 'Ufficio', cognome: 'Uno', username: 'uff1', email: 'ufficio@impresa.it.attaccante.example' })).status, 200);
+  // il vero uff1 scrive la sua email, con le maiuscole a caso
+  assert.equal((await anonimo({ nome: 'Ufficio', cognome: 'Uno', username: 'uff1', email: 'Ufficio@Impresa.IT' })).status, 200);
+  assert.equal((await chiama('GET', '/api/richieste', { chi: 'mrossi' })).status, 403);
+
+  const elenco = (await chiama('GET', '/api/richieste', { chi: 'boss' })).json.richieste;   // più recenti prima
+  assert.deepEqual(elenco.map((r) => [r.username, r.email, r.emailAccount, r.emailVerificata]), [
+    ['uff1', 'Ufficio@Impresa.IT', 'ufficio@impresa.it', true],
+    ['uff1', 'ufficio@impresa.it.attaccante.example', 'ufficio@impresa.it', false],
+    ['mrossi', 'mario.rossi@posta-attaccante.example', '', false],
+  ]);
+  // i due campi si calcolano al momento: nel file delle richieste non finiscono
+  const salvate = JSON.parse(fs.readFileSync(path.join(DATA_TMP, 'richieste.json'), 'utf8'));
+  assert.ok(salvate.every((r) => !('emailAccount' in r) && !('emailVerificata' in r)));
+
+  const reimposta = (r) => chiama('POST', `/api/richieste/${r.id}/reimposta`, { corpo: {}, chi: 'boss' });
+  // mrossi: password reimpostata, ma nessun indirizzo a cui mandarla (si comunica a voce)
+  const senzaEmail = await reimposta(elenco[2]);
+  assert.equal(senzaEmail.status, 200);
+  assert.ok(senzaEmail.json.password);
+  assert.strictEqual(senzaEmail.json.email, '');
+  // uff1 chiesto dall'estraneo: l'indirizzo che torna è quello dell'account, non quello della richiesta
+  const conEmail = await reimposta(elenco[1]);
+  assert.strictEqual(conEmail.json.email, 'ufficio@impresa.it');
+  assert.ok(!JSON.stringify(conEmail.json).includes('attaccante'));
+  // «segna gestita» non reimposta niente e non propone indirizzi
+  const gestita = await chiama('POST', `/api/richieste/${elenco[0].id}/gestita`, { corpo: {}, chi: 'boss' });
+  assert.deepEqual([gestita.json.password, gestita.json.email], [null, '']);
+});
+
 test('il proprietario: crea admin, promuove e declassa (sessione da rifare), non tocca se stesso', async () => {
   daCapo();
   const b = (metodo, percorso, corpo) => chiama(metodo, percorso, { corpo, chi: 'boss' });

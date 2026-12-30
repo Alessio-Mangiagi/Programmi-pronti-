@@ -2042,6 +2042,21 @@ function validaRichiesta(b) {
   return { ok: true, dati: d };
 }
 
+// A quale indirizzo si può mandare la password temporanea di una richiesta. Pura (testata).
+// L'email della richiesta la scrive chi compila il modulo, senza login: chiunque può chiedere la
+// password di "mario" indicando una casella propria. Finché la plancia proponeva "Mandala per
+// email" verso quell'indirizzo, bastava che un admin evadesse la richiesta per consegnare
+// l'account a un estraneo (falla trovata nelle prove di sicurezza del 30/12/2026).
+// Vale solo l'email REGISTRATA dall'admin nell'account (campo `email`, pagina Utenti): non
+// quella derivata <username>@dominio di emailUtente(), che serve alle app e può non essere una
+// casella vera. `emailVerificata` dice se la richiesta indica proprio quell'indirizzo.
+function emailPerRichiesta(r, utenti) {
+  const u = r && r.username ? (utenti || []).find((x) => x.username === r.username) : null;
+  const emailAccount = u ? String(u.email || '').trim().toLowerCase() : '';
+  const chiesta = String((r && r.email) || '').trim().toLowerCase();
+  return { emailAccount, emailVerificata: !!emailAccount && emailAccount === chiesta };
+}
+
 function loadRichieste() {
   try { const j = JSON.parse(fs.readFileSync(RICHIESTE_FILE, 'utf8')); return Array.isArray(j) ? j : []; } catch { return []; }
 }
@@ -3461,7 +3476,11 @@ async function handle(req, res) {
   // ---- Richieste di aiuto dal login: elenco, gestita, reimposta password ----
   if (p === '/api/richieste') {
     if (!isAdmin) return sendJson(res, 403, { ok: false, error: 'Riservato agli amministratori' });
-    const aperte = loadRichieste().filter((r) => r.stato === 'aperta').reverse();   // più recenti prima
+    // emailAccount / emailVerificata si calcolano adesso (non si salvano): l'email dell'account può
+    // cambiare fra la richiesta e il momento in cui l'admin la guarda. Vedi emailPerRichiesta.
+    const utenti = loadUtenti();
+    const aperte = loadRichieste().filter((r) => r.stato === 'aperta').reverse()   // più recenti prima
+      .map((r) => ({ ...r, ...emailPerRichiesta(r, utenti) }));
     return sendJson(res, 200, { richieste: aperte });
   }
   const mRich = /^\/api\/richieste\/([0-9a-f]{12})\/(gestita|reimposta)$/.exec(p);
@@ -3471,6 +3490,7 @@ async function handle(req, res) {
     const r = list.find((x) => x.id === mRich[1]);
     if (!r) return sendJson(res, 404, { ok: false, error: 'Richiesta non trovata' });
     let password = null;
+    let email = '';   // dove la plancia può proporre di mandarla: solo l'email registrata dell'account
     if (mRich[2] === 'reimposta') {
       const utenti = loadUtenti();
       const u = utenti.find((x) => x.username === r.username);
@@ -3481,6 +3501,9 @@ async function handle(req, res) {
       // Password temporanea mostrata UNA volta all'admin, che la comunica a voce
       // o per mail; al primo accesso l'utente deve cambiarla. sv++ chiude le
       // sessioni ancora aperte, sbloccaUtente toglie il blocco per tentativi.
+      // Per mail solo all'indirizzo registrato nell'account, mai a quello scritto
+      // nella richiesta da chi l'ha compilata (emailPerRichiesta).
+      email = emailPerRichiesta(r, utenti).emailAccount;
       password = passwordTemporanea();
       u.salt = crypto.randomBytes(16).toString('hex');
       u.hash = hashPw(password, u.salt);
@@ -3499,7 +3522,7 @@ async function handle(req, res) {
       ts: r.gestitaIl, username: session.username, nome: session.nome, appId: null, appNome: null,
       azione: mRich[2] === 'reimposta' ? 'reset-password' : 'richiesta-gestita', per: r.username || null,
     });
-    return sendJson(res, 200, { ok: true, password });
+    return sendJson(res, 200, { ok: true, password, email });
   }
 
   if (p === '/api/attivita') {
@@ -3938,7 +3961,7 @@ module.exports = {
   accessoApp, accessoDiretto, appsUtente, appsPredefinite, appAssegnabili, filtraApps,   // programmi per utente
   riepilogoAttivita, riepilogoUtenti, calendarioAttivita,   // plancia degli admin
   normalizzaAvviso, unisciAvviso, potaAvvisi, vistaAvvisi, raccogliAvvisi, loadAvvisi,   // avvisi dei programmi
-  ipInterno, validaRichiesta, passwordTemporanea,  // richieste di aiuto dal login
+  ipInterno, validaRichiesta, passwordTemporanea, emailPerRichiesta,  // richieste di aiuto dal login
   motivoNoDisattiva,                               // utenti disattivati dagli admin
   segnaPresenza, chiudiPresenzeScadute, inUso, pulisciTestoEvento, PRESENZA_TIMEOUT_MS,   // presenza/azioni nelle app
   APPS, COOKIE_FLAGS, sottodominio,                 // indirizzi a sottodominio
