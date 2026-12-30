@@ -27,7 +27,11 @@ echo.
 
 rem Motore della firma digitale per i PDF firmati .p7m (shared\firma, CONTRATTI 10): se manca si installa una
 rem volta sola, in sottofondo, cosi' l'avvio non aspetta pip. Finche' non e' pronto i .p7m danno "Rielabora".
-if not exist "%~dp0..\shared\firma\.venv\Scripts\python.exe" (
+rem Pronto = il motore ha un ambiente che parte su questo PC (.venv o .venv-NOMEPC, lo dice
+rem shared\avvia\ambiente-python.bat): se .venv c'e' ma arriva da un altro PC (cartella condivisa),
+rem installa.bat gli crea accanto quello di questo PC.
+call "%~dp0..\shared\avvia\ambiente-python.bat" "%~dp0..\shared\firma"
+if not defined VENV_PRONTO (
     start "" /b cmd /c call "%~dp0..\shared\firma\installa.bat" ^>nul 2^>^&1
 )
 

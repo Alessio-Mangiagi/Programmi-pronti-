@@ -268,8 +268,13 @@ describe("regola 'firma'", () => {
   });
 });
 
-// Prova col motore vero (shared/firma/.venv): ente di prova creato da test_firma.py, niente rete.
-const PY = path.join(__dirname, '../../../shared/firma/.venv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python');
+// Prova col motore vero (shared/firma): ente di prova creato da test_firma.py, niente rete.
+// Il python è quello che userà il client durante la prova (pythonFirma: FIRMA_PYTHON, .venv-<NOMEPC>,
+// .venv): un percorso fisso su .venv, quando quello arriva da un altro PC (cartella condivisa), farebbe
+// partire la prova per poi fallire con "No Python at ...".
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const { pythonFirma } = require('../../../shared/firma/firma.js') as { pythonFirma: () => string };
+const PY = pythonFirma();
 const conMotore = fs.existsSync(PY) ? describe : describe.skip;
 conMotore('motore vero shared/firma', () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'vr-firma-'));
