@@ -18,8 +18,8 @@ con l'ambiente Python di `shared/firma/.venv` (le librerie di verifica stanno so
 Uscita: 0 riuscito (anche se la firma risulta non valida: lo dice il rapporto), 2 busta illeggibile
 ({"errore": "..."} su stdout), 1 errore inatteso. Variabili: FIRMA_ELENCHI, FIRMA_ELENCHI_ORE, FIRMA_CACHE_DIR
 (vedi elenchi_fiduciari.py), FIRMA_ANCORE_EXTRA = cartella di certificati di fiducia in più,
-FIRMA_SOLO_INTERNET=1 = collegarsi solo a indirizzi pubblici di internet (vedi _solo_internet; la usa Confronto
-Documenti online, dove i documenti arrivano da fuori; nella suite in rete locale resta spenta).
+FIRMA_SOLO_INTERNET = collegarsi solo a indirizzi pubblici di internet (vedi _solo_internet). Dal 30/12/2026 è
+ACCESA se la variabile manca, anche nella suite in rete locale; si spegne solo con FIRMA_SOLO_INTERNET=0.
 """
 from __future__ import annotations
 
@@ -66,8 +66,40 @@ def _indirizzi_pubblici(risultati: list) -> list:
     return buoni
 
 
+def _solo_internet_acceso() -> bool:
+    """FIRMA_SOLO_INTERNET: acceso se la variabile manca o vale altro, spento solo con 0 / no / false / off.
+
+    Fino al 30/12/2026 era il contrario (acceso solo con 1) e nella suite in rete locale restava spento: chi
+    caricava un .p7m con un certificato qualsiasi faceva partire dal server richieste verso gli indirizzi scritti
+    nel certificato, anche interni (prova: GET arrivata a un servizio su 127.0.0.1). La stessa regola sta in
+    firma_digitale._canale_di_rete: le due vanno cambiate insieme."""
+    return os.environ.get("FIRMA_SOLO_INTERNET", "").strip().lower() not in ("0", "no", "false", "off")
+
+
+def _host_dei_proxy() -> set:
+    """I nomi dei proxy configurati (variabili HTTP_PROXY / HTTPS_PROXY o impostazioni di Windows), in minuscolo.
+
+    Un proxy aziendale sta quasi sempre su un indirizzo interno: era il motivo per cui il limite restava spento
+    nella suite. Il proxy lo sceglie chi amministra il server, non chi carica un documento, quindi il suo nome
+    può risolversi anche verso un indirizzo privato; tutto il resto no."""
+    import urllib.parse
+    import urllib.request
+    nomi = set()
+    for schema, indirizzo in urllib.request.getproxies().items():
+        if schema == "no":                                  # elenco delle eccezioni (NO_PROXY), non un proxy
+            continue
+        try:
+            nome = urllib.parse.urlsplit(indirizzo if "//" in indirizzo else "//" + indirizzo).hostname
+        except ValueError:
+            nome = None
+        if nome:
+            nomi.add(nome.lower())
+    return nomi
+
+
 def _solo_internet() -> None:
-    """Con FIRMA_SOLO_INTERNET=1: da qui in poi questo processo risolve i nomi solo verso indirizzi pubblici.
+    """Con FIRMA_SOLO_INTERNET acceso (il default, vedi _solo_internet_acceso): da qui in poi questo processo
+    risolve i nomi solo verso indirizzi pubblici.
 
     Perché: per verificare una firma si scaricano elenchi di revoca, risposte OCSP e certificati intermedi dagli
     indirizzi scritti DENTRO i certificati del documento. Un documento preparato ad arte può metterci l'indirizzo
@@ -82,16 +114,21 @@ def _solo_internet() -> None:
     stessa variabile fa scaricare a pyhanko tutto con requests: aiohttp, la sua scelta quando c'è, con un IP
     scritto in chiaro non chiede niente a getaddrinfo e passerebbe. Chi aggiunge al motore un altro modo di
     andare in rete deve farlo passare da qui (lo controlla test_firma.py, SoloInternet).
-    Spento se la variabile manca: nella suite in rete locale ci può essere un proxy aziendale su un indirizzo
-    interno, e lì i documenti li carica chi lavora in azienda."""
-    if os.environ.get("FIRMA_SOLO_INTERNET", "").strip().lower() not in ("1", "si", "true", "on"):
+    Acceso anche se la variabile manca. Il proxy aziendale, se c'è, resta raggiungibile anche su un indirizzo
+    interno (_host_dei_proxy): è l'unica eccezione. Chi ha davvero bisogno di scaricare revoche da un servizio
+    interno (un ente di certificazione aziendale) spegne il limite con FIRMA_SOLO_INTERNET=0."""
+    if not _solo_internet_acceso():
         return
     import socket
     originale = socket.getaddrinfo
     if getattr(originale, "solo_internet", False):          # già sostituita (main chiamato due volte nei test)
         return
 
+    proxy = _host_dei_proxy()
+
     def solo_pubblici(host, *args, **kwargs):
+        if isinstance(host, str) and host.lower() in proxy:
+            return originale(host, *args, **kwargs)        # il proxy configurato da chi amministra il server
         buoni = _indirizzi_pubblici(originale(host, *args, **kwargs))
         if not buoni:
             raise socket.gaierror(socket.EAI_NONAME, f"{host}: indirizzo non pubblico, rifiutato (FIRMA_SOLO_INTERNET)")
