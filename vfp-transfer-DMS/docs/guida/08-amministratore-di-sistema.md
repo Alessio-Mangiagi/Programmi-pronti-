@@ -8,7 +8,8 @@ Note brevi. I dettagli tecnici sono in `vfp-transfer/README.md`, `CLAUDE.md` e
 
 ## Avvio
 
-- Serve Python 3.9+ con la libreria `requests` (`pip install -r requirements.txt`).
+- Serve Python 3.11+ con le librerie di `requirements.txt` (`pip install -r requirements.txt`; su un PC già
+  installato, per aggiornarle: `python -m pip install -U -r requirements.txt`, poi riavviare il programma).
 - Avvio a mano: `avvia_interfaccia.bat` (apre il browser; se il programma è già attivo apre solo la pagina).
 - **Sempre attivo**: `installa_avvio_automatico.ps1` crea l'operazione pianificata "Cosedil - Trasferimento VFP"
   (parte all'accesso a Windows, controllo ogni 5 minuti, riavvio dopo un errore). La toglie

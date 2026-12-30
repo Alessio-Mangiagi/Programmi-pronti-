@@ -39,9 +39,11 @@ Programma Python che trasferisce documenti da un altro DMS (esportato su disco) 
   (`puo_vedere`: proprietario o admin, altrimenti 404). Nessuna copia della logica del motore: le sue rotte sono in
   `confronto-documenti/server.py`. Voci di menu per tutti = `data-tutti` (`showView` le lascia aprire all'utente).
 - Accesso: `auth.py` (utenti nella cassaforte, PBKDF2, sessioni in memoria con cookie HttpOnly SameSite=Strict,
-  blocco dopo 5 errori). Ruoli `admin` (tutto) e `utente` (Panoramica, Confronta documenti, `/api/report/send`); i permessi
+  blocco dopo 5 errori dallo stesso indirizzo, 20 per nome da qualunque indirizzo: `MAX_FAILURES`, `MAX_FAILURES_TOTAL`). Ruoli `admin` (tutto) e `utente` (Panoramica, Confronta documenti, `/api/report/send`); i permessi
   per rotta sono in `Handler.do_GET`/`do_POST` di `vfp_gui.py`, l'interfaccia nasconde le voci `[data-admin]`.
 - Invio email (report Excel all'admin + indirizzo scelto): `mail_send.py`, SMTP con TLS verificato o Graph sendMail.
+  `check_recipient(address, s, admin)`: con `REPORT_EMAIL_DOMAINS` vuoto un utente invia solo al dominio di `ADMIN_EMAIL`,
+  l'admin ovunque; `*` = qualsiasi indirizzo per tutti (dal 30/12/2026).
 - PEC: `pec.py` legge `daticert.xml` (ElementTree, niente DOCTYPE/ENTITY) e verifica `smime.p7s` con crypt32
   (`CryptVerifyDetachedMessageSignature`) sui byte originali della prima parte del multipart/signed
   (`signed_content`). Firma "non valida" = quarantena; ricevute (`RECEIPT_TYPES`) = esito `ricevuta`, restano in casella.

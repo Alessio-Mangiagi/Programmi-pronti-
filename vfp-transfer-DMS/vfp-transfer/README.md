@@ -10,10 +10,13 @@ Programma Python che carica documenti in Viewpoint For Projects (VFP) in due mod
 
 ## Prerequisiti
 
-1. **Python 3.9+** e la libreria `requests`:
+1. **Python 3.11+** e le librerie di `requirements.txt` (`requests`, `pypdf` e quelle del ricevitore di posta):
    ```
    pip install -r requirements.txt
    ```
+   Su un PC già installato le librerie non si aggiornano da sole: dopo un cambio delle versioni minime
+   (30/12/2026: `requests>=2.33`, `pypdf>=7.2`, `dnspython>=2.9.2`, per falle note nelle precedenti) va lanciato
+   `python -m pip install -U -r requirements.txt` e riavviato il programma.
 2. **Accesso alle API VFP**: chiedere a Trimble/Viewpoint (support@4projects.com o il proprio referente)
    la registrazione di un'applicazione OAuth2 con:
    - `client_id` (ed eventualmente `client_secret`);
@@ -128,12 +131,17 @@ via email* sta in fondo alla pagina Mezzi). Gli utenti creati prima delle aree h
   Un utente normale con la sua area: `python auth.py aggiungi nome.cognome --area posta` (oppure `documenti`, `mezzi`).
   Altri comandi: `python auth.py password NOME`, `python auth.py elimina NOME`, `python auth.py elenco`.
   Gli altri utenti si creano anche dall'interfaccia (*Impostazioni > Utenti*).
-- Dopo 5 password sbagliate l'utente viene bloccato per 15 minuti. La sessione scade dopo un'ora di inattività
+- Dopo 5 password sbagliate l'accesso a quell'utente è bloccato per 15 minuti **dal PC che ha sbagliato**
+  (blocco per nome utente e indirizzo: chi sbaglia la password di un collega non lo chiude fuori); dopo 20
+  password sbagliate sullo stesso utente da qualunque PC il blocco vale per tutti
+  (`MAX_FAILURES` e `MAX_FAILURES_TOTAL` in `auth.py`). La sessione scade dopo un'ora di inattività
   e comunque dopo 12 ore; cambiando password o ruolo l'utente deve rientrare.
 - Accessi, modifiche alle impostazioni (solo i nomi dei campi, mai i valori), utenti e invii dei report
   vengono scritti in `logs/vfp_servizio.log`.
 - Per inviare i report compilare *Impostazioni > Invio del report via email* (email dell'amministratore,
-  server SMTP oppure Microsoft 365) e provare con *Invia email di prova*.
+  server SMTP oppure Microsoft 365) e provare con *Invia email di prova*. Destinatari (`REPORT_EMAIL_DOMAINS`):
+  un elenco di domini vale per tutti; vuoto = un utente invia solo al dominio di `ADMIN_EMAIL`, l'amministratore
+  a qualsiasi indirizzo; `*` = qualsiasi indirizzo per tutti (sconsigliato: il report contiene dati interni).
 
 ## Interfaccia grafica (per il personale)
 

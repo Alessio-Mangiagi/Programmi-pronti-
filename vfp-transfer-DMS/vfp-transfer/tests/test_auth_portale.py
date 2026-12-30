@@ -10,6 +10,7 @@ memoria.
 """
 
 import sys
+import time
 import unittest
 from unittest import mock
 
@@ -135,6 +136,39 @@ class LoginConPasswordDelPortale(_Base):
                 auth.login("mario", "sbagliata")
         with self.assertRaisesRegex(auth.AuthError, "Troppi tentativi"):
             auth.login("mario", "Portale-2026!")
+
+    def test_chi_sbaglia_da_un_altro_pc_non_chiude_fuori_il_titolare(self):
+        # Prove di sicurezza del 30/12/2026: il blocco era per solo nome utente, quindi 5 password sbagliate da un
+        # PC qualsiasi tenevano fuori il collega per 15 minuti (e si potevano ripetere). Ora e' per nome e indirizzo.
+        for _ in range(auth.MAX_FAILURES):
+            with self.assertRaises(auth.AuthError):
+                auth.login("mario", "sbagliata", ip="10.0.0.66")
+        with self.assertRaisesRegex(auth.AuthError, "Troppi tentativi"):
+            auth.login("mario", "Locale-Mario-1", ip="10.0.0.66")       # da li' e' chiuso anche con la password giusta
+        token, _ = auth.login("mario", "Locale-Mario-1", ip="10.0.0.5")  # il titolare dal suo PC entra
+        self.assertEqual(auth.session(token)["user"], "Mario")
+        # ...e il suo ingresso non ridà tentativi a chi stava provando
+        with self.assertRaisesRegex(auth.AuthError, "Troppi tentativi"):
+            auth.login("mario", "sbagliata", ip="10.0.0.66")
+
+    def test_cambiare_pc_non_da_tentativi_senza_fine(self):
+        # tetto per nome da qualunque indirizzo: 4 tentativi (sotto il blocco per indirizzo) da tanti PC diversi
+        for i in range(auth.MAX_FAILURES_TOTAL):
+            with self.assertRaisesRegex(auth.AuthError, "non corretti"):
+                auth.login("mario", "sbagliata", ip=f"10.0.1.{i // (auth.MAX_FAILURES - 1)}")
+        with self.assertRaisesRegex(auth.AuthError, "Troppi tentativi"):
+            auth.login("mario", "sbagliata", ip="10.0.2.1")              # un PC mai visto: chiuso lo stesso
+        self.assertEqual(len(auth._failures["mario"]), auth.MAX_FAILURES_TOTAL, "da chiusi non si accumula altro")
+        # il blocco vale per quel nome, non per gli altri utenti
+        auth.login("segreteria", "Locale-Segr-1", ip="10.0.2.1")
+
+    def test_i_nomi_inventati_non_riempiono_la_memoria(self):
+        with mock.patch.object(auth, "MAX_FAILURE_NAMES", 3), mock.patch.object(auth, "LOCK_SECONDS", 0.05):
+            for n in range(6):
+                with self.assertRaises(auth.AuthError):
+                    auth.login(f"inventato{n}", "x", ip="10.0.0.66")
+                time.sleep(0.06)   # il tentativo precedente e' gia' "vecchio" quando arriva il successivo
+            self.assertLessEqual(len(auth._failures), 4)
 
     def test_portale_spento_resta_la_password_locale(self):
         giu = {"ok": False, "reachable": False, "status": 0, "errore": "Portale non raggiungibile", "motivo": ""}

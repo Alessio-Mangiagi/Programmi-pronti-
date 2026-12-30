@@ -234,7 +234,7 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(self.call("/api/mezzi/salva", {"valori": valori, "documenti": []}, cookie="mz")[0], 200)
         inviati = []
         with mock.patch.object(mail_send, "send_problems", lambda s: []), \
-                mock.patch.object(mail_send, "check_recipient", lambda a, s: a), \
+                mock.patch.object(mail_send, "check_recipient", lambda a, s, admin=False: a), \
                 mock.patch.object(mail_send, "send", lambda s, to, subj, body, att=(): inviati.append((subj, body, att))), \
                 mock.patch.dict(self.settings, {"ADMIN_EMAIL": "admin@cosedil.example"}), \
                 mock.patch.object(vfp_gui, "_SEND_LOG", {}):
@@ -246,6 +246,38 @@ class ApiTest(unittest.TestCase):
         fogli, testo = self.fogli_e_testo(allegati[0][1])
         self.assertEqual(fogli, ["Riepilogo", "Mezzi"])
         self.assertIn("LTM-77", testo)
+
+    def test_report_un_utente_lo_manda_solo_al_dominio_aziendale(self):
+        """Prove di sicurezza del 30/12/2026: con REPORT_EMAIL_DOMAINS vuoto (com'e' di serie) un utente si faceva
+        mandare il report, con dati interni, a qualunque indirizzo. Ora vuoto = dominio di ADMIN_EMAIL per gli
+        utenti; l'amministratore resta libero; ``*`` riapre a tutti, ma va scritto apposta."""
+        import mail_send
+        inviati = []
+
+        def manda(email, cookie, domini=""):
+            with mock.patch.object(mail_send, "send_problems", lambda s: []), \
+                    mock.patch.object(mail_send, "send", lambda s, to, subj, body, att=(): inviati.append(to)), \
+                    mock.patch.dict(self.settings, {"ADMIN_EMAIL": "admin@cosedil.example", "REPORT_EMAIL_DOMAINS": domini}), \
+                    mock.patch.object(vfp_gui, "_SEND_LOG", {}):
+                code, body, _ = self.call("/api/report/send", {"email": email, "days": "0"}, cookie=cookie)
+            return code, body.decode("utf-8", "replace")
+
+        code, body = manda("io@casella-privata.example", "doc")
+        self.assertEqual(code, 400, body)
+        self.assertIn("@cosedil.example", body)
+        self.assertEqual(inviati, [], "niente parte verso l'indirizzo esterno")
+        self.assertEqual(manda("ufficio@COSEDIL.example", "doc")[0], 200)                 # dominio aziendale: si'
+        self.assertEqual(manda("consulente@studio.example", "ok")[0], 200)               # l'amministratore dove serve
+        self.assertEqual(manda("io@casella-privata.example", "doc", "*")[0], 200)        # aperto a tutti, scritto apposta
+        # elenco impostato: vale per tutti, amministratore compreso (com'era)
+        self.assertEqual(manda("io@cosedil.example", "doc", "soci.example, @studio.example")[0], 400)
+        self.assertEqual(manda("consulente@studio.example", "doc", "soci.example, @studio.example")[0], 200)
+        self.assertEqual(manda("io@casella-privata.example", "ok", "soci.example")[0], 400)
+        self.assertEqual(len(inviati), 4)
+        # senza ADMIN_EMAIL non c'e' un dominio aziendale: un utente non manda a nessuno
+        with self.assertRaisesRegex(ValueError, "ADMIN_EMAIL"):
+            mail_send.check_recipient("io@cosedil.example", {"ADMIN_EMAIL": "", "REPORT_EMAIL_DOMAINS": ""})
+        self.assertEqual(mail_send.recipient_domains({"ADMIN_EMAIL": "Capo@Cosedil.Example"}), ["cosedil.example"])
 
     def test_interfaccia_aree_e_testi(self):
         # il modulo "Nuovo utente" offre tutte le aree (prima mancava Mezzi); la tendina la riempie poi /api/users

@@ -76,8 +76,13 @@ PBKDF2_ITERATIONS = 600_000
 MIN_PASSWORD = 8
 SESSION_IDLE = 60 * 60  # un'ora senza richieste
 SESSION_MAX = 12 * 60 * 60  # al massimo una giornata di lavoro, poi si rientra
-MAX_FAILURES = 5  # tentativi sbagliati prima del blocco
+MAX_FAILURES = 5  # tentativi sbagliati dallo stesso indirizzo (PC) prima del blocco per quell'indirizzo
+# Tentativi sbagliati su un nome da QUALUNQUE indirizzo prima del blocco per tutti: tetto contro chi prova le
+# password cambiando PC. Piu' alto di MAX_FAILURES apposta: con il solo conteggio per nome (com'era fino al
+# 30/12/2026) bastavano 5 password sbagliate ogni quarto d'ora, da un PC qualsiasi, per tenere fuori un collega.
+MAX_FAILURES_TOTAL = 20
 LOCK_SECONDS = 15 * 60
+MAX_FAILURE_NAMES = 2000  # nomi tenuti in memoria: oltre, si buttano quelli senza tentativi recenti
 _NAME_RE = re.compile(r"^[A-Za-z0-9._@-]{2,64}$")
 _DUMMY_HASH = None  # per non far capire dai tempi di risposta se un utente esiste
 
@@ -90,7 +95,7 @@ _lock = threading.Lock()
 _approvals = {}  # sessione (o "cli") -> codice in attesa
 _approval_sends = {}
 _sessions = {}  # token -> {"user", "role", "created", "seen"}
-_failures = {}  # nome utente -> [istanti dei tentativi falliti]
+_failures = {}  # nome utente (minuscolo) -> [(istante, indirizzo di chi ha provato)] dei tentativi falliti
 
 
 class AuthError(Exception):
@@ -563,21 +568,34 @@ def _controllo_al_login(nome, v=None):
 
 
 def login(name, password, ip=None):
-    """Restituisce (token, ruolo). Blocca l'utente per 15 minuti dopo 5 tentativi sbagliati.
+    """Restituisce (token, ruolo). Blocca per 15 minuti dopo 5 tentativi sbagliati dallo stesso indirizzo.
 
     Vale la password di VFP Transfer oppure quella del portale (vedi _utente_dal_portale); ``ip`` e' l'indirizzo
     di chi entra, passato al portale per i suoi blocchi sui tentativi. Con la password giusta si chiede comunque
     il profilo al portale (_controllo_al_login): disattivato o non abilitato -> AuthError con il motivo.
+
+    Il blocco e' per nome utente E indirizzo (prove di sicurezza del 30/12/2026): chi sbaglia 5 volte la password
+    di un collega blocca se stesso, non il collega, che dal suo PC continua a entrare. Resta un tetto per nome da
+    qualunque indirizzo (MAX_FAILURES_TOTAL), perche' cambiare PC non deve dare tentativi senza fine. ``ip`` e'
+    quello della connessione (mai un'intestazione scritta dal client); senza ``ip`` (riga di comando) i tentativi
+    stanno tutti sotto lo stesso indirizzo vuoto, cioe' come prima.
     """
     global _DUMMY_HASH
     name = (name or "").strip()[:64]
     key = name.lower()
+    da = str(ip or "")
     now = time.time()
     with _lock:
-        recent = [t for t in _failures.get(key, []) if now - t < LOCK_SECONDS]
-        _failures[key] = recent
-        if len(recent) >= MAX_FAILURES:
-            wait = int((LOCK_SECONDS - (now - recent[0])) / 60) + 1
+        recent = [f for f in _failures.get(key, []) if now - f[0] < LOCK_SECONDS]
+        if recent:
+            _failures[key] = recent
+        else:
+            _failures.pop(key, None)  # niente liste vuote in memoria: il nome lo scrive chi prova a entrare
+        suoi = [t for t, chi in recent if chi == da]
+        # quali tentativi tengono chiuso: quelli di questo indirizzo, oppure tutti se si e' al tetto per nome
+        chiudono = suoi if len(suoi) >= MAX_FAILURES else [t for t, _ in recent] if len(recent) >= MAX_FAILURES_TOTAL else None
+        if chiudono:
+            wait = int((LOCK_SECONDS - (now - chiudono[0])) / 60) + 1
             raise AuthError(f"Troppi tentativi sbagliati: riprovare tra {wait} minuti")
     users = load_users()
     match = next((n for n in users if n.lower() == key), None)
@@ -596,10 +614,19 @@ def login(name, password, ip=None):
             (match, v), ok = dal_portale, True
     if not ok:
         with _lock:
-            _failures.setdefault(key, []).append(time.time())
+            _failures.setdefault(key, []).append((time.time(), da))
+            if len(_failures) > MAX_FAILURE_NAMES:  # nomi inventati a raffica: restano solo quelli con tentativi recenti
+                for k in [k for k, v in _failures.items() if time.time() - v[-1][0] >= LOCK_SECONDS]:
+                    del _failures[k]
         raise AuthError("Nome utente o password non corretti")
     with _lock:
-        _failures.pop(key, None)
+        # si azzerano solo i tentativi di QUESTO indirizzo: l'ingresso riuscito del titolare non deve ridare
+        # cinque tentativi a chi sta provando la sua password da un altro PC
+        altri = [f for f in _failures.get(key, []) if f[1] != da]
+        if altri:
+            _failures[key] = altri
+        else:
+            _failures.pop(key, None)
     # la password e' giusta: ora decide il profilo del portale (puo' rifiutare, togliere o dare l'admin)
     portale = _controllo_al_login(match, v)
     if v:

@@ -5,7 +5,7 @@
 
 | Messaggio o situazione | Cosa significa | Cosa fare |
 |---|---|---|
-| **Nome utente o password non corretti** | Credenziali sbagliate | Ricontrolla. Dopo 5 errori l'utente è bloccato 15 minuti |
+| **Nome utente o password non corretti** | Credenziali sbagliate | Ricontrolla. Dopo 5 errori l'accesso a quell'utente da quel PC è bloccato 15 minuti |
 | **Il programma non risponde.** | VFP Transfer è spento o non raggiungibile dal tuo PC | Sul PC del programma avvia `avvia_interfaccia.bat`; da altri PC serve l'accesso dalla rete: avvisa l'amministratore |
 | Torno alla pagina di accesso mentre lavoro | La sessione è scaduta (un'ora senza attività, o 12 ore) oppure l'amministratore ha cambiato la tua password o il ruolo | Rientra |
 | Non vedo Trasferimento, Storico, Impostazioni… | Sono riservate agli amministratori o a un'altra area | Normale: chiedi all'amministratore se ti serve un'altra area |

@@ -45,13 +45,33 @@ def send_problems(s):
     return problems
 
 
-def check_recipient(address, s):
-    """Indirizzo scritto dall'utente: uno solo, valido e, se impostato, in un dominio ammesso."""
+def recipient_domains(s, admin=False):
+    """Domini a cui chi chiede il report puo' farselo mandare; None = qualsiasi indirizzo.
+
+    REPORT_EMAIL_DOMAINS: elenco -> solo quei domini, per tutti; ``*`` -> qualsiasi, per tutti (scelta scritta
+    apposta). Vuoto: l'amministratore a qualsiasi indirizzo, un utente solo nel dominio di ADMIN_EMAIL, cioe'
+    quello aziendale. Fino al 30/12/2026 vuoto voleva dire «qualsiasi» anche per gli utenti: chi aveva un accesso
+    poteva farsi spedire il report, con dati interni, a una casella privata (prove di sicurezza).
+    """
+    domains = [d.strip().lower().lstrip("@") for d in (s.get("REPORT_EMAIL_DOMAINS") or "").split(",") if d.strip()]
+    if "*" in domains:
+        return None
+    if domains or admin:
+        return domains or None
+    aziendale = (s.get("ADMIN_EMAIL") or "").strip().lower().rsplit("@", 1)[-1]
+    return [aziendale] if aziendale else []  # senza ADMIN_EMAIL non si invia comunque (send_problems)
+
+
+def check_recipient(address, s, admin=False):
+    """Indirizzo scritto da chi chiede il report: uno solo, valido e in un dominio ammesso (recipient_domains).
+    ``admin``: lo chiede un amministratore."""
     address = (address or "").strip()
     if not env_config.EMAIL_RE.match(address) or len(address) > 254:
         raise ValueError("Indirizzo email non valido")
-    domains = [d.strip().lower().lstrip("@") for d in (s.get("REPORT_EMAIL_DOMAINS") or "").split(",") if d.strip()]
-    if domains and address.lower().rsplit("@", 1)[1] not in domains:
+    domains = recipient_domains(s, admin)
+    if domains is not None and address.lower().rsplit("@", 1)[1] not in domains:
+        if not domains:
+            raise ValueError("Indirizzo dell'amministratore (ADMIN_EMAIL) non impostato: non si sa a quale dominio inviare")
         raise ValueError(f"Si puo' inviare solo a indirizzi {', '.join('@' + d for d in domains)}")
     return address
 

@@ -86,7 +86,9 @@ per casella, periodo e ricerca; **SCARICA REPORT EXCEL**. Clic su una riga per i
 
 **Invio del report via email** — email dell'amministratore (riceve tutti i report in copia e i codici di
 autorizzazione), mittente, domini ammessi per i destinatari (consigliato il solo dominio aziendale), invio con
-server SMTP o Microsoft 365. **Invia email di prova** per controllare.
+server SMTP o Microsoft 365. **Invia email di prova** per controllare. Se i domini restano vuoti, un utente può
+farsi mandare il report solo a un indirizzo del dominio dell'email dell'amministratore; l'amministratore a
+qualsiasi indirizzo. Con `*` chiunque può inviarlo ovunque (sconsigliato: il report contiene dati interni).
 
 ![Invio del report via email](img/34-imp-invio-report.png)
 

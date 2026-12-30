@@ -29,7 +29,9 @@ spento si entra lo stesso con la password di qui.
 ![Pagina di accesso](img/01-accesso.png)
 
 - Nome o password sbagliati: compare **"Nome utente o password non corretti"**.
-- Dopo **5 tentativi sbagliati** l'utente viene bloccato per **15 minuti**.
+- Dopo **5 tentativi sbagliati** l'accesso a quell'utente dal PC che ha sbagliato viene bloccato per
+  **15 minuti**: chi sbaglia la password di un collega non lo chiude fuori. Dopo 20 tentativi sbagliati
+  sullo stesso utente, da qualunque PC, il blocco vale per tutti.
 - La sessione si chiude dopo **un'ora senza attività** (e comunque dopo 12 ore): si rientra con la password.
 - Ogni accesso viene registrato (lo dice anche la pagina di login).
 

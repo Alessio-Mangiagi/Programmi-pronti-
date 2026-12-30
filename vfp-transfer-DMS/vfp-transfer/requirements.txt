@@ -1,9 +1,14 @@
 # "><(((º> sabusabu <º)))><"
-requests>=2.31
-pypdf>=6.0  # testo dei PDF e compilazione dei moduli PDF (moduli.py), puro Python, licenza BSD
+# Versioni minime alzate il 30/12/2026 (prove di sicurezza): le minime di prima lasciavano installare versioni con
+# falle note (requests 2.31: CVE-2024-35195, CVE-2024-47081, CVE-2026-25645; pypdf da 6.0 a 6.21: molte segnalazioni,
+# l'ultima, CVE-2026-150312, chiusa solo dalla 7.2.0; dnspython 2.9.0: CVE-2026-128089).
+# Con queste minime pip-audit non trova falle note e la suite di test passa. Servono Python 3.11 o successivo.
+# Su un PC gia' installato le librerie NON si aggiornano da sole: python -m pip install -U -r requirements.txt
+requests>=2.33
+pypdf>=7.2  # testo dei PDF e compilazione dei moduli PDF (moduli.py), puro Python, licenza BSD
 # ricevitore di posta dei documenti delle commesse (ricevitore_posta.py), tutte in puro Python: servono solo con
 # POSTA_DOCUMENTI_ATTIVA=true (il programma parte anche senza)
 aiosmtpd>=1.4.6  # protocollo SMTP (smtpd e' stato tolto dalla libreria standard in Python 3.12), licenza Apache 2.0
-dnspython>=2.9  # interrogazioni DNS per SPF, DKIM e DMARC, licenza ISC
+dnspython>=2.9.2  # interrogazioni DNS per SPF, DKIM e DMARC, licenza ISC
 pyspf>=2.0.14  # controllo SPF del server che consegna, licenza PSF
 dkimpy>=1.1.8  # verifica delle firme DKIM, licenza BSD

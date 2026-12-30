@@ -697,7 +697,8 @@ def api_report_send(body, sess):
     problems = mail_send.send_problems(settings)
     if problems:
         raise ValueError("Invio non ancora configurato dall'amministratore: " + "; ".join(problems))
-    recipient = mail_send.check_recipient(body.get("email"), settings)
+    # senza REPORT_EMAIL_DOMAINS un utente manda solo al dominio aziendale, l'amministratore dove serve
+    recipient = mail_send.check_recipient(body.get("email"), settings, admin=sess["role"] == "admin")
     days = str(body.get("days") or "0")
     if days not in ("0", "1", "7", "30"):
         raise ValueError("Periodo non valido")
