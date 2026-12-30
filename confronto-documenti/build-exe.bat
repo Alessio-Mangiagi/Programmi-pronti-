@@ -18,7 +18,13 @@ if "%USCITA%"=="" set "USCITA=%~dp0dist"
 set "LAVORO=%~2"
 if "%LAVORO%"=="" set "LAVORO=%~dp0build"
 set "VPY=%BUILD_PYTHON%"
-if "%VPY%"=="" set "VPY=%~dp0.venv\Scripts\python.exe"
+REM Senza BUILD_PYTHON: l'ambiente di questo PC (.venv, o .venv-NOMEPC se .venv e' di un altro PC e qui non
+REM parte: regola in shared\avvia\ambiente-python.bat).
+if "%VPY%"=="" (
+    set "VENV_PY=%~dp0.venv\Scripts\python.exe"
+    if exist "%~dp0..\shared\avvia\ambiente-python.bat" call "%~dp0..\shared\avvia\ambiente-python.bat" "%~dp0"
+)
+if "%VPY%"=="" set "VPY=%VENV_PY%"
 
 if not exist "%VPY%" (
     echo Ambiente Python non trovato: lanciare prima Installa.bat oppure impostare BUILD_PYTHON.

@@ -23,12 +23,24 @@ if not defined PYBASE (
 )
 
 REM --- 2. crea l'ambiente virtuale ---
-if not exist ".venv\Scripts\python.exe" (
-  echo Creazione ambiente virtuale .venv ...
-  %PYBASE% -m venv .venv
+REM Ambiente di questo PC: .venv, oppure .venv-NOMEPC se .venv c'e' ma e' di un altro PC (cartella condivisa)
+REM e qui non parte: in quel caso .venv resta com'e' e si crea l'altro accanto (regola in
+REM shared\avvia\ambiente-python.bat; senza shared\ accanto resta .venv). --clear: un ambiente che non parte si rifa'.
+set "VENV=.venv"
+set "VENV_DIR=%~dp0.venv"
+set "VENV_PY=%~dp0.venv\Scripts\python.exe"
+set "VENV_PRONTO="
+if exist "%~dp0..\shared\avvia\ambiente-python.bat" (
+  call "%~dp0..\shared\avvia\ambiente-python.bat" "%~dp0"
+) else (
+  if exist "%VENV_PY%" set "VENV_PRONTO=1"
+)
+if not defined VENV_PRONTO (
+  echo Creazione ambiente virtuale %VENV% ...
+  %PYBASE% -m venv --clear "%VENV_DIR%"
   if errorlevel 1 ( echo [ERRORE] creazione venv fallita. & pause & exit /b 1 )
 )
-set "VPY=.venv\Scripts\python.exe"
+set "VPY=%VENV_PY%"
 
 REM --- 3. dipendenze ---
 echo.

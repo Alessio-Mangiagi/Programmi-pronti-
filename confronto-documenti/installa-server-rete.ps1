@@ -38,7 +38,9 @@ if ($Rimuovi) {
 
 $dir = $PSScriptRoot
 $cmd = Join-Path $dir 'avvia-server-rete.cmd'
-if (-not (Test-Path (Join-Path $dir '.venv\Scripts\python.exe'))) {
+# .venv, oppure .venv-<NOMEPC> se questo PC ha il suo ambiente (vedi avvia-server-rete.cmd)
+$ambienti = @('.venv', ('.venv-' + ([string]$env:COMPUTERNAME).ToUpper()))
+if (-not ($ambienti | Where-Object { Test-Path (Join-Path $dir "$_\Scripts\python.exe") })) {
     Write-Warning "Manca .venv: esegui prima Installa.bat. Si usera' il python nel PATH."
 }
 $argomenti = "/c `"`"$cmd`" $Porta $(if ($ConLogin) { 'login' })`""

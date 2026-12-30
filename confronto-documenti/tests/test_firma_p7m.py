@@ -34,7 +34,12 @@ import server  # noqa: E402
 from confronta_pdf import DocumentError  # noqa: E402
 
 FIRMA = RADICE.parent / "shared" / "firma"
-FIRMA_PY = FIRMA / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+# Interprete del motore: l'ambiente di questo PC (.venv-<NOMEPC>) se c'è, altrimenti .venv, come python_firma in
+# shared/firma/busta.py. Con la cartella della suite su due PC il .venv dell'altro esiste ma non parte.
+_PY_VENV = "Scripts/python.exe" if os.name == "nt" else "bin/python"
+FIRMA_PY = FIRMA / f".venv-{os.environ.get('COMPUTERNAME', '').upper()}" / _PY_VENV
+if not FIRMA_PY.exists():
+    FIRMA_PY = FIRMA / ".venv" / _PY_VENV
 
 
 def _pdf(testo: str) -> bytes:

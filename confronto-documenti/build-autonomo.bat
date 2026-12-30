@@ -22,7 +22,13 @@ if "%USCITA%"=="" set "USCITA=%~dp0dist\autonomo"
 set "CARTELLA=%USCITA%\Confronto Documenti"
 set "ZIP=%USCITA%\..\Confronto-Documenti-autonomo.zip"
 set "VPY=%BUILD_PYTHON%"
-if "%VPY%"=="" set "VPY=%~dp0.venv\Scripts\python.exe"
+REM Senza BUILD_PYTHON: l'ambiente di questo PC (.venv, o .venv-NOMEPC se .venv e' di un altro PC e qui non
+REM parte: regola in shared\avvia\ambiente-python.bat).
+if "%VPY%"=="" (
+    set "VENV_PY=%~dp0.venv\Scripts\python.exe"
+    if exist "%~dp0..\shared\avvia\ambiente-python.bat" call "%~dp0..\shared\avvia\ambiente-python.bat" "%~dp0"
+)
+if "%VPY%"=="" set "VPY=%VENV_PY%"
 set "TESS=%TESSERACT_DIR%"
 if "%TESS%"=="" set "TESS=C:\Program Files\Tesseract-OCR"
 
