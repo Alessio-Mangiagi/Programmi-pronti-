@@ -20,10 +20,24 @@
  *  - ogni richiesta conta come attività (utils/attivita): i telefoni non chiamano /ping;
  *  - Magazzino spento: lo accende (services/magazzinoProcesso) e risponde con una pagina "sto avviando
  *    il magazzino…" che si ricarica da sola (alle chiamate API un 503 con lo stesso messaggio).
+ *
+ * Chi passa (revisione di sicurezza del 30/12/2026, falla n. 9). Prima il proxy inoltrava tutto ciò che
+ * gli arrivava e l'unica difesa dei dati era il gate del Magazzino. Ma il gate SSO davanti al Lettore DDT
+ * lascia passare SENZA guardare la sessione le GET che sembrano file statici (shared/sso, eAsset): chi
+ * raggiungeva la porta, senza alcun cookie, faceva arrivare al Magazzino /magazzino/qualunque.png o
+ * /magazzino/%61pi/mezzi.png, e a Magazzino spento quella richiesta lo ACCENDEVA. Col gate spento
+ * (COSEDIL_SSO=off) passava proprio tutto, mentre le rotte del Lettore DDT chiedevano il login.
+ * Ora il proxy ha il suo controllo (richiestaAmmessa):
+ *  - i file pubblici del Magazzino (percorsoPubblico: /static/…, manifest e service worker della PWA,
+ *    che il browser chiede anche senza cookie) passano in GET/HEAD, ma non accendono mai il Magazzino;
+ *  - tutto il resto vuole una persona riconosciuta (haIdentita): l'identità del portale col gate acceso,
+ *    la sessione del Lettore DDT col gate spento. Altrimenti 401 (o ritorno alla pagina d'ingresso), e
+ *    al Magazzino non arriva niente.
  */
 import http from 'http';
 import type { Request, Response } from 'express';
 import logger from '../utils/logger';
+import { gatePortaleAttivo } from '../middleware/auth';
 import { segnaAttivita } from '../utils/attivita';
 import { avviaMagazzino, avvioAutomatico, urlMagazzino } from './magazzinoProcesso';
 
@@ -42,6 +56,34 @@ const HOP = new Set([
   'transfer-encoding',
   'upgrade',
 ]);
+
+// File del Magazzino che non portano dati e che il browser chiede anche senza cookie (il manifest
+// della PWA sempre). Sono le rotte che anche il Magazzino serve senza login: /static/…,
+// /manifest.webmanifest, /sw.js (magazzino-operativo/app.py).
+const STATICO_MAGAZZINO = /^\/static\/[A-Za-z0-9._\-/]+$/;
+const PUBBLICI_MAGAZZINO = new Set(['/manifest.webmanifest', '/sw.js']);
+
+/**
+ * `percorso` (già senza /magazzino, anche con ?query) è un file pubblico del Magazzino? Solo GET e HEAD,
+ * e solo percorsi scritti in chiaro: niente %xx (un "/static/%2e%2e/api/…" non è un file statico),
+ * niente "..", niente "//". Nel dubbio la risposta è no, e serve l'identità.
+ */
+export function percorsoPubblico(metodo: string, percorso: string): boolean {
+  if (!['GET', 'HEAD'].includes(String(metodo || '').toUpperCase())) return false;
+  const p = String(percorso || '').split('?')[0];
+  if (PUBBLICI_MAGAZZINO.has(p)) return true;
+  return STATICO_MAGAZZINO.test(p) && !p.includes('..') && !p.includes('//');
+}
+
+/**
+ * La richiesta è di una persona riconosciuta? Col gate del portale acceso serve l'identità che il gate
+ * mette in req.cosedil (anche chi è abilitato solo al Magazzino ce l'ha; una GET "da file statico" no,
+ * perché il gate non la verifica). Col gate spento (sviluppo, installazioni senza portale) l'unico
+ * login che esiste è quello del Lettore DDT.
+ */
+export function haIdentita(req: Request): boolean {
+  return gatePortaleAttivo() ? !!req.cosedil : !!req.session?.userId;
+}
 
 /** Valore di un'intestazione HTTP: solo ASCII stampabile, altrimenti codificato (codici commessa strani). */
 function valoreHeader(v: string): string {
@@ -106,9 +148,29 @@ function cortesia(req: Request, res: Response, avvio: boolean): void {
 /**
  * Middleware da montare con app.use('/magazzino', …): req.url è già senza prefisso.
  * commessaPer(req) = codice da mettere in X-Suite-Commessa ('' = nessuno).
+ * identita(req) = la richiesta è di una persona riconosciuta (default haIdentita).
  */
-export function proxyMagazzino(opts: { commessaPer?: (req: Request) => string } = {}) {
+export function proxyMagazzino(
+  opts: { commessaPer?: (req: Request) => string; identita?: (req: Request) => boolean } = {}
+) {
+  const identita = opts.identita || haIdentita;
   return (req: Request, res: Response): void => {
+    // Prima di tutto, anche di segnaAttivita: una richiesta di nessuno non deve né arrivare al
+    // Magazzino né tenere acceso il server (l'attività rimanda lo spegnimento per inattività).
+    const riconosciuta = identita(req);
+    if (!riconosciuta && !percorsoPubblico(req.method, req.url || '')) {
+      res.setHeader('Cache-Control', 'no-store');
+      if ((req.headers.accept || '').includes('text/html')) {
+        res.redirect(302, '/'); // la pagina d'ingresso del Lettore DDT: lì c'è il login (o il portale)
+        return;
+      }
+      res.status(401).json({
+        error: gatePortaleAttivo()
+          ? 'Accesso richiesto: entra dal Portale Suite Cosedil'
+          : 'Accesso richiesto',
+      });
+      return;
+    }
     segnaAttivita();
     const [percorsoPieno, query] = (req.originalUrl || '').split('?');
     // "/magazzino" senza barra finale: le pagine del Magazzino usano percorsi relativi alla cartella
@@ -137,7 +199,8 @@ export function proxyMagazzino(opts: { commessaPer?: (req: Request) => string } 
     headers['x-forwarded-host'] = String(req.headers.host || '');
     headers['x-forwarded-proto'] = req.protocol || 'http';
     headers['x-forwarded-for'] = String(req.ip || req.socket.remoteAddress || '');
-    const commessa = opts.commessaPer ? opts.commessaPer(req) : '';
+    // La commessa di sessione solo a chi è riconosciuto: un file pubblico chiesto da nessuno non la porta.
+    const commessa = riconosciuta && opts.commessaPer ? opts.commessaPer(req) : '';
     if (commessa) headers['x-suite-commessa'] = valoreHeader(commessa);
 
     const verso = http.request(
@@ -185,7 +248,9 @@ export function proxyMagazzino(opts: { commessaPer?: (req: Request) => string } 
       const spento = ['ECONNREFUSED', 'ECONNRESET', 'EHOSTUNREACH', 'ENOTFOUND'].includes(
         String(e.code)
       );
-      if (spento && avvioAutomatico()) {
+      // Il Magazzino lo accende solo la richiesta di una persona riconosciuta: prima bastava una GET
+      // senza cookie verso /magazzino/qualcosa.png per far partire un processo sul server.
+      if (spento && avvioAutomatico() && riconosciuta) {
         void avviaMagazzino();
         cortesia(req, res, true);
         return;

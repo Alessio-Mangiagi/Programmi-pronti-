@@ -11,6 +11,7 @@
 // non deve scorrere 200 righe cercando gli asterischi.
 
 import ExcelJS from 'exceljs';
+import { righeSicure } from './cellaSicura';
 
 // Stessi 19 nomi di colonna, stesso ordine, di prompts.ts (registro-fir) e
 // estrai_fir_locale.py (HEADERS): il contratto tra chi produce le righe
@@ -87,9 +88,12 @@ const BORDI = {
 };
 
 export async function writeRegistroFirXlsx(
-  righe: (string | number | null)[][],
+  righeRicevute: (string | number | boolean | null)[][],
   outputPath: string
 ): Promise<void> {
+  // Solo testo, numeri, booleani e null nelle celle (cellaSicura.ts): le righe arrivano da un JSON
+  // (paniere, archivio, conversione) e una cella-oggetto { formula } diventerebbe una formula vera.
+  const righe = righeSicure(righeRicevute);
   const wb = new ExcelJS.Workbook();
   const ws = wb.addWorksheet('Registro FIR');
   ws.views = [{ state: 'frozen', ySplit: 2 }]; // come il modulo: intestazione fissa, dati da riga 3
@@ -132,7 +136,7 @@ export async function writeRegistroFirXlsx(
   });
 
   // ── Foglio "Da Verificare": ogni "(illeggibile)" con riferimento a riga e campo ──
-  const daVerificare: Array<[number, string | number | null, string, string]> = [];
+  const daVerificare: Array<[number, string | number | boolean | null, string, string]> = [];
   righe.forEach((riga, i) => {
     riga.forEach((valore, c) => {
       if (valore === '(illeggibile)') {

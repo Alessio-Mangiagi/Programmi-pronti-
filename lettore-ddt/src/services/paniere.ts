@@ -15,6 +15,7 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { commessaDataDir } from '../routes/helpers';
+import { ripulisciEstrazione } from './cellaSicura';
 import { extractDdtNumbers } from './ddtArchive';
 import { mergeSheets, MergeEntry } from './mergeSheets';
 
@@ -140,6 +141,10 @@ export function addToPaniere(
     return { error: `Il paniere è pieno (${MAX_ITEMS} voci): unisci o svuota prima di aggiungere` };
   }
 
+  // Prima di guardarla e di salvarla: nelle celle solo testo, numeri, booleani e null, e `rows` solo
+  // elenchi di elenchi (cellaSicura.ts). Il paniere è condiviso fra chi lavora sulla commessa: una
+  // cella-oggetto { formula } messa da un utente finiva come formula vera nell'Excel unito da un altro.
+  ripulisciEstrazione(input.data);
   const descr = describeExtraction(input.data);
   if ('error' in descr) return { error: `Estrazione non valida: ${descr.error}` };
 

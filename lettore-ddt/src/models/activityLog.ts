@@ -86,6 +86,26 @@ function persistLogDb(): void {
     });
 }
 
+/** Lunghezza massima di nome utente, commessa e IP nel registro: oltre è un valore costruito apposta. */
+const MAX_CAMPO = 200;
+
+/**
+ * Campo del registro sempre come testo corto. I tipi dicono `string`, ma i valori arrivano anche dal
+ * corpo delle richieste (il nome utente di un login fallito): un oggetto salvato così com'è faceva
+ * fermare la tabella degli accessi della pagina admin su quella riga (static/admin.js chiamava
+ * .toLowerCase() su un oggetto), nascondendo tutti gli eventi successivi. Qui e non solo nelle rotte:
+ * il registro deve restare leggibile qualunque cosa gli passi chi lo chiama.
+ */
+function campoTesto(v: unknown): string {
+  if (typeof v === 'string') return v.slice(0, MAX_CAMPO);
+  if (v === null || v === undefined) return '';
+  try {
+    return (typeof v === 'object' ? JSON.stringify(v) : String(v)).slice(0, MAX_CAMPO);
+  } catch {
+    return '';
+  }
+}
+
 function logActivity(
   type: ActivityEvent['type'],
   username: string,
@@ -97,11 +117,11 @@ function logActivity(
   db.events.push({
     timestamp: new Date().toISOString(),
     type,
-    username,
-    commessaId,
-    ip,
-    ...(extra?.dettaglio ? { dettaglio: extra.dettaglio.slice(0, 500) } : {}),
-    ...(extra?.esito ? { esito: extra.esito } : {}),
+    username: campoTesto(username),
+    commessaId: commessaId === null || commessaId === undefined ? null : campoTesto(commessaId),
+    ip: campoTesto(ip),
+    ...(extra?.dettaglio ? { dettaglio: String(extra.dettaglio).slice(0, 500) } : {}),
+    ...(extra?.esito ? { esito: campoTesto(extra.esito) } : {}),
   });
   if (db.events.length > MAX_EVENTS) {
     db.events = db.events.slice(db.events.length - MAX_EVENTS);
@@ -111,7 +131,14 @@ function logActivity(
 
 function getRecentActivity(limit: number = 200): ActivityEvent[] {
   const events = getLogDb().events;
-  return events.slice(Math.max(0, events.length - limit)).reverse();
+  // campoTesto anche in lettura: un evento scritto prima della correzione (nome utente non testuale)
+  // può essere ancora nel file, e la pagina admin deve riuscire a mostrare anche quello
+  return events
+    .slice(Math.max(0, events.length - limit))
+    .reverse()
+    .map((ev) =>
+      typeof ev.username === 'string' ? ev : { ...ev, username: campoTesto(ev.username) }
+    );
 }
 
 type ActiveAccount = {
@@ -125,7 +152,7 @@ function getActiveAccounts(days: number = 30): ActiveAccount[] {
   const cutoff = Date.now() - days * 24 * 60 * 60 * 1000;
   const byUser = new Map<string, ActiveAccount>();
   for (const ev of getLogDb().events) {
-    if (ev.type !== 'login_success') continue;
+    if (ev.type !== 'login_success' || typeof ev.username !== 'string') continue;
     if (new Date(ev.timestamp).getTime() < cutoff) continue;
     const existing = byUser.get(ev.username);
     if (!existing || existing.lastLogin < ev.timestamp) {

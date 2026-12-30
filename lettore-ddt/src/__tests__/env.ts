@@ -35,9 +35,32 @@ process.env.DDT_ACTIVITY_LOG_PATH = tmp('activity') + '.json';
 // Prompt custom: il file vero (data/prompt-custom.json) è quello delle tendine degli utenti.
 process.env.DDT_PROMPT_CUSTOM_PATH = tmp('prompt-custom') + '.json';
 
-// Archivio utenti (cifrato con la stessa chiave .users.key, che i test leggono soltanto),
-// sessioni dei login finti, log degli errori provocati apposta.
+// Chiave di cifratura e segreto di sessione SOLO dei test (30/12/2026). Prima i test cifravano il loro
+// archivio temporaneo con la chiave vera dell'installazione (.users.key) e firmavano i cookie con
+// .session.key: due difetti. 1) I test leggevano (e, se mancavano, CREAVANO) i segreti veri. 2) Gli
+// archivi temporanei restano in %TEMP% fra un giro e l'altro: quando .users.key è stata rigenerata
+// (17/12/2026) quelli vecchi non si decifravano più e 15 suite su 26 fallivano con «Archivio utenti
+// non decifrabile», senza che il codice avesse niente di rotto. Valori fissi e pubblici: proteggono
+// solo dati finti. Sempre sovrascritti, anche se la shell di chi lancia i test ha i valori veri.
+process.env.DDT_USERS_KEY = 'chiave-finta-solo-per-i-test-di-lettore-ddt';
+process.env.SESSION_SECRET = 'segreto-finto-solo-per-i-test-di-lettore-ddt';
+
+// Archivio utenti (cifrato con la chiave finta qui sopra), sessioni dei login finti, log degli errori
+// provocati apposta.
 process.env.DDT_USERS_PATH = tmp('users') + '.enc';
+// Ogni file di test parte da un archivio vuoto: questo file gira prima di ogni suite, e un worker ne
+// esegue una alla volta. Così un archivio lasciato da un giro precedente (magari cifrato con un'altra
+// chiave) non fa fallire niente, e l'archivio non cresce di giro in giro (era arrivato a 50 KB di
+// account test-user-*). Stesso discorso per la chiave API cifrata, che usa la stessa chiave.
+// Il .tmp accanto NON si tocca: può essere a metà di una scrittura in coda della suite precedente
+// (models/users.persistUsersDb scrive il .tmp e poi lo rinomina), che fallirebbe con ENOENT.
+for (const vecchio of [process.env.DDT_USERS_PATH, process.env.DDT_APIKEY_PATH]) {
+  try {
+    fs.rmSync(vecchio, { force: true });
+  } catch {
+    /* file occupato da una scrittura in coda della suite precedente: si riparte da quello */
+  }
+}
 process.env.DDT_SESSIONS_DIR = tmp('sessions');
 process.env.DDT_LOG_DIR = tmp('log');
 // Dati per commessa (data/<commessa>/: export, versioni, consegne, job): le commesse finte dei test

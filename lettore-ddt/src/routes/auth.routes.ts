@@ -80,7 +80,11 @@ function clearLoginFails(key: string): void {
 router.post('/auth/login', (req: Request, res: Response) => {
   const { username, password } = req.body || {};
   const ip = clientIp(req);
-  if (!username || !password) {
+  // Solo testo (revisione di sicurezza del 30/12/2026, falla n. 10). Con un JSON si può mandare un
+  // oggetto al posto del nome o della password: { "username": {"a":1} } finiva TALE E QUALE nel registro
+  // accessi (e la tabella della pagina admin si fermava su quella riga, nascondendo gli eventi dopo),
+  // { "password": {"a":1} } faceva lanciare bcrypt e rispondere 500 col suo messaggio interno.
+  if (typeof username !== 'string' || typeof password !== 'string' || !username || !password) {
     return res.status(400).json({ error: 'Username e password obbligatori' });
   }
   // Il portale abilita questa persona solo al Magazzino: nessun account DDT, nemmeno a mano (stessa
@@ -92,7 +96,7 @@ router.post('/auth/login', (req: Request, res: Response) => {
       codice: 'SOLO_MAGAZZINO',
     });
   }
-  const lockKey = `${String(username).toLowerCase()}|${ip}`;
+  const lockKey = `${username.toLowerCase()}|${ip}`;
   const lock = loginLockState(lockKey);
   const ipLock = ipLockState(ip);
   if (lock.locked || ipLock.locked) {
@@ -146,7 +150,13 @@ router.post('/auth/login', (req: Request, res: Response) => {
 router.post('/auth/change-password', requireAuth, (req: Request, res: Response) => {
   const { currentPassword, newPassword } = req.body || {};
   const ip = clientIp(req);
-  if (!currentPassword || !newPassword) {
+  // solo testo, come al login: un oggetto al posto della password faceva lanciare bcrypt (500)
+  if (
+    typeof currentPassword !== 'string' ||
+    typeof newPassword !== 'string' ||
+    !currentPassword ||
+    !newPassword
+  ) {
     return res.status(400).json({ error: 'currentPassword e newPassword obbligatori' });
   }
   const username = req.session.username!;
@@ -154,7 +164,7 @@ router.post('/auth/change-password', requireAuth, (req: Request, res: Response) 
     return res.status(401).json({ error: 'Password attuale errata' });
   }
   try {
-    updatePassword(req.session.userId!, String(newPassword));
+    updatePassword(req.session.userId!, newPassword);
     logActivity('password_changed', username, req.session.commessaId || null, ip);
     res.json({ ok: true });
   } catch (e) {

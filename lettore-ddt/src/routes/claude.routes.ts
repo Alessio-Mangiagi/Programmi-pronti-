@@ -11,6 +11,7 @@ import logger from '../utils/logger';
 import { pdfProcessingDuration } from '../utils/metrics';
 import { PdfService } from '../services/pdfService';
 import { ExcelService } from '../services/excelService';
+import { ripulisciEstrazione } from '../services/cellaSicura';
 import { insertPendingPdf, cleanupOldPendingPdfs, getPendingPdf } from '../models/database';
 import { requireAuth, requireAdmin } from '../middleware/auth';
 import {
@@ -270,7 +271,8 @@ router.post(
   requireAuth,
   asyncHandler(async (req: Request, res: Response) => {
     const { response: rawResponse, pdfFileName, temp_id: tempId } = req.body || {};
-    if (!rawResponse || !rawResponse.trim()) {
+    // typeof: un oggetto al posto del testo faceva lanciare .trim() e rispondere 500 col messaggio interno
+    if (typeof rawResponse !== 'string' || !rawResponse.trim()) {
       return res.status(400).json({ error: 'Risposta di Claude mancante' });
     }
 
@@ -290,6 +292,18 @@ router.post(
           error: `JSON non valido: ${errorMessage}. Copia solo il blocco JSON dalla risposta di Claude.`,
         });
       }
+      // "null", un numero o una stringa sono JSON validi ma non un'estrazione: prima si finiva in un
+      // 500 col messaggio interno ("Cannot read properties of null")
+      if (!parsed || typeof parsed !== 'object') {
+        return res.status(400).json({
+          error:
+            'JSON non valido: serve un oggetto con il campo "sheets". Copia solo il blocco JSON dalla risposta di Claude.',
+        });
+      }
+      // Il JSON lo incolla (o lo manda) l'utente: prima di archiviarlo e di farne un Excel le celle si
+      // riducono a testo, numeri, booleani e null (services/cellaSicura.ts). Una cella-oggetto
+      // { formula } diventerebbe una formula vera nell'Excel, e da lì in archivio, SkyTower e Magazzino.
+      ripulisciEstrazione(parsed);
 
       // Nome export: 1° il "fileName" che Claude riporta nel JSON (nome del PDF allegato su claude.ai),
       // 2° il pdfFileName inviato dal client, 3° fallback timestamp.

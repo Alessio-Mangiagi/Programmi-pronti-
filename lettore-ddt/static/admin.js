@@ -183,7 +183,9 @@ async function loadLogs() {
       <td>${esc(ev.username)}</td>
       <td>${esc(ev.commessaId || '-')}</td>
       <td>${esc(ev.ip)}</td>`;
-    tr.dataset.username = ev.username.toLowerCase();
+    // String(): un nome utente non testuale in un evento vecchio (prima del 30/12/2026 il login li
+    // registrava così com'erano) faceva lanciare .toLowerCase() e la tabella si fermava a quella riga
+    tr.dataset.username = String(ev.username ?? '').toLowerCase();
     rows.appendChild(tr);
   }
   filterLogs();
@@ -415,7 +417,7 @@ async function loadActiveAccounts() {
       <td>${esc(a.username)}</td>
       <td>${esc(a.commessaId || '-')}</td>
       <td>${esc(new Date(a.lastLogin).toLocaleString('it-IT'))}</td>`;
-    tr.dataset.username = a.username.toLowerCase();
+    tr.dataset.username = String(a.username ?? '').toLowerCase();
     rows.appendChild(tr);
   }
   filterActiveAccounts();

@@ -11,7 +11,7 @@ import routes from './routes';
 // path relativo risolve in sviluppo e in build.
 import cosedilSSO, { cosedilAttivita } from '../../shared/sso/cosedil-sso';
 import { errorHandler } from './utils/errorHandler';
-import { ingressoDalPortale } from './middleware/auth';
+import { accountAncoraValido, ingressoDalPortale } from './middleware/auth';
 import { proxyMagazzino } from './services/proxyMagazzino';
 import { codicePerMagazzino } from './services/commessaSessione';
 import { metricsMiddleware } from './utils/metrics';
@@ -128,6 +128,27 @@ app.use(
 // Dietro reverse proxy/HTTPS (Nginx, Caddy, Render, ecc.) per cookie secure e req.ip corretti.
 if (appCfg.trustProxy) app.set('trust proxy', 1);
 
+// ── Cookie di sessione e HTTPS (revisione di sicurezza del 30/12/2026, falla n. 12) ──────────────
+// Prima il cookie ddt_sid aveva `Secure` solo con "secureCookies": true in config.json, che di serie è
+// false: anche quando la suite stava dietro HTTPS (SUITE_DOMINIO + Caddy) il cookie usciva senza, e un
+// browser lo avrebbe rimandato in chiaro alla prima richiesta http:// verso lo stesso nome.
+//  - "secureCookies": true  → `Secure` sempre (e senza HTTPS il cookie non viene emesso: è voluto);
+//  - altrimenti 'auto'      → `Secure` da solo quando la richiesta è arrivata in HTTPS, niente in HTTP
+//    (l'uso di sempre su http://localhost o in LAN continua a funzionare, senza toccare config.json).
+// Che la richiesta sia arrivata in HTTPS, dietro un proxy, lo dice X-Forwarded-Proto: express-session
+// ci crede con "trustProxy": true oppure, qui sotto, quando la suite dichiara di stare dietro il suo
+// proxy (SUITE_DOMINIO: le app ascoltano solo su 127.0.0.1 e le espone Caddy). `proxy: true` vale solo
+// per questa decisione sul cookie: req.ip e i limiti per indirizzo restano quelli di utils/richiesta.
+const DIETRO_PROXY_SUITE = !!String(process.env.SUITE_DOMINIO || '').trim();
+const HOST_LOCALE = /^(127\.|localhost$|::1$|\[::1\]$)/i.test(String(appCfg.host || '').trim());
+if (!HOST_LOCALE && !appCfg.secureCookies && !appCfg.trustProxy && !DIETRO_PROXY_SUITE) {
+  logger.warn(
+    `In ascolto su ${appCfg.host} senza HTTPS: il cookie di sessione e i dati viaggiano in chiaro sulla rete. ` +
+      "Per l'uso da altri PC metti il programma dietro HTTPS (SUITE_DOMINIO + Caddy della suite, oppure " +
+      'un reverse proxy con "trustProxy": true e "secureCookies": true in config.json).'
+  );
+}
+
 // Store sessioni persistente su file system. Le sessioni sopravvivono ai riavvii (single-process).
 // Per architetture multi-istanza usare store condiviso come Redis o Database.
 const FileStore = sessionFileStore(session);
@@ -160,14 +181,21 @@ app.use(
     resave: false,
     saveUninitialized: false,
     rolling: true, // Rinnova la scadenza a ogni richiesta attiva (non req inattive)
+    // undefined = vale il "trust proxy" di Express (config trustProxy); true = crede a X-Forwarded-Proto
+    proxy: DIETRO_PROXY_SUITE ? true : undefined,
     cookie: {
       httpOnly: true, // Blocca accesso da JavaScript (previene XSS token steal)
       sameSite: 'lax', // Mitiga CSRF
-      secure: appCfg.secureCookies, // true quando servito via HTTPS
+      secure: appCfg.secureCookies ? true : 'auto', // vedi sopra: 'auto' = Secure quando si è in HTTPS
       maxAge: 12 * 60 * 60 * 1000, // 12h
     },
   })
 );
+
+// Account disattivato o eliminato dopo il login: la sessione aperta smette di valere alla prima
+// richiesta (vedi accountAncoraValido). Subito dopo la sessione e prima di tutto ciò che la usa:
+// ingressoDalPortale, il proxy /magazzino, il parser dei corpi grandi, le rotte.
+app.use(accountAncoraValido);
 
 // Chi è nel Portale entra senza seconda password se ha un account DDT con lo stesso username
 // (vedi ingressoDalPortale). Dopo la sessione, perché la apre lui; prima delle rotte, perché

@@ -39,6 +39,8 @@ export interface PromptCustom extends BatchPrompt {
   creatoDa: string;
   creatoIl: string;
   aggiornatoIl?: string;
+  /** Chi ha fatto l'ultima modifica (dal 30/12/2026): il creatore o un amministratore. */
+  aggiornatoDa?: string;
   /** Stato della finestra che l'ha generato: serve solo a riaprirlo in modifica. */
   parametri?: Record<string, unknown>;
 }
@@ -109,13 +111,41 @@ export interface SalvaInput {
   text: string;
   parametri?: Record<string, unknown>;
   utente: string;
+  /**
+   * Altri nomi della stessa persona (routes/promptCustom.routes.identitaDi): con il gate del portale
+   * acceso `utente` è lo username del portale, ma un prompt creato prima porta quello dell'account DDT.
+   */
+  alias?: string[];
+  /** Chi salva è amministratore (middleware/auth.eAdmin): può correggere i prompt di tutti. */
+  amministratore?: boolean;
+}
+
+/**
+ * Il prompt è di questa persona? Confronto senza maiuscole (lo username del portale è sempre
+ * minuscolo, quello dell'account DDT no) su tutti i nomi con cui la persona è entrata. Un prompt
+ * senza creatore riconoscibile ('sconosciuto', vuoto) non è di nessuno: lo tocca solo un amministratore.
+ */
+export function promptDi(prompt: Pick<PromptCustom, 'creatoDa'>, nomi: string[]): boolean {
+  const creatore = String(prompt.creatoDa || '')
+    .trim()
+    .toLowerCase();
+  if (!creatore || creatore === 'sconosciuto') return false;
+  return nomi.some(
+    (n) =>
+      String(n || '')
+        .trim()
+        .toLowerCase() === creatore
+  );
 }
 
 /**
  * Crea o aggiorna un prompt custom. Ritorna `{ error }` invece di lanciare:
- * il chiamante è una route che deve rispondere 400 con un messaggio leggibile.
+ * il chiamante è una route che deve rispondere 400 con un messaggio leggibile
+ * (`vietato: true` = 403: il prompt esiste ma non è di chi lo vuole modificare).
  */
-export function salvaPromptCustom(input: SalvaInput): { prompt: PromptCustom } | { error: string } {
+export function salvaPromptCustom(
+  input: SalvaInput
+): { prompt: PromptCustom } | { error: string; vietato?: boolean } {
   const label = (input.label || '').trim();
   const description = (input.description || '').trim();
   const text = (input.text || '').trim();
@@ -147,6 +177,20 @@ export function salvaPromptCustom(input: SalvaInput): { prompt: PromptCustom } |
     if (!ID_RE.test(input.id)) return { error: 'Id del prompt non valido' };
     const i = lista.findIndex((p) => p.id === input.id);
     if (i === -1) return { error: `Prompt "${input.id}" non trovato` };
+    // Stessa regola della cancellazione: solo chi l'ha creato o un amministratore. Prima bastava
+    // conoscere l'id (che GET /prompts/custom dà a tutti) per riscrivere il prompt di un collega: i
+    // prompt sono le istruzioni date al modello e valgono per tutte le commesse, quindi chiunque poteva
+    // far uscire quantità o fornitori sbagliati dalle conversioni degli altri, e `creatoDa` restava
+    // quello della vittima (revisione di sicurezza del 30/12/2026, falla n. 2).
+    if (!input.amministratore && !promptDi(lista[i], [input.utente, ...(input.alias || [])])) {
+      logger.warn(
+        `Prompt custom "${input.id}": modifica rifiutata a ${input.utente || 'sconosciuto'} (creato da ${lista[i].creatoDa})`
+      );
+      return {
+        error: `Questo prompt l'ha creato ${lista[i].creatoDa}: può modificarlo solo lui o un amministratore`,
+        vietato: true,
+      };
+    }
     const aggiornato: PromptCustom = {
       ...lista[i],
       label,
@@ -154,9 +198,14 @@ export function salvaPromptCustom(input: SalvaInput): { prompt: PromptCustom } |
       text,
       parametri: input.parametri,
       aggiornatoIl: adesso,
+      // chi ha fatto la modifica resta scritto accanto al prompt (creatoDa non cambia mai)
+      aggiornatoDa: input.utente || 'sconosciuto',
     };
     lista[i] = aggiornato;
     scrivi(lista);
+    logger.info(
+      `Prompt custom "${aggiornato.id}" modificato da ${aggiornato.aggiornatoDa} (creato da ${aggiornato.creatoDa})`
+    );
     return { prompt: aggiornato };
   }
 

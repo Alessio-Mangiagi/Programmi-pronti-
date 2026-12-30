@@ -644,7 +644,15 @@ router.get(
     }
     if (entries.length === 0) return res.status(404).json({ error: 'Excel non più disponibili' });
 
-    const zip = createZip(entries);
+    // createZip lancia solo quando l'archivio supera i 4 GB, con un messaggio scritto per l'utente
+    // («scarica gli Excel in più riprese»). Dal 30/12/2026 gli errori non previsti rispondono con un
+    // testo generico (utils/errorHandler.ts): questo va detto qui, altrimenti il consiglio si perderebbe.
+    let zip: Buffer;
+    try {
+      zip = createZip(entries);
+    } catch (e) {
+      return res.status(413).json({ error: (e as Error).message });
+    }
     res.setHeader('Content-Type', 'application/zip');
     res.setHeader(
       'Content-Disposition',

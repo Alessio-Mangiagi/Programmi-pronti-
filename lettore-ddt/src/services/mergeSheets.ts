@@ -7,6 +7,7 @@
 // la stessa forma di uno unito dal batch.
 
 import path from 'path';
+import { Cella, fogliSicuri } from './cellaSicura';
 import { ExcelService } from './excelService';
 import { writeRegistroFirXlsx } from './registroFirExcel';
 
@@ -20,20 +21,13 @@ export interface MergedSheet {
   name: string;
   description?: string;
   headers: string[];
-  rows: (string | number | null)[][];
+  rows: Cella[][];
 }
 
 // "><(((º> sabusabu <º)))><"
 export interface MergeOutcome {
   sheets: MergedSheet[];
   totalRows: number;
-}
-
-interface RawSheet {
-  name?: string;
-  description?: string;
-  headers?: string[];
-  rows?: unknown[][];
 }
 
 /**
@@ -46,19 +40,22 @@ export function mergeSheets(entries: MergeEntry[]): MergeOutcome {
   const byName = new Map<string, MergedSheet>();
 
   for (const { parsed } of entries) {
-    const sheets = (parsed as { sheets?: RawSheet[] }).sheets || [];
-    for (const s of sheets) {
+    // fogliSicuri (cellaSicura.ts): le voci del paniere sono JSON arrivati dal browser. Un foglio
+    // con `rows` che non è un elenco, o con celle-oggetto, qui diventa una tabella normale invece di
+    // far cadere l'anteprima o di portare una formula nell'Excel unito.
+    for (const s of fogliSicuri((parsed as { sheets?: unknown } | null)?.sheets)) {
       // 31 char: limite dei nomi foglio XLSX, applicato qui così due fogli che
       // differiscono solo oltre il taglio finiscono insieme invece di collidere
       // in fase di scrittura.
-      const name = (s.name || 'Foglio').slice(0, 31);
+      const name = s.name.slice(0, 31);
       let acc = byName.get(name);
       if (!acc) {
-        acc = { name, description: s.description, headers: s.headers || [], rows: [] };
+        // descrizione assente = undefined, come prima (i test e il writer la trattano da "nessuna")
+        acc = { name, description: s.description || undefined, headers: s.headers, rows: [] };
         byName.set(name, acc);
         order.push(name);
       }
-      for (const row of s.rows || []) acc.rows.push(row as (string | number | null)[]);
+      for (const row of s.rows) acc.rows.push(row);
     }
   }
 
@@ -74,9 +71,9 @@ export async function writeXlsxForData(
   parsed: Record<string, unknown>,
   outputPath: string
 ): Promise<void> {
-  const sheets = (parsed as { sheets?: Array<{ name?: string; rows?: unknown[][] }> }).sheets;
-  if (sheets?.[0]?.name === 'Registro FIR') {
-    await writeRegistroFirXlsx((sheets[0].rows || []) as (string | number | null)[][], outputPath);
+  const sheets = fogliSicuri((parsed as { sheets?: unknown } | null)?.sheets);
+  if (sheets[0]?.name === 'Registro FIR') {
+    await writeRegistroFirXlsx(sheets[0].rows, outputPath);
     return;
   }
   await ExcelService.createXlsxFromData(parsed, outputPath);

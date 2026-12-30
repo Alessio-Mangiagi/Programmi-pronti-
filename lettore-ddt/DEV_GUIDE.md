@@ -202,7 +202,7 @@ Riusa il modello compilato (`dist/models/users`) → stessa cifratura e chiave d
 | `maxJsonExports` / `maxVersionFiles` | Pruning file per commessa |
 | `host` | `0.0.0.0` per accettare connessioni di rete |
 | `serverMode` | `true` in hosting: no auto-shutdown, no apertura browser |
-| `secureCookies` | `true` dietro HTTPS |
+| `secureCookies` | `true` = cookie sempre `Secure`; `false` = `Secure` da solo quando la richiesta arriva in HTTPS (`secure: 'auto'` in `app.ts`, con `SUITE_DOMINIO` o `trustProxy`) |
 | `trustProxy` | `true` dietro reverse proxy (cookie secure + IP reali) |
 
 ### Profilo hosting tipico

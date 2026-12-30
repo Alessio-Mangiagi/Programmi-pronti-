@@ -45,12 +45,16 @@ Dalla versione **2.4.0** l'app è **multi-utente**: ogni utente accede con accou
 | Password | Hash bcrypt, mai in chiaro; lunghezza minima 8 caratteri |
 | Archivio utenti | File `users.enc` cifrato AES-256-GCM (chiave da env o keyfile locale) |
 | Brute-force | Lockout temporaneo dopo 5 tentativi falliti (15 min) |
-| Account disabilitati | Login bloccato senza cancellare dati/storico |
+| Account disabilitati | Login bloccato senza cancellare dati/storico. Dal 30/12/2026 anche la sessione **già aperta** smette di valere alla prima richiesta, per un account disattivato o eliminato (`accountAncoraValido` in `src/middleware/auth.ts`, montato in `app.ts` prima di tutte le rotte) |
+| Prompt personalizzati | Li modifica e li cancella solo chi li ha creati o un amministratore (`src/batch/promptCustom.ts`, `promptDi`); l'ultima modifica resta scritta in `aggiornatoDa` |
+| Excel generati | In una cella entrano solo testo, numeri, booleani e null (`src/services/cellaSicura.ts`, usato da tutti i writer, dall'unione del paniere e all'ingresso di `/paniere` e `/claude-to-excel`): una cella-oggetto `{ "formula": … }` arrivata in un JSON diventa testo, non una formula |
+| Proxy `/magazzino` | Controllo proprio (`src/services/proxyMagazzino.ts`): inoltra solo per una persona riconosciuta, a parte i file pubblici del Magazzino; chi non è entrato non accende il Magazzino |
+| Errori | Un errore non previsto risponde 500 con un messaggio generico; il dettaglio resta in `error.log` (`src/utils/errorHandler.ts`) |
 | Separazione dati | Ogni commessa ha la propria cartella `data/<commessaId>/` |
 | Path traversal | `commessaId` validato (whitelist) + controllo percorso |
 | XSS pannello admin | Output sempre escapato |
 | Audit | Log eventi accessi e gestione account (`activity_log.json`) |
-| HTTPS / hosting | Cookie `secure` e `trust proxy` configurabili |
+| HTTPS / hosting | Cookie `Secure` automatico quando la richiesta arriva in HTTPS (sempre con `secureCookies`), `trust proxy` configurabile; avviso all'avvio se si ascolta in rete senza HTTPS |
 
 Dettagli e modello completo in [DEV_GUIDE.md](DEV_GUIDE.md) § Sicurezza.
 
@@ -157,7 +161,7 @@ lettore-ddt/
 | GET | `/guscio/stato` | Chi è entrato (portale), account DDT sì/no, commessa corrente, `scelta` |
 | GET | `/guscio/commesse` | Commesse del registro della suite, cartelle precedenti (dell'account; tutte per l'admin), proposta |
 | POST | `/guscio/commessa` | `{codice}` → commessa della sessione (cartella dati, SkyTower, magazzino); 403 per una commessa non abilitata |
-| * | `/magazzino/*` | Proxy verso il Magazzino Operativo (127.0.0.1:5200), con barra comune nella pagina principale |
+| * | `/magazzino/*` | Proxy verso il Magazzino Operativo (127.0.0.1:5200), con barra comune nella pagina principale. Inoltra solo le richieste di una persona riconosciuta (identità del portale; col gate spento la sessione del Lettore DDT): senza, passano soltanto i file pubblici del Magazzino (`/static/…`, `manifest.webmanifest`, `sw.js`) e il Magazzino spento non viene acceso |
 | GET | `/guscio/barra.js` | La barra comune (static/guscio), caricata anche nella pagina del Magazzino |
 | POST | `/batch/sorveglianza/commessa` | (admin) `{input, commessa}` → commessa di una cartella sorvegliata dal registro |
 
@@ -227,8 +231,13 @@ Il registro sta in `data/<commessa>/consegne.json`: si aggiorna a ogni export sa
 | `maxVersionFiles` | 100 | Max file in `versions/` per commessa |
 | `host` | `127.0.0.1` | `0.0.0.0` per accettare connessioni di rete (hosting) |
 | `serverMode` | `false` | `true` in hosting: disabilita auto-shutdown e apertura browser |
-| `secureCookies` | `false` | `true` quando servito via HTTPS |
+| `secureCookies` | `false` | `true` = cookie di sessione **sempre** `Secure` (senza HTTPS non viene emesso). Con `false` il cookie prende `Secure` da solo quando la richiesta è arrivata in HTTPS (dietro il proxy della suite con `SUITE_DOMINIO`, o con `trustProxy`) e resta com'è in HTTP |
 | `trustProxy` | `false` | `true` dietro reverse proxy (Nginx/Caddy) per cookie secure e IP reali |
+
+> **HTTP e HTTPS (30/12/2026).** Su `http://localhost` o in LAN senza HTTPS il cookie di sessione viaggia in
+> chiaro: va bene sul PC singolo, non per l'uso da altri PC. In quel caso all'avvio compare un avviso nel log
+> («In ascolto su … senza HTTPS»). Per l'uso in rete: `SUITE_DOMINIO` + Caddy della suite (il cookie diventa
+> `Secure` da solo), oppure un reverse proxy HTTPS con `"trustProxy": true` e `"secureCookies": true`.
 
 ### Variabili d'ambiente (consigliate in produzione)
 | Variabile | Scopo |

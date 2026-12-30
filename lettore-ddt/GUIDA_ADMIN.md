@@ -74,8 +74,13 @@ Per ogni riga nella tabella Account hai tre azioni:
 | Azione | Effetto |
 |---|---|
 | **Reset password** | Imposta una nuova password (min 8). Usala quando un utente la dimentica. Comunicagliela e fagliela cambiare. |
-| **Disabilita / Abilita** | Sospende o riattiva l'accesso **senza cancellare i dati**. Un utente disabilitato non può accedere ma il suo lavoro resta. |
-| **Revoca** | **Elimina** l'account in modo definitivo. I file della commessa restano su disco, ma l'utente sparisce. |
+| **Disabilita / Abilita** | Sospende o riattiva l'accesso **senza cancellare i dati**. Un utente disabilitato non può accedere ma il suo lavoro resta. Vale **subito**, anche per chi ha il programma già aperto: alla prima azione si ritrova fuori. |
+| **Revoca** | **Elimina** l'account in modo definitivo. I file della commessa restano su disco, ma l'utente sparisce. Anche questa vale subito per chi è già dentro. |
+
+> **Attenzione, con il Portale Suite.** Chi nel Portale è ancora abilitato al Lettore DDT e viene **revocato** qui
+> si ritrova, alla visita dopo, un account nuovo e vuoto (creato dal Portale: non amministratore, **nessuna
+> commessa**). Per togliere davvero l'accesso a una persona: **Disabilita** l'account qui, oppure toglile il
+> programma (o l'utente) nel Portale.
 
 ### Stato
 La colonna **Stato** mostra **Attivo** o **Disabilitato**.

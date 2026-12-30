@@ -22,10 +22,22 @@ export class AppError extends Error {
 // riusato da più richieste verrebbe altrimenti registrato solo la prima volta.
 const REGISTRATO = Symbol('errore registrato');
 
+/** Quello che vede il client per un errore non previsto: il dettaglio resta nel log del server. */
+export const MSG_ERRORE_INTERNO =
+  'Errore interno del server. Riprova; se continua avvisa un amministratore.';
+
 /**
  * Gestore finale degli errori di Express: registra l'errore e risponde in JSON
  * `{ success: false, error }` con lo stato dell'errore (AppError, `statusCode` di body-parser e
  * simili, 400 per multer, altrimenti 500).
+ *
+ * Il testo dell'errore va al client solo quando l'errore è PREVISTO: un AppError "operativo" o un
+ * errore con uno stato 4xx (corpo non valido, file rifiutato, commessa non valida), scritti per essere
+ * letti. Per tutto il resto (stato 500 e oltre) si risponde con MSG_ERRORE_INTERNO: prima usciva
+ * `err.message` così com'era, cioè messaggi delle librerie e del codice («Illegal arguments: object,
+ * string» di bcrypt, «Cannot read properties of undefined», percorsi dei file del server), che a chi
+ * prova richieste costruite apposta dicono com'è fatto il programma (revisione del 30/12/2026, falla
+ * n. 10). Il messaggio vero e lo stack restano in error.log.
  *
  * Risposta già partita (res.headersSent: un file in streaming che si interrompe, una rotta che ha
  * risposto e poi è fallita): stato e corpo non si possono più cambiare. Riscriverli faceva lanciare
@@ -62,9 +74,12 @@ export const errorHandler = (err: Error, req: Request, res: Response, next: Next
     typeof (e as { statusCode?: unknown }).statusCode === 'number';
   const statusCode =
     err instanceof AppError ? err.statusCode : hasStatusCode(err) ? err.statusCode : 500;
+  const previsto =
+    err instanceof AppError ? err.isOperational : statusCode >= 400 && statusCode < 500;
   res.status(statusCode).json({
     success: false,
-    error: err.message || 'Server Error',
+    error: previsto ? err.message || 'Richiesta non valida' : MSG_ERRORE_INTERNO,
+    // lo stack solo in sviluppo (npm run dev), mai in produzione né nei test
     ...(process.env.NODE_ENV === 'development' && { stack: err.stack }),
   });
 };

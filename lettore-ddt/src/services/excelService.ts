@@ -3,12 +3,15 @@
 
 import ExcelJS from 'exceljs';
 import logger from '../utils/logger';
+import { fogliSicuri, testoSicuro } from './cellaSicura';
 
+// I tipi dicono cosa ci si ASPETTA; cosa arriva davvero (JSON del browser, file in archivio) lo
+// decide cellaSicura.ts, che createXlsxFromData applica prima di scrivere qualunque cella.
 interface SheetData {
   name?: string; // Nome del foglio Excel (max 31 char per standard XLSX)
   description?: string; // Descrizione stilizzata in cima al foglio
   headers?: string[]; // Intestazioni colonne
-  rows?: (string | number | null)[][]; // Dati tabulari
+  rows?: (string | number | boolean | null)[][]; // Dati tabulari
 }
 
 interface ExcelData {
@@ -98,7 +101,11 @@ export class ExcelService {
     const ERROR_BG = 'FF6B6B'; // Rosso per celle vuote/problematiche
     const ERROR_FG = 'FFFFFF'; // Testo bianco su sfondo rosso
 
-    const sheetsData = data.sheets || [];
+    // Fogli, intestazioni e celle passano da cellaSicura.ts: in una cella entrano solo testo, numeri,
+    // booleani e null. Una cella-oggetto ({ formula }, { hyperlink }) scritta così com'è diventerebbe
+    // una formula vera nell'Excel scaricato da un collega (revisione di sicurezza del 30/12/2026).
+    const sheetsData = fogliSicuri(data?.sheets);
+    const summary = testoSicuro(data?.summary);
 
     // Se non ci sono dati, crea foglio placeholder con messaggio
     if (sheetsData.length === 0) {
@@ -113,10 +120,8 @@ export class ExcelService {
     } else {
       // Crea un foglio per ogni sheet nei dati JSON
       for (const sheetInfo of sheetsData) {
-        const sheetName = (sheetInfo.name || 'Foglio').slice(0, 31); // Max 31 char per XLSX standard
-        const headers = sheetInfo.headers || [];
-        const rows = sheetInfo.rows || [];
-        const description = sheetInfo.description || '';
+        const sheetName = sheetInfo.name.slice(0, 31); // Max 31 char per XLSX standard
+        const { headers, rows, description } = sheetInfo;
 
         const ws = workbook.addWorksheet(sheetName);
         let startRow = 1; // la vista (griglia + freeze) si imposta in fondo, una volta sola
@@ -248,7 +253,7 @@ export class ExcelService {
     }
 
     // Se present un summary, crea foglio aggiuntivo con riepilogo documento
-    if (data.summary) {
+    if (summary) {
       const summaryWs = workbook.addWorksheet('📄 Riepilogo');
       summaryWs.views = [{ showGridLines: false }];
 
@@ -262,7 +267,7 @@ export class ExcelService {
       };
 
       // Corpo riepilogo con wrapping e sfondo chiaro
-      summaryWs.getCell('B4').value = data.summary;
+      summaryWs.getCell('B4').value = summary;
       summaryWs.getCell('B4').font = { name: 'Calibri', size: 11, color: { argb: '333333' } };
       summaryWs.getCell('B4').alignment = { wrapText: true, vertical: 'top' };
       summaryWs.getCell('B4').fill = {
@@ -275,7 +280,7 @@ export class ExcelService {
       summaryWs.getColumn('A').width = 3;
       summaryWs.getColumn('B').width = 80;
       // Altezza celle adattata al contenuto
-      summaryWs.getRow(4).height = Math.max(60, data.summary.length / 2);
+      summaryWs.getRow(4).height = Math.max(60, summary.length / 2);
 
       // Footer: conteggio fogli generati
       summaryWs.getCell('B6').value = `Fogli generati: ${sheetsData.length}`;

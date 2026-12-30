@@ -3,6 +3,7 @@ import type { CosedilIdentity } from '../../../shared/sso/cosedil-sso';
 import {
   aggiornaNomeDalPortale,
   creaAccountDalPortale,
+  findUserById,
   findUserByUsernameCI,
 } from '../models/users';
 import logger from '../utils/logger';
@@ -103,11 +104,12 @@ export const SOLO_PROPRIETARIO =
  * registro già scelta, anche quella (è il filtro del Magazzino); una cartella precedente del DDT no,
  * perché fuori dal DDT non ha senso e la finestra "In che commessa lavori?" si riapre.
  */
-function chiudiParteDdt(req: Request): void {
+function chiudiParteDdt(
+  req: Request,
+  dettaglio = 'sessione DDT chiusa: nel portale ora è abilitato solo al Magazzino'
+): void {
   const s = req.session;
-  logActivity('logout', s.username || '', s.commessaId || null, clientIp(req), {
-    dettaglio: 'sessione DDT chiusa: nel portale ora è abilitato solo al Magazzino',
-  });
+  logActivity('logout', s.username || '', s.commessaId || null, clientIp(req), { dettaglio });
   delete s.userId;
   delete s.username;
   delete s.displayName;
@@ -118,6 +120,52 @@ function chiudiParteDdt(req: Request): void {
     delete s.commessaScelta;
     delete s.commessaCodice;
   }
+}
+
+/**
+ * L'account DDT di una sessione aperta c'è ancora e non è disattivato? Montato in app.ts subito dopo la
+ * sessione, quindi vale per OGNI richiesta: rotte dei dati, /auth/me, barra comune, proxy /magazzino.
+ *
+ * Perché esiste (revisione di sicurezza del 30/12/2026, falla n. 4): la sessione teneva una copia
+ * dell'account presa al login e nessuno la riguardava più. «Disabilita» ed «Elimina» della pagina admin
+ * fermavano solo i login NUOVI: chi era già dentro continuava a leggere e scrivere archivio, paniere e
+ * versioni, e siccome il cookie si rinnova a ogni richiesta poteva durare senza limite (un dipendente
+ * allontanato, un account compromesso). Col gate del portale acceso succedeva lo stesso nel ramo
+ * «stessa persona» di ingressoDalPortale, che non guardava `disabled`.
+ *
+ * Qui l'account si rilegge a ogni richiesta (l'archivio utenti è in memoria: models/users.getUsersDb,
+ * nessuna lettura del disco). Se manca o è disattivato la parte DDT della sessione si chiude e la
+ * richiesta prosegue senza: le rotte rispondono 401 come a chi non è entrato, e col gate acceso
+ * ingressoDalPortale (montato subito dopo) non la riapre perché l'account non è utilizzabile. Non serve
+ * cercare e cancellare i file delle sessioni di quell'utente: smettono di valere alla prima richiesta.
+ * Col gate spento della sessione non resta niente (nemmeno la commessa scelta, che altrimenti il proxy
+ * /magazzino continuerebbe a mandare); col gate acceso resta la parte «solo Magazzino», come quando
+ * nel portale si toglie la spunta DDT: al Magazzino decide il portale, non l'account DDT.
+ * Archivio utenti illeggibile: errore (500), mai una sessione lasciata passare senza controllo.
+ */
+export function accountAncoraValido(req: Request, _res: Response, next: NextFunction): void {
+  const s = req.session;
+  if (!s?.userId) return next();
+  let account;
+  try {
+    account = findUserById(s.userId);
+  } catch (e) {
+    return next(e);
+  }
+  if (account && !account.disabled) return next();
+  chiudiParteDdt(
+    req,
+    account
+      ? 'sessione DDT chiusa: account disattivato da un amministratore'
+      : 'sessione DDT chiusa: account eliminato'
+  );
+  if (!gatePortaleAttivo()) {
+    delete s.commessaId;
+    delete s.commessaScelta;
+    delete s.commessaCodice;
+    delete s.portaleUtente;
+  }
+  next();
 }
 
 /**
@@ -158,6 +206,8 @@ function allineaNomeDalPortale(req: Request): void {
  *  - Stessa persona con la sessione DDT aperta (11/11/2026, profilo del portale valido ovunque): se nel
  *    portale non è più abilitata al Lettore DDT ma solo al Magazzino la parte DDT si chiude
  *    (chiudiParteDdt); altrimenti il nome dell'account creato dal portale segue quello del portale.
+ *    Che l'account DDT ci sia ancora e non sia disattivato lo ha già controllato accountAncoraValido,
+ *    montato in app.ts subito prima di questo.
  * Con il gate spento (COSEDIL_SSO=off, sviluppo e test) non fa niente.
  */
 export { puoUsareDdt };
@@ -222,6 +272,8 @@ export function requireAuth(req: Request, res: Response, next: NextFunction): vo
   // (req.cosedil, messa dal gate SSO). Prima bastava la sessione DDT: un utente tolto dal portale,
   // o che chiamava le API con un fetch senza passare dal gate (rotte fuori da /api), continuava a
   // lavorare finché aveva un account DDT (revisione di sicurezza del 03/11/2026).
+  // Una sessione DDT che arriva fin qui è di un account che esiste e non è disattivato: lo controlla
+  // a ogni richiesta accountAncoraValido, montato in app.ts prima di tutte le rotte.
   if (gatePortaleAttivo() && !req.cosedil) {
     res.status(401).json({ error: 'Accesso richiesto: entra dal Portale Suite Cosedil' });
     return;
