@@ -8,7 +8,8 @@
 #   ... -Cartella "D:\Documenti commesse"       (default: SUITE_DOCUMENTI_DIR, altrimenti "Documenti commesse"
 #                                                accanto a questo script, cioe' nella radice della suite)
 #   ... -Gruppo "COSEDIL\Dipendenti"            (chi legge e scrive dalla rete; default: utenti autenticati)
-#   ... -Rimuovi                                (toglie solo la condivisione: cartella e file restano)
+#   ... -Rimuovi                                (toglie la condivisione e il permesso NTFS dato al gruppo: cartella
+#                                                e file restano; con un gruppo scelto ripetere -Gruppo)
 #
 # Dentro ci sono le cartelle delle commesse (una per codice, o quella scelta nel portale): ci salvano i colleghi
 # dalla rete e ci arriva la posta di <codice>@documenti.cosedilspa.com (ricevitore di VFP Transfer). I colleghi la
@@ -57,7 +58,20 @@ try {
         Remove-SmbShare -Name $Nome -Force
         Write-Host "Tolta la condivisione precedente '$Nome' ($($esistente.Path))."
     }
-    if ($Rimuovi) { Fine "Condivisione '$Nome' tolta. La cartella $Cartella e i file restano." }
+    if ($Rimuovi) {
+        # Si toglie anche il permesso NTFS di modifica dato al gruppo da questo script (30/12/2026): prima restava,
+        # e chi entrava sul server per un'altra via (un'altra condivisione sopra la cartella, il desktop remoto)
+        # continuava a leggere e scrivere i documenti delle commesse. Solo la voce esplicita di quel gruppo su
+        # questa cartella: i permessi ereditati e quelli degli altri non si toccano.
+        $tolto = ''
+        if (Test-Path -LiteralPath $Cartella) {
+            $g = if ($Gruppo) { $Gruppo } else { (New-Object Security.Principal.SecurityIdentifier('S-1-5-11')).Translate([Security.Principal.NTAccount]).Value }
+            & icacls.exe "$Cartella" /remove:g "$g" | Out-Null
+            if ($LASTEXITCODE -eq 0) { $tolto = " Tolto anche il permesso di modifica di '$g' sulla cartella." }
+            else { $tolto = " ATTENZIONE: il permesso NTFS di '$g' sulla cartella non e' stato tolto (icacls codice $LASTEXITCODE): toglilo a mano." }
+        }
+        Fine "Condivisione '$Nome' tolta.$tolto La cartella $Cartella e i file restano."
+    }
 
     New-Item -ItemType Directory -Force -Path $Cartella | Out-Null
     # nomi dei gruppi dai SID: su Windows in italiano "Utenti autenticati" e "Administrators" hanno nomi diversi

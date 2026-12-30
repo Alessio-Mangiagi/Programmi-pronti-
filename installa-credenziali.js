@@ -169,8 +169,11 @@ step('DDT "lettore-ddt" (users.enc)', () => {
   try {
     bcrypt = require(bcryptPath);
   } catch {
+    // npm esegue gli script di installazione dei pacchetti: non devono vedere la password che questo
+    // script ha ricevuto in CRED_PASS (revisione di sicurezza del 30/12/2026), quindi ambiente senza CRED_*.
+    const ambienteSenzaCredenziali = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^CRED_/i.test(k)));
     const r = spawnSync('npm install bcryptjs --no-save --no-audit --no-fund', {
-      cwd: dir, shell: true, stdio: 'ignore', timeout: 120000,
+      cwd: dir, shell: true, stdio: 'ignore', timeout: 120000, env: ambienteSenzaCredenziali,
     });
     if (r.status !== 0) throw new Error('bcryptjs non presente e "npm install bcryptjs" fallito (rete assente?)');
     bcrypt = require(bcryptPath);

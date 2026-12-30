@@ -59,6 +59,14 @@ def chiedi_si_no(domanda: str, default: bool = False) -> bool:
         return default
     return r in ("s", "si", "sì", "y", "yes")
 
+# La password dell'amministratore, se arriva per variabile d'ambiente, si legge qui e si TOGLIE SUBITO
+# dall'ambiente del processo: run() ed esegui() passano l'ambiente intero a ogni sottoprocesso (npm install,
+# pip, build), e lo script di installazione di un pacchetto qualsiasi l'avrebbe letta. Ai programmi che la
+# devono ricevere arriva solo con env= esplicito (revisione di sicurezza del 30/12/2026).
+_PASSWORD_DA_AMBIENTE = os.environ.pop("SUITE_ADMIN_PASSWORD", "") or os.environ.get("LOGBOOK_ADMIN_PASSWORD", "")
+os.environ.pop("LOGBOOK_ADMIN_PASSWORD", None)
+
+
 def run(cmd: str, cwd: Path | None = None, env: dict | None = None) -> None:
     """Esegue un comando mostrando l'output; solleva RuntimeError se fallisce."""
     say(f"    $ {cmd}")
@@ -70,6 +78,38 @@ def run(cmd: str, cwd: Path | None = None, env: dict | None = None) -> None:
     r = subprocess.run(cmd, cwd=str(cwd) if cwd else None, shell=True, env=e)
     if r.returncode != 0:
         raise RuntimeError(f"comando fallito (exit {r.returncode}): {cmd}")
+
+def esegui(args: list, cwd: Path | None = None, env: dict | None = None) -> None:
+    """Come run(), ma con gli argomenti in elenco e SENZA la shell.
+
+    Si usa per i comandi che portano valori scritti da una persona (email, nome e cognome dell'amministratore):
+    con run() quei valori finivano dentro una riga interpretata da cmd, e un'email come «a@b.it&comando» faceva
+    eseguire il comando (revisione di sicurezza del 30/12/2026). Qui ogni valore è un argomento a sé."""
+    args = [str(a) for a in args]
+    say("    $ " + " ".join(args))
+    if DRY:
+        return
+    e = dict(os.environ)
+    if env:
+        e.update(env)
+    r = subprocess.run(args, cwd=str(cwd) if cwd else None, shell=False, env=e)
+    if r.returncode != 0:
+        raise RuntimeError(f"comando fallito (exit {r.returncode}): {args[0]}")
+
+
+def pip_senza_verifica() -> str:
+    """Opzioni --trusted-host per pip, vuote se non richieste.
+
+    Prima l'installazione di PaddleOCR passava sempre --trusted-host: pip non controllava il certificato di
+    quel sito, e chi stava in mezzo sulla rete poteva servire un pacchetto modificato, eseguito coi diritti di
+    chi installa. Ora la verifica è accesa. Dietro un proxy aziendale che ispeziona l'HTTPS la via giusta è dare
+    a pip il certificato del proxy (variabile PIP_CERT=<file .pem>); solo se non si può, SUITE_PIP_SENZA_VERIFICA=1
+    rimette --trusted-host per i siti dei pacchetti."""
+    if os.environ.get("SUITE_PIP_SENZA_VERIFICA", "").strip().lower() not in ("1", "si", "true", "on"):
+        return ""
+    say("    ATTENZIONE: SUITE_PIP_SENZA_VERIFICA=1, pip non controlla i certificati dei siti dei pacchetti.")
+    return " --trusted-host www.paddlepaddle.org.cn --trusted-host pypi.org --trusted-host files.pythonhosted.org"
+
 
 def output_di(cmd: str, cwd: Path | None = None) -> str:
     try:
@@ -272,7 +312,7 @@ def installa_ocr(d: Path) -> str:
     if gpu_nvidia() and gpu_serie_50():
         vpy = crea_venv(d, req="", nome=".venv-cu129")
         run(f'"{vpy}" -m pip install --retries 10 --timeout 120 paddlepaddle-gpu==3.3.1'
-            ' -i https://www.paddlepaddle.org.cn/packages/stable/cu129/ --trusted-host www.paddlepaddle.org.cn', cwd=d)
+            ' -i https://www.paddlepaddle.org.cn/packages/stable/cu129/' + pip_senza_verifica(), cwd=d)
         run(f'"{vpy}" -m pip install paddleocr==3.7.0 opencv-contrib-python pypdfium2', cwd=d)
     elif gpu_nvidia():
         vpy = crea_venv(d, req="", nome=".venv-gpu")
@@ -334,6 +374,18 @@ def password_valida(password: str, username: str, email: str) -> str:
     return ""
 
 
+# Forme ammesse per i valori dell'amministratore, uguali da tastiera e da variabile d'ambiente. L'email senza
+# spazi, virgolette, & | < > ^ %: prima la regola larga ([^\s@]+@...) lasciava passare «a@b.it&comando».
+RE_USERNAME = re.compile(r"[a-z0-9._-]{3,32}")
+RE_EMAIL = re.compile(r"[a-z0-9._+-]+@[a-z0-9-]+(\.[a-z0-9-]+)+")
+
+
+def nome_pulito(nome: str) -> str:
+    """Nome e cognome senza caratteri che non stanno in un nome: restano lettere (anche accentate), cifre,
+    spazio, punto, apostrofo e trattino; al massimo 80 caratteri."""
+    return re.sub(r"\s+", " ", re.sub(r"[^\w .'’-]", "", nome or "")).strip()[:80]
+
+
 def credenziali_suite() -> dict | None:
     """Username, email, nome e password dell'amministratore della suite, chiesti una volta sola.
 
@@ -347,16 +399,22 @@ def credenziali_suite() -> dict | None:
         return _credenziali
     _credenziali_chieste = True
     env = os.environ
-    password = env.get("SUITE_ADMIN_PASSWORD", "") or env.get("LOGBOOK_ADMIN_PASSWORD", "")
+    password = _PASSWORD_DA_AMBIENTE          # già tolta dall'ambiente all'avvio (vedi in cima, sopra run)
     if password:
         username = (env.get("SUITE_ADMIN_USERNAME", "") or env.get("LOGBOOK_ADMIN_USERNAME", "") or "admin").strip().lower()
         email = env.get("SUITE_ADMIN_EMAIL", "").strip().lower()
+        if not RE_USERNAME.fullmatch(username):
+            say("    ATTENZIONE: SUITE_ADMIN_USERNAME non valido (3-32 fra minuscole, numeri, . _ -): credenziali ignorate.")
+            return None
+        if email and not RE_EMAIL.fullmatch(email):
+            say("    ATTENZIONE: SUITE_ADMIN_EMAIL non valida: credenziali ignorate.")
+            return None
         errore = password_valida(password, username, email)
         if errore:
             say(f"    ATTENZIONE: SUITE_ADMIN_PASSWORD non valida ({errore}): credenziali ignorate.")
             return None
         _credenziali = {"username": username, "email": email,
-                        "nome": env.get("SUITE_ADMIN_NOME", "").strip() or username, "password": password}
+                        "nome": nome_pulito(env.get("SUITE_ADMIN_NOME", "")) or username, "password": password}
         return _credenziali
     if DRY or SENZA_DOMANDE_CREDENZIALI() or not sys.stdin or not sys.stdin.isatty():
         return None
@@ -367,15 +425,15 @@ def credenziali_suite() -> dict | None:
     try:
         while True:
             username = input("    Nome utente del portale [admin]: ").strip().lower() or "admin"
-            if re.fullmatch(r"[a-z0-9._-]{3,32}", username):
+            if RE_USERNAME.fullmatch(username):
                 break
             say("    Da 3 a 32 caratteri: lettere minuscole, numeri, punto, trattino, trattino basso.")
         while True:
             email = input("    Email (per InCampo e SkyTower, vuota = salta): ").strip().lower()
-            if not email or re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email):
+            if not email or RE_EMAIL.fullmatch(email):
                 break
             say("    Email non valida.")
-        nome = input(f"    Nome e cognome [{username}]: ").strip() or username
+        nome = nome_pulito(input(f"    Nome e cognome [{username}]: ")) or username
         while True:
             p1 = getpass.getpass("    Password (almeno 12 caratteri, lettere e numeri): ")
             p2 = getpass.getpass("    Ripeti la password: ")
@@ -445,8 +503,8 @@ def installa_incampo(d: Path) -> str:
         # Password per variabile d'ambiente (ADMIN_PASSWORD), mai sulla riga di comando. Se l'email c'è
         # già lo script esce con 1 senza toccare niente: va bene, la password del portale vale comunque.
         try:
-            run(f'"{vpy}" -m scripts.create_admin {cred["email"]} "{cred["nome"]}"', cwd=d,
-                env={"ADMIN_PASSWORD": cred["password"]})
+            esegui([vpy, "-m", "scripts.create_admin", cred["email"], cred["nome"]], cwd=d,
+                   env={"ADMIN_PASSWORD": cred["password"]})
             return f"venv + build web + database. Porta 5190. Admin: {cred['email']}"
         except RuntimeError:
             return f"venv + build web + database. Porta 5190. Admin {cred['email']} già presente"
@@ -472,9 +530,9 @@ def installa_skytower(d: Path) -> str:
         # (/auth/portale rifiuta i platform admin). Resta anche dopo i reset (.devdata/account-personali.json).
         nome, _, cognome = cred["nome"].partition(" ")
         try:
-            run(f'"{cde}" utente-dev --email {cred["email"]} --nome "{nome}"'
-                f' --cognome "{cognome or nome}" --org COM --solo-organizzazione', cwd=d,
-                env={"CDE_NUOVA_PWD": cred["password"]})
+            esegui([cde, "utente-dev", "--email", cred["email"], "--nome", nome,
+                    "--cognome", cognome or nome, "--org", "COM", "--solo-organizzazione"], cwd=d,
+                   env={"CDE_NUOVA_PWD": cred["password"]})
             nota = f" Admin {cred['email']} pronto."
         except RuntimeError:
             nota = (f" ATTENZIONE: account {cred['email']} non creato: rilanciare con CDE_NUOVA_PWD"
