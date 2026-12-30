@@ -167,17 +167,87 @@ def sender_allowed(sender, s):
     return False
 
 
+# "metodo=esito" di Authentication-Results per i tre controlli che contano qui (RFC 8601: il metodo puo' portare una
+# versione, "dmarc/1=pass"). La parola deve essere TUTTA cosi': "smtp.mailfrom=dmarc=pass@x.it" non e' un esito.
+_AUTH_ESITO = re.compile(r"^(dmarc|compauth|spf)(?:/\d+)?=([a-z]+)$")
+
+
+def _auth_clausole(testo):
+    """Authentication-Results diviso nelle sue clausole (separate da ';'), tolti i commenti fra parentesi e con le
+    stringhe fra virgolette ridotte a un segnaposto.
+
+    Serve perche' dentro l'intestazione finiscono anche parti scelte dal mittente (l'indirizzo della busta in
+    smtp.mailfrom, il dominio del From): un ';' o un "dmarc=pass" scritti li' dentro, in un commento o fra virgolette,
+    non devono essere scambiati per un esito del server. Una virgoletta o una parentesi mai chiuse restano caratteri
+    qualunque: cosi' un'intestazione scritta male non nasconde gli esiti che vengono dopo."""
+    clausole, corrente, i, n = [], [], 0, len(testo)
+    while i < n:
+        c = testo[i]
+        if c == '"':
+            j = i + 1
+            while j < n and testo[j] != '"':
+                j += 2 if testo[j] == "\\" else 1
+            if j < n:                            # stringa chiusa: al suo posto resta solo "" (niente spazi, niente ';')
+                corrente.append('""')
+                i = j + 1
+                continue
+        elif c == "(":
+            j, livello = i + 1, 1
+            while j < n and livello:
+                if testo[j] == "\\":
+                    j += 1
+                elif testo[j] == "(":
+                    livello += 1
+                elif testo[j] == ")":
+                    livello -= 1
+                j += 1
+            if not livello:                      # commento chiuso (anche annidato): vale come uno spazio
+                corrente.append(" ")
+                i = j
+                continue
+        elif c == ";":
+            clausole.append("".join(corrente))
+            corrente = []
+            i += 1
+            continue
+        corrente.append(c)
+        i += 1
+    clausole.append("".join(corrente))
+    return clausole
+
+
 def auth_failed(auth_results):
     """
     Esito SPF/DKIM/DMARC scritto dal server che ha ricevuto l'email (primo header Authentication-Results:
-    quelli piu' in basso possono essere stati aggiunti dal mittente). '' se va bene o non e' valutabile.
+    quelli piu' in basso possono essere stati aggiunti dal mittente). Ritorna "dmarc=fail", "compauth=fail" o
+    "spf=fail"; '' se va bene o non e' valutabile.
+
+    L'intestazione si legge per campi, non cercando le parole nel testo: prima bastava che "dmarc=pass" comparisse
+    da qualche parte, e chi spediva con la busta MAIL FROM:<dmarc=pass@dominio.falso> faceva passare per verificato
+    un messaggio che il server aveva appena segnato dmarc=fail. Regole:
+      - un "pass" vale solo se e' la prima parola della sua clausola (dove lo scrive il server, RFC 8601);
+      - un "fail" vale ovunque sia (un'intestazione senza i ';' non deve nascondere un controllo fallito);
+      - se DMARC risulta sia fallito sia passato vince il fallito; DMARC passato copre un SPF fallito (email inoltrata
+        ma firmata DKIM), come prima.
     """
-    h = (auth_results or "").lower()
-    if not h or "dmarc=pass" in h:
+    falliti, passati = set(), set()
+    for clausola in _auth_clausole(str(auth_results or "").lower()):
+        # RFC 8601 ammette spazi attorno all'uguale ("dmarc = pass"): si tolgono prima di dividere in parole
+        for posto, parola in enumerate(re.sub(r"\s*=\s*", "=", clausola).split()):
+            m = _AUTH_ESITO.match(parola)
+            if not m:
+                continue
+            if m.group(2) == "fail":
+                falliti.add(m.group(1))
+            elif m.group(2) == "pass" and posto == 0:
+                passati.add(m.group(1))
+    if "dmarc" in falliti:
+        return "dmarc=fail"
+    if "dmarc" in passati:
         return ""
-    for check in ("dmarc=fail", "compauth=fail", "spf=fail"):
-        if check in h:
-            return check
+    for check in ("compauth", "spf"):
+        if check in falliti:
+            return f"{check}=fail"
     return ""
 
 

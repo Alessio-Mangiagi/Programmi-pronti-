@@ -90,8 +90,12 @@ Programma Python che trasferisce documenti da un altro DMS (esportato su disco) 
   "0.0.0.0" -> hostname "" per aiosmtpd), `Gestore.handle_RCPT` accetta solo `suite_link.commessa_per_email` (dominio
   `dominio_documenti()`), `consenti()` freno per IP, `accoda()` scrive `arrivo/<id>.eml` + `.json` (json per ultimo)
   con `Authentication-Results` calcolata da `autentica()` (pyspf, dkimpy, DMARC con `politica_dmarc` e
-  `dominio_organizzativo`; parole lette da `vfp_mail.auth_failed`). `Smistatore.giro()` (thread ogni 15 s):
-  `vfp_mail.extract_attachments`/`_filters`, `_controlla` (come `screen` senza mittenti autorizzati, scelta 4a),
+  `dominio_organizzativo`; busta e dominio del From ci entrano solo ripuliti da `_per_intestazione`) e gli esiti
+  in `meta["autenticazione"]`. `Smistatore.giro()` (thread ogni 15 s):
+  `vfp_mail.extract_attachments`/`_filters`, `_controlla` (come `screen` senza mittenti autorizzati, scelta 4a;
+  il mittente falsificato si decide con `autenticazione_fallita(meta["autenticazione"])`, non rileggendo il testo
+  dell'intestazione, dove c'e' anche la busta scelta dal mittente; `vfp_mail.auth_failed`, usata per le caselle
+  IMAP/Graph, legge l'intestazione per campi: `smtp.mailfrom=dmarc=pass@...` non e' un esito),
   `scan_folder` in `lavoro/` (AntivirusUnavailable = resta in coda), consegna in
   `cartella_commessa(c)/Posta/<AAAA-MM-GG HH.MM> - <mittente>/` + `messaggio.eml`, altrimenti `quarantena/<id>/` +
   `motivo.txt` + avviso al portale; `registro.csv` (`csv_cell`). Coda fuori dalla cartella condivisa. Pagina:

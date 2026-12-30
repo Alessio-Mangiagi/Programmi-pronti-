@@ -56,6 +56,9 @@ TIMEOUT_DNS = 5                 # secondi per ogni interrogazione DNS di SPF/DKI
 _SUFFISSI_DOPPI = {"co.uk", "org.uk", "ac.uk", "gov.uk", "com.au", "net.au", "co.jp", "com.br", "co.nz", "com.cn",
                    "co.za", "com.tr", "com.mx", "co.in"}
 _CONTROLLO = re.compile(r"[\x00-\x1f\x7f]")
+# Caratteri che un indirizzo o un dominio possono avere quando vengono scritti dentro Authentication-Results: tutto il
+# resto (spazi, ';', parentesi, virgolette, due punti...) e' sintassi dell'intestazione e non deve arrivarci.
+_FUORI_INDIRIZZO = re.compile(r"[^A-Za-z0-9.!#$%&'*+/=?^_`{|}~@-]")
 CAMPI_REGISTRO = ["data", "id", "ip", "mittente", "destinatari", "commesse", "oggetto", "allegati", "scartati",
                   "esito", "motivo"]
 
@@ -81,6 +84,30 @@ def _intero(s, chiave, predefinito):
 def _pulito(testo, n=200):
     """Testo che finisce in un'intestazione o nel registro: niente a capo (intestazioni inventate) ne' lunghezze folli."""
     return _CONTROLLO.sub(" ", str(testo or ""))[:n]
+
+
+def _per_intestazione(testo, n=254):
+    """Indirizzo della busta o dominio del From da scrivere dentro Authentication-Results.
+
+    Sono parti che sceglie il mittente: una busta come MAIL FROM:<"x; dmarc=pass "@dominio.falso> aggiungerebbe
+    all'intestazione una clausola che sembra un esito. Qui ogni carattere che non puo' stare in un indirizzo semplice
+    diventa '_', cosi' il valore resta una parola sola attaccata a "smtp.mailfrom=" o "header.from="."""
+    return _FUORI_INDIRIZZO.sub("_", _pulito(testo, n))
+
+
+def autenticazione_fallita(esiti):
+    """"dmarc=fail" o "spf=fail" se gli esiti calcolati da autentica() dicono che il mittente e' falsificato, '' se no.
+
+    E' la stessa regola di vfp_mail.auth_failed (DMARC fallito blocca; SPF fallito blocca se DMARC non e' passato; il
+    resto, DNS che non risponde compreso, non blocca), ma applicata ai valori che il ricevitore ha messo da parte nel
+    .json della coda (meta["autenticazione"]) e non al testo dell'intestazione, dove compaiono anche parole scelte
+    dal mittente."""
+    dmarc = str(esiti.get("dmarc") or "").lower()
+    if dmarc == "fail":
+        return "dmarc=fail"
+    if dmarc != "pass" and str(esiti.get("spf") or "").lower() == "fail":
+        return "spf=fail"
+    return ""
 
 
 # --------------------------------------------------------------------------- SPF, DKIM, DMARC
@@ -154,7 +181,9 @@ def autentica(ip, helo, mail_from, raw, ricevente):
     pass se SPF o DKIM passano con un dominio allineato a quello del From. Senza allineamento: 'fail' solo se il
     dominio del From pubblica p=quarantine o p=reject, altrimenti 'none' e decide SPF da solo (spf=fail = il dominio
     dichiara che quel server non e' suo). Un DNS che non risponde da' temperror e non blocca il messaggio.
-    Le parole scritte sono quelle che vfp_mail.auth_failed riconosce (dmarc=pass, dmarc=fail, spf=fail)."""
+    L'intestazione serve a chi apre il messaggio (e usa le parole di vfp_mail.auth_failed: dmarc=pass, dmarc=fail,
+    spf=fail); lo smistatore decide sugli esiti, con autenticazione_fallita(). L'indirizzo della busta e il dominio
+    del From, scelti dal mittente, ci entrano solo passati da _per_intestazione()."""
     import spf
     try:
         testa = email.message_from_bytes(re.split(rb"\r?\n\r?\n", raw, maxsplit=1)[0] + b"\r\n\r\n",
@@ -186,8 +215,9 @@ def autentica(ip, helo, mail_from, raw, ricevente):
     firme = re.search(rb"(?im)^dkim-signature\s*:", raw[:65536]) is not None
     esito_dkim = f"pass header.d={dkim_ok[0]}" if dkim_ok else ("fail" if firme else "none")
     nota = f" (p={politica})" if politica not in (None, "errore") else ""
-    intestazione = (f"{ricevente}; spf={esito_spf} smtp.mailfrom={_pulito(mail_from, 254) or '<>'}; "
-                    f"dkim={esito_dkim}; dmarc={esito_dmarc}{nota} header.from={dominio_from or 'sconosciuto'}")
+    intestazione = (f"{ricevente}; spf={esito_spf} smtp.mailfrom={_per_intestazione(mail_from) or '<>'}; "
+                    f"dkim={esito_dkim}; dmarc={esito_dmarc}{nota} "
+                    f"header.from={_per_intestazione(dominio_from, 255) or 'sconosciuto'}")
     return intestazione, {"spf": esito_spf, "dkim": dkim_ok, "dmarc": esito_dmarc, "politica": politica,
                           "dominio_from": dominio_from}
 
@@ -325,7 +355,7 @@ class Smistatore:
         allegati = vfp_mail.extract_attachments(msg, False, salta_inline, consentite, scartati)
         info = {"mittente": _mittente(msg, meta), "oggetto": _pulito(msg.get("Subject"), 300),
                 "allegati": len(allegati), "scartati": scartati}
-        motivo = self._controlla(s, msg, raw, scartati)
+        motivo = self._controlla(s, msg, raw, scartati, meta)
         if not motivo and allegati and env_config.as_bool(s.get("MAIL_ANTIVIRUS")):
             motivo = self._antivirus(meta_path, allegati)
         if motivo:
@@ -353,9 +383,10 @@ class Smistatore:
         _togli(meta_path, eml)
         return "consegnata"
 
-    def _controlla(self, s, msg, raw, scartati):
+    def _controlla(self, s, msg, raw, scartati, meta):
         """Motivo per la quarantena oppure '' (stesse regole di vfp_mail.screen, senza l'elenco dei mittenti
-        autorizzati: per gli indirizzi delle commesse puo' scrivere chiunque, scelta 4a)."""
+        autorizzati: per gli indirizzi delle commesse puo' scrivere chiunque, scelta 4a). meta e' il .json della coda
+        scritto da Gestore.accoda(): porta gli esiti SPF/DMARC calcolati alla ricezione."""
         massimo = vfp_mail._max_mb(s)
         if len(raw) > massimo * 1024 * 1024:
             return f"email di {len(raw) / 1048576:.1f} MB, oltre il limite di {massimo} MB"
@@ -363,8 +394,15 @@ class Smistatore:
         if pericolosi:
             return "allegato pericoloso: " + ", ".join(pericolosi[:5])
         if env_config.as_bool(s.get("MAIL_REQUIRE_AUTH")):
-            # la prima Authentication-Results e' quella scritta dal ricevitore (in testa al messaggio)
-            fallito = vfp_mail.auth_failed(str(msg.get("Authentication-Results") or ""))
+            # Si decide sugli esiti che il ricevitore ha calcolato e messo nel .json, non rileggendo il testo
+            # dell'intestazione: li' dentro c'e' anche l'indirizzo della busta, che e' del mittente. Solo un .json
+            # senza esiti (non dovrebbe esistere) ripiega sulla prima Authentication-Results, quella scritta dal
+            # ricevitore in testa al messaggio.
+            esiti = meta.get("autenticazione")
+            if isinstance(esiti, dict) and esiti.get("spf") and esiti.get("dmarc"):
+                fallito = autenticazione_fallita(esiti)
+            else:
+                fallito = vfp_mail.auth_failed(str(msg.get("Authentication-Results") or ""))
             if fallito:
                 return f"mittente non verificato ({fallito}): possibile falsificazione"
         return ""

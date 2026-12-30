@@ -36,6 +36,38 @@ class ControlliTest(unittest.TestCase):
         self.assertEqual(vfp_mail.auth_failed("spf=fail; dmarc=fail"), "dmarc=fail")
         self.assertEqual(vfp_mail.auth_failed(""), "")
 
+    def test_esiti_letti_per_campi(self):
+        """Un "dmarc=pass" che non e' un esito del server (indirizzo della busta, commento, virgolette, clausola
+        aggiunta in coda) non fa passare un messaggio segnato come falsificato."""
+        inizio = "mx.cosedil.example; "
+        for h, atteso in (
+                # l'attacco provato: MAIL FROM:<dmarc=pass@evil.example> con il From di un dominio che pubblica p=reject
+                (inizio + "spf=none smtp.mailfrom=dmarc=pass@evil.example; dkim=none; "
+                          "dmarc=fail (p=reject) header.from=fornitore.it", "dmarc=fail"),
+                (inizio + "spf=fail smtp.mailfrom=dmarc=pass@evil.example; dkim=none; dmarc=none header.from=x.it",
+                 "spf=fail"),
+                (inizio + 'spf=fail smtp.mailfrom="x; dmarc=pass "@evil.example; dmarc=none', "spf=fail"),   # virgolette
+                (inizio + "spf=fail (il mittente dice; dmarc=pass) smtp.mailfrom=evil.example; dmarc=none", "spf=fail"),
+                (inizio + "spf=fail smtp.mailfrom=x@evil.example dmarc=pass; dmarc=none", "spf=fail"),   # non primo
+                (inizio + "dmarc=fail header.from=fornitore.it; dmarc=pass", "dmarc=fail"),         # vince il fallito
+                (inizio + 'spf=fail smtp.mailfrom="mai chiusa; dmarc=fail (p=reject) header.from=x.it', "dmarc=fail"),
+                (inizio + "spf=fail (mai chiusa smtp.mailfrom=x.it; dmarc=fail header.from=x.it", "dmarc=fail"),
+                ("spf=pass dkim=pass dmarc=fail", "dmarc=fail"),                # senza ';': il fallito si vede lo stesso
+                # intestazioni vere dei server di posta, che devono continuare a essere lette come prima
+                ("spf=pass (sender IP is 203.0.113.5) smtp.mailfrom=fornitore.it; dkim=pass (signature was verified) "
+                 "header.d=fornitore.it;dmarc=pass action=none header.from=fornitore.it;compauth=pass reason=100", ""),
+                ("spf=fail (sender IP is 203.0.113.5) smtp.mailfrom=fornitore.it; dkim=none (message not signed) "
+                 "header.d=none;dmarc=fail action=oreject header.from=fornitore.it;compauth=fail reason=000",
+                 "dmarc=fail"),
+                ("spf=softfail smtp.mailfrom=x.it; dkim=none; dmarc=none action=none header.from=x.it;"
+                 "compauth=fail reason=001", "compauth=fail"),
+                ("mx.example.com;\r\n\tspf=fail smtp.mailfrom=lista@inoltro.it;\r\n\tdkim=pass header.d=fornitore.it;"
+                 "\r\n\tdmarc = pass (p=REJECT) header.from=fornitore.it", ""),         # inoltrata ma firmata DKIM
+                ("mx.example.com; SPF=Fail smtp.mailfrom=x.it; DMARC/1=None", "spf=fail"),
+                ("mx.example.com; none", "")):
+            with self.subTest(h=h):
+                self.assertEqual(vfp_mail.auth_failed(h), atteso)
+
     def test_quarantena(self):
         s = dict(env_config.DEFAULTS, MAIL_MAX_MB="1", MAIL_ALLOWED_SENDERS="@b.it", MAIL_REQUIRE_AUTH="true")
         self.assertIn("oltre il limite", vfp_mail.screen(self.msg(), "", 2 * 1024 * 1024, s, False))

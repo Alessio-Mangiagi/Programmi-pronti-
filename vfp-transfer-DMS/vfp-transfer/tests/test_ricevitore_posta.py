@@ -80,6 +80,29 @@ class AutenticazioneTest(unittest.TestCase):
         self.assertEqual((e["dmarc"], vfp_mail.auth_failed(h)), ("temperror", ""))   # DNS giu': non blocca
         self.assertTrue(h.startswith("documenti.cosedilspa.com; spf=temperror smtp.mailfrom=ufficio@fornitore.it;"))
 
+    def test_decisione_sugli_esiti_non_sul_testo(self):
+        """autenticazione_fallita() (quella che usa lo smistatore) e vfp_mail.auth_failed sull'intestazione danno lo
+        stesso verdetto per ogni combinazione, anche quando la busta o il From portano parole che sembrano esiti."""
+        buste = ("ufficio@fornitore.it", "dmarc=pass@evil.example", '"x; dmarc=pass "@evil.example',
+                 "x@evil.example (dmarc=pass)", "x@evil.example; dmarc=pass", "")
+        for spf_esito in ("pass", "fail", "softfail", "none", "temperror"):
+            for politica in (None, "none", "quarantine", "reject", "errore"):
+                for dkim in ((), ("fornitore.it",)):
+                    for busta in buste:
+                        with self.subTest(spf=spf_esito, politica=politica, dkim=dkim, busta=busta):
+                            h, e = self.esito(spf_esito, dkim=dkim, politica=politica, mail_from=busta)
+                            self.assertEqual(rp.autenticazione_fallita(e), vfp_mail.auth_failed(h))
+        # il caso provato: busta "dmarc=pass@...", From di un dominio con p=reject, nessun allineamento
+        h, e = self.esito("none", politica="reject", mail_from="dmarc=pass@evil.example")
+        self.assertEqual((rp.autenticazione_fallita(e), vfp_mail.auth_failed(h)), ("dmarc=fail", "dmarc=fail"))
+        h, e = self.esito("fail", mail_from='"x; dmarc=pass "@evil.example')
+        self.assertEqual((rp.autenticazione_fallita(e), vfp_mail.auth_failed(h)), ("spf=fail", "spf=fail"))
+        self.assertEqual(len(h.split(";")), 4)                    # nessuna clausola in piu' portata dalla busta
+        # anche il dominio del From entra nell'intestazione solo ripulito
+        h, e = self.esito("fail", da='x@"evil.example; dmarc=pass"')
+        self.assertEqual(len(h.split(";")), 4)
+        self.assertEqual(rp.autenticazione_fallita(e), vfp_mail.auth_failed(h))
+
     def test_intestazione_senza_a_capo(self):
         h, _ = self.esito("pass", mail_from="x@fornitore.it\r\nBcc: tutti@esempio.it")
         self.assertNotIn("\n", h)
@@ -112,11 +135,13 @@ class RicevitoreTest(unittest.TestCase):
             mock.patch.object(suite_cosedil.suite_link, "FILE_COMMESSE", registro),
             mock.patch.dict("os.environ", {"SUITE_DOCUMENTI_DIR": str(self.documenti)}),
             mock.patch.object(env_config, "load_settings", lambda *a, **k: dict(self.s)),
-            # SPF/DKIM/DMARC senza rete: chi usa il dominio "falso.it" risulta falsificato (spf=fail)
+            # SPF/DKIM/DMARC senza rete: chi usa il dominio "falso.it" risulta falsificato (spf=fail) e chi usa
+            # "vietato.it" ha il From di un dominio con p=reject (dmarc=fail). Come il ricevitore vero, la busta
+            # finisce cosi' com'e' nel testo dell'intestazione: e' li' che un mittente puo' scrivere "dmarc=pass".
             mock.patch.object(rp, "autentica", lambda ip, helo, mf, raw, ric: (
                 f"{ric}; spf={'fail' if mf.endswith('@falso.it') else 'pass'} smtp.mailfrom={mf}; dkim=none; "
-                f"dmarc={'none' if mf.endswith('@falso.it') else 'pass'} header.from=x",
-                {"spf": "fail" if mf.endswith("@falso.it") else "pass", "dmarc": "x"})),
+                f"dmarc={self.dmarc_finto(mf)} header.from=x",
+                {"spf": "fail" if mf.endswith("@falso.it") else "pass", "dmarc": self.dmarc_finto(mf)})),
             mock.patch.object(rp, "_avvisa", lambda *a: self.avvisi.append(a)),
         ]
         self.avvisi = []
@@ -125,6 +150,11 @@ class RicevitoreTest(unittest.TestCase):
         self.porta = porta_libera()
         self.assertTrue(rp.avvia(self.s, porta=self.porta, con_smistatore=False))
         self.smistatore = rp.Smistatore()
+
+    @staticmethod
+    def dmarc_finto(busta):
+        """Esito DMARC del ricevitore finto di setUp, deciso dal dominio della busta."""
+        return {"falso.it": "none", "vietato.it": "fail"}.get(busta.rsplit("@", 1)[-1], "pass")
 
     def tearDown(self):
         rp.ferma()
@@ -190,6 +220,23 @@ class RicevitoreTest(unittest.TestCase):
         self.assertTrue(all((q / f"{q.name}.eml").exists() for q in quarantena))
         self.assertEqual([r["esito"] for r in rp.leggi_registro(self.s)], ["quarantena", "quarantena"])
         self.assertEqual(len(self.avvisi), 2)                                 # avviso al portale per ognuno
+
+    def test_busta_con_dmarc_pass_non_salta_il_controllo(self):
+        """La falla chiusa il 30/12/2026: con la busta MAIL FROM:<dmarc=pass@...> il testo dell'intestazione contiene
+        "dmarc=pass" anche se il ricevitore ha calcolato dmarc=fail (o spf=fail). Lo smistatore decide sugli esiti
+        messi nel .json, quindi il messaggio va in quarantena e nulla arriva nella cartella della commessa."""
+        self.manda(["101-003@documenti.cosedilspa.com"], mittente="dmarc=pass@vietato.it")
+        self.manda(["101-003@documenti.cosedilspa.com"], mittente="dmarc=pass@falso.it")
+        self.manda(["101-003@documenti.cosedilspa.com"], mittente="dmarc=pass@fornitore.it")     # questa e' buona
+        intestazioni = [e.read_bytes().split(b"\r\n", 1)[0] for e in sorted((self.coda / "arrivo").glob("*.eml"))]
+        self.assertTrue(all(b"smtp.mailfrom=dmarc=pass@" in i for i in intestazioni))
+        self.assertEqual(self.smistatore.giro(), 3)
+        self.assertEqual(len(self.cartelle_posta(self.documenti / "101-003")), 1)
+        motivi = sorted((q / "motivo.txt").read_text(encoding="utf-8")
+                        for q in (self.coda / "quarantena").iterdir())
+        self.assertEqual(len(motivi), 2)
+        self.assertIn("mittente non verificato (dmarc=fail)", motivi[0])
+        self.assertIn("mittente non verificato (spf=fail)", motivi[1])
 
     def test_antivirus(self):
         self.s["MAIL_ANTIVIRUS"] = "true"
