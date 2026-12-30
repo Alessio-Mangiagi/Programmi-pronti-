@@ -172,6 +172,21 @@ describe('Magazzino: ogni movimento a nome di chi lo fa', () => {
     const art = (await mario.get('/magazzino/api/articoli')).body[0];
     expect((await mario.delete(`/magazzino/api/articoli/${art.id}`)).status).toBe(403);
     expect((await mario.get('/magazzino/api/admin/riepilogo')).status).toBe(403);
+    // Le stesse rotte scritte in un altro modo che Express instrada comunque (maiuscole diverse, barra finale):
+    // prima il controllo confrontava il testo del percorso e così si saltava (prove di sicurezza del 30/12/2026).
+    const RISERVATA = "Operazione riservata all'amministratore";
+    for (const p of ['/magazzino/api/Admin/riepilogo', '/magazzino/api/ADMIN/attivita', '/magazzino/api/aDmin/utenti', '/magazzino/api/admin/riepilogo/', '/Magazzino/API/Admin/riepilogo']) {
+      const risposta = await mario.get(p);
+      expect([p, risposta.status, risposta.body.errore]).toEqual([p, 403, RISERVATA]);
+    }
+    for (const p of ['/magazzino/api/Importazioni/upload', '/magazzino/api/importazioni/upload/', '/magazzino/api/Importazioni/ddt', '/magazzino/api/importazioni/DDT/', '/magazzino/api/importazioni/upload', '/magazzino/api/importazioni/ddt']) {
+      const risposta = await mario.post(p).send({});
+      expect([p, risposta.status, risposta.body.errore]).toEqual([p, 403, RISERVATA]);
+    }
+    expect((await mario.delete(`/magazzino/api/Articoli/${art.id}/`)).body.errore).toBe(RISERVATA);
+    // l'amministratore ci entra comunque scritta, e le rotte non riservate restano aperte a tutti
+    expect((await admin.get('/magazzino/api/Admin/riepilogo')).status).toBe(200);
+    expect((await mario.get('/magazzino/api/Articoli')).status).toBe(200);
     const r = await admin.delete(`/magazzino/api/articoli/${art.id}`);
     expect(r.body).toMatchObject({ ok: true, disattivato: true });
   });

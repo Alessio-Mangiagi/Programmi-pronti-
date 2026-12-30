@@ -97,14 +97,22 @@ router.get('/api/health', (_req, res) => {
   res.json({ ok: true, app: 'magazzino', data: oggiRoma() });
 });
 router.use('/api', richiedeAccesso);
-router.use('/api', (req: Request, res: Response, next: NextFunction) => {
-  const riservata = req.method === 'DELETE' || req.path.startsWith('/admin') || req.path === '/importazioni/upload' || req.path.startsWith('/importazioni/ddt');
-  if (riservata && !eAdmin(req)) {
+// Operazioni riservate all'amministratore: area /api/admin, importazioni dal DDT e da file, ogni DELETE.
+// Il controllo è agganciato ai percorsi con router.use(), cioè con le stesse regole con cui Express sceglie
+// la rotta (maiuscole indifferenti, barra finale facoltativa). Fino al 30/12/2026 si confrontava il testo di
+// req.path ("/admin", "/importazioni/upload"): Express instradava lo stesso /api/Admin/utenti e
+// /api/importazioni/upload/ e un utente normale, anche limitato a un cantiere, leggeva l'area di
+// amministrazione e caricava merce in altre commesse (falla alta delle prove di sicurezza).
+// Chi aggiunge una rotta riservata la mette sotto uno di questi percorsi o lo aggiunge all'elenco.
+const soloAdmin = (req: Request, res: Response, next: NextFunction): void => {
+  if (!eAdmin(req)) {
     res.status(403).json({ errore: "Operazione riservata all'amministratore" });
     return;
   }
   next();
-});
+};
+router.use(['/api/admin', '/api/importazioni/upload', '/api/importazioni/ddt'], soloAdmin);
+router.use('/api', (req: Request, res: Response, next: NextFunction) => (req.method === 'DELETE' ? soloAdmin(req, res, next) : next()));
 
 // account "solo i suoi cantieri": lista di permesso e ubicazioni visibili (limitati.ts)
 router.use('/api', filtroLimitati);
