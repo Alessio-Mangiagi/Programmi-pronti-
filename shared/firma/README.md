@@ -173,10 +173,15 @@ fiducia in più, per test o enti privati). Uscita 0 anche se la firma non è val
 ### Solo indirizzi pubblici (`FIRMA_SOLO_INTERNET`)
 
 Per verificare una firma il motore scarica revoche e certificati dagli indirizzi scritti dentro i certificati del
-documento. Con `FIRMA_SOLO_INTERNET=1` si collega solo a indirizzi pubblici di internet: quelli di questa macchina,
-delle reti private e i `169.254.x` vengono rifiutati, e quella revoca risulta "da verificare". Serve dove i
-documenti arrivano da fuori: la accende Confronto Documenti online (`confronto-documenti-web/ambiente.py`).
-Nella suite in rete aziendale resta spenta, perché lì ci può essere un proxy su un indirizzo interno.
+documento. Il motore si collega solo a indirizzi pubblici di internet: quelli di questa macchina, delle reti
+private e i `169.254.x` vengono rifiutati, e quella revoca risulta "da verificare".
+
+**Dal 30/12/2026 il limite è acceso anche se la variabile manca** (prima valeva solo con `FIRMA_SOLO_INTERNET=1`,
+quindi solo in Confronto Documenti online): nella suite in rete locale chi caricava un `.p7m` con un certificato
+qualsiasi faceva partire dal server richieste verso gli indirizzi interni scritti nel certificato. Il proxy
+aziendale configurato sul server (`HTTP_PROXY` / `HTTPS_PROXY` o le impostazioni di Windows) resta raggiungibile
+anche su un indirizzo interno: è l'unica eccezione. Si spegne solo con `FIRMA_SOLO_INTERNET=0`, per esempio se le
+revoche di un ente di certificazione aziendale stanno su un server interno.
 
 Come è fatto: `firma.py` (`_solo_internet`) filtra `socket.getaddrinfo`, e `firma_digitale.py`
 (`_canale_di_rete`) fa scaricare tutto a pyhanko con `requests`, che passa sempre da lì. Con `aiohttp`, la sua

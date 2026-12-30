@@ -845,9 +845,27 @@ print(json.dumps({"esito": r["esito"], "motivi": r["firme"][0]["motivi"]}))
 """
 
 
+class NomeEBusteVuote(unittest.TestCase):
+    """Revisione del 30/12/2026: nomi del contenuto che non sono nomi di file, busta senza firmatari."""
+
+    def test_nome_del_contenuto_mai_punti_o_dispositivi(self):
+        for nome, atteso in (("...p7m", "documento.pdf"), ("..p7m", "documento.pdf"), (". .p7m", "documento.pdf"),
+                             ("CON.p7m", "_CON.pdf"), ("nul.pdf.p7m", "_nul.pdf"), ("LPT1.p7m", "_LPT1.pdf"),
+                             ("contratto.pdf.p7m", "contratto.pdf"), ("console.pdf.p7m", "console.pdf")):
+            self.assertEqual(firma_digitale.nome_contenuto(nome, PDF), atteso, nome)
+
+    def test_busta_senza_firmatari_non_e_valida(self):
+        vuota = cms.ContentInfo({"content_type": "signed_data", "content": cms.SignedData({
+            "version": "v1", "digest_algorithms": [],
+            "encap_content_info": {"content_type": "data", "content": PDF}, "signer_infos": []})}).dump()
+        r = apri(vuota)
+        self.assertEqual((r["firme"], r["esito"]), ([], "non valida"))
+        self.assertIn("non contiene firmatari", r["riepilogo"])
+
+
 class SoloInternet(unittest.TestCase):
-    """FIRMA_SOLO_INTERNET=1 (Confronto Documenti online): il motore non si collega a indirizzi interni, anche se
-    stanno scritti nei certificati del documento caricato."""
+    """FIRMA_SOLO_INTERNET (acceso anche se manca, dal 30/12/2026): il motore non si collega a indirizzi interni,
+    anche se stanno scritti nei certificati del documento caricato. Si spegne solo con 0."""
 
     def test_quali_indirizzi_restano(self):
         import firma
@@ -884,11 +902,37 @@ class SoloInternet(unittest.TestCase):
             self.assertTrue(esito[chiave].startswith("rifiutato"), (chiave, esito[chiave]))
         self.assertEqual(esito["pubblico"], ["93.184.216.34"])
 
-    def test_spento_non_cambia_niente(self):
-        # senza la variabile (la suite in rete locale) il servizio interno si raggiunge come prima
+    def test_senza_variabile_e_acceso(self):
+        # la suite in rete locale non imposta la variabile: prima restava spento e un .p7m caricato faceva
+        # chiamare al server un indirizzo interno scritto nel certificato
         esito = self._lancia(_PROVA_SOLO_INTERNET, [], None)
-        self.assertEqual(esito["requests 127.0.0.1"], "interno")
-        self.assertEqual(esito["urllib 127.0.0.1"], "interno")
+        for chiave in ("requests 127.0.0.1", "requests localhost", "urllib 127.0.0.1", "urllib localhost"):
+            self.assertTrue(esito[chiave].startswith("rifiutato"), (chiave, esito[chiave]))
+
+    def test_spento_solo_se_lo_si_chiede(self):
+        for valore in ("0", "off", "no"):
+            esito = self._lancia(_PROVA_SOLO_INTERNET, [], valore)
+            self.assertEqual(esito["requests 127.0.0.1"], "interno", valore)
+            self.assertEqual(esito["urllib 127.0.0.1"], "interno", valore)
+
+    def test_il_proxy_configurato_resta_raggiungibile(self):
+        import firma
+        import socket
+        import urllib.request
+        from unittest import mock
+        originale = socket.getaddrinfo
+        with mock.patch.dict(os.environ, {"FIRMA_SOLO_INTERNET": "1"}), \
+                mock.patch.object(urllib.request, "getproxies",
+                                  return_value={"http": "http://localhost:3128", "no": "*.interno"}):
+            self.assertEqual(firma._host_dei_proxy(), {"localhost"})
+            try:
+                firma._solo_internet()
+                # il nome del proxy si risolve anche se interno; un altro nome interno no
+                self.assertTrue(socket.getaddrinfo("localhost", 3128, type=socket.SOCK_STREAM))
+                with self.assertRaises(socket.gaierror):
+                    socket.getaddrinfo("127.0.0.1", 80, type=socket.SOCK_STREAM)
+            finally:
+                socket.getaddrinfo = originale
 
     def test_revoca_su_un_indirizzo_interno_non_viene_chiamata(self):
         """La prova che conta: una busta vera, con nel certificato «la revoca si scarica da http://127.0.0.1:...».
@@ -924,14 +968,15 @@ class SoloInternet(unittest.TestCase):
                 (tmp / "ente.pem").write_bytes(ca.public_bytes(serialization.Encoding.PEM))
                 (tmp / "contratto.pdf.p7m").write_bytes(p7m(PDF, cert, key))
                 argomenti = [tmp / "ente.pem", tmp / "contratto.pdf.p7m"]
-                spento = self._lancia(_PROVA_VERIFICA_CON_RETE, argomenti, None)
+                spento = self._lancia(_PROVA_VERIFICA_CON_RETE, argomenti, "0")
                 self.assertEqual(spento["esito"], "valida", spento)
                 self.assertTrue(chiamate, "spento, la revoca andava scaricata dal servizio di prova")
                 chiamate.clear()
-                acceso = self._lancia(_PROVA_VERIFICA_CON_RETE, argomenti, "1")
-                self.assertEqual(chiamate, [], "acceso, l'indirizzo interno non doveva ricevere chiamate")
-                self.assertEqual(acceso["esito"], "da verificare", acceso)
-                self.assertIn("revoca", " ".join(acceso["motivi"]).lower())
+                for valore in ("1", None):                     # None = variabile assente: acceso lo stesso
+                    acceso = self._lancia(_PROVA_VERIFICA_CON_RETE, argomenti, valore)
+                    self.assertEqual(chiamate, [], f"acceso ({valore}), l'indirizzo interno non doveva ricevere chiamate")
+                    self.assertEqual(acceso["esito"], "da verificare", acceso)
+                    self.assertIn("revoca", " ".join(acceso["motivi"]).lower())
         finally:
             servizio.shutdown()
             servizio.server_close()

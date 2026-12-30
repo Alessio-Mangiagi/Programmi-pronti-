@@ -154,12 +154,23 @@ def e_pdf_firmato(dati: bytes) -> bool:
     return b"%PDF-" in dati[:1024] and RX_BYTERANGE.search(dati) is not None
 
 
+NOMI_RISERVATI_WINDOWS = frozenset(["CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)),
+                                    *(f"LPT{i}" for i in range(1, 10))])
+
+
 def nome_contenuto(nome: str | None, contenuto: bytes) -> str:
     """"contratto.pdf.p7m" → "contratto.pdf" (anche .tsd, .m7m, .p7s, una dentro l'altra); senza estensione utile
     la si deduce dal contenuto."""
     base = PurePath(nome or "documento").name
     while base.lower().endswith(ESTENSIONI_BUSTA + (ESTENSIONE_STACCATA,)):
         base = base[:-4]
+    # Un nome fatto solo di punti e spazi ("...p7m" diventava "..") o un nome riservato di Windows (CON, NUL,
+    # COM1...) non è un nome di file: chi lo usa per salvare il contenuto scriverebbe nella cartella sopra o su
+    # un dispositivo. Si riparte da "documento" / si mette un trattino basso davanti (30/12/2026).
+    if not base.strip(". "):
+        base = "documento"
+    if base.split(".", 1)[0].strip().upper() in NOMI_RISERVATI_WINDOWS:
+        base = "_" + base
     if "." not in base.strip("."):
         if contenuto[:5] == b"%PDF-":
             base += ".pdf"
@@ -307,11 +318,12 @@ def _catena(cert, altri, ancore, momento: datetime, rete: bool, crls, uso_esteso
 def _canale_di_rete():
     """Con quale libreria pyhanko scarica revoche e certificati. None = la sua scelta (aiohttp se c'è, se no
     requests), come sempre nella suite.
-    Con FIRMA_SOLO_INTERNET=1 (Confronto Documenti online, vedi firma.py _solo_internet) si impone requests: il
+    Con FIRMA_SOLO_INTERNET acceso (il default dal 30/12/2026: si spegne solo con 0 / no / false / off, vedi
+    firma.py _solo_internet_acceso, stessa regola) si impone requests: il
     limite agli indirizzi pubblici sta in socket.getaddrinfo, e requests ci passa per ogni collegamento, anche
     quando nel certificato c'è un indirizzo IP scritto in chiaro. aiohttp in quel caso si collega senza chiedere
     niente a getaddrinfo: con lui http://127.0.0.1/... scritto in un certificato passerebbe."""
-    if os.environ.get("FIRMA_SOLO_INTERNET", "").strip().lower() not in ("1", "si", "true", "on"):
+    if os.environ.get("FIRMA_SOLO_INTERNET", "").strip().lower() in ("0", "no", "false", "off"):
         return None
     from pyhanko_certvalidator.fetchers.requests_fetchers import RequestsFetcherBackend
     return RequestsFetcherBackend()
@@ -1424,9 +1436,15 @@ def apri(dati: bytes, nome: str | None = None, *, documento: bytes | None = None
             firme.append(f)
         contenuto = interno
     esito = _esito_peggiore(firme, marche)
+    testo = riepilogo(firme, esito, marche)
+    if verifica and not firme and not marche:
+        # Una busta SignedData senza nessun firmatario tornava "firmato" con esito None, lo stesso valore di
+        # «non verificata»: un programma che guarda solo se l'esito è diverso da "non valida" la prendeva per
+        # buona. Senza firme non c'è niente di valido: lo si dice (30/12/2026).
+        esito, testo = "non valida", "Nessuna firma: la busta non contiene firmatari"
     return {"firmato": True, "formato": tipo, "contenuto": contenuto, "nome_contenuto": nome_contenuto(nome, contenuto),
             "livelli": livello, "firme": firme, "marche": marche, "esito": esito,
-            "riepilogo": riepilogo(firme, esito, marche), "elenchi": elenchi.descrizione() if elenchi is not None else None}
+            "riepilogo": testo, "elenchi": elenchi.descrizione() if elenchi is not None else None}
 
 
 def _riepilogo_marche(marche: list[dict], esito: str | None) -> str:
