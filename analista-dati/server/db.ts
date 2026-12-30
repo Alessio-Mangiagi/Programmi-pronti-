@@ -233,13 +233,41 @@ class PostgresConnector implements Connector {
       max: DB_POOL_MAX, statement_timeout: 30_000,
     })
   }
+  /**
+   * Esegue `fn` su una connessione del pool dentro una transazione di SOLA
+   * LETTURA, che alla fine viene sempre annullata (ROLLBACK).
+   *
+   * PERCHÉ: difesa in profondità dopo le prove di sicurezza del 30/12/2026.
+   * PostgreSQL accetta più istruzioni in un solo invio: quando il guard
+   * (sqlGuard.ts) si lasciava aggirare, «SELECT '--'; DELETE FROM clienti»
+   * arrivava qui e il DELETE veniva eseguito. In una transazione READ ONLY il
+   * server rifiuta da solo INSERT/UPDATE/DELETE/DDL e le funzioni che scrivono
+   * (nextval, lo_import…), qualunque cosa abbia lasciato passare il guard.
+   * NON sostituisce il guard né un utente del database senza permessi di
+   * scrittura: un testo con «COMMIT;» in mezzo chiuderebbe la transazione.
+   *
+   * Se il ROLLBACK fallisce la connessione è in uno stato sconosciuto: non
+   * torna nel pool (release(true) la chiude).
+   */
+  private async inSolaLettura<T>(fn: (client: pg.PoolClient) => Promise<T>): Promise<T> {
+    const client = await this.pool.connect()
+    let daChiudere = false
+    try {
+      await client.query('BEGIN TRANSACTION READ ONLY')
+      return await fn(client)
+    } finally {
+      try { await client.query('ROLLBACK') } catch { daChiudere = true }
+      client.release(daChiudere)
+    }
+  }
   async query(sql: string, cap = MAX_ROWS): Promise<QueryResult> {
-    const r = await this.pool.query(capFetch(this.kind, sql, cap))
+    const r = await this.inSolaLettura(c => c.query(capFetch(this.kind, sql, cap)))
     return toResult(r.rows as Record<string, unknown>[], cap)
   }
   // EXPLAIN = solo pianificazione: sintassi/nomi validati senza toccare i dati.
+  // Anche questo in sola lettura: «EXPLAIN SELECT 1; DELETE …» eseguirebbe il DELETE.
   async validate(sql: string): Promise<void> {
-    await this.pool.query(`EXPLAIN ${stripSemi(sql)}`)
+    await this.inSolaLettura(c => c.query(`EXPLAIN ${stripSemi(sql)}`))
   }
   async introspect(): Promise<SchemaInfo> {
     const cols = await this.pool.query(`
@@ -584,6 +612,23 @@ function sanitizeColName(s: string): string {
   return s.replace(/[^a-zA-Z0-9_]/g, '_').replace(/^(\d)/, '_$1') || 'col'
 }
 
+/**
+ * Mette in SOLA LETTURA una SQLite in memoria dopo che i dati sono stati
+ * caricati (connettori 'excel' e 'multi'): da qui in poi ogni INSERT/UPDATE/
+ * DELETE/CREATE/DROP fallisce con «attempt to write a readonly database».
+ *
+ * PERCHÉ: una SQLite ':memory:' non si può aprire con readOnly come fanno
+ * SqliteConnector e DocsConnector (va riempita). Restava scrivibile, e nelle
+ * prove di sicurezza del 30/12/2026 «WITH x AS (SELECT '--' AS a) UPDATE
+ * fatture SET importo = 999999 -- limit 1» ha superato il guard e ha cambiato
+ * i dati dell'Excel caricato, falsando le risposte successive della sessione.
+ * È una seconda barriera sotto sqlGuard.ts, non un sostituto: PRAGMA resta
+ * vietato dal guard proprio perché potrebbe rimettere query_only a OFF.
+ */
+function bloccaScritture(db: SqliteDb): void {
+  db.exec('PRAGMA query_only = ON')
+}
+
 class ExcelConnector implements Connector {
   kind = 'excel' as const
   lang = 'sql' as const
@@ -620,6 +665,7 @@ class ExcelConnector implements Connector {
         throw e
       }
     }
+    bloccaScritture(this.db)
   }
 
   async query(sql: string, cap = MAX_ROWS): Promise<QueryResult> {
@@ -964,6 +1010,7 @@ class MultiConnector implements Connector {
       throw e
     }
     if (!c.tables.length) throw new Error('Sorgente multipla: nessuna tabella o foglio caricato')
+    bloccaScritture(c.db) // tutte le sorgenti sono copiate: da qui solo SELECT
     return c
   }
 

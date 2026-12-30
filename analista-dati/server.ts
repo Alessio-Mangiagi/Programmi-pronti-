@@ -491,8 +491,12 @@ app.post('/api/schema/refresh', rateLimit, asyncH(async (req, res) => {
   }
 }))
 
-// Query/comando grezzo (sempre passato dal guard read-only del linguaggio giusto)
-app.post('/api/query', rateLimit, asyncH(async (req, res) => {
+// Query/comando grezzo (sempre passato dal guard read-only del linguaggio giusto).
+// RISERVATA AGLI AMMINISTRATORI dalle prove di sicurezza del 30/12/2026: l'interfaccia non
+// la chiama mai (usa /api/analyze, /api/query/page e /api/export-chat), quindi a un utente
+// normale serviva solo per mandare al database SQL scritto a mano, cioè per provare ad
+// aggirare guardSelect (server/sqlGuard.ts) senza passare dall'LLM. Resta per la diagnostica.
+app.post('/api/query', requireAdmin, rateLimit, asyncH(async (req, res) => {
   const s = getSession(sessionId(req))
   if (!s) return res.status(409).json({ error: 'Nessun DB connesso' })
   const ctx = ctxFromReq(req)
