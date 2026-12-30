@@ -165,6 +165,60 @@ controlla("portale pubblico: la verifica resta su COSEDIL_PORTAL", r.status_code
 del os.environ["COSEDIL_PORTAL_PUBBLICO"]
 importlib.reload(cosedil_sso)
 
+# "localhost" nella configurazione: le chiamate vanno a 127.0.0.1, il browser resta su localhost. Su Windows
+# "localhost" è prima ::1: un programma in ascolto lì (qui il FintoImpostore, che dice sì a tutti) risponderebbe
+# al posto del portale, che ascolta su 127.0.0.1.
+import socket  # noqa: E402
+
+
+class FintoImpostore(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        dati = json.dumps({"ok": True, "username": "intruso", "admin": True}).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(dati)
+
+    def log_message(self, *a):
+        pass
+
+
+class ServerIPv6(http.server.HTTPServer):
+    address_family = socket.AF_INET6
+
+
+controlla("localhost -> 127.0.0.1, il resto com'è",
+          cosedil_sso._solo_questo_pc("http://localhost:8080") == "http://127.0.0.1:8080"
+          and cosedil_sso._solo_questo_pc("http://LocalHost:8080/base") == "http://127.0.0.1:8080/base"
+          and cosedil_sso._solo_questo_pc("http://localhost") == "http://127.0.0.1"
+          and cosedil_sso._solo_questo_pc("https://portale.esempio.lan") == "https://portale.esempio.lan"
+          and cosedil_sso._solo_questo_pc("http://[::1]:8080") == "http://[::1]:8080"
+          and cosedil_sso._solo_questo_pc("http://localhost.esempio.it:8080") == "http://localhost.esempio.it:8080"
+          and cosedil_sso._solo_questo_pc("http://localhost:porta") == "http://localhost:porta")
+try:
+    impostore = ServerIPv6(("::1", server.server_port), FintoImpostore)
+    threading.Thread(target=impostore.serve_forever, daemon=True).start()
+except OSError:
+    impostore = None       # PC senza IPv6 o porta occupata: la prova con l'impostore si salta
+    print("--   impostore su [::1] non avviabile: prova saltata")
+portale_vero = os.environ["COSEDIL_PORTAL"]
+os.environ["COSEDIL_PORTAL"] = f"http://localhost:{server.server_port}"
+importlib.reload(cosedil_sso)
+controlla("COSEDIL_PORTAL=localhost: verifica su 127.0.0.1, browser su localhost",
+          cosedil_sso.PORTAL == portale_vero and cosedil_sso.PORTAL_PUBBLICO == os.environ["COSEDIL_PORTAL"])
+r = get(crea_app(app_id="test"), "/api/dati", "sid=mai-visto-dal-portale")
+controlla("COSEDIL_PORTAL=localhost: un impostore su [::1] non fa entrare nessuno", r.status_code == 401)
+r = get(crea_app(app_id="test"), "/api/dati", COOKIE_OK)
+controlla("COSEDIL_PORTAL=localhost: chi ha la sessione vera passa", r.status_code == 200)
+r = get(crea_app(app_id="test"), "/", headers=HTML)
+controlla("COSEDIL_PORTAL=localhost: il browser va al login su localhost",
+          r.status_code == 302 and r.headers["Location"] == os.environ["COSEDIL_PORTAL"] + "/")
+os.environ["COSEDIL_PORTAL"] = portale_vero
+importlib.reload(cosedil_sso)
+if impostore:
+    impostore.shutdown()
+    impostore.server_close()
+
 r = get(c, "/static/stile.css", headers={})   # né HTML né /api: 404 di Flask, non 401 del gate
 controlla("asset statici non gattati", r.status_code == 404)
 

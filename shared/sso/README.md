@@ -50,7 +50,7 @@ L'esito è in cache 30 secondi come gli altri: una revoca può metterci fino a m
 | Variabile | Default | Effetto |
 |---|---|---|
 | `COSEDIL_SSO` | `on` | `off` disattiva il gate (sviluppo) |
-| `COSEDIL_PORTAL` | `http://localhost:8080` | URL del portale |
+| `COSEDIL_PORTAL` | `http://localhost:8080` | URL del portale. Se il nome è `localhost`, le chiamate del gate (verifica della sessione, profilo, eventi) vanno a `127.0.0.1`: su Windows `localhost` è prima `::1`, dove il portale non ascolta e un altro programma del PC potrebbe rispondere al posto suo. Il browser resta su `localhost` |
 | `COSEDIL_SSO_FAIL` | `closed` | `open`: portale giù → l'app resta usabile |
 
 ## Uso

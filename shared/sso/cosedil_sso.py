@@ -52,9 +52,10 @@ l'account. L'esito di verifica_sessione porta anche "proprietario" e "diretto".
 
 Config via variabili d'ambiente:
     COSEDIL_SSO=off                        disabilita il gate
-    COSEDIL_PORTAL=http://localhost:8080   URL del portale per la verifica (default)
+    COSEDIL_PORTAL=http://localhost:8080   URL del portale per la verifica (default); se il nome è
+                                           "localhost" le chiamate vanno a 127.0.0.1 (vedi _solo_questo_pc)
     COSEDIL_PORTAL_PUBBLICO=https://portale.<dominio>   dove mandare il browser
-                                           al login (default = COSEDIL_PORTAL)
+                                           al login (default = COSEDIL_PORTAL, com'è scritto)
     COSEDIL_SSO_FAIL=open|closed           portale giù: passa / blocca (default closed)
 """
 import json
@@ -66,10 +67,33 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-PORTAL = os.environ.get("COSEDIL_PORTAL", "http://localhost:8080").rstrip("/")
+
+
+def _solo_questo_pc(url):
+    """L'indirizzo del portale per le chiamate da server a server: "localhost" diventa 127.0.0.1.
+
+    Il portale ascolta su 127.0.0.1 (HOST in portale/server.js), ma su Windows il nome "localhost" si risolve
+    prima in ::1: lì il portale non c'è, e qualunque programma del PC può mettersi in ascolto su [::1]:8080 e
+    rispondere al posto suo «sessione valida, amministratore» (e ricevere il token della suite mandato a
+    /api/suite/profilo e /api/verifica-password). Con l'indirizzo scritto in cifre non c'è un nome da risolvere.
+    Gli altri indirizzi (un altro host, [::1] scritto apposta) restano come sono."""
+    try:
+        parti = urllib.parse.urlsplit(url)
+        if (parti.hostname or "").lower() != "localhost":
+            return url
+        return urllib.parse.urlunsplit(parti._replace(netloc="127.0.0.1" + (f":{parti.port}" if parti.port else "")))
+    except ValueError:      # porta non numerica o URL malformato: resta com'è, la chiamata fallirà da sola
+        return url
+
+
+# Com'è scritto nella configurazione (vuoto = non impostato): serve tale e quale per il browser, qui sotto.
+_PORTAL_SCRITTO = (os.environ.get("COSEDIL_PORTAL") or "http://localhost:8080").rstrip("/")
+# PORTAL è l'indirizzo che chiamano il gate e le app (cosedil_sso.PORTAL): mai il nome "localhost".
+PORTAL = _solo_questo_pc(_PORTAL_SCRITTO)
 # Dietro reverse proxy la verifica resta in locale (PORTAL), ma il browser va
-# mandato all'indirizzo pubblico: localhost:8080, per lui, e' il suo PC.
-PORTAL_PUBBLICO = os.environ.get("COSEDIL_PORTAL_PUBBLICO", PORTAL).rstrip("/")
+# mandato all'indirizzo pubblico: localhost:8080, per lui, e' il suo PC. Al browser "localhost" resta
+# "localhost": il cookie di sessione del portale vale per quel nome, su 127.0.0.1 non lo porterebbe con sé.
+PORTAL_PUBBLICO = (os.environ.get("COSEDIL_PORTAL_PUBBLICO") or _PORTAL_SCRITTO).rstrip("/")
 ENABLED = os.environ.get("COSEDIL_SSO", "on").lower() != "off"
 FAIL_OPEN = os.environ.get("COSEDIL_SSO_FAIL", "closed").lower() == "open"
 

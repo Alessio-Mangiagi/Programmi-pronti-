@@ -258,6 +258,42 @@ test('più id app: entra chi è abilitato ad almeno uno, admin solo dal primo id
   }
 });
 
+test('COSEDIL_PORTAL con "localhost": la verifica va a 127.0.0.1, un impostore su [::1] non risponde al posto del portale', async () => {
+  // Su Windows "localhost" è prima ::1 e il portale ascolta su 127.0.0.1: chi si mette in ascolto su [::1] con
+  // la stessa porta (qui un server che dice sì a tutti) riceverebbe lui le verifiche.
+  const impostore = http.createServer((req, res) => {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ ok: true, username: 'intruso', admin: true }));
+  });
+  const conImpostore = await new Promise((resolve) => {
+    impostore.once('error', () => resolve(false));        // PC senza IPv6 o porta occupata: prova ridotta
+    impostore.listen(portalePort, '::1', () => resolve(true));
+  });
+  const prima = process.env.COSEDIL_PORTAL;
+  process.env.COSEDIL_PORTAL = `http://localhost:${portalePort}`;
+  try {
+    await avviaApp({ app: 'test' });
+    const sso = require('./cosedil-sso.js');
+    assert.equal(sso.PORTAL, `http://127.0.0.1:${portalePort}`);
+    assert.equal(sso.PORTAL_PUBBLICO, `http://localhost:${portalePort}`);
+    assert.equal((await richiesta('/api/dati', { cookie: 'sid=mai-visto-dal-portale' })).status, 401);
+    assert.equal((await richiesta('/api/dati', { cookie: COOKIE_OK })).status, 200);
+    const pagina = await richiesta('/', { html: true });
+    assert.equal(pagina.location, `http://localhost:${portalePort}/`, 'il browser resta su localhost: lì vale il cookie');
+    assert.equal(sso.soloQuestoPc('http://LocalHost:8080/base/'), 'http://127.0.0.1:8080/base');
+    assert.equal(sso.soloQuestoPc('http://localhost'), 'http://127.0.0.1');
+    assert.equal(sso.soloQuestoPc('https://portale.esempio.lan'), 'https://portale.esempio.lan');
+    assert.equal(sso.soloQuestoPc('http://[::1]:8080'), 'http://[::1]:8080');
+    assert.equal(sso.soloQuestoPc('http://localhost.esempio.it:8080'), 'http://localhost.esempio.it:8080');
+    assert.equal(sso.soloQuestoPc('non un url'), 'non un url');
+  } finally {
+    process.env.COSEDIL_PORTAL = prima;
+    delete require.cache[require.resolve('./cosedil-sso.js')];
+    await chiudi(appServer);
+    if (conImpostore) await chiudi(impostore);
+  }
+});
+
 test('profilo del portale: proprietario in verificaSessione, profiloPortale col token della suite', async () => {
   delete require.cache[require.resolve('./cosedil-sso.js')];
   const sso = require('./cosedil-sso.js');
