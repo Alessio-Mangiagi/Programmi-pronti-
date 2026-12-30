@@ -76,9 +76,35 @@ resta valida se la marca è del periodo di validità, come in Dike. Il rapporto 
 fra `b` e `c` e non può stare in uno stream compresso); i byte firmati sono `[0, b)` + `[c, c+d)`. Ogni firma copre
 la revisione del file fino alla sua fine:
 - firme in revisioni successive (più firmatari, più campi): nota «aggiornato e firmato di nuovo», esito invariato;
-- aggiunte dopo l'ultima firma con `/DSS` (informazioni di verifica nel tempo, PAdES-LT): nota, esito invariato;
+- dopo l'ultima firma, **soltanto** le informazioni di verifica nel tempo (`/DSS`, PAdES-LT): nota, esito invariato;
 - altre aggiunte dopo l'ultima firma (note, campi, pagine): «modificato dopo l'ultima firma», mai `valida`;
 - `/Contents` che non è un CMS (vecchio `adbe.x509.rsa_sha1`): quella firma «da verificare», il PDF resta leggibile.
+
+**Cosa vuol dire «soltanto il `/DSS`»** (dal 30/12/2026, `_controlla_coda_dss` in `firma_digitale.py`). Prima
+bastava che nei byte aggiunti comparisse la scritta `/DSS`: un PDF firmato a cui si accodava una pagina con un altro
+importo e il commento `% /DSS` restava «Firma valida» (falla trovata nelle prove di sicurezza). Adesso l'aggiunta
+si legge come la legge un lettore di PDF e passa solo se ogni suo pezzo è riconosciuto:
+- contiene solo oggetti, tabelle xref (classiche o a flusso, anche con oggetti compressi), trailer, `startxref`,
+  `%%EOF`: niente commenti né altro testo;
+- la tabella prosegue quella firmata (`/Prev`), tiene lo stesso catalogo (`/Root`), non cancella oggetti e ogni voce
+  porta a un oggetto dell'aggiunta (non può «spostare» un oggetto firmato);
+- il catalogo riscritto è uguale a quello firmato, a parte `/DSS` (e `/Extensions`, `/Version`);
+- gli oggetti nuovi sono solo quelli del `/DSS` (dizionari `/DSS` e `/VRI`, liste, flussi), e ogni flusso è davvero
+  un certificato, una CRL, una risposta OCSP o una marca in DER, senza byte in più;
+- in più è ammesso solo `/Info` riscritto (data di modifica, programma: lo fa pyHanko), senza riferimenti.
+
+Al primo dubbio (sintassi non prevista, PDF cifrato, firma che non arriva alla fine della sua revisione) l'aggiunta
+vale come modifica: l'errore possibile è un PAdES-LT insolito dato «da verificare», mai una modifica data «valida».
+Provato su PDF PAdES-LT veri scritti da pyHanko 0.38 (tabella classica e a flusso, uno e due giri di firma + DSS):
+«valida»; gli stessi con la pagina riscritta dopo: «da verificare».
+
+Limiti noti, da sapere quando si legge l'esito:
+- una modifica fatta e poi **firmata da un'altra persona** con un certificato valido non è «dopo l'ultima firma»:
+  risultano valide tutte le firme, la prima con la nota «aggiornato e firmato di nuovo» e `copre_tutto: false`.
+  Chi ha modificato è il secondo firmatario, ed è scritto nel rapporto; cosa è cambiato fra le due firme non si
+  analizza (servirebbe l'analisi DocMDP qui sotto);
+- un PDF preparato apposta **prima** della firma con riferimenti a oggetti che non esistono ancora può farli
+  comparire con un DSS costruito ad arte; il controllo DER dei flussi lo rende molto difficile, non impossibile.
 
 Non c'è l'analisi fine delle modifiche permesse (DocMDP) che fa Acrobat: la regola qui sopra è più prudente.
 Niente librerie nuove (pyHanko completo avrebbe chiesto di reinstallare `.venv` su ogni PC): bastano quelle di prima.
@@ -201,8 +227,11 @@ Casi: firma valida, documento alterato, buste annidate e base64, ente sconosciut
 revocato (CRL), revoca non controllabile, scaduto senza e con marca temporale, marca che non riguarda la firma,
 file non firmato, .p7m rotto, storia degli stati negli elenchi, LOTL, client e riga di comando; `.p7s` col
 documento giusto, sbagliato e mancante; `.tsd` e `.m7m` che salvano una firma scaduta, marca su un altro documento,
-documento solo marcato, `.eml` che non è un `.m7m`; PDF firmato, alterato, con aggiunte non firmate, con `/DSS`,
-con due firme in revisioni diverse, con la marca del documento, con firma non CMS.
+documento solo marcato, `.eml` che non è un `.m7m`; PDF firmato, alterato, con aggiunte non firmate, con due firme
+in revisioni diverse, con la marca del documento, con firma non CMS; PDF con tabelle xref vere (classiche, a flusso,
+con oggetti compressi) e solo il `/DSS` dopo la firma, uno e due giri; quindici modifiche dopo la firma travestite da
+`/DSS` (commento, pagina riscritta, catalogo cambiato, flusso che non è un certificato, tabella xref che sposta o
+cancella oggetti, `/Prev` che salta la revisione firmata, resti dopo `%%EOF`), tutte «da verificare».
 `python test_firma.py fixture CARTELLA` crea file di prova (ente di prova fuori dagli elenchi ufficiali) per i
 test dei programmi: `firmato.pdf.p7m`, `alterato.pdf.p7m`, `documento.pdf`, `documento.pdf.p7s`,
 `firmato.pdf.p7m.tsd`, `firmato.pdf.m7m`, `pades.pdf`, `ente.pem`.

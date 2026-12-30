@@ -17,10 +17,12 @@ import base64
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
 import unittest
+import zlib
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -187,6 +189,112 @@ def firmatore_cades(cert, key):
 
 def firmatore_marca(tsa, tsa_key, quando):
     return lambda dati: token_marca(hashlib.sha256(dati).digest(), tsa, tsa_key, quando).dump()
+
+
+# --- PDF con tabelle xref vere ---------------------------------------------------------------------------------
+# PDF_BASE e aggiungi_firma_pdf qui sopra non hanno tabelle xref: bastano per provare le firme, non per il
+# controllo delle aggiunte dopo l'ultima firma, che legge la struttura (revisione firmata e coda) come un lettore.
+CATALOGO_VERO = b"/Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R] /SigFlags 3 >>"
+
+
+def libero(pdf):
+    """Il primo numero di oggetto non ancora usato: il /Size più alto scritto nei trailer."""
+    return max(int(x) for x in re.findall(rb"/Size (\d+)", pdf))
+
+
+def revisione_pdf(pdf, oggetti, *, flusso_xref=False, predittore=False, compressi=None, radice=b"1 0 R",
+                  prec="auto", voci_in_piu=b"", trailer_in_piu=b""):
+    """Accoda a `pdf` (b"" = file nuovo) una revisione come la scrivono i programmi: oggetti, tabella xref,
+    trailer con /Prev, startxref, %%EOF. oggetti = {numero: corpo} oppure {numero: (voci del dizionario, byte del
+    flusso)}. Con flusso_xref la tabella è un oggetto /Type /XRef (PDF 1.5+, `predittore` = righe con il
+    predittore PNG come fa Acrobat) e `compressi` = {numero: corpo} finisce in un flusso di oggetti /ObjStm.
+    `trailer_in_piu` = altre voci del trailer (b" /Info 6 0 R"). Per gli attacchi: `radice` e `prec` cambiano
+    /Root e /Prev, `voci_in_piu` aggiunge righe alla tabella classica."""
+    precedenti = [int(x) for x in re.findall(rb"startxref\s+(\d+)", pdf)]
+    out = bytearray(pdf or b"%PDF-1.7\n")
+    posizioni = {}
+    for num, corpo in oggetti.items():
+        posizioni[num] = len(out)
+        if isinstance(corpo, tuple):
+            corpo = b"<< %s /Length %d >>\nstream\n%s\nendstream" % (corpo[0], len(corpo[1]), corpo[1])
+        out += b"%d 0 obj\n%s\nendobj\n" % (num, corpo)
+    misura = max([libero(pdf) if pdf else 1] + [n + 1 for n in list(oggetti) + list(compressi or {})])
+    prev = (precedenti[-1] if precedenti else None) if prec == "auto" else prec
+    testo_prev = (b" /Prev %d" % prev if prev is not None else b"") + trailer_in_piu
+    if not flusso_xref:
+        inizio = len(out)
+        out += b"xref\n" + (b"" if pdf else b"0 1\n0000000000 65535 f \n")
+        for num, pos in posizioni.items():
+            out += b"%d 1\n%010d 00000 n \n" % (num, pos)
+        out += voci_in_piu + b"trailer\n<< /Size %d /Root %s%s >>\n" % (misura, radice, testo_prev)
+    else:
+        voci = {num: (1, pos, 0) for num, pos in posizioni.items()}
+        if compressi:
+            contenitore, misura = misura, misura + 1
+            testa = dati = b""
+            for k, (num, corpo) in enumerate(compressi.items()):
+                testa += b"%d %d " % (num, len(dati))
+                dati += corpo + b"\n"
+                voci[num] = (2, contenitore, k)
+            flusso = zlib.compress(testa + dati)
+            voci[contenitore] = (1, len(out), 0)
+            out += (b"%d 0 obj\n<< /Type /ObjStm /N %d /First %d /Filter /FlateDecode /Length %d >>\nstream\n%s\n"
+                    b"endstream\nendobj\n" % (contenitore, len(compressi), len(testa), len(flusso), flusso))
+        tabella, misura = misura, misura + 1
+        inizio = len(out)
+        voci[tabella] = (1, inizio, 0)
+        if not pdf:
+            voci[0] = (0, 0, 65535)
+        righe = [bytes([tipo]) + a.to_bytes(4, "big") + b.to_bytes(2, "big") for _, (tipo, a, b) in sorted(voci.items())]
+        parametri = b""
+        if predittore:                                                 # tipo 2: ogni riga come differenza dalla precedente
+            prima, differenze = bytes(7), []
+            for riga in righe:
+                differenze.append(b"\x02" + bytes((x - y) & 0xFF for x, y in zip(riga, prima)))
+                prima = riga
+            righe, parametri = differenze, b" /DecodeParms << /Predictor 12 /Columns 7 >>"
+        flusso = zlib.compress(b"".join(righe))
+        out += (b"%d 0 obj\n<< /Type /XRef /Size %d /Root %s%s /W [1 4 2] /Index [%s] /Filter /FlateDecode%s "
+                b"/Length %d >>\nstream\n%s\nendstream\nendobj\n"
+                % (tabella, misura, radice, testo_prev, b" ".join(b"%d 1" % n for n in sorted(voci)), parametri,
+                   len(flusso), flusso))
+    return bytes(out) + b"startxref\n%d\n%%%%EOF\n" % inizio
+
+
+def pdf_vero(**opzioni):
+    """Un PDF di una pagina con un importo scritto dentro (oggetto 5) e un campo di firma."""
+    corpi = {1: b"<< %s >>" % CATALOGO_VERO, 2: b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+             3: b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 5 0 R /Annots [4 0 R] >>",
+             4: b"<< /FT /Sig /T (Firma1) /Type /Annot /Subtype /Widget /Rect [0 0 0 0] /P 3 0 R >>"}
+    pagina = {5: (b"", b"BT /F1 12 Tf (Importo: 1.000 euro) Tj ET")}
+    if opzioni.get("flusso_xref"):
+        return revisione_pdf(b"", pagina, compressi=corpi, **opzioni)
+    return revisione_pdf(b"", {**corpi, **pagina}, **opzioni)
+
+
+def firma_pdf_vero(pdf, firmatore, spazio=12000, **opzioni):
+    """Firma `pdf` con una revisione vera: dizionario di firma, tabella xref, e /ByteRange su tutto il file."""
+    corpo = (b"<< /Type /Sig /Filter /Adobe.PPKLite /SubFilter /ETSI.CAdES.detached "
+             b"/ByteRange [0 ********** ********** **********] /Contents <" + b"0" * spazio + b"> >>")
+    file = revisione_pdf(pdf, {libero(pdf): corpo}, **opzioni)
+    b = file.index(b"/Contents <", len(pdf)) + len(b"/Contents <") - 1
+    c = b + spazio + 2
+    file = file.replace(b"********** ********** **********", b"%-10d %-10d %-10d" % (b, c, len(file) - c), 1)
+    firma = firmatore(file[:b] + file[c:]).hex().upper().encode()
+    return file[:b + 1] + firma + b"0" * (spazio - len(firma)) + file[c - 1:]
+
+
+def dss_pdf(pdf, cert_der, *, in_piu=None, catalogo=None, **opzioni):
+    """Accoda le informazioni di verifica nel tempo (PAdES-LT) come fanno i programmi: un flusso con il
+    certificato, il dizionario /DSS e il catalogo riscritto con /DSS in più. `in_piu` e `catalogo` servono agli
+    attacchi (altri oggetti nella stessa revisione, catalogo diverso)."""
+    n = libero(pdf)
+    dss = b"<< /Type /DSS /Certs [%d 0 R] /VRI << /A1B2C3 << /Cert [%d 0 R] /TU (D:20261201100000Z) >> >> >>" % (n, n)
+    riscritti = {n + 1: dss, 1: catalogo or b"<< %s /DSS %d 0 R >>" % (CATALOGO_VERO, n + 1)}
+    flussi = {n: (b"", cert_der), **(in_piu or {})}
+    if opzioni.get("flusso_xref"):
+        return revisione_pdf(pdf, flussi, compressi=riscritti, **opzioni)
+    return revisione_pdf(pdf, {**flussi, **riscritti}, **opzioni)
 
 
 def asn1(cert):
@@ -433,11 +541,13 @@ class FormatiNuovi(unittest.TestCase):
         r = apri(nota, "tavola.pdf", ancore=self.ancore)
         self.assertEqual(r["esito"], "da verificare")
         self.assertIn("modificato dopo l'ultima firma", r["riepilogo"])
-        # dati di verifica aggiunti dopo la firma (PAdES-LT): normali, l'esito resta
-        lt = pdf + b"\n6 0 obj\n<< /Type /Catalog /DSS 7 0 R >>\nendobj\n7 0 obj\n<< /Certs [] >>\nendobj\n%%EOF\n"
-        r = apri(lt, "tavola.pdf", ancore=self.ancore)
-        self.assertEqual(r["esito"], "valida")
-        self.assertIn("PAdES-LT", " ".join(r["firme"][0]["note"]))
+        # la scritta "/DSS" nell'aggiunta non basta più a renderla innocua (prima sì: bastava un commento "% /DSS"
+        # dopo una modifica per restare "valida"). Le aggiunte PAdES-LT vere: test_pdf_solo_dss_dopo_la_firma
+        for finto in (nota + b"% /DSS\n",
+                      pdf + b"\n6 0 obj\n<< /Type /Catalog /DSS 7 0 R >>\nendobj\n7 0 obj\n<< /Certs [] >>\nendobj\n%%EOF\n"):
+            r = apri(finto, "tavola.pdf", ancore=self.ancore)
+            self.assertEqual(r["esito"], "da verificare")
+            self.assertFalse(r["firme"][0]["copre_tutto"])
         # seconda firma in una revisione successiva: due firme, la prima con la nota della revisione
         doppio = aggiungi_firma_pdf(pdf, 6, firmatore_cades(*titolare(self.ca, self.ca_key, cn="Anna Bianchi")))
         r = apri(doppio, "tavola.pdf", ancore=self.ancore)
@@ -452,6 +562,105 @@ class FormatiNuovi(unittest.TestCase):
         r = apri(rsa, "vecchio.pdf", ancore=self.ancore)
         self.assertEqual((r["esito"], r["contenuto"]), ("da verificare", rsa))
         self.assertIn("formato non gestito", r["riepilogo"])
+
+    def test_pdf_solo_dss_dopo_la_firma(self):
+        """Dopo l'ultima firma un PDF può avere solo le informazioni di verifica nel tempo (/DSS, PAdES-LT):
+        l'esito resta "valida". Tabella xref classica, a flusso con oggetti compressi, a flusso col predittore."""
+        der = self.cert.public_bytes(serialization.Encoding.DER)
+        for opzioni in ({}, {"flusso_xref": True}, {"flusso_xref": True, "predittore": True}):
+            with self.subTest(opzioni):
+                firmato = firma_pdf_vero(pdf_vero(**opzioni), firmatore_cades(self.cert, self.key), **opzioni)
+                r = apri(firmato, "x.pdf", ancore=self.ancore)
+                self.assertEqual((r["esito"], r["firme"][0]["copre_tutto"]), ("valida", True), r["firme"])
+                r = apri(dss_pdf(firmato, der, **opzioni), "x.pdf", ancore=self.ancore)
+                self.assertEqual((r["esito"], r["firme"][0]["copre_tutto"]), ("valida", True), r["riepilogo"])
+                self.assertIn("PAdES-LT", " ".join(r["firme"][0]["note"]))
+        # secondo giro: firma, DSS, seconda firma (che copre il primo DSS), di nuovo DSS che riscrive il
+        # dizionario /DSS di prima e aggiunge un certificato. Restano valide tutte e due
+        primo = dss_pdf(firma_pdf_vero(pdf_vero(), firmatore_cades(self.cert, self.key)), der)
+        n_dss = libero(primo) - 1
+        anna, anna_k = titolare(self.ca, self.ca_key, cn="Anna Bianchi")
+        doppio = firma_pdf_vero(primo, firmatore_cades(anna, anna_k))
+        n = libero(doppio)
+        secondo = revisione_pdf(doppio, {n: (b"", anna.public_bytes(serialization.Encoding.DER)),
+                                         n_dss: b"<< /Type /DSS /Certs [%d 0 R %d 0 R] >>" % (n_dss - 1, n)})
+        r = apri(secondo, "x.pdf", ancore=self.ancore)
+        self.assertEqual(([f["firmatario"] for f in r["firme"]], r["esito"]), (["Mario Rossi", "Anna Bianchi"], "valida"))
+        self.assertTrue(r["firme"][1]["copre_tutto"])
+        # …ma il flusso del certificato già firmato non si riscrive: non è un pezzo "aggiornabile" del DSS
+        r = apri(revisione_pdf(doppio, {n_dss - 1: (b"", der)}), "x.pdf", ancore=self.ancore)
+        self.assertEqual(r["esito"], "da verificare")
+        # insieme al DSS i programmi riscrivono le informazioni del documento (/Info: data di modifica, programma;
+        # lo fa pyHanko): ammesso se è un dizionario semplice, non se porta riferimenti o se /Info diventa un
+        # oggetto firmato che prima era altro (qui la pagina, oggetto 3)
+        info = {"trailer_in_piu": b" /Info 6 0 R"}
+        con_info = revisione_pdf(pdf_vero(), {6: b"<< /Producer (Programma di prova) >>"}, **info)
+        firmato = firma_pdf_vero(con_info, firmatore_cades(self.cert, self.key), **info)
+        for corpo, opzioni, atteso in (
+                (b"<< /Producer (Altro programma) /ModDate (D:20261230120000Z) >>", info, "valida"),
+                (b"<< /Producer 5 0 R >>", info, "da verificare"),
+                (None, {"trailer_in_piu": b" /Info 3 0 R"}, "da verificare"),
+                (None, {}, "da verificare")):                           # /Info sparito dal trailer
+            with self.subTest(corpo=corpo, opzioni=opzioni):
+                lt = dss_pdf(firmato, der, in_piu={6: corpo} if corpo else None, **opzioni)
+                self.assertEqual(apri(lt, "x.pdf", ancore=self.ancore)["esito"], atteso)
+
+    def test_pdf_modificato_dopo_la_firma_non_passa_per_dss(self):
+        """Falla trovata nelle prove di sicurezza del 30/12/2026: bastava la scritta "/DSS" nei byte aggiunti dopo
+        la firma perché un PDF modificato restasse "Firma valida". Ogni aggiunta che non sia soltanto il DSS,
+        anche se un DSS vero lo contiene, deve dare "da verificare" (vale la versione firmata)."""
+        der = self.cert.public_bytes(serialization.Encoding.DER)
+        base = pdf_vero()
+        firmato = firma_pdf_vero(base, firmatore_cades(self.cert, self.key))
+        n = libero(firmato)
+        importo_falso = (b"", b"BT /F1 12 Tf (Importo: 9.000.000 euro) Tj ET")
+        prima_xref = int(re.search(rb"startxref\s+(\d+)", firmato).group(1))      # tabella della prima revisione
+        pagina_vecchia = firmato.index(b"5 0 obj")
+        attacchi = {
+            # proprio il caso segnalato: pagina riscritta e un commento con la scritta magica
+            "commento /DSS": revisione_pdf(firmato, {5: importo_falso}) + b"% /DSS\n",
+            "commento dentro la revisione": firmato + revisione_pdf(firmato, {5: importo_falso})[len(firmato):].replace(
+                b"\nxref\n", b"\n% /DSS\nxref\n"),
+            "nome /DSS in un oggetto": revisione_pdf(firmato, {5: importo_falso, n: b"<< /DSS /DSS >>"}),
+            # DSS vero, più qualcos'altro nella stessa revisione
+            "DSS + pagina riscritta": dss_pdf(firmato, der, in_piu={5: importo_falso}),
+            "DSS + oggetto in più": dss_pdf(firmato, der, in_piu={n + 2: b"<< /Type /Annot /Subtype /Text /Contents (x) >>"}),
+            "DSS + altre pagine nel catalogo": dss_pdf(
+                firmato, der, in_piu={n + 2: b"<< /Type /Pages /Kids [] /Count 0 >>"},
+                catalogo=b"<< /Type /Catalog /Pages %d 0 R /AcroForm << /Fields [4 0 R] /SigFlags 3 >> /DSS %d 0 R >>" % (n + 2, n + 1)),
+            "DSS + azione all'apertura": dss_pdf(
+                firmato, der, catalogo=b"<< %s /DSS %d 0 R /OpenAction << /S /JavaScript /JS (app.alert(1)) >> >>" % (CATALOGO_VERO, n + 1)),
+            # un flusso qualunque messo fra i "certificati" (pronto a fare da contenuto di una pagina)
+            "DSS con un flusso che non è un certificato": dss_pdf(firmato, importo_falso[1]),
+            "DSS con byte dopo il certificato": dss_pdf(firmato, der + b"\nBT (x) Tj ET"),
+            # la tabella xref che sposta, cancella o nasconde oggetti firmati
+            "xref che sposta la pagina": dss_pdf(firmato, der, voci_in_piu=b"5 1\n%010d 00000 n \n" % pagina_vecchia),
+            "xref che cancella il campo": dss_pdf(firmato, der, voci_in_piu=b"4 1\n0000000000 00001 f \n"),
+            "trailer che salta la revisione firmata": dss_pdf(firmato, der, prec=prima_xref),
+            "trailer con un altro catalogo": dss_pdf(firmato, der, radice=b"%d 0 R" % (n + 1)),
+            # resti dopo una revisione buona
+            "oggetto dopo la fine": dss_pdf(firmato, der) + b"%d 0 obj\n<< /Type /Annot >>\nendobj\n" % (n + 2),
+            "testo dopo la fine": dss_pdf(firmato, der) + b"aggiunta\n",
+        }
+        for nome, pdf in attacchi.items():
+            with self.subTest(nome):
+                r = apri(pdf, "x.pdf", ancore=self.ancore)
+                self.assertEqual(r["esito"], "da verificare", nome)
+                self.assertIn("modificato dopo l'ultima firma", r["riepilogo"])
+                self.assertFalse(r["firme"][0]["copre_tutto"])
+        # la firma non arriva alla fine della sua revisione (PDF finto senza xref): nessun DSS può dirsi innocuo
+        self.assertFalse(firma_digitale._coda_solo_dss(b"%PDF-1.7\n1 0 obj\n<<>>\nendobj\n/DSS", 20))
+
+    def test_pdf_sintassi_dei_valori(self):
+        """I valori PDF letti per confrontare il catalogo: nomi con #, stringhe con parentesi, riferimenti."""
+        testo = b"<< /P#61ges 2 0 R /T (a\\(b\\051 (c)) /H <4142 4> /L [1 -2.5 true null /N] >> x"
+        v, fine = firma_digitale._pdf_valore(testo, 0)
+        self.assertEqual(v, {"Pages": ("R", 2, 0), "T": ("s", b"a(b) (c)"), "H": ("s", b"AB@"), "L": [1, -2.5, True, None, "N"]})
+        self.assertEqual(testo[fine:], b" x")
+        for rotto in (b"<< /A 1 /A 2 >>", b"<< /A 1", b"[1 0 Rx]", b"(aperta", b"<< /A % commento\n 1 >>"):
+            with self.assertRaises(Exception):
+                firma_digitale._pdf_valore(rotto, 0)
+        self.assertEqual(firma_digitale._pdf_valore(b"<< /A % commento\n 1 >>", 0, True)[0], {"A": 1})
 
     def test_pdf_marca_del_documento(self):
         pdf = aggiungi_firma_pdf(PDF_BASE, 5, firmatore_cades(self.vecchio, self.vk))
