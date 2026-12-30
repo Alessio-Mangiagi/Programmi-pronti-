@@ -10,7 +10,8 @@
  *   }
  *
  * eBustaFirmata non ha dipendenze e non lancia processi. apri() esegue `firma.py apri` con il Python di
- * shared/firma/.venv (FIRMA_PYTHON per cambiarlo): la verifica (catena, revoca, elenchi eIDAS) sta tutta lì.
+ * shared/firma/.venv, o di .venv-<NOMEPC> se questo PC ha il suo (FIRMA_PYTHON per cambiarlo, vedi pythonFirma):
+ * la verifica (catena, revoca, elenchi eIDAS) sta tutta lì.
  * Il motore si cerca in FIRMA_DIR, poi in <cartella dell'eseguibile>\shared\firma (programmi impacchettati in un
  * .exe, dove questo file sta DENTRO l'eseguibile), poi nella cartella di questo file: vedi candidatiMotore.
  * Errori: codice 'FIRMA_NON_INSTALLATA' (motore assente o .venv mancante: su Windows l'installazione parte da
@@ -97,11 +98,32 @@ function cartellaMotore() {
   return candidatiMotore().find((c) => fs.existsSync(path.join(c, 'firma.py'))) || null;
 }
 
-/** L'interprete con le librerie di verifica: FIRMA_PYTHON, altrimenti il .venv del motore trovato. */
+/**
+ * Nome di questo PC, come lo scrive Windows in %COMPUTERNAME% (maiuscolo): è il suffisso dell'ambiente Python
+ * "di questo PC" (.venv-<NOMEPC>). Stessa regola in busta.py (nome_pc) e in installa.bat, che usa %COMPUTERNAME%.
+ */
+function nomePc() {
+  return String(process.env.COMPUTERNAME || os.hostname() || '').trim().toUpperCase().replace(/[^A-Z0-9._-]/g, '');
+}
+
+/**
+ * L'interprete con le librerie di verifica, nell'ordine: FIRMA_PYTHON, l'ambiente di questo PC
+ * (.venv-<NOMEPC>) se c'è, altrimenti il .venv del motore trovato.
+ * Perché due ambienti (30/12/2026): un .venv contiene il percorso assoluto del Python con cui è stato creato.
+ * Quando la cartella della suite è la stessa su due PC (OneDrive, copia) il .venv di uno non parte sull'altro
+ * ("No Python at ..."). installa.bat in quel caso crea .venv-<NOMEPC> accanto, senza toccare .venv: ogni PC
+ * usa il suo e nessuno rompe quello dell'altro.
+ */
 function pythonFirma() {
   if (process.env.FIRMA_PYTHON) return process.env.FIRMA_PYTHON;
   const cartella = cartellaMotore() || CARTELLA;
-  return path.join(cartella, '.venv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python');
+  const eseguibile = process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python';
+  const pc = nomePc();
+  if (pc) {
+    const delPc = path.join(cartella, '.venv-' + pc, eseguibile);
+    if (fs.existsSync(delPc)) return delPc;
+  }
+  return path.join(cartella, '.venv', eseguibile);
 }
 
 // Installazione automatica alla prima busta (solo Windows, solo senza FIRMA_PYTHON): i programmi lanciati dal repo
@@ -191,6 +213,10 @@ async function apri(buffer, nome, opzioni = {}) {
     let rapporto = {};
     try { rapporto = JSON.parse(righe[righe.length - 1] || '{}'); } catch { /* stdout vuoto: errore sotto */ }
     if (codice === 2) throw errore('BUSTA_ILLEGGIBILE', rapporto.errore || 'Busta firmata illeggibile');
+    // "No Python at '...'": lo scrive python.exe di un .venv quando il Python con cui è stato creato non c'è più
+    // (ambiente arrivato da un altro PC con la cartella condivisa, o Python disinstallato). Per chi usa il
+    // programma è un motore non installato: parte installa.bat, che crea l'ambiente di questo PC (.venv-<NOMEPC>).
+    if (codice !== 0 && /No Python at /.test(String(stderr))) throw errore('FIRMA_NON_INSTALLATA', messaggioNonInstallato(cartella));
     if (codice !== 0) throw errore('FIRMA_ERRORE', `Verifica della firma non riuscita: ${String(stderr).slice(-500)}`);
     const contenuto = await fs.promises.readFile(uscita);
     return { contenuto, nomeContenuto: rapporto.nome_contenuto || nomeSenzaP7m(nome), rapporto };
@@ -200,5 +226,5 @@ async function apri(buffer, nome, opzioni = {}) {
 }
 
 module.exports = {
-  eBustaFirmata, ePdfFirmato, eFirmaStaccata, apri, nomeSenzaP7m, pythonFirma, cartellaMotore, candidatiMotore,
+  eBustaFirmata, ePdfFirmato, eFirmaStaccata, apri, nomeSenzaP7m, pythonFirma, cartellaMotore, candidatiMotore, nomePc,
 };

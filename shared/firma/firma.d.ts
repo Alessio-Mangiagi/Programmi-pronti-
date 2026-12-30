@@ -65,7 +65,10 @@ export function ePdfFirmato(buffer: Buffer): boolean;
 /** File .p7s (solo firme): si apre con apri(firme, nome, { documento }). */
 export function eFirmaStaccata(nome?: string | null): boolean;
 export function nomeSenzaP7m(nome?: string | null): string;
+/** Interprete del motore: FIRMA_PYTHON → .venv-<NOMEPC> se c'è → .venv. */
 export function pythonFirma(): string;
+/** Nome di questo PC (COMPUTERNAME in maiuscolo): suffisso dell'ambiente Python del PC, .venv-<NOMEPC>. */
+export function nomePc(): string;
 /** Cartella del motore in uso (FIRMA_DIR → <cartella dell'exe>/shared/firma → shared/firma), null se non c'è. */
 export function cartellaMotore(): string | null;
 /** Le cartelle provate, nell'ordine (per i messaggi e le diagnosi). */
@@ -77,6 +80,6 @@ export function apri(buffer: Buffer, nome?: string | null,
 declare const _default: {
   eBustaFirmata: typeof eBustaFirmata; ePdfFirmato: typeof ePdfFirmato; eFirmaStaccata: typeof eFirmaStaccata;
   apri: typeof apri; nomeSenzaP7m: typeof nomeSenzaP7m; pythonFirma: typeof pythonFirma;
-  cartellaMotore: typeof cartellaMotore; candidatiMotore: typeof candidatiMotore;
+  cartellaMotore: typeof cartellaMotore; candidatiMotore: typeof candidatiMotore; nomePc: typeof nomePc;
 };
 export default _default;

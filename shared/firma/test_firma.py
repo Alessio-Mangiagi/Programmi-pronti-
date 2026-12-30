@@ -559,6 +559,41 @@ class RigaDiComandoEClient(unittest.TestCase):
                 else:
                     os.environ[k] = v
 
+    def test_ambiente_del_pc(self):
+        """.venv-<NOMEPC> vince su .venv: con la cartella della suite condivisa fra due PC (OneDrive) il .venv
+        dell'uno non parte sull'altro, e ognuno usa il suo senza toccare quello dell'altro."""
+        vecchio = {k: os.environ.get(k) for k in ("FIRMA_DIR", "FIRMA_PYTHON", "COMPUTERNAME")}
+        os.environ.pop("FIRMA_PYTHON", None)
+        eseguibile = "Scripts/python.exe" if os.name == "nt" else "bin/python"
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                motore = Path(tmp).resolve()
+                (motore / "firma.py").write_text("# finto")
+                os.environ["FIRMA_DIR"] = str(motore)
+                os.environ["COMPUTERNAME"] = "pc-prova"            # si confronta in maiuscolo, come %COMPUTERNAME%
+                self.assertEqual(busta.nome_pc(), "PC-PROVA")
+                # solo .venv (magari dell'altro PC): resta quello, come prima
+                (motore / ".venv" / eseguibile).parent.mkdir(parents=True)
+                (motore / ".venv" / eseguibile).write_text("")
+                self.assertEqual(busta.python_firma(), motore / ".venv" / eseguibile)
+                # l'ambiente di un altro PC non conta
+                (motore / ".venv-ALTRO-PC" / eseguibile).parent.mkdir(parents=True)
+                (motore / ".venv-ALTRO-PC" / eseguibile).write_text("")
+                self.assertEqual(busta.python_firma(), motore / ".venv" / eseguibile)
+                # quello di questo PC vince
+                (motore / ".venv-PC-PROVA" / eseguibile).parent.mkdir(parents=True)
+                (motore / ".venv-PC-PROVA" / eseguibile).write_text("")
+                self.assertEqual(busta.python_firma(), motore / ".venv-PC-PROVA" / eseguibile)
+                # FIRMA_PYTHON resta sopra tutto
+                os.environ["FIRMA_PYTHON"] = "/altro/python"
+                self.assertEqual(busta.python_firma(), Path("/altro/python"))
+        finally:
+            for k, v in vecchio.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+
 
 # Programmi di prova per SoloInternet, lanciati in un processo a parte (il limite sostituisce una funzione di
 # socket per tutto il processo: nel processo dei test resterebbe attivo per gli altri).

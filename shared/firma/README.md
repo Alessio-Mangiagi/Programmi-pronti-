@@ -11,8 +11,9 @@ Un solo motore, qui, usato da tutti:
 | Lettore DDT, OCR Documenti, Verifica Requisiti, Ponte Trimble (Node) | `shared/firma/firma.js` (o `firma.mjs`) |
 | SkyTower, Confronto Documenti (Python) | `shared/firma/busta.py` |
 
-I due client non hanno dipendenze: eseguono `firma.py` con l'ambiente Python di `shared/firma/.venv`, dove
-stanno le librerie di verifica (`pyhanko-certvalidator`, `asn1crypto`, `cryptography`, `requests`).
+I due client non hanno dipendenze: eseguono `firma.py` con l'ambiente Python di `shared/firma/.venv` (o di
+`.venv-<NOMEPC>`, vedi sotto), dove stanno le librerie di verifica (`pyhanko-certvalidator`, `asn1crypto`,
+`cryptography`, `requests`).
 
 ## Installazione
 
@@ -27,6 +28,19 @@ avviato senza il suo `avvia.bat`, exe copiato su un altro PC), il client lancia 
 (solo Windows, solo senza `FIRMA_PYTHON`) e risponde "in installazione, riprovare fra qualche minuto". Al massimo
 un tentativo ogni 10 minuti per processo: se finisce senza `.venv` (manca Python 3.12, niente rete) il messaggio
 dice quale `installa.bat` lanciare a mano.
+
+**Stessa cartella su due PC (OneDrive, copia): `.venv-<NOMEPC>`.** Un `.venv` contiene il percorso assoluto del
+Python con cui è stato creato: portato su un altro PC, dove Python sta altrove, `python.exe` risponde
+`No Python at '...'` e nessuna busta si apre. Rifarlo sul secondo PC lo romperebbe sul primo, quindi ogni PC può
+avere il suo ambiente, col nome della macchina (`%COMPUTERNAME%`, es. `.venv-WS-SVILUPPOIA`):
+
+- `installa.bat` usa `.venv-<NOMEPC>` se c'è; altrimenti `.venv`, se manca (lo crea) o se parte; se `.venv` c'è ma
+  non parte lo lascia com'è e crea `.venv-<NOMEPC>` accanto;
+- `firma.js` (`pythonFirma`) e `busta.py` (`python_firma`) scelgono nell'ordine `FIRMA_PYTHON`, `.venv-<NOMEPC>`,
+  `.venv`; se l'interprete scelto risponde `No Python at` l'errore è `FIRMA_NON_INSTALLATA` e parte `installa.bat`,
+  come per un `.venv` che manca.
+
+Su un PC solo non cambia niente: resta `.venv`. Gli ambienti `.venv-*` non vanno in git (`.gitignore` della suite).
 
 **Dove si cerca il motore** (stesso ordine in `firma.js` e `busta.py`, vince la prima cartella con `firma.py`):
 

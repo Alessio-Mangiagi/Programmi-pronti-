@@ -14,7 +14,7 @@ if "%~1"=="" (
     exit /b 1
 )
 REM robocopy: uscita da 0 a 7 = riuscito (1 = file copiati), da 8 in su = errore
-robocopy "%~dp0." "%~1" /E /NFL /NDL /NJH /NJS /NP /XD .venv cache __pycache__ .installazione.lock node_modules /XF test_firma.py firma.test.js *.pyc >nul
+robocopy "%~dp0." "%~1" /E /NFL /NDL /NJH /NJS /NP /XD .venv .venv-* cache __pycache__ .installazione.lock node_modules /XF test_firma.py firma.test.js *.pyc >nul
 if errorlevel 8 (
     echo Copia del motore della firma in "%~1" non riuscita.
     exit /b 1

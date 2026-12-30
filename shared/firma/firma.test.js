@@ -95,6 +95,38 @@ test('dove si cerca il motore: FIRMA_DIR, accanto all\'eseguibile, cartella del 
   }
 });
 
+test('ambiente del PC: .venv-<NOMEPC> vince su .venv, FIRMA_PYTHON su tutti e due', () => {
+  // Con la cartella della suite condivisa fra due PC (OneDrive) il .venv dell'uno non parte sull'altro:
+  // ognuno usa il suo, creato da installa.bat, senza toccare quello dell'altro.
+  const vecchi = { FIRMA_DIR: process.env.FIRMA_DIR, FIRMA_PYTHON: process.env.FIRMA_PYTHON, COMPUTERNAME: process.env.COMPUTERNAME };
+  delete process.env.FIRMA_PYTHON;
+  const motore = fs.mkdtempSync(path.join(os.tmpdir(), 'firma-pc-'));
+  const eseguibile = process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python';
+  const finto = (ambiente) => {
+    const file = path.join(motore, ambiente, eseguibile);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, '');
+    return file;
+  };
+  try {
+    fs.writeFileSync(path.join(motore, 'firma.py'), '# finto');
+    process.env.FIRMA_DIR = motore;
+    process.env.COMPUTERNAME = 'pc-prova';                       // si confronta in maiuscolo, come %COMPUTERNAME%
+    assert.equal(firma.nomePc(), 'PC-PROVA');
+    const comune = finto('.venv');                               // solo .venv (magari dell'altro PC): resta quello
+    assert.equal(firma.pythonFirma(), comune);
+    finto('.venv-ALTRO-PC');                                     // l'ambiente di un altro PC non conta
+    assert.equal(firma.pythonFirma(), comune);
+    const delPc = finto('.venv-PC-PROVA');                       // quello di questo PC vince
+    assert.equal(firma.pythonFirma(), delPc);
+    process.env.FIRMA_PYTHON = '/altro/python';
+    assert.equal(firma.pythonFirma(), '/altro/python');
+  } finally {
+    for (const [k, v] of Object.entries(vecchi)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+    fs.rmSync(motore, { recursive: true, force: true });
+  }
+});
+
 test('apri estrae il PDF e verifica la firma', { skip: !pronto && 'motore non installato (shared/firma/installa.bat)' }, async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'firma-node-'));
   try {

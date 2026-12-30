@@ -8,6 +8,8 @@ node_modules/
 # Ambienti Python
 .venv/
 .venv-gpu/
+# ambiente di un singolo PC (.venv-<NOMEPC>): lo crea shared/firma/installa.bat quando .venv arriva da un altro PC
+.venv-*/
 venv/
 __pycache__/
 *.py[cod]
