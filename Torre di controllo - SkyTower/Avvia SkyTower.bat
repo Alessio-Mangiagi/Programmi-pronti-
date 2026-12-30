@@ -12,7 +12,11 @@ if "%~1"==":dopo" goto dopo
 
 title SkyTower - avvio
 set "SKYTOWER=%~dp0..\skytower"
-set "CDE=%SKYTOWER%\.venv\Scripts\cde.exe"
+REM cde.exe dell'ambiente Python di SkyTower che vale su questo PC: .venv, oppure .venv-NOMEPC quando
+REM .venv arriva da un altro PC (cartella condivisa). E' la stessa scelta di skytower\avvia.bat, fatta
+REM da shared\avvia\ambiente-python.bat: con il percorso fisso su .venv i comandi cde qui sotto non partivano.
+call "%~dp0..\shared\avvia\ambiente-python.bat" "%SKYTOWER%"
+set "CDE=%VENV_DIR%\Scripts\cde.exe"
 set "MIO_ACCOUNT=a.mangiagi@nexora.srl"
 if not exist "%SKYTOWER%\avvia.bat" (
     echo ERRORE: non trovo "%SKYTOWER%\avvia.bat".
