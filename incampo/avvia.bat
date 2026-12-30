@@ -7,9 +7,12 @@ echo  InCampo - Gestione cantiere - Avvio
 echo ============================================
 echo.
 
-set "PY=%~dp0.venv\Scripts\python.exe"
-if not exist "%PY%" (
-    echo ERRORE: ambiente virtuale .venv non trovato.
+REM Ambiente Python di questo PC: .venv, oppure .venv-NOMEPC se .venv arriva da un altro PC con la
+REM cartella condivisa e qui non parte (shared\avvia\ambiente-python.bat spiega la regola).
+call "%~dp0..\shared\avvia\ambiente-python.bat" "%~dp0"
+set "PY=%VENV_PY%"
+if not defined VENV_PRONTO (
+    echo ERRORE: ambiente virtuale %VENV% non trovato, o non parte su questo PC.
     echo Eseguire prima installa.bat.
     goto errore
 )

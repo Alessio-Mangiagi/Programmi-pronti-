@@ -19,12 +19,16 @@ where npm >nul 2>&1 || (
     goto errore
 )
 
-if not exist ".venv\Scripts\python.exe" (
-    echo [1/5] Creazione ambiente virtuale .venv ...
-    python -m venv .venv
+REM Ambiente di questo PC: .venv, oppure .venv-NOMEPC se .venv c'e' ma e' di un altro PC (cartella
+REM condivisa) e qui non parte: in quel caso .venv resta com'e' e si crea l'altro accanto.
+REM Regola in shared\avvia\ambiente-python.bat. --clear: un ambiente che non parte piu' si rifa'.
+call "%~dp0..\shared\avvia\ambiente-python.bat" "%~dp0"
+if not defined VENV_PRONTO (
+    echo [1/5] Creazione ambiente virtuale %VENV% ...
+    python -m venv --clear "%VENV_DIR%"
     if errorlevel 1 goto errore
 )
-set "PY=%~dp0.venv\Scripts\python.exe"
+set "PY=%VENV_PY%"
 
 echo [2/5] Dipendenze Python ...
 "%PY%" -m pip install --upgrade pip
@@ -50,7 +54,7 @@ if errorlevel 1 goto errore
 echo.
 echo Primo amministratore di InCampo (login con email e password, almeno 12 caratteri).
 echo Invio a vuoto per saltare: si puo' creare dopo con
-echo     .venv\Scripts\python.exe -m scripts.create_admin EMAIL "Nome Cognome"
+echo     %VENV%\Scripts\python.exe -m scripts.create_admin EMAIL "Nome Cognome"
 set "ADMIN_EMAIL="
 set /p "ADMIN_EMAIL=Email admin: "
 if defined ADMIN_EMAIL (

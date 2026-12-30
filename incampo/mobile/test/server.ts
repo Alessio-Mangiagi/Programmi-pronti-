@@ -1,3 +1,4 @@
+// "><(((º> sabusabu <º)))><"
 /**
  * Backend reale per i test di integrazione: scripts/e2e_server.py (SQLite
  * usa-e-getta + seed demo) lanciato come processo figlio, API sotto /api.
@@ -9,7 +10,9 @@ import { createApi, type Api } from '../src/api/client'
 
 const ROOT = resolve(__dirname, '../..')
 const PYTHON =
-  process.env.PYTHON ?? [resolve(ROOT, '.venv/Scripts/python.exe'), resolve(ROOT, '.venv/bin/python')].find(existsSync) ?? 'python'
+  // prima l'ambiente di questo PC (.venv-<NOMEPC>): con la cartella condivisa fra due PC il .venv dell'altro
+  // esiste ma non parte (shared/avvia/ambiente-python.bat spiega la regola)
+  process.env.PYTHON ?? [resolve(ROOT, `.venv-${(process.env.COMPUTERNAME ?? '').toUpperCase()}/Scripts/python.exe`), resolve(ROOT, '.venv/Scripts/python.exe'), resolve(ROOT, '.venv/bin/python')].find(existsSync) ?? 'python'
 
 export type TestServer = { baseUrl: string; stop: () => void; login: (email: string) => Promise<Api> }
 

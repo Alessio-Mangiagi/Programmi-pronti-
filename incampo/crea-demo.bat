@@ -11,9 +11,11 @@ REM altrimenti una casuale stampata qui sotto a fine caricamento (segnarla: non 
 REM parte; rilanciando il .bat la demo la rimette e la stampa di nuovo). L'API di InCampo deve essere accesa.
 setlocal
 title InCampo - demo
-set "PY=%~dp0.venv\Scripts\python.exe"
-if not exist "%PY%" (
-    echo ERRORE: ambiente virtuale .venv non trovato. Lanciare prima installa.bat.
+REM .venv, oppure .venv-NOMEPC se questo PC ha il suo ambiente (shared\avvia\ambiente-python.bat)
+call "%~dp0..\shared\avvia\ambiente-python.bat" "%~dp0"
+set "PY=%VENV_PY%"
+if not defined VENV_PRONTO (
+    echo ERRORE: ambiente virtuale %VENV% non trovato, o non parte su questo PC. Lanciare prima installa.bat.
     pause
     exit /b 1
 )

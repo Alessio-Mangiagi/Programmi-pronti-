@@ -1,4 +1,5 @@
 @echo off
+REM "><(((º> sabusabu <º)))><"
 REM Avvia Field View in modalita' test/demo: build del frontend + server con
 REM DB SQLite usa-e-getta e dati demo (scripts/e2e_server.py) su http://localhost:8010.
 REM Usa web\.demo (non web\.e2e) cosi' non entra in conflitto con i test Playwright.
@@ -10,7 +11,9 @@ setlocal
 cd /d "%~dp0"
 
 set PORT=8010
-set PYTHON=.venv\Scripts\python.exe
+REM .venv, oppure .venv-NOMEPC se questo PC ha il suo ambiente (shared\avvia\ambiente-python.bat)
+call "%~dp0..\shared\avvia\ambiente-python.bat" "%~dp0"
+set "PYTHON=%VENV_PY%"
 REM carica nel demo anche i PCQ di "000_MODELLI APPROVATI\PCQ_word", se presenti
 set SEED_PCQ=1
 set BUILD=1
@@ -26,9 +29,9 @@ shift
 goto args
 
 :run
-if not exist "%PYTHON%" (
-    echo [ERRORE] Manca il venv: %PYTHON%
-    echo Crealo con: python -m venv .venv ^&^& .venv\Scripts\pip install -r requirements.txt
+if not defined VENV_PRONTO (
+    echo [ERRORE] Manca il venv, o non parte su questo PC: %PYTHON%
+    echo Crealo con installa.bat ^(oppure: python -m venv %VENV% ^&^& %VENV%\Scripts\pip install -r requirements.txt^)
     pause
     exit /b 1
 )
