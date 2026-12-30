@@ -137,6 +137,8 @@ async function avvia(tentativo = 0) {
 
   const server = app.listen(CONFIG.porta, CONFIG.host, () => {
     log.info('in ascolto su http://' + CONFIG.host + ':' + CONFIG.porta);
+    // Stessa cartella su due PC: si vede subito quale configurazione e quali dati usa questo Ponte
+    log.info('configurazione: ' + (CONFIG.profiloPc ? CONFIG.profiloPc + ' sopra .env' : '.env') + ' — dati in ' + CONFIG.cartellaDati);
     const dest = statoDestinazione();
     // "><(((º> sabusabu <º)))><"
     log.info('destinazione: ' + dest.nome + (dest.configurata ? '' : ' — NON configurata: ' + dest.motivo));

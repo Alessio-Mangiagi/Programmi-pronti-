@@ -14,3 +14,8 @@ strumenti-prova/dati-*/
 # Cartella dati del Ponte (DATA_DIR): log, registri e rapporti con protocolli, oggetti e nomi di fornitori.
 # La repo e' pubblica: non deve finirci mai. Lo / iniziale vale solo per questa cartella, non per altre data/.
 /data/
+# Profilo di un PC (.env.<NOMEPC>, README «Stessa cartella su due PC»): password e percorsi di quella macchina,
+# e la sua cartella dati (DATA_DIR=data-<NOMEPC>). Come .env e data/: mai su GitHub.
+.env.*
+!.env.example
+/data-*/

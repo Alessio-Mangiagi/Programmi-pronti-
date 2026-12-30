@@ -1,16 +1,24 @@
-// Configurazione unica dell'app. Legge .env (parser minimale: niente dipendenza
-// dotenv, il file ha solo CHIAVE=valore) e poi l'ambiente reale, che vince sempre:
-// avvia.bat e i servizi passano le variabili dall'esterno.
+// Configurazione unica dell'app. Legge il profilo di questo PC (.env.<NOMEPC>, se c'e'), poi .env
+// (parser minimale: niente dipendenza dotenv, i file hanno solo CHIAVE=valore) e sopra a tutti
+// l'ambiente reale, che vince sempre: avvia.bat e i servizi passano le variabili dall'esterno.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 // "><(((º> sabusabu <º)))><"
 import { fileURLToPath } from 'node:url';
 
 export const RADICE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
-function caricaEnv(file) {
-  if (!fs.existsSync(file)) return;
+/**
+ * Legge un file CHIAVE=valore dentro `ambiente` senza sovrascrivere quello che c'e' gia': chi viene
+ * letto prima vince. Un file che manca non e' un errore.
+ * @param {string} file
+ * @param {Record<string,string|undefined>} [ambiente]  di solito process.env (modificato sul posto)
+ * @returns {boolean} true se il file c'era
+ */
+export function caricaEnv(file, ambiente = process.env) {
+  if (!fs.existsSync(file)) return false;
   for (const riga of fs.readFileSync(file, 'utf8').split(/\r?\n/)) {
     const m = /^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=(.*)$/.exec(riga);
     if (!m || riga.trim().startsWith('#')) continue;
@@ -20,9 +28,40 @@ function caricaEnv(file) {
     // (una password può cominciare con #): conta lo spazio fra = e #.
     let valore = /^\s+#/.test(m[2]) ? '' : m[2].trim().replace(/\s+#.*$/, '');
     if (/^".*"$|^'.*'$/.test(valore)) valore = valore.slice(1, -1);
-    if (process.env[chiave] === undefined) process.env[chiave] = valore;
+    if (ambiente[chiave] === undefined) ambiente[chiave] = valore;
   }
+  return true;
 }
+
+/**
+ * Nome di questo PC come lo scrive Windows in %COMPUTERNAME% (maiuscolo). E' il suffisso di tutto cio'
+ * che vale per una macchina sola: il profilo .env.<NOMEPC> qui, la cartella dati che il profilo indica,
+ * l'ambiente Python della firma (.venv-<NOMEPC> in shared/firma). guardiano.vbs e tools/cripta-segreto.ps1
+ * usano lo stesso nome.
+ */
+export function nomePc(ambiente = process.env) {
+  return String(ambiente.COMPUTERNAME || os.hostname() || '').trim().toUpperCase().replace(/[^A-Z0-9._-]/g, '');
+}
+
+/**
+ * Profilo del PC (30/12/2026). La cartella del Ponte puo' stare su due PC insieme (OneDrive): quello che
+ * tiene acceso il Ponte e uno di prova. Tre cose pero' non possono essere in comune:
+ *   - le password cifrate con DPAPI (cripta-segreto.bat), che si decifrano solo sul PC che le ha cifrate;
+ *   - la cartella dati (DATA_DIR): registri del protocollo, login Trimble e log non vanno scritti da due
+ *     Ponti insieme, e il PC di prova non deve sporcare i registri di quello vero;
+ *   - cio' che si vuole acceso su un PC solo (PROTOCOLLO_AUTOMATICO).
+ * Quelle righe, e solo quelle, stanno in .env.<NOMEPC> accanto a .env: si legge prima, quindi vince; tutto
+ * il resto arriva dal .env comune. Senza quel file non cambia niente. Mai in git (.gitignore: .env.*).
+ * @returns {string} il percorso del file del profilo (che puo' non esistere), '' se il PC non ha un nome utile
+ */
+export function fileProfiloPc(radice = RADICE, ambiente = process.env) {
+  const pc = nomePc(ambiente);
+  // EXAMPLE: un PC con quel nome leggerebbe .env.example, che e' il modello e non una configurazione
+  return pc && pc !== 'EXAMPLE' ? path.join(radice, '.env.' + pc) : '';
+}
+
+const FILE_PROFILO = fileProfiloPc();
+const PROFILO_LETTO = Boolean(FILE_PROFILO) && caricaEnv(FILE_PROFILO);
 caricaEnv(path.join(RADICE, '.env'));
 
 /**
@@ -90,6 +129,8 @@ export function decifraSegreti(ambiente = process.env) {
 {
   const { fallite } = decifraSegreti();
   // config.js non usa il log del Ponte (lo importa lui): l'avviso va sulla console, senza valori
+  // Con il profilo del PC, cripta-segreto.bat scrive li' il valore nuovo: quello del .env comune resta
+  // buono per l'altro PC.
   for (const f of fallite) console.error(`[AVVISO] ${f.chiave} cifrata nel .env: ${f.motivo}. Rilanciare cripta-segreto.bat ${f.chiave}.`);
 }
 
@@ -102,7 +143,12 @@ export const CONFIG = {
   // Quanti PDF si possono mandare in una sola richiesta: la UI ne trascina anche
   // decine per volta, ma un tetto serve a non riempire la coda per sbaglio.
   maxFile: num(process.env.MAX_FILE, 25),
-  cartellaDati: process.env.DATA_DIR || path.join(RADICE, 'data'),
+  // Nome del file del profilo di questo PC se e' stato letto (es. ".env.WS-SVILUPPOIA"), altrimenti '':
+  // server.js lo scrive nel log all'avvio, cosi' si vede con quale configurazione gira questo Ponte.
+  profiloPc: PROFILO_LETTO ? path.basename(FILE_PROFILO) : '',
+  // DATA_DIR relativa = dentro la cartella del Ponte, da qualunque cartella lo si lanci (nel profilo di un
+  // PC basta scrivere DATA_DIR=data-<NOMEPC>); assoluta resta com'e'.
+  cartellaDati: process.env.DATA_DIR ? path.resolve(RADICE, process.env.DATA_DIR) : path.join(RADICE, 'data'),
   formatoDefault: process.env.FORMATO_DEFAULT || 'fieldview',
   traduttoreDefault: process.env.TRADUTTORE_DEFAULT || 'pcq-controlli',
   // Cartella extra di traduttori, fuori dal repo: e' li' che si lascia cadere il

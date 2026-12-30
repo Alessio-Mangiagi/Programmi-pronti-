@@ -15,6 +15,8 @@
     cripta-segreto.bat                          -> TRAVASO_SQL_PASSWORD
     cripta-segreto.bat VFP_PASSWORD
     cripta-segreto.bat TRAVASO_SQL_PASSWORD -Macchina
+  Dove scrive: nel profilo di questo PC (.env.<NOMEPC>) se quel file esiste, altrimenti nel .env. Con la
+  cartella del Ponte su due PC ognuno cifra la sua copia senza rovinare quella dell'altro.
   Le stringhe a schermo sono senza accenti: PowerShell 5.1 legge questo file come ANSI.
 #>
 param(
@@ -25,7 +27,17 @@ param(
 $ErrorActionPreference = 'Stop'
 # Predefinito: il .env nella cartella sopra tools\. Si calcola qui e non nel param(): in PowerShell 5.1
 # $PSScriptRoot e' vuoto mentre si valutano i valori predefiniti dei parametri (errore di Split-Path).
-if (-not $FileEnv) { $FileEnv = Join-Path (Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)) '.env' }
+# Se questo PC ha il suo profilo (.env.<NOMEPC>, vedi fileProfiloPc in src/config.js) il valore va li':
+# si decifra solo qui, e nel .env comune resta quello cifrato dall'altro PC che usa la stessa cartella.
+if (-not $FileEnv) {
+  $radice = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
+  $FileEnv = Join-Path $radice '.env'
+  $nomePc = ([string]$env:COMPUTERNAME).Trim().ToUpper() -replace '[^A-Z0-9._-]', ''
+  if ($nomePc -and $nomePc -ne 'EXAMPLE') {
+    $delPc = Join-Path $radice ('.env.' + $nomePc)
+    if (Test-Path -LiteralPath $delPc) { $FileEnv = $delPc }
+  }
+}
 if ($Chiave -notmatch '^[A-Za-z_][A-Za-z0-9_]*$') { Write-Host "Nome di variabile non valido: $Chiave" -ForegroundColor Red; exit 1 }
 Add-Type -AssemblyName System.Security
 
@@ -62,4 +74,4 @@ if (-not $trovata) { $righe += "$Chiave=$valore" }
 [IO.File]::WriteAllText($FileEnv, ($righe -join $aCapo), $utf8)
 
 $chi = if ($Macchina) { 'da questo PC' } else { "dall'utente $env:USERNAME su questo PC" }
-Write-Host "$Chiave scritta cifrata nel .env: si decifra solo $chi. Riavvia il Ponte." -ForegroundColor Green
+Write-Host "$Chiave scritta cifrata in $(Split-Path -Leaf $FileEnv): si decifra solo $chi. Riavvia il Ponte." -ForegroundColor Green

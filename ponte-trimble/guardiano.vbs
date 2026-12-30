@@ -5,7 +5,8 @@
 ' (costa nulla); altrimenti avvia "node server.js" nella cartella del Ponte, con il suo .env.
 ' Serve al protocollo automatico (src/protocollo.js): il giro parte appena possibile dopo
 ' PROTOCOLLO_ORA, quindi il Ponte deve essere su appena il PC si accende.
-' Uscita del server in data\avvio-automatico.log (aggiunta in coda, per capire un avvio fallito).
+' Uscita del server in data\avvio-automatico.log (aggiunta in coda, per capire un avvio fallito);
+' in data-NOMEPC\ se questo PC ha la sua cartella dati.
 Option Explicit
 
 Dim sh, fso, qui, q, nodo, log, comando
@@ -24,8 +25,14 @@ End If
 nodo = sh.ExpandEnvironmentStrings("%LOCALAPPDATA%\Programs\nodejs\node.exe")
 If Not fso.FileExists(nodo) Then nodo = "node"
 
-If Not fso.FolderExists(fso.BuildPath(qui, "data")) Then fso.CreateFolder fso.BuildPath(qui, "data")
-log = fso.BuildPath(qui, "data\avvio-automatico.log")
+' Cartella del log: quella dei dati di questo PC (data-NOMEPC) se esiste, cioe' se il PC ha un suo profilo
+' .env.NOMEPC con DATA_DIR=data-NOMEPC (README "Stessa cartella su due PC"); altrimenti data, come sempre.
+' Cosi' due PC con la stessa cartella non scrivono nello stesso file.
+Dim dati
+dati = fso.BuildPath(qui, "data-" & UCase(sh.ExpandEnvironmentStrings("%COMPUTERNAME%")))
+If Not fso.FolderExists(dati) Then dati = fso.BuildPath(qui, "data")
+If Not fso.FolderExists(dati) Then fso.CreateFolder dati
+log = fso.BuildPath(dati, "avvio-automatico.log")
 
 ' 3. Avvio nascosto (0) e senza aspettare (False): il server resta su finche' il PC e' acceso.
 sh.CurrentDirectory = qui

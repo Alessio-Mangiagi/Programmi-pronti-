@@ -306,9 +306,12 @@ test('Da SkyTower: .tsd fra i PDF firmati, .p7s escluso e rifiutato', async () =
   assert.match((await rifiutato.json()).errore, /^Firma staccata \.p7s: serve anche il documento firmato/);
 });
 
-// Motore vero (shared/firma/.venv): ente certificatore di prova creato da test_firma.py, niente rete.
+// Motore vero: ente certificatore di prova creato da test_firma.py, niente rete. L'interprete e' quello che
+// userebbe il Ponte (pythonFirma del client comune): .venv-<NOMEPC> se questo PC ha il suo ambiente, altrimenti
+// shared/firma/.venv. Con il percorso fisso su .venv il test falliva sui PC che ricevono la cartella da un altro.
 const QUI = path.dirname(fileURLToPath(import.meta.url));
-const PY = path.join(QUI, '../../shared/firma/.venv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python');
+const { pythonFirma } = await import('../../shared/firma/firma.mjs');
+const PY = pythonFirma();
 test('motore vero: buste .p7m/.tsd/.m7m e PDF firmato dentro (valida e alterata)', { skip: !fs.existsSync(PY) && 'shared/firma non installato' }, async () => {
   dipendenzeFirma.client = clientVero;
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'trimble-firma-vera-'));

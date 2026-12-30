@@ -596,6 +596,39 @@ credenziali Trimble. Senza credenziali l'app converte comunque, e il caricamento
 | `TRIMBLE_FOLDER_ID` | — | cartella di Connect usata se la richiesta non ne indica una |
 | `TRIMBLE_MAX_UPLOAD_MB` | `100` | tetto per un file caricato in Connect |
 | `COSEDIL_SSO*` | vedi `shared/sso/README.md` | gate di accesso della suite |
+| `DATA_DIR` | `data` | cartella dati (registri, login Trimble, log); relativa = dentro la cartella del Ponte |
+
+### Stessa cartella su due PC
+
+La cartella della suite può stare su due PC insieme (OneDrive): quello che tiene acceso il Ponte e uno di prova.
+Il codice e quasi tutta la configurazione sono in comune; tre cose valgono per **una macchina sola** e hanno il
+nome del PC (`%COMPUTERNAME%`, es. `WS-SVILUPPOIA`):
+
+| Cosa | Comune | Di un PC | Perché non si condivide |
+|---|---|---|---|
+| Configurazione | `.env` | `.env.<NOMEPC>` | le password cifrate con DPAPI (`cripta-segreto.bat`) si decifrano solo sul PC che le ha cifrate |
+| Dati | `data\` | `data-<NOMEPC>\` | due Ponti non devono scrivere negli stessi registri del protocollo, login e log |
+| Python della firma | `shared\firma\.venv` | `shared\firma\.venv-<NOMEPC>` | un `.venv` contiene percorsi assoluti: su un altro PC risponde `No Python at ...` |
+
+`.env.<NOMEPC>` si legge **prima** del `.env` (`fileProfiloPc` in `src/config.js`), quindi le sue righe vincono e
+tutto il resto arriva dal `.env` comune. Ci vanno solo le righe che cambiano, per esempio:
+
+```
+DATA_DIR=data-WS-SVILUPPOIA
+TRAVASO_SQL_PASSWORD=
+PROTOCOLLO_AUTOMATICO=0
+```
+
+- `TRAVASO_SQL_PASSWORD=` vuota spegne l'avviso «non si decifra con questo utente Windows su questo PC»; poi
+  `cripta-segreto.bat` su quel PC: quando il profilo esiste scrive lì, e il `.env` comune resta buono per l'altro.
+- `PROTOCOLLO_AUTOMATICO=0` sul PC di prova: il giro automatico deve partire da un PC solo, altrimenti gli
+  stessi documenti partono due volte.
+- L'ambiente Python della firma lo crea da solo `shared\firma\installa.bat` (lo lancia `avvia.bat`) quando
+  `.venv` c'è ma non parte: vedi `shared/firma/README.md`.
+- All'avvio il log dice con cosa gira: `configurazione: .env.WS-SVILUPPOIA sopra .env — dati in …`.
+
+Un PC senza `.env.<NOMEPC>` lavora come sempre con `.env`, `data\` e `.venv`. I file di un PC non vanno in git
+(`.gitignore`: `.env.*`, `/data-*/`, `.venv-*/`). Test: `test/profilo-pc.test.js`.
 
 ## API
 
@@ -696,7 +729,8 @@ firma non chiama il motore.
 upload e "Da SkyTower" le rifiutano con *«Firma staccata .p7s: serve anche il documento
 firmato. Caricare la busta .p7m oppure il PDF»*; l'elenco di SkyTower le esclude.
 
-`avvia.bat` installa `shared\firma` in sottofondo se manca `shared\firma\.venv`.
+`avvia.bat` installa `shared\firma` in sottofondo se manca `shared\firma\.venv`, o se c'è ma è di un altro PC e
+non parte (in quel caso nasce `.venv-<NOMEPC>`, vedi «Stessa cartella su due PC»).
 
 ## PDF scansionati: OCR Documenti
 
