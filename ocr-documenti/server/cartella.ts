@@ -29,6 +29,11 @@
  * Impostazioni in _cartella/impostazioni.json (OCR_CARTELLA_DIR per spostarle).
  * Rotte: GET /api/cartella (tutti: chi non è admin vede solo se è attiva), PUT /api/cartella
  * e POST /api/cartella/avvia (solo admin).
+ *
+ * Quali cartelle (prove di sicurezza del 30/12/2026): non una qualunque. Le due cartelle
+ * passano dal recinto di server/recinto-cartella.ts (`cartellaPermessa`) quando si salvano e
+ * di nuovo a ogni scansione: mai cartelle di sistema, profili di Windows o la suite; cartelle
+ * di rete solo se elencate nella variabile d'ambiente OCR_CARTELLE_PERMESSE.
  */
 import path from 'path'
 import fs from 'fs/promises'
@@ -41,7 +46,8 @@ import { ROOT } from './config.ts'
 import { ELENCHI } from './alyante.ts'
 import { ascolta, creaLavoro, lavoro as leggiLavoro, ricevutoFile, type Lavoro } from './lavori.ts'
 import { risultatoDaModulo } from './modulo.ts'
-import { chiDa } from './accessoLavori.ts'
+import { chiDa, comeAdmin } from './identita.ts'
+import { ambientePredefinito, cartellaPermessa, descriviRecinto, type AmbienteRecinto } from './recinto-cartella.ts'
 import { descriviErrori, eModulo, moduloDaRisultato } from '../src/lib/modulo-contratto.ts'
 import { docxHtmlATesto } from '../src/lib/testo-nativo.ts'
 import { impostaElenchi } from '../src/lib/elenchi-client.ts'
@@ -106,21 +112,35 @@ const salvaImpostazioniServer = async (imp: ImpostazioniServer): Promise<void> =
 const MODI: ModoAvvio[] = ['mano', 'orario', 'arrivo']
 const eCartella = (p: string): boolean => { try { return statSync(p).isDirectory() } catch { return false } }
 
+// Il recinto delle cartelle (server/recinto-cartella.ts) con l'ambiente di questo PC. I test lo
+// sostituiscono (_perTest.recinto): le loro cartelle temporanee stanno in AppData, che il
+// recinto vero rifiuta.
+let recintoDiProva: AmbienteRecinto | null = null
+const recinto = (): AmbienteRecinto => recintoDiProva ?? ambientePredefinito()
+
 /**
- * Controlla le impostazioni mandate dalla finestra ⚙. Le cartelle devono esistere sul PC
- * del server ed essere percorsi assoluti (un percorso relativo dipenderebbe da dove è
- * partito il programma). Restituisce le impostazioni pulite o il primo errore, in italiano.
+ * Controlla le impostazioni mandate dalla finestra ⚙. Le cartelle devono essere percorsi
+ * assoluti (un percorso relativo dipenderebbe da dove è partito il programma), stare nel
+ * recinto (`cartellaPermessa`: prove di sicurezza del 30/12/2026) ed esistere sul PC del
+ * server. Il recinto viene PRIMA di «esiste»: guardare se `\\host\condivisione` esiste è già
+ * collegarsi a quell'host con le credenziali di Windows del server.
+ * Restituisce le impostazioni pulite o il primo errore, in italiano.
  */
-export const validaImpostazioni = (b: Partial<ImpostazioniServer>, attuali: ImpostazioniServer):
+export const validaImpostazioni = (b: Partial<ImpostazioniServer>, attuali: ImpostazioniServer, amb: AmbienteRecinto = recinto()):
   { imp: ImpostazioniServer } | { errore: string } => {
   const contratti = String(b.contratti ?? '').trim()
   const destinazione = String(b.destinazione ?? '').trim()
   if (!contratti || !destinazione) return { errore: 'Scrivi le due cartelle: quella dei contratti e quella di destinazione.' }
+  const vere: string[] = []
   for (const [nome, p] of [['dei contratti', contratti], ['di destinazione', destinazione]] as const) {
     if (!path.isAbsolute(p)) return { errore: `La cartella ${nome} deve essere un percorso completo (es. C:\\Contratti\\Da leggere).` }
+    const esito = cartellaPermessa(p, amb)
+    if (!esito.ok) return { errore: `Cartella ${nome} non ammessa. ${esito.motivo}` }
     if (!eCartella(p)) return { errore: `La cartella ${nome} «${p}» non esiste sul PC dove gira OCR Documenti.` }
+    vere.push(esito.risolto.toLowerCase())
   }
-  if (path.resolve(contratti).toLowerCase() === path.resolve(destinazione).toLowerCase()) {
+  // anche sul percorso vero: due scritture diverse (una giunzione, una lettera di unità) della stessa cartella
+  if (path.resolve(contratti).toLowerCase() === path.resolve(destinazione).toLowerCase() || vere[0] === vere[1]) {
     return { errore: 'La cartella dei contratti e quella di destinazione devono essere diverse.' }
   }
   const avvio = MODI.includes(b.avvio as ModoAvvio) ? b.avvio as ModoAvvio : 'mano'
@@ -315,8 +335,25 @@ const elencaCandidati = async (dir: string): Promise<Candidato[]> => {
  */
 export const scansiona = async (automatica: boolean): Promise<void> => {
   if (stato.inCorso) return
-  const imp = impostazioni
-  if (!imp.contratti || !imp.destinazione) return
+  const salvate = impostazioni
+  if (!salvate.contratti || !salvate.destinazione) return
+  // Il recinto anche qui, non solo al salvataggio (prove di sicurezza del 30/12/2026): le
+  // impostazioni possono essere state salvate prima di questa regola o scritte a mano nel file,
+  // e una cartella ammessa ieri oggi può essere una giunzione verso una cartella vietata.
+  // Prima di eCartella: per una cartella di rete non autorizzata non si apre nemmeno la connessione.
+  const cartelle = [salvate.contratti, salvate.destinazione].map(p => cartellaPermessa(p, recinto()))
+  const fuori = cartelle.find(c => !c.ok)
+  if (fuori && !fuori.ok) {
+    const errore = `Scansione non partita, cartella non ammessa. ${fuori.motivo}`
+    // l'orologio ripassa di qui a ogni giro: nel log una volta sola
+    if (stato.errore !== errore) console.warn(`[Cartella] ${errore}`)
+    stato.errore = errore
+    return
+  }
+  // Da qui si lavora sui percorsi veri che il recinto ha controllato, non su quelli scritti:
+  // ciò che si è controllato e ciò che si apre sono la stessa cartella.
+  const [veraContratti, veraDestinazione] = cartelle.map(c => (c.ok ? c.risolto : ''))
+  const imp: ImpostazioniServer = { ...salvate, contratti: veraContratti, destinazione: veraDestinazione }
   if (!eCartella(imp.contratti) || !eCartella(imp.destinazione)) {
     stato.errore = `Cartella non raggiungibile: ${!eCartella(imp.contratti) ? imp.contratti : imp.destinazione}`
     return
@@ -413,6 +450,7 @@ let orologio: ReturnType<typeof setInterval> | null = null
 export const avviaOrologioCartella = async (): Promise<void> => {
   await leggiImpostazioniServer()
   if (orologio) return
+  console.log(`[Cartella] ${descriviRecinto(recinto())}`)
   orologio = setInterval(() => {
     const imp = impostazioni
     if (stato.inCorso || imp.avvio === 'mano' || !imp.contratti || !imp.destinazione) return
@@ -424,8 +462,11 @@ export const avviaOrologioCartella = async (): Promise<void> => {
 }
 
 // ── Rotte ────────────────────────────────────────────────────────────────────
-/** Admin dell'app nel Portale, o nessun gate davanti (una persona sola sul suo PC). */
-const eAdmin = (req: express.Request): boolean => { const c = chiDa(req); return !c.identificato || c.admin }
+/**
+ * Admin dell'app nel Portale, oppure sviluppo locale (una persona sola sul suo PC). Chi arriva
+ * senza identità su un server esposto NON lo è: la regola sta in server/identita.ts (`comeAdmin`).
+ */
+const eAdmin = (req: express.Request): boolean => comeAdmin(chiDa(req))
 
 export const montaRotteCartella = (app: express.Express): void => {
   // Chi non è admin sa solo se la scansione sul server è attiva: percorsi e nomi dei
@@ -464,4 +505,6 @@ export const _perTest = {
     Object.assign(stato, { inCorso: false, file: '', fase: '', fatti: 0, totali: 0, ultimi: [], lasciati: [], errore: '' })
   },
   imposta: (imp: ImpostazioniServer) => { impostazioni = imp },
+  /** Recinto finto per `scansiona` e `validaImpostazioni` (null = di nuovo quello di questo PC). */
+  recinto: (amb: AmbienteRecinto | null) => { recintoDiProva = amb },
 }

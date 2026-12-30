@@ -21,14 +21,21 @@ permette a una pagina di leggere le cartelle del PC.
 
 ![La scheda Sul server dopo una scansione: due contratti elaborati, una foto lasciata nella cartella](img/22-scansione-server.png)
 
-Le cartelle sono quelle del **PC dove gira OCR Documenti** (vanno bene anche le
-cartelle di rete, per esempio `\\server\Contratti\Da leggere`). Per questo le imposta
+Le cartelle sono quelle del **PC dove gira OCR Documenti**. Per questo le imposta
 solo l'**amministratore** del programma: gli altri utenti vedono solo se la scansione è
 attiva e come parte.
 
+Serve una cartella **dedicata ai contratti**: non la radice di un disco, non le cartelle
+di Windows o dei programmi, non la cartella del profilo di un utente (né `AppData`), non
+la cartella della suite. Le **cartelle di rete** (per esempio `\\server\Contratti\Da leggere`,
+o una lettera di unità collegata come `Z:\`) vanno prima autorizzate da chi amministra il
+PC del server ([Amministratore](06-amministratore.md), variabile `OCR_CARTELLE_PERMESSE`):
+finché non lo sono il programma le rifiuta e lo dice in rosso.
+
 1. Scrivi il percorso completo della **Cartella dei contratti** e della **Cartella di
-   destinazione**. Il programma controlla che esistano e che siano diverse; se c'è un
-   errore lo dice in rosso (*«… non esiste sul PC dove gira OCR Documenti»*).
+   destinazione**. Il programma controlla che siano ammesse, che esistano e che siano
+   diverse; se c'è un errore lo dice in rosso (*«… non esiste sul PC dove gira OCR
+   Documenti»*, *«Cartella dei contratti non ammessa. …»*).
 2. **Quando avviare la scansione**: a mano, a un orario (con i giorni) o all'arrivo di un
    file (ogni quanti minuti guardare la cartella). L'orologio è quello del server: la
    scansione parte anche se nessuno ha la pagina aperta.

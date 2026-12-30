@@ -13,8 +13,10 @@
 //
 // Solo per gli admin dell'app (gate SSO del Portale): il riferimento decide che cosa
 // il banco considera giusto, e un valore sbagliato peggiorerebbe ogni misura seguente.
-// Senza gate (sviluppo sul proprio PC, COSEDIL_SSO=off) vale la regola dei lavori: una
-// persona sola, tutto permesso (server/accessoLavori.ts).
+// Solo nello sviluppo locale (una persona sola sul suo PC) si salva anche senza identità: la
+// regola è quella di server/identita.ts (`comeAdmin`). Su un server esposto chi arriva senza
+// identità (COSEDIL_SSO=off, COSEDIL_SSO_FAIL=open col portale giù) non è admin: prima lo
+// era, e scriveva nel banco di prova (prove di sicurezza del 30/12/2026).
 //
 // Il riferimento precedente non si cancella: va in <cartella>/_storico/ con data e ora
 // (il confronto salta le cartelle e i file che iniziano con "_").
@@ -23,7 +25,8 @@ import fs from 'fs/promises'
 import { existsSync } from 'fs'
 import type express from 'express'
 import { ROOT } from './config.ts'
-import { chiDa, puoVedere } from './accessoLavori.ts'
+import { puoVedere } from './accessoLavori.ts'
+import { chiDa, comeAdmin } from './identita.ts'
 import { fileLavoro, lavoro } from './lavori.ts'
 import { risultatoDaModulo } from './modulo.ts'
 import { descriviErrori, moduloDaRisultato } from '../src/lib/modulo-contratto.ts'
@@ -100,7 +103,7 @@ export const salvaRiferimento = async (
 export const montaRotteRiferimenti = (app: express.Express): void => {
   app.post('/api/riferimenti', async (req, res) => {
     const chi = chiDa(req)
-    if (chi.identificato && !chi.admin) return res.status(403).json({ error: 'Solo gli amministratori dell’app salvano i riferimenti del banco di prova.' })
+    if (!comeAdmin(chi)) return res.status(403).json({ error: 'Solo gli amministratori dell’app salvano i riferimenti del banco di prova.' })
     const b = (req.body ?? {}) as { documento?: string; json?: string; lavoroId?: string }
     const documento = documentoDelBanco(b.documento ?? '')
     if (!documento) return res.status(400).json({ error: 'Nome del documento mancante o non valido (serve un .pdf o un .docx).' })

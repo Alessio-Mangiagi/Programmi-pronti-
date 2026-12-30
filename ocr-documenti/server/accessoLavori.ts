@@ -6,25 +6,14 @@
 // creato: lo vedono lui e gli admin dell'app (admin per-app del portale).
 //
 // L'identità arriva dal gate SSO del portale (`req.cosedil`), montato sul backend quando
-// serve lui le pagine (produzione) o è esposto in rete. In sviluppo il gate sta sul dev
-// server di Vite e qui non c'è identità: l'app è usata da una persona sola sul suo PC e
-// tutto resta visibile come prima. Lo stesso vale con COSEDIL_SSO=off.
+// serve lui le pagine (produzione) o è esposto in rete. Chi è il chiamante e quando una
+// richiesta senza identità è ancora ammessa lo decide server/identita.ts: solo nello sviluppo
+// locale (una persona sola sul suo PC) tutto resta visibile. Dalle prove di sicurezza del
+// 30/12/2026 NON vale più con COSEDIL_SSO=off o COSEDIL_SSO_FAIL=open su un server esposto:
+// lì chi non ha identità non vede i lavori di nessuno.
 // Logica separata da lavori.ts perché sia testabile senza avviare la pipeline OCR.
-
-/** Identità del chiamante, come la mette il gate SSO in `req.cosedil`. */
-export interface Chi {
-  identificato: boolean   // false = nessun gate davanti (sviluppo, SSO spento)
-  utente?: string
-  admin: boolean
-}
-
-/** Legge l'identità dalla richiesta (senza dipendere dai tipi di express). */
-export const chiDa = (req: unknown): Chi => {
-  const c = (req as { cosedil?: { username?: string | null; admin?: boolean } }).cosedil
-  if (!c?.username) return { identificato: false, admin: false }
-  return { identificato: true, utente: c.username, admin: !!c.admin }
-}
+import { comeAdmin, type Chi } from './identita.ts'
 
 /** True se `chi` può vedere, scaricare o cancellare il lavoro di `utente`. */
 export const puoVedere = (lavoro: { utente?: string }, chi: Chi): boolean =>
-  !chi.identificato || chi.admin || (!!lavoro.utente && lavoro.utente === chi.utente)
+  comeAdmin(chi) || (chi.identificato && !!lavoro.utente && lavoro.utente === chi.utente)

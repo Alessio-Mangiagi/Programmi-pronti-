@@ -48,8 +48,21 @@ Pipeline ibrida:
 | `ASSIST_MODEL` | `qwen2.5:3b` | modello assist |
 | `OCR_CACHE` | `1` | `0` spegne la cache dei blocchi OCR (`.ocr-cache/`, per hash di pagina) |
 | `OCR_CARTELLA_DIR` | `./_cartella` | impostazioni della scansione della cartella **sul server** (`impostazioni.json`, `server/cartella.ts`) |
+| `OCR_CARTELLE_PERMESSE` | non impostata | cartelle in cui la scansione **sul server** può entrare, separate da `;` (es. `\\server\contratti;D:\Contratti`). Non impostata: le cartelle locali sono ammesse (tranne quelle sempre vietate) e quelle di rete **rifiutate**. Impostata: elenco chiuso, vale anche per le locali. Vedi «Quali cartelle» più sotto (`server/recinto-cartella.ts`) |
 | `OCR_DIR_BANCO` | `./contratti` | cartella del banco di prova: lì «★ Salva come riferimento» (Modifica, solo admin, `POST /api/riferimenti`) copia il PDF e scrive il modulo di riferimento in `moduli-da-md/` (`server/riferimenti.ts`) |
-| `OCR_BIND_HOST` | `127.0.0.1` | interfaccia del backend; se non locale (o `NODE_ENV=production`) il gate SSO del portale si attiva anche qui |
+| `OCR_BIND_HOST` | `127.0.0.1` | interfaccia del backend; se non locale (o `NODE_ENV=production`, o `HOST=0.0.0.0` in sviluppo) il gate SSO del portale si attiva anche qui e l'identità diventa obbligatoria (vedi «Accesso senza identità») |
+
+**Accesso senza identità** (prove di sicurezza del 30/12/2026, `server/identita.ts`). Una richiesta
+che arriva senza l'identità del Portale (`req.cosedil`) può tutto **solo nello sviluppo locale**:
+`npm run dev` sul proprio PC, backend su `127.0.0.1`, niente `NODE_ENV=production`, niente
+`HOST=0.0.0.0`. In ogni altro avvio (produzione con `avvia.bat`, `OCR_BIND_HOST` non locale, dev
+server aperto alla rete) l'identità è obbligatoria: chi non ce l'ha riceve **401** su tutte le
+`/api` e non è amministratore né vede lavori. Succede nei due casi in cui il gate lascia passare
+senza identità: `COSEDIL_SSO=off` e `COSEDIL_SSO_FAIL=open` col portale irraggiungibile. Prima in
+quei casi chiunque era amministratore (`GET /api/utente` → `admin: true`, `PUT /api/cartella`
+accettato). Restano libere `POST /api/suite/ocr` (token di servizio della suite), `/api/health`,
+`/api/ping` e i file statici. Su un server esposto, quindi, il Portale deve essere acceso: con
+`COSEDIL_SSO_FAIL=open` e portale spento la pagina si apre ma non legge né salva niente.
 | `PADDLE_INSECURE_SSL` | auto | `1`/`0` forza/vieta il download dei modelli senza verifica dei certificati (reti con ispezione SSL). Auto = solo finché `~/.paddlex` non esiste |
 
 ## Avvio
@@ -198,7 +211,8 @@ Due schede nella finestra ⚙: **Sul server** (dal 23/11/2026) e **In questo bro
 
 **Sul server** ([server/cartella.ts](server/cartella.ts), scheda [src/ScansioneServer.tsx](src/ScansioneServer.tsx)):
 il server legge una cartella del PC dove gira, con un orologio suo (ogni 30 s): funziona in
-ogni browser, anche Firefox, e anche a pagina chiusa. Percorsi completi (anche di rete),
+ogni browser, anche Firefox, e anche a pagina chiusa. Percorsi completi (di rete solo se
+autorizzati, vedi «Quali cartelle» qui sotto),
 impostati solo dall'admin dell'app (`GET/PUT /api/cartella`, `POST /api/cartella/avvia`;
 chi non è admin vede solo se è attiva) e salvati in `_cartella/impostazioni.json`. Ogni PDF
 diventa un lavoro lato server (`creaLavoro` + `ricevutoFile`, stessa filiera e cache di
@@ -211,6 +225,30 @@ senza PDF e `.doc` restano nella cartella e la scheda li elenca. Regole comuni (
 nomi liberi, registro) in [src/lib/regole-cartella.ts](src/lib/regole-cartella.ts); test in
 `server/__tests__/cartella.test.ts`. Provato dal vivo su due contratti del banco (Eureka 4 voci,
 Consulenza 1 voce) con la cache OCR del banco.
+
+**Quali cartelle** (prove di sicurezza del 30/12/2026, [server/recinto-cartella.ts](server/recinto-cartella.ts),
+test in `server/__tests__/recinto-cartella.test.ts`). Prima bastava che la cartella esistesse: il
+server poi ne legge i file, li sposta e ci scrive, quindi l'admin dell'app poteva puntarlo su
+qualunque cartella del PC o su `\\host\condivisione` di un host a scelta (il PC ci si autentica
+in SMB). Ora le due cartelle, contratti **e** destinazione, passano da `cartellaPermessa` quando si
+salvano e di nuovo a ogni scansione (vale anche per le impostazioni salvate prima):
+- **sempre rifiutate**, sottocartelle comprese: la radice di un disco (`C:\`); le cartelle di
+  sistema (`%SystemRoot%`, `%ProgramFiles%`, `%ProgramFiles(x86)%`, `%ProgramData%`); la cartella
+  del profilo di un utente e, lì dentro, `AppData` e quelle che iniziano con un punto (`.ssh`…);
+  la cartella della suite che contiene `ocr-documenti` (codice, `.env`, token) e le cartelle dei
+  dati dell'app spostate altrove (`LAVORI_DIR`, `OCR_CARTELLA_DIR`, `OCR_CACHE_DIR`, `OCR_DIR_BANCO`);
+- **cartelle di rete** (`\\server\…`, anche raggiunte da una lettera di unità collegata come
+  `Z:\`): solo sotto una radice elencata in `OCR_CARTELLE_PERMESSE`. Una cartella di rete non
+  autorizzata si rifiuta **senza aprirla**;
+- **`OCR_CARTELLE_PERMESSE` impostata** = elenco chiuso anche per le cartelle locali; **non
+  impostata** = le cartelle locali non vietate restano ammesse come prima.
+
+Si confronta il percorso vero (`fs.realpathSync.native`: giunzioni e collegamenti, nomi corti
+`PROGRA~1`, maiuscole, `..`), ed è su quello che la scansione poi lavora. Esempio, nelle variabili
+d'ambiente di Windows del PC del server (poi riavviare OCR Documenti):
+`OCR_CARTELLE_PERMESSE=\\server\contratti;D:\Contratti`. All'avvio il log dice che cosa vale
+(`[Cartella] OCR_CARTELLE_PERMESSE…`); una cartella rifiutata compare in rosso nella scheda, col
+motivo e con il nome della variabile.
 
 **In questo browser**: con la File System Access API (**solo Chrome/Edge**): l'utente sceglie la
 cartella dei contratti e quella di destinazione sul suo PC e il modo di avvio (a mano, a

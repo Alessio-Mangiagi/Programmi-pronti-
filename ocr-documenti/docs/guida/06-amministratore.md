@@ -108,6 +108,22 @@ letti risultano lavori dell'amministratore che ha salvato le impostazioni. Le ca
 devono essere raggiungibili dall'utente Windows con cui gira OCR Documenti (per le
 cartelle di rete: permessi di lettura e scrittura a quell'utente).
 
+Non tutte le cartelle vanno bene (dal 30/12/2026). Il programma rifiuta sempre la radice
+di un disco, le cartelle di Windows e dei programmi, la cartella del profilo di un utente
+con `AppData` e le cartelle che iniziano con un punto, e la cartella dove è installata la
+suite. Le **cartelle di rete** (`\\server\…`, o una lettera di unità collegata come `Z:\`)
+sono rifiutate finché chi amministra il PC del server non le autorizza nella variabile
+d'ambiente `OCR_CARTELLE_PERMESSE`, un elenco separato da `;`:
+
+```
+OCR_CARTELLE_PERMESSE=\\server\contratti;D:\Contratti
+```
+
+Con la variabile impostata si possono usare **solo** le cartelle dell'elenco e le loro
+sottocartelle, anche per quelle locali. Dopo averla cambiata si riavvia OCR Documenti. Se
+una cartella non è ammessa la scheda lo dice in rosso, col motivo; lo stesso se una
+scansione già impostata non parte più per questo.
+
 **Dati.** I lavori in corso stanno in `_lavori/` (o nella cartella `LAVORI_DIR`)
 e ripartono dopo un riavvio; la cache della lettura in `.ocr-cache/`
 (`OCR_CACHE=0` la spegne). Gli Excel prodotti vanno nella cartella scelta da
@@ -117,6 +133,9 @@ ciascun utente nel browser, non sul server.
 temporanei.
 
 **Accesso.** Dietro il Portale: in produzione o in rete il gate del Portale è
-sempre attivo. Ogni utente vede solo i propri lavori.
+sempre attivo. Ogni utente vede solo i propri lavori. Il Portale deve essere acceso:
+se non risponde, o se la verifica è spenta (`COSEDIL_SSO=off`), il programma non sa chi
+sei e non mostra né salva niente (dal 30/12/2026; prima in quel caso chiunque diventava
+amministratore). Solo chi sviluppa sul proprio PC (`npm run dev`) lavora senza Portale.
 
 [← Se qualcosa non va](05-problemi.md)

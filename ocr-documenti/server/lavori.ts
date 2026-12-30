@@ -23,7 +23,8 @@ import { normalizzaRisultatoAlyante } from './alyante.ts'
 import { confrontaTesti, type Confronto } from '../src/lib/confronto.ts'
 import { testoDaTextContent, type ItemPdfTesto } from '../src/lib/testo-nativo.ts'
 import { cleanMarkdown } from '../src/lib/markdown.ts'
-import { chiDa, puoVedere } from './accessoLavori.ts'
+import { puoVedere } from './accessoLavori.ts'
+import { chiDa } from './identita.ts'
 import { risultatoDaModulo } from './modulo.ts'
 import { timbraPagineRighe } from './pagine-righe.ts'
 import { descriviErrori, eModulo } from '../src/lib/modulo-contratto.ts'
@@ -335,7 +336,8 @@ const avanza = async (): Promise<void> => {
 // ── Rotte ────────────────────────────────────────────────────────────────────
 export const montaRotteLavori = (app: express.Express, raw: express.RequestHandler): void => {
   // Ogni rotta con un id passa da qui: un lavoro che non è tuo risponde 404 come se non
-  // esistesse (non si rivela che c'è). Admin dell'app e uso senza gate vedono tutto.
+  // esistesse (non si rivela che c'è). Vedono tutto l'admin dell'app e, solo nello sviluppo
+  // locale, chi non ha identità (server/identita.ts; su un server esposto non vede niente).
   const mio = (req: express.Request): Lavoro | undefined => {
     const l = lavori.get(String(req.params.id))
     return l && puoVedere(l, chiDa(req)) ? l : undefined

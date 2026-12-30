@@ -19,7 +19,7 @@ import { timbraPagineRighe } from './server/pagine-righe.ts'
 import { montaRotteRiferimenti } from './server/riferimenti.ts'
 import { descriviErrori, eModulo } from './src/lib/modulo-contratto.ts'
 import { risultatoDaModulo } from './server/modulo.ts'
-import { chiDa } from './server/accessoLavori.ts'
+import { bindHost, chiDa, comeAdmin, esposto, richiediIdentita } from './server/identita.ts'
 import { montaRottaFirma } from './server/firma.ts'
 import { montaRottaSuiteOcr, PERCORSO_SUITE_OCR } from './server/suite-ocr.ts'
 import { avviaOrologioCartella, montaRotteCartella } from './server/cartella.ts'
@@ -72,18 +72,29 @@ const PORT = Number(process.env.PORT) || 3007
 // Solo loopback, sempre: a questo backend ci parla il proxy di Vite, che gira
 // sulla stessa macchina. Restando in ascolto su tutte le interfacce era
 // raggiungibile dalla LAN scavalcando il gate SSO, che vive sul dev server.
-const BIND_HOST = process.env.OCR_BIND_HOST || '127.0.0.1'
+const BIND_HOST = bindHost()
 
-// Gate SSO anche qui quando il backend è raggiungibile senza passare da Vite:
-// in produzione (serve lui il frontend da dist/) o se esposto su un'interfaccia
-// non locale. In sviluppo il gate sta sul dev server e qui sarebbe un doppione.
-const ESPOSTO = process.env.NODE_ENV === 'production' || !/^(127\.0\.0\.1|localhost|::1)$/.test(BIND_HOST)
+// Gate SSO anche qui quando il backend è raggiungibile senza passare da Vite, o da un altro
+// PC: in produzione (serve lui il frontend da dist/), se ascolta su un'interfaccia non locale,
+// o se è il dev server di Vite ad ascoltare in rete (HOST=0.0.0.0) e a inoltrare qui le /api.
+// Nello sviluppo locale il gate sta sul dev server e qui sarebbe un doppione. La regola è
+// `esposto` in server/identita.ts, la stessa che decide se l'identità è obbligatoria.
+const ESPOSTO = esposto()
 // Unica eccezione: la rotta di suite /api/suite/ocr (server/suite-ocr.ts), che le altre app chiamano col token
 // di servizio e non con il cookie del portale; il token lo controlla la rotta stessa.
 if (ESPOSTO) {
   const gate = cosedilSSO({ app: 'ocr' })
   app.use((req, res, next) => (req.path === PERCORSO_SUITE_OCR ? next() : gate(req, res, next)))
 }
+// Dopo il gate, prima dei parser del corpo e di ogni rotta: su un server esposto chi non porta
+// un'identità verificata dal Portale si ferma qui con 401. Il gate da solo non basta: con
+// COSEDIL_SSO=off, o con COSEDIL_SSO_FAIL=open a portale irraggiungibile, lascia passare la
+// richiesta senza `req.cosedil`, e le rotte la trattavano da amministratore (prove di
+// sicurezza del 30/12/2026: GET /api/utente → admin:true, PUT /api/cartella accettato).
+// Libere restano la rotta col token di suite, e /api/health e /api/ping, che non portano dati
+// (/api/ping è il controllo «l'app è accesa» delle altre app: shared/suite/suite_link.js).
+// Nello sviluppo locale il middleware non fa niente (server/identita.ts).
+app.use(richiediIdentita({ libere: [PERCORSO_SUITE_OCR, '/api/health', '/api/ping'] }))
 
 // Limite del corpo per rotta: le pagine passano solo da /api/ocr (una pagina, o le sue
 // tessere, per richiesta); il resto (lavori: nome, testo della bozza) sta in pochi MB.
@@ -289,14 +300,15 @@ app.post('/api/ocr', async (req, res) => {
 
 // Chi sta usando l'app, per le impostazioni PERSONALI della scansione di una cartella
 // (src/lib/scansione-cartella.ts: chiave in IndexedDB). L'identità la mette il gate SSO
-// del Portale; senza gate (sviluppo, COSEDIL_SSO=off) `utente` è null e il browser usa
-// le impostazioni «locale».
-// `admin`: admin dell'app nel Portale (o nessun gate: una persona sola sul suo PC). Il
-// frontend lo usa solo per mostrare «Salva come riferimento»; il controllo vero è sulla
-// rotta (server/riferimenti.ts).
+// del Portale; nello sviluppo locale (nessun gate) `utente` è null e il browser usa le
+// impostazioni «locale». Su un server esposto una richiesta senza identità qui non arriva:
+// la ferma `richiediIdentita` con 401 (server/identita.ts).
+// `admin`: admin dell'app nel Portale, o sviluppo locale (una persona sola sul suo PC): è
+// `comeAdmin`, mai «non identificato». Il frontend lo usa solo per mostrare «Salva come
+// riferimento»; il controllo vero è sulla rotta (server/riferimenti.ts).
 app.get('/api/utente', (req, res) => {
   const chi = chiDa(req)
-  res.json({ utente: chi.utente ?? null, admin: !chi.identificato || chi.admin })
+  res.json({ utente: chi.utente ?? null, admin: comeAdmin(chi) })
 })
 
 // Correzioni fatte in Modifica → riferimento del banco di prova (solo admin)
