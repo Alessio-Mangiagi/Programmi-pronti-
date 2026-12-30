@@ -25,7 +25,11 @@ if not exist "dist\server.js" (
 rem Motore della firma digitale per i DDT firmati .p7m (shared\firma): al primo avvio si installa in
 rem disparte (Python, librerie, elenchi ufficiali degli enti certificatori: serve la rete). Non blocca
 rem l'avvio: finche' non e' pronto, un .p7m caricato da' il messaggio "componente non installato".
-if not exist "%~dp0..\shared\firma\.venv\Scripts\python.exe" if exist "%~dp0..\shared\firma\installa.bat" start "" /b cmd /c "%~dp0..\shared\firma\installa.bat" ^>nul 2^>^&1
+rem Pronto = il motore ha un ambiente che parte su questo PC (.venv o .venv-NOMEPC, lo dice
+rem shared\avvia\ambiente-python.bat): se .venv c'e' ma arriva da un altro PC (cartella condivisa),
+rem installa.bat gli crea accanto quello di questo PC.
+call "%~dp0..\shared\avvia\ambiente-python.bat" "%~dp0..\shared\firma"
+if not defined VENV_PRONTO if exist "%~dp0..\shared\firma\installa.bat" start "" /b cmd /c "%~dp0..\shared\firma\installa.bat" ^>nul 2^>^&1
 
 echo  Server in avvio. Il browser si apre da solo.
 echo  Chiudi il tab del browser per spegnere.

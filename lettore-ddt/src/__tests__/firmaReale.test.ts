@@ -1,5 +1,6 @@
 // "><(((º> sabusabu <º)))><"
-// firmaReale.test.ts — DDT firmati con il motore della firma VERO (shared/firma, Python in .venv):
+// firmaReale.test.ts — DDT firmati con il motore della firma VERO (shared/firma, Python in .venv o, se la
+// cartella è condivisa fra due PC, in .venv-<NOMEPC>: lo sceglie pythonFirma del client comune):
 // le buste le crea shared/firma/test_firma.py con un ente certificatore di prova, che si passa come
 // certificato di fiducia (FIRMA_ANCORE_EXTRA). Niente rete (DDT_FIRMA_RETE=0) e cache degli elenchi in
 // una cartella temporanea. Se il motore non è installato (shared\firma\installa.bat) il test si salta.
@@ -19,11 +20,12 @@ import {
 } from '../services/firmaDigitale';
 
 const CARTELLA_FIRMA = path.resolve(__dirname, '..', '..', '..', 'shared', 'firma');
-const PYTHON = path.join(
-  CARTELLA_FIRMA,
-  '.venv',
-  process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python'
-);
+// Lo stesso python che userà il client durante la prova (FIRMA_PYTHON, .venv-<NOMEPC>, .venv): un
+// percorso fisso su .venv, quando quello è di un altro PC, farebbe partire la prova per poi fallire
+// con "No Python at ...".
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const { pythonFirma } = require('../../../shared/firma/firma.js') as { pythonFirma: () => string };
+const PYTHON = pythonFirma();
 const conMotore = fs.existsSync(PYTHON) ? describe : describe.skip;
 
 conMotore('motore della firma vero', () => {
