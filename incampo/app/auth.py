@@ -1,3 +1,4 @@
+# "><(((º> sabusabu <º)))><"
 """
 Autenticazione JWT e controllo accessi per progetto.
 
@@ -19,7 +20,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pwdlib import PasswordHash
 from sqlalchemy.orm import Session
 
-from . import models
+from . import invites, models
 from .database import get_db
 from .models import UserRole, utcnow
 
@@ -58,12 +59,36 @@ def verify_password(password: str, password_hash: str) -> bool:
 
 
 def create_access_token(user: models.User) -> str:
+    """Token di sessione (JWT, ACCESS_TOKEN_HOURS). ``pu`` è lo username del Portale a cui l'account era
+    collegato quando il token è stato emesso ("" = account solo di InCampo): current_user lo confronta con
+    quello di adesso per chiudere le sessioni aperte prima del collegamento di un account nato da un invito
+    (prove di sicurezza del 30/12/2026)."""
     payload = {
         "sub": user.id,
         "role": user.role.value,
+        "pu": user.portale_username or "",
         "exp": utcnow() + timedelta(hours=ACCESS_TOKEN_HOURS),
     }
     return jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
+
+
+def _sessione_di_prima_del_collegamento(db: Session, user: models.User, payload: dict) -> bool:
+    """True se il token è stato emesso PRIMA che l'account, nato da un invito, si collegasse al Portale.
+
+    Prove di sicurezza del 30/12/2026: il link di un invito torna a chi invita, quindi la sessione di un account
+    nato da un invito può essere di chi ha invitato e non della persona. Quando la persona vera entra dal
+    Portale l'account si collega e prende il suo profilo (anche da amministratore): in quel momento
+    routers/suite.py (_spegni_accessi_di_prima_del_collegamento) spegne la password dell'invito, e qui smettono
+    di valere i token emessi prima, riconosciuti da ``pu`` diverso dallo username collegato adesso. Altrimenti
+    chi aveva aperto il link resterebbe dentro, da amministratore, fino alla scadenza del token.
+    Non serve una colonna nuova: lo stato è già in users.portale_username e invites.accepted_user_id.
+    - Gli account creati da un amministratore o dal Portale non sono toccati: il token salvato nel browser
+      continua a valere dopo il primo collegamento (GET /auth/me), come prima.
+    - I token senza ``pu`` (emessi prima di questa correzione) valgono fino alla loro scadenza: rifiutarli
+      avrebbe chiuso di colpo la sessione di tutti, anche dei telefoni in cantiere."""
+    if "pu" not in payload or (payload.get("pu") or "") == (user.portale_username or ""):
+        return False
+    return invites.is_invite_born(db, user)
 
 
 def current_user(
@@ -79,6 +104,9 @@ def current_user(
     user = db.get(models.User, payload.get("sub", ""))
     if user is None or not user.is_active:
         raise HTTPException(401, "user not found or disabled")
+    if _sessione_di_prima_del_collegamento(db, user, payload):
+        raise HTTPException(401, "session closed: sign in again from the Portal",
+                            headers={"WWW-Authenticate": "Bearer"})
     return user
 
 

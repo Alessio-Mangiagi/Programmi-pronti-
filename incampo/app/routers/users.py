@@ -55,8 +55,11 @@ def login(payload: schemas.LoginRequest, request: Request, db: Session = Depends
         db.commit()
         raise HTTPException(401, "Email o password errati")
     # Password di InCampo giusta: il profilo del portale vale anche qui (scelte 2b e 3b dell'11/11/2026).
-    # Disattivato o InCampo tolto nel portale → 403; altrimenti nome, email e amministratore come nel portale.
-    # Il token si crea DOPO, così porta il ruolo appena allineato.
+    # Disattivato o InCampo tolto nel portale → 403; per un account GIÀ collegato al portale nome, email e
+    # amministratore come nel portale. Un account non collegato NON si collega da qui, nemmeno se la sua email è
+    # quella di un utente del portale: la password di InCampo non prova di essere quella persona (prove di
+    # sicurezza del 30/12/2026, suite.controlla_login_locale). Il token si crea DOPO, così porta il ruolo
+    # appena allineato.
     from .suite import controlla_login_locale
     dettagli = controlla_login_locale(db, user, request)
     audit.record(db, "auth.login", user, entity_type="user", entity_id=user.id, request=request, details=dettagli)
@@ -71,13 +74,20 @@ def me(request: Request, user: models.User = Depends(current_user), db: Session 
     ``sid``) della STESSA persona di questo utente, il profilo del portale (nome, email, amministratore dato e
     tolto) si applica subito (suite.allinea_profilo_dal_portale), anche per chi aveva già un token salvato e
     non ripassa da /auth/portale. Una sola chiamata al portale per apertura; senza cookie del portale niente.
-    Non è un login: disattivazioni e programmi tolti nel portale contano al prossimo login (scelta 2b)."""
+    Non è un login: disattivazioni e programmi tolti nel portale contano al prossimo login (scelta 2b).
+
+    Qui l'identità è provata dal portale (ha verificato lui il cookie ``sid`` di questa richiesta): l'account può
+    anche collegarsi per la prima volta (``identita_provata=True``; col login locale no, prove di sicurezza del
+    30/12/2026). Se l'account è nato da un invito, quel primo collegamento spegne la password di InCampo e i
+    token emessi prima, compreso quello di questa richiesta: la chiamata dopo risponde 401 e il web rientra dal
+    portale (suite._spegni_accessi_di_prima_del_collegamento, auth.current_user)."""
     if "sid=" in (request.headers.get("cookie") or ""):
         from .suite import _utente_esistente_dal_portale, allinea_profilo_dal_portale, verifica_portale
         dati = verifica_portale(request.headers.get("cookie") or "")
         if dati["ok"]:
             stesso = _utente_esistente_dal_portale(db, dati)
-            if stesso is not None and stesso.id == user.id and allinea_profilo_dal_portale(db, user, dati, request):
+            if stesso is not None and stesso.id == user.id and allinea_profilo_dal_portale(
+                    db, user, dati, request, identita_provata=True):
                 db.commit()
                 db.refresh(user)
     return user

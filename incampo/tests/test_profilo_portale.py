@@ -146,8 +146,17 @@ def test_login_locale_rifiutato_se_disattivato_o_non_abilitato_nel_portale(clien
     profili_portale.aggiungi("d.uno", "d.uno@cosedilspa.com", abilitato=False)
     r = client.post("/auth/login", json=cred)
     assert r.status_code == 403 and "programmi del Portale" in r.json()["detail"]
-    # riabilitato: entra, e l'account si collega allo username del portale
+    # riabilitato: entra, ma l'account NON si collega al portale da qui (prove di sicurezza del 30/12/2026:
+    # la password di InCampo non prova di essere quella persona; prima si collegava e ne prendeva nome e
+    # amministratore, vedi test_identita_portale.py). Resta com'era, col suo nome
     profili_portale.aggiungi("d.uno", "d.uno@cosedilspa.com", nome="Dino Uno")
+    r = client.post("/auth/login", json=cred)
+    assert r.status_code == 200 and r.json()["user"]["dal_portale"] is False and r.json()["user"]["name"] == "d.uno"
+    # il collegamento arriva dal portale (qui scritto a mano, come dopo un ingresso col cookie): da lì il login
+    # con la password di InCampo segue il profilo
+    with client.session_factory() as s:
+        s.query(models.User).filter_by(email="d.uno@cosedilspa.com").one().portale_username = "d.uno"
+        s.commit()
     r = client.post("/auth/login", json=cred)
     assert r.status_code == 200 and r.json()["user"]["dal_portale"] and r.json()["user"]["name"] == "Dino Uno"
     # tolto dal portale: l'account collegato non entra più neanche con la password di InCampo

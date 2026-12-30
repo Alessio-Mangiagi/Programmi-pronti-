@@ -22,6 +22,9 @@ ACTIONS = [
     "user.reactivated",
     "invite_label.created", "invite_label.updated", "invite_label.deleted",
     "invite.created", "invite.resent", "invite.revoked", "invite.accepted", "invite.email_failed",
+    # invito rifiutato perché l'email è di una persona del Portale (prove di sicurezza del 30/12/2026,
+    # routers/invites.py _niente_inviti_per_il_portale): resta scritto chi ha provato a invitare chi
+    "invite.refused",
     "project.created", "project.updated", "project.member_added", "project.member_removed",
     "commessa.created", "commessa.updated",
     "param.created", "param.updated", "param.deleted",
@@ -46,6 +49,7 @@ ACTION_LABELS = {
     "invite_label.deleted": "Etichetta invito eliminata",
     "invite.created": "Invito inviato", "invite.resent": "Invito rimandato", "invite.revoked": "Invito revocato",
     "invite.accepted": "Invito accettato", "invite.email_failed": "Email d'invito non partita",
+    "invite.refused": "Invito rifiutato (persona del Portale)",
     "project.created": "Cantiere creato", "project.updated": "Cantiere modificato",
     "project.member_added": "Membro aggiunto", "project.member_removed": "Membro rimosso",
     "commessa.created": "Commessa creata", "commessa.updated": "Commessa modificata",

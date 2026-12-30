@@ -28,7 +28,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session, selectinload
 
-from .. import audit, auth, events, models, pdf, schemas, storage as st
+from .. import audit, auth, events, invites as inv_lib, models, pdf, schemas, storage as st
 from ..auth import current_user, require_role
 from ..database import get_db
 from ..models import TaskStatus, UserRole, utcnow
@@ -47,8 +47,12 @@ import cosedil_sso  # noqa: E402
 router = APIRouter()
 APERTI = (TaskStatus.open, TaskStatus.assigned)
 
-# Portale della suite: stesso default di shared/sso/cosedil_sso.py.
-PORTALE = (os.environ.get("COSEDIL_PORTAL") or "http://localhost:8080").rstrip("/")
+# Portale della suite, per le chiamate da server (verifica della sessione, profilo): l'indirizzo è quello di
+# shared/sso/cosedil_sso.py (COSEDIL_PORTAL, default http://localhost:8080), dove "localhost" è già diventato
+# 127.0.0.1. Non va ricostruito qui dal nome: su Windows "localhost" è prima ::1, il portale ascolta su 127.0.0.1
+# e un altro programma del PC in ascolto su [::1]:8080 risponderebbe al posto suo (prove di sicurezza del
+# 30/12/2026), ricevendo anche il token della suite mandato a /api/suite/profilo.
+PORTALE = cosedil_sso.PORTAL
 SSO_ATTIVO = (os.environ.get("COSEDIL_SSO") or "").strip().lower() != "off"
 EMAIL_DOMINIO = (os.environ.get("SUITE_EMAIL_DOMINIO") or "cosedilspa.com").strip().lstrip("@")
 
@@ -138,8 +142,25 @@ def verifica_portale(cookie: str) -> dict:
 # - la password di InCampo resta valida (scelta 3b), ma anche lei passa dal controllo del portale;
 # - dare o togliere l'amministratore dentro InCampo: solo il proprietario della suite (oggi a.mangiagi).
 # Contratto delle rotte del portale: shared/suite/CONTRATTI.md.
+#
+# L'IDENTITÀ DEL PORTALE VALE SOLO SE LA PROVA IL PORTALE (prove di sicurezza del 30/12/2026).
+# Prima un account si collegava al profilo del portale anche con un login riuscito con la password DI INCAMPO,
+# solo perché la sua email era quella di un utente del portale. Un manager invitava l'email di un amministratore
+# del portale che non aveva ancora un account qui, apriva lui il link (POST /invites torna il link a chi invita),
+# sceglieva la password e al primo login diventava amministratore, e SkyTower lo credeva quella persona. Ora:
+# - un account si COLLEGA (users.portale_username) solo in una richiesta in cui il portale ha riconosciuto la
+#   persona: cookie ``sid`` (POST /auth/portale, GET /auth/me) o password del portale (login_con_password_portale).
+#   Mai dal login con la password di InCampo (controlla_login_locale);
+# - un account GIÀ collegato continua a seguire il portale anche col login locale: lì il profilo si chiede per
+#   lo username collegato, che è stato provato al momento del collegamento, non per l'email;
+# - niente inviti per le persone del portale (invito_e_portale, usata da routers/invites.py);
+# - verso SkyTower si parla a nome di qualcuno solo per un account collegato (_identita_per);
+# - al primo collegamento di un account nato da un invito la password scelta aprendo il link si spegne e le
+#   sessioni aperte prima si chiudono (_spegni_accessi_di_prima_del_collegamento).
 
 MSG_SOLO_PROPRIETARIO = "Solo il proprietario della suite gestisce gli amministratori"
+MSG_INVITO_PERSONA_DEL_PORTALE = ("Questa persona entra dal Portale: non serve un invito, usa le sue credenziali del "
+                                  "Portale. Se non vede InCampo, va abilitato fra i suoi programmi nel Portale")
 
 
 def _ruolo_predefinito_portale() -> UserRole:
@@ -214,10 +235,43 @@ def allinea_admin_dal_portale(db: Session, user: models.User, dati: dict, reques
     return True
 
 
-def allinea_profilo_dal_portale(db: Session, user: models.User, dati: dict, request: Request) -> bool:
+def _spegni_accessi_di_prima_del_collegamento(db: Session, user: models.User, request: Request, username: str) -> bool:
+    """Primo collegamento al portale di un account NATO DA UN INVITO: la password scelta aprendo il link si spegne.
+
+    Perché (prove di sicurezza del 30/12/2026): il link dell'invito torna a chi invita (POST /invites) e nessuno
+    verifica la casella di posta, quindi la password di un account nato così può averla scelta chi ha invitato,
+    non la persona. Finché l'account è solo di InCampo vale poco (il ruolo è quello dell'etichetta); ma quando la
+    persona vera entra dal portale l'account prende il suo profilo, anche da amministratore, e un terzo che conosce
+    quella password entrerebbe come lei. Quindi, in quel momento:
+    - la password di InCampo diventa casuale, come per gli account creati dal portale (_utente_dal_portale): la
+      persona entra dal portale o con la password del portale, anche dall'app per telefono (/auth/login le
+      accetta tutte e due); se serve una password di riserva la reimposta un amministratore da Utenti;
+    - i token emessi prima del collegamento smettono di valere (auth.current_user: il token porta lo username
+      del portale che l'account aveva quando è stato emesso, vedi auth.create_access_token).
+    Gli account creati da un amministratore (POST /users) o nati dal portale non si toccano: la password di
+    InCampo resta la riserva di sempre (scelta 3b dell'11/11/2026). Non fa commit. True se ha spento la password."""
+    if not inv_lib.is_invite_born(db, user):
+        return False
+    user.password_hash = auth.hash_password(secrets.token_urlsafe(32))
+    user.updated_at = utcnow()
+    audit.record(db, "user.password_reset", user, entity_type="user", entity_id=user.id, request=request,
+                 details={"email": user.email, "origine": "primo-collegamento-al-portale", "utente_portale": username,
+                          "motivo": "account nato da un invito: la password scelta aprendo il link non vale più, "
+                                    "le sessioni aperte prima sono chiuse"})
+    return True
+
+
+def allinea_profilo_dal_portale(db: Session, user: models.User, dati: dict, request: Request, *,
+                                identita_provata: bool) -> bool:
     """Il profilo del portale (``dati``: username, nome, email, ruolo) vale per l'account InCampo ``user``.
 
-    1. collega l'account allo username del portale se non lo è (solo se nessun altro account lo è già);
+    1. collega l'account allo username del portale se non lo è (solo se nessun altro account lo è già), e SOLO
+       con ``identita_provata``: cioè quando in QUESTA richiesta il portale ha riconosciuto la persona (cookie
+       ``sid`` verificato o password del portale). Chi chiama dopo un login con la password di InCampo passa
+       False: un account non collegato resta com'è, anche se la sua email è quella di un utente del portale
+       (prove di sicurezza del 30/12/2026: così un manager diventava amministratore, vedi il commento sopra
+       MSG_SOLO_PROPRIETARIO). Per un account nato da un invito il primo collegamento spegne anche la password
+       di InCampo (_spegni_accessi_di_prima_del_collegamento);
     2. nome ed email come nel portale: un'email già usata da un altro account InCampo non si prende (resta
        quella di prima, scritto nel registro);
     3. amministratore come nel portale (allinea_admin_dal_portale).
@@ -227,10 +281,13 @@ def allinea_profilo_dal_portale(db: Session, user: models.User, dati: dict, requ
         return False
     cambiato = False
     if not user.portale_username:
+        if not identita_provata:
+            return False          # la password di InCampo non dimostra di essere quella persona del portale
         altro = db.query(models.User).filter(models.User.portale_username == username).first()
         if altro is not None and altro.id != user.id:
             return False          # quell'utente del portale ha già il suo account InCampo: questo resta com'è
         user.portale_username = username
+        _spegni_accessi_di_prima_del_collegamento(db, user, request, username)
         cambiato = True
     elif user.portale_username != username:
         return False
@@ -290,7 +347,8 @@ def _entra_dal_portale(db: Session, dati: dict, request: Request, origine: str) 
                      details={"email": user.email, "role": user.role.value, "origine": origine,
                               "utente_portale": dati["username"]})
     else:
-        allinea_profilo_dal_portale(db, user, dati, request)
+        # qui l'identità è provata: ``dati`` arriva dal portale per il cookie ``sid`` o per la sua password
+        allinea_profilo_dal_portale(db, user, dati, request, identita_provata=True)
     audit.record(db, "auth.login", user, entity_type="user", entity_id=user.id, request=request,
                  details={"origine": origine, "utente_portale": dati["username"]})
     db.commit()
@@ -345,21 +403,29 @@ def controlla_login_locale(db: Session, user: models.User, request: Request) -> 
     al login, non a ogni richiesta). Si chiede il profilo per lo username collegato, o per l'email se l'account
     non è ancora collegato:
     - account del portale disattivato o InCampo non fra i suoi programmi → 403 col motivo (e tentativo fallito
-      nel registro, così conta per il blocco anti brute force);
+      nel registro, così conta per il blocco anti brute force); vale anche per l'account non collegato con
+      l'email di quella persona: è un controllo che toglie, non che dà;
     - account collegato il cui utente del portale non esiste più → 403 (la persona è stata tolta dal portale);
-    - trovato e attivo → collegamento, nome, email e amministratore come nel portale;
+    - account COLLEGATO, trovato e attivo → nome, email e amministratore come nel portale;
+    - account NON collegato la cui email è di un utente del portale → si entra col ruolo che l'account ha in
+      InCampo, SENZA collegarlo e senza prendere niente dal portale (prove di sicurezza del 30/12/2026): la
+      password di InCampo dimostra solo di conoscere quella password, non di essere quella persona. Prima qui
+      l'account si collegava e diventava amministratore se lo era la persona del portale: bastava un invito
+      all'email di un amministratore. Il collegamento arriva al primo ingresso dal portale (cookie o password
+      del portale); il registro dell'accesso lo dice ("portale": "non collegato");
     - nessun utente del portale (account solo di InCampo) → si entra come prima;
     - portale irraggiungibile → si entra lo stesso (la password di InCampo serve proprio quando il portale è
       giù), e il registro lo dice.
     Ritorna i dettagli da scrivere nel registro dell'accesso (o None). Non fa commit, tranne prima di un 403."""
     if not SSO_ATTIVO:
         return None
-    p = profilo_portale(user.portale_username or user.email)
+    collegato = bool(user.portale_username)
+    p = profilo_portale(user.portale_username if collegato else user.email)
     if not p["raggiungibile"]:
         return {"portale": "non verificato", "motivo": p["errore"] or "Portale non raggiungibile"}
     motivo = None
     if not p["trovato"]:
-        if not user.portale_username:
+        if not collegato:
             return None
         motivo = "Il tuo utente del Portale non esiste più: rivolgiti a un amministratore"
     elif p["disattivato"]:
@@ -372,8 +438,61 @@ def controlla_login_locale(db: Session, user: models.User, request: Request) -> 
                               "utente_portale": p.get("username") or user.portale_username})
         db.commit()
         raise HTTPException(403, motivo)
-    allinea_profilo_dal_portale(db, user, p, request)
+    if not collegato:
+        # stessa email di un utente del portale, ma niente lo prova: nessun collegamento, nessun ruolo dal portale
+        return {"origine": "password-incampo", "portale": "non collegato", "stessa_email_di": p["username"],
+                "motivo": "la password di InCampo non collega l'account al Portale: serve un ingresso dal Portale"}
+    # account già collegato: il profilo è stato chiesto per il SUO username (provato al collegamento), quindi si
+    # allinea come sempre; identita_provata=False perché qui non si collega mai nessuno
+    allinea_profilo_dal_portale(db, user, p, request, identita_provata=False)
     return {"origine": "password-incampo", "utente_portale": p["username"]}
+
+
+def invito_e_portale(email: str) -> dict:
+    """Si può invitare ``email`` in InCampo, o è una persona del portale? (prove di sicurezza del 30/12/2026)
+
+    Le persone del portale non si invitano: entrano dal portale e l'account InCampo nasce da lì, già collegato
+    (_utente_dal_portale). Un invito alla loro email farebbe nascere un account con la LORO email e una
+    password scelta da chi apre il link, che POST /invites consegna a chi invita: così un manager si prendeva
+    l'account di un amministratore del portale. La chiamano POST /invites, POST /invites/{id}/resend e, di
+    nuovo, POST /invites/accept (fra l'invito e l'accettazione il portale può cambiare).
+
+    Si chiede il profilo (profilo_portale) per l'email e, per le email del dominio della suite, anche per la
+    parte prima della @: è lo username con cui _utente_esistente_dal_portale aggancerebbe poi l'account.
+    Ritorna ``ammesso`` (bool), ``stato`` HTTP e ``motivo`` del rifiuto, ``portale`` da scrivere nel registro:
+    - COSEDIL_SSO=off (InCampo usato da solo): ammesso, niente da chiedere, come prima;
+    - il portale conosce la persona (anche disattivata o senza InCampo fra i programmi: resta una persona del
+      portale, il suo account non lo decide un invito) → rifiutato, 409, "Questa persona entra dal Portale";
+    - il portale risponde e non la conosce → ammesso;
+    - il portale NON risponde: non si può sapere. Le email del dominio della suite (SUITE_EMAIL_DOMINIO), che
+      sono quasi sempre di persone del portale, si rifiutano con 503 finché il portale non torna; le altre
+      (ditte esterne, subappaltatori: gli inviti di tutti i giorni) passano, così il cantiere non si ferma, e
+      il registro dice "non verificato". Il rischio che resta è coperto dalle altre regole: quell'account non
+      si collega col login locale, non parla a SkyTower a nome di nessuno e perde la password dell'invito al
+      primo ingresso della persona vera dal portale."""
+    if not SSO_ATTIVO:
+        return {"ammesso": True, "stato": 200, "motivo": "", "portale": None}
+    email = (email or "").strip().lower()
+    da_chiedere = [email]
+    locale, _, dominio = email.rpartition("@")
+    if dominio == EMAIL_DOMINIO.lower() and locale:
+        da_chiedere.append(locale)
+    non_verificato = ""
+    for login in da_chiedere:
+        p = profilo_portale(login)
+        if not p["raggiungibile"]:
+            non_verificato = p["errore"] or "Portale non raggiungibile"
+            break                 # portale giù: inutile aspettare un secondo timeout
+        if p["trovato"]:
+            return {"ammesso": False, "stato": 409, "motivo": MSG_INVITO_PERSONA_DEL_PORTALE,
+                    "portale": "utente del portale", "utente_portale": p.get("username")}
+    if non_verificato:
+        if dominio == EMAIL_DOMINIO.lower():
+            return {"ammesso": False, "stato": 503, "portale": "non verificato",
+                    "motivo": "Il Portale non risponde e non posso verificare se questa persona entra da lì: per "
+                              f"le email @{EMAIL_DOMINIO} riprova quando il Portale è raggiungibile"}
+        return {"ammesso": True, "stato": 200, "motivo": "", "portale": "non verificato: " + non_verificato}
+    return {"ammesso": True, "stato": 200, "motivo": "", "portale": "non è un utente del portale"}
 
 
 def verifica_proprietario(user: models.User) -> tuple[bool, str]:
@@ -446,9 +565,29 @@ def login_dal_portale(request: Request, db: Session = Depends(get_db)):
     return schemas.TokenResponse(access_token=auth.create_access_token(user), user=user)
 
 
+def _identita_per(app_id: str, user: models.User) -> dict:
+    """``utente`` e ``nome`` da dichiarare all'altra app (header X-Suite-Utente / X-Suite-Nome di suite_link.chiama).
+
+    SkyTower esegue la chiamata COME l'utente SkyTower che ha quell'email, con i suoi permessi (skytower:
+    modules/suite.py, _utente): dichiarare un'email è agire a nome di quella persona. Quindi a SkyTower l'email
+    si dichiara solo per un account COLLEGATO al portale (users.portale_username), cioè di una persona che il
+    portale ha riconosciuto almeno una volta: lì nome ed email sono quelli del portale. Per un account solo di
+    InCampo l'email l'ha scritta chi ha invitato o creato l'account e nessuno l'ha verificata (prove di
+    sicurezza del 30/12/2026: un account nato da un invito con l'email di un altro leggeva e caricava documenti
+    su SkyTower a suo nome): la chiamata parte SENZA identità e SkyTower usa il suo utente tecnico
+    (CDE_SUITE_USER_EMAIL) o risponde 403 se non c'è, esattamente come già faceva per un'email che non conosce.
+    Chi ha fatto cosa resta nel registro di InCampo.
+    Con COSEDIL_SSO=off (InCampo senza portale) non esistono account collegati: resta la regola di prima.
+    Il Magazzino non ha utenti suoi e la sua rotta (giacenze della commessa) non decide niente in base a chi
+    chiama: lì il nome serve solo a dire chi ha chiesto, e resta com'era."""
+    if app_id != "skytower" or not SSO_ATTIVO or user.portale_username:
+        return {"utente": user.email, "nome": user.name}
+    return {"utente": None, "nome": None}
+
+
 def _chiama(app_id: str, metodo: str, percorso: str, user: models.User, **kw):
     try:
-        return suite_link.chiama(app_id, metodo, percorso, utente=user.email, nome=user.name, **kw)
+        return suite_link.chiama(app_id, metodo, percorso, **_identita_per(app_id, user), **kw)
     except suite_link.SuiteError as e:
         raise HTTPException(e.stato if e.stato in (400, 403, 404, 422, 409, 503) else 502, e.messaggio)
 
@@ -717,8 +856,9 @@ def planimetria_da_skytower(payload: PlanDaSkyTowerIn, request: Request, db: Ses
     con la stessa pipeline del caricamento a mano (PDF → PNG prima pagina)."""
     project, _ = _commessa_del_cantiere(db, user, payload.project_id)
     try:
-        dati, tipo = suite_link.chiama("skytower", "GET", f"/suite/revisioni/{payload.revision_id}/file", utente=user.email,
-                                       nome=user.name, grezzo=True, timeout=120)
+        # a nome dell'utente solo se il suo account è collegato al portale (vedi _identita_per)
+        dati, tipo = suite_link.chiama("skytower", "GET", f"/suite/revisioni/{payload.revision_id}/file",
+                                       **_identita_per("skytower", user), grezzo=True, timeout=120)
     except suite_link.SuiteError as e:
         raise HTTPException(e.stato if e.stato in (403, 404, 409, 503) else 502, e.messaggio)
     if len(dati) > st.MAX_UPLOAD_BYTES:

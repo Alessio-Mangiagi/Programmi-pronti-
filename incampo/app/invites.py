@@ -1,3 +1,4 @@
+# "><(((º> sabusabu <º)))><"
 """
 Inviti con credenziali preimpostate.
 
@@ -119,6 +120,17 @@ def accept(db: Session, inv: models.Invite, *, name: str, password_hash: str) ->
     inv.accepted_at = utcnow()
     inv.accepted_user_id = user.id
     return user
+
+
+def is_invite_born(db: Session, user: models.User) -> bool:
+    """True se l'account è nato accettando un invito (`Invite.accepted_user_id`, scritto da `accept`).
+
+    Serve a sapere chi ha scelto la password dell'account: per un account nato da un invito l'ha scelta chi
+    ha aperto il link, e il link torna a chi invita (POST /invites) senza che nessuno verifichi la casella di
+    posta. Per questo al primo collegamento col Portale quella password si spegne e le sessioni aperte prima
+    si chiudono (prove di sicurezza del 30/12/2026: routers/suite.py,
+    _spegni_accessi_di_prima_del_collegamento, e auth.current_user)."""
+    return db.query(models.Invite.id).filter(models.Invite.accepted_user_id == user.id).first() is not None
 
 
 def email_body(inv: models.Invite, url: str, inviter_name: str) -> tuple[str, str]:

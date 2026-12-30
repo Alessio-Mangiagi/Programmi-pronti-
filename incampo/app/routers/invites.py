@@ -48,6 +48,36 @@ def _solo_proprietario(actor: models.User) -> None:
     richiedi_proprietario(actor)
 
 
+def _niente_inviti_per_il_portale(db: Session, email: str, request: Request, *, actor: Optional[models.User] = None,
+                                  invite: Optional[models.Invite] = None, passo: str) -> Optional[str]:
+    """Rifiuta l'invito se ``email`` è di una persona del Portale (suite.invito_e_portale decide e spiega).
+
+    Prove di sicurezza del 30/12/2026: un manager invitava l'email di un amministratore del Portale che non
+    aveva ancora un account InCampo, apriva lui il link (POST /invites lo restituisce a chi invita), sceglieva
+    la password e si trovava in mano l'account di quella persona. Le persone del Portale entrano dal Portale.
+    ``passo`` = "creazione" (POST /invites), "rinvio" (resend) o "accettazione" (POST /invites/accept: fra le
+    due cose il Portale può cambiare). Il rifiuto finisce nel registro (invite.refused) con chi ci ha provato;
+    all'accettazione un invito per una persona che ora è del Portale viene anche revocato, così sparisce da
+    quelli in attesa. Fa commit solo prima di sollevare l'errore (409, o 503 se il Portale non risponde e
+    l'email è del dominio della suite). Se l'invito è ammesso ritorna la nota per il registro (o None con
+    COSEDIL_SSO=off, InCampo usato da solo: lì non cambia niente)."""
+    from .suite import invito_e_portale
+    esito = invito_e_portale(email)
+    if esito["ammesso"]:
+        return esito["portale"]
+    details = {"email": email, "passo": passo, "portale": esito["portale"], "motivo": esito["motivo"]}
+    if esito.get("utente_portale"):
+        details["utente_portale"] = esito["utente_portale"]
+    audit.record(db, "invite.refused", actor, entity_type="invite", entity_id=invite.id if invite else None,
+                 request=request, details=details)
+    if invite is not None and passo == "accettazione" and esito["stato"] == 409:
+        invite.revoked_at = utcnow()
+        audit.record(db, "invite.revoked", None, entity_type="invite", entity_id=invite.id, request=request,
+                     details={"email": invite.email, "origine": "persona-del-portale"})
+    db.commit()
+    raise HTTPException(esito["stato"], esito["motivo"])
+
+
 def _check_ids(db: Session, model, ids: list[str], what: str) -> list[str]:
     """Toglie i duplicati e rifiuta gli id inesistenti: un'etichetta non punta nel vuoto."""
     clean = list(dict.fromkeys(ids or []))
@@ -210,6 +240,9 @@ def create_invite(payload: schemas.InviteCreate, request: Request, db: Session =
     Un manager non può invitare con un'etichetta di livello più alto del suo.
     La risposta contiene `url`, il link col token: è l'unica volta che esiste in
     chiaro (nel database c'è solo l'hash), quindi la UI lo mostra subito.
+    Le persone del Portale non si invitano (409 «Questa persona entra dal Portale»): proprio perché il link
+    torna a chi invita, un invito alla loro email darebbe il loro account a chi lo apre (prove di sicurezza
+    del 30/12/2026, _niente_inviti_per_il_portale). Con COSEDIL_SSO=off non si chiede niente a nessuno.
     """
     email = payload.email.lower().strip()
     if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
@@ -227,13 +260,18 @@ def create_invite(payload: schemas.InviteCreate, request: Request, db: Session =
                if inv_lib.status_of(i) == "pending"]
     if pending:
         raise HTTPException(409, "an invite for this email is already pending")
+    # per ultimo, dopo i controlli che non costano una chiamata al Portale
+    nota_portale = _niente_inviti_per_il_portale(db, email, request, actor=user, passo="creazione")
 
     invite, token = inv_lib.create(db, email=email, label=label, invited_by=user, name=payload.name)
     db.flush()
     url = inv_lib.invite_url(notify.WEB_URL, token)
     _send_invite_email(db, invite, url, user)
+    details = {"email": email, "label": label.name, "role": label.role.value}
+    if nota_portale and nota_portale.startswith("non verificato"):
+        details["portale"] = nota_portale        # Portale giù: invito fatto senza poter controllare, si rivede qui
     audit.record(db, "invite.created", user, entity_type="invite", entity_id=invite.id, request=request,
-                 details={"email": email, "label": label.name, "role": label.role.value})
+                 details=details)
     db.commit()
     db.refresh(invite)
     return _invite_out(invite, url=url)
@@ -263,6 +301,8 @@ def resend_invite(invite_id: str, request: Request, db: Session = Depends(get_db
         raise HTTPException(404, "invite not found")
     if inv_lib.status_of(invite) in ("accepted", "revoked"):
         raise HTTPException(409, "invite already closed")
+    # anche qui il link nuovo torna a chi lo chiede: stessa regola della creazione
+    _niente_inviti_per_il_portale(db, invite.email, request, actor=user, invite=invite, passo="rinvio")
     token = inv_lib.new_token()
     invite.token_hash = inv_lib.token_hash(token)
     invite.expires_at = utcnow() + timedelta(days=inv_lib.INVITE_DAYS)
@@ -309,6 +349,9 @@ def accept_invite(payload: schemas.InviteAccept, request: Request, db: Session =
     """
     Pubblico: l'invitato sceglie nome e password, l'utente nasce con il profilo
     dell'etichetta (ruolo, cantieri, notifiche) ed è già dentro.
+    Il Portale si richiede anche qui: un invito fatto prima che la persona avesse un utente del Portale (o
+    mentre il Portale non rispondeva) non deve più far nascere un account con la sua email e una password
+    scelta da chi apre il link (prove di sicurezza del 30/12/2026): 409 e l'invito viene revocato.
     """
     invite = inv_lib.by_token(db, payload.token)
     if invite is None or inv_lib.status_of(invite) != "pending":
@@ -317,10 +360,14 @@ def accept_invite(payload: schemas.InviteAccept, request: Request, db: Session =
         raise HTTPException(422, "name must not be empty")
     if db.query(models.User).filter(models.User.email == invite.email).first():
         raise HTTPException(409, "email already registered")
+    nota_portale = _niente_inviti_per_il_portale(db, invite.email, request, invite=invite, passo="accettazione")
 
     user = inv_lib.accept(db, invite, name=payload.name, password_hash=auth.hash_password(payload.password))
+    details = {"email": invite.email, "label": invite.label.name, "role": user.role.value}
+    if nota_portale and nota_portale.startswith("non verificato"):
+        details["portale"] = nota_portale
     audit.record(db, "invite.accepted", user, entity_type="invite", entity_id=invite.id, request=request,
-                 details={"email": invite.email, "label": invite.label.name, "role": user.role.value})
+                 details=details)
     db.commit()
     db.refresh(user)
     return schemas.TokenResponse(access_token=auth.create_access_token(user), user=user)
