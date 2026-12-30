@@ -1,7 +1,8 @@
 // Percorsi e interruttori del backend: unico punto che legge le variabili d'ambiente.
 // ROOT è la cartella del progetto (qui siamo in server/).
+import os from 'os'
 import path from 'path'
-import { existsSync } from 'fs'
+import { existsSync, readFileSync } from 'fs'
 // "><(((º> sabusabu <º)))><"
 import { fileURLToPath } from 'url'
 
@@ -16,11 +17,57 @@ export const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..'
 // - .venv: solo CPU.
 // Il worker fa comunque fallback CPU se la GPU non legge (ocr_worker.py, prova_lettura).
 // Override esplicito sempre possibile via PYTHON_BIN.
-export const VENV_CU129_BIN = path.join(ROOT, '.venv-cu129', 'Scripts', 'python.exe')
-export const VENV_GPU_BIN = path.join(ROOT, '.venv-gpu', 'Scripts', 'python.exe')
-export const PYTHON_BIN = process.env.PYTHON_BIN
-  || [VENV_CU129_BIN, VENV_GPU_BIN].find(p => existsSync(p))
-  || path.join(ROOT, '.venv', 'Scripts', 'python.exe')
+//
+// Stessa cartella su due PC (OneDrive): un venv creato su un altro PC arriva qui con dentro
+// percorsi assoluti che su questo PC non esistono, e il suo python.exe non parte ("No Python
+// at ..."). Per questo ognuno dei tre nomi vale in due forme: <nome>-<NOMEPC> (l'ambiente di
+// questo PC, lo crea avvia.bat quando quello comune è di un altro) e <nome> (quello comune).
+// Si prende il primo che su questo PC può partire; su un PC solo non cambia niente.
+// È la stessa regola di shared/avvia/ambiente-python.bat, usata da avvia.bat.
+
+/** Nome di questo PC come lo scrive %COMPUTERNAME% nei .bat (maiuscolo). */
+export function nomePc(): string {
+  return (process.env.COMPUTERNAME || os.hostname() || '').toUpperCase()
+}
+
+/**
+ * Dice se il venv nella cartella `dir` può partire su questo PC, senza lanciarlo (config.ts si
+ * carica a ogni avvio e a ogni test: uno spawn qui costerebbe mezzo secondo per ambiente).
+ * Un venv di Windows non ha un suo Python: Scripts/python.exe è un lanciatore che legge
+ * `home = ...` da pyvenv.cfg e avvia il Python installato lì. Se quella cartella non ha
+ * python.exe, il venv è di un altro PC. pyvenv.cfg illeggibile (file di OneDrive non ancora
+ * scaricato): si dà per buono, come prima di questo controllo.
+ */
+export function venvParte(dir: string): boolean {
+  if (!existsSync(path.join(dir, 'Scripts', 'python.exe'))) return false
+  let cfg: string
+  try { cfg = readFileSync(path.join(dir, 'pyvenv.cfg'), 'utf8') } catch { return true }
+  const home = /^\s*home\s*=\s*(.+?)\s*$/m.exec(cfg)?.[1]
+  return !home || existsSync(path.join(home, 'python.exe'))
+}
+
+/**
+ * python.exe dell'ambiente `nome` ('.venv-cu129', '.venv-gpu' o '.venv') che vale su questo PC:
+ * prima `<nome>-<NOMEPC>`, poi `<nome>`. undefined se nessuno dei due c'è o può partire.
+ * `radice` e `pc` si passano solo nei test.
+ */
+export function pythonDelVenv(nome: string, radice = ROOT, pc = nomePc()): string | undefined {
+  const cartelle = pc ? [`${nome}-${pc}`, nome] : [nome]
+  const buona = cartelle.map(c => path.join(radice, c)).find(venvParte)
+  return buona && path.join(buona, 'Scripts', 'python.exe')
+}
+
+/**
+ * Interprete Python del worker: il primo ambiente che parte fra CUDA 12.9, CUDA 12.6 e CPU.
+ * Se non ce n'è nessuno resta il percorso di .venv, così l'errore di avvio del worker nomina
+ * la cartella che avvia.bat crea.
+ */
+export function pythonOcr(radice = ROOT, pc = nomePc()): string {
+  return ['.venv-cu129', '.venv-gpu', '.venv'].map(n => pythonDelVenv(n, radice, pc)).find(Boolean)
+    || path.join(radice, '.venv', 'Scripts', 'python.exe')
+}
+
+export const PYTHON_BIN = process.env.PYTHON_BIN || pythonOcr()
 export const OCR_WORKER = path.join(ROOT, 'ocr_worker.py')
 // Modelli con cui il worker rilegge le celle dei numeri che non tornano (PADDLE_REC_CELLE,
 // nomi separati da virgola; stesso default di MODELLI_CELLE_DEFAULT in ocr_worker.py). Il

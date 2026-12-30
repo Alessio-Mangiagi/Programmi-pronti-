@@ -3,7 +3,8 @@
 // di risposta) e con il motore vero di shared/firma sulle sue fixture (ente certificatore di prova,
 // niente rete): buste .p7m, .tsd, .m7m, PDF firmato dentro (PAdES), .p7s da solo respinto. Anche il
 // passo della firma nella scansione della cartella (apriFirmaDocumento, server/cartella.ts).
-// La parte vera si salta se shared/firma/.venv non è installato.
+// La parte vera si salta se il motore comune non è installato (shared/firma/.venv, o
+// .venv-<NOMEPC> quando la cartella è condivisa fra due PC: lo sceglie pythonFirma del client).
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import express from 'express'
 import { spawnSync } from 'child_process'
@@ -13,6 +14,7 @@ import path from 'path'
 import type { AddressInfo } from 'net'
 import { fileURLToPath } from 'url'
 import { montaRottaFirma, tipoDa, type ClientFirma } from '../firma.ts'
+import { pythonFirma } from '../../../shared/firma/firma.mjs'
 import { apriFirmaDocumento } from '../cartella.ts'
 import { MSG_FIRMA_STACCATA } from '../../src/lib/formati-firma.ts'
 
@@ -142,7 +144,9 @@ describe('scansione della cartella: il passo della firma (apriFirmaDocumento) �
 
 // ── Motore vero (shared/firma) ───────────────────────────────────────────────
 const RADICE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..')
-const PY = path.join(RADICE, 'shared', 'firma', '.venv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python')
+// Lo stesso python che userà il client durante la prova: un percorso fisso su .venv, quando
+// quello è di un altro PC, farebbe partire la prova per poi fallire con "No Python at ...".
+const PY = pythonFirma()
 const pronto = existsSync(PY)
 
 describe.skipIf(!pronto)('POST /api/firma/apri — motore vero sulle fixture di shared/firma', () => {

@@ -57,31 +57,38 @@ set "OLLAMA_KV_CACHE_TYPE=q8_0"
 :: e il worker ripiega sulla CPU (~35 s/pagina). Serve il paddle per CUDA 12.9, in un venv a
 :: parte (.venv-cu129) per non toccare quello delle schede piu' vecchie. Misurato il 23/11/2026
 :: su RTX 5060 Ti: 0,7 s/pagina, testo uguale al 99,8% a quello letto dalla CPU.
+:: Stessa cartella su due PC (OneDrive): un ambiente creato sull'altro PC esiste ma qui non parte
+:: ("No Python at ...", ha dentro percorsi assoluti). Per ognuno dei tre ambienti si chiede a
+:: shared\avvia\ambiente-python.bat quale vale su questo PC: quello comune (.venv-gpu) o, se quello e'
+:: di un altro PC, .venv-gpu-NOMEPC accanto. VENV_PY e' il suo python.exe, VENV_PRONTO=1 se parte.
+:: Il server fa la stessa scelta in server\config.ts.
 nvidia-smi >nul 2>&1
 if errorlevel 1 goto venv_cpu
-if exist ".venv-cu129\Scripts\python.exe" goto venv_cu129_ok
+call "%~dp0..\shared\avvia\ambiente-python.bat" "%~dp0" .venv-cu129
+if defined VENV_PRONTO goto venv_cu129_ok
 set "GPU_NOME="
 for /f "delims=" %%g in ('nvidia-smi --query-gpu^=name --format^=csv^,noheader 2^>nul') do if not defined GPU_NOME set "GPU_NOME=%%g"
 echo %GPU_NOME% | findstr /i /c:"RTX 50" >nul && goto crea_cu129
-if exist ".venv-gpu\Scripts\python.exe" goto venv_gpu_ok
+call "%~dp0..\shared\avvia\ambiente-python.bat" "%~dp0" .venv-gpu
+if defined VENV_PRONTO goto venv_gpu_ok
 python --version >nul 2>&1
 if errorlevel 1 (
     echo  [ERRORE] Python non trovato. Installalo da https://www.python.org (>= 3.10^) e riavvia.
     pause & exit /b 1
 )
-echo  [SETUP] GPU NVIDIA rilevata: creo .venv-gpu con PaddleOCR GPU (prima volta, ~3GB)...
-python -m venv .venv-gpu
-.venv-gpu\Scripts\python.exe -m pip install paddlepaddle-gpu==3.3.1 -i https://www.paddlepaddle.org.cn/packages/stable/cu126/ --trusted-host www.paddlepaddle.org.cn
+echo  [SETUP] GPU NVIDIA rilevata: creo %VENV% con PaddleOCR GPU (prima volta, ~3GB)...
+python -m venv --clear "%VENV_DIR%"
+"%VENV_PY%" -m pip install paddlepaddle-gpu==3.3.1 -i https://www.paddlepaddle.org.cn/packages/stable/cu126/ --trusted-host www.paddlepaddle.org.cn
 if errorlevel 1 goto venv_gpu_fallita
-.venv-gpu\Scripts\pip install paddleocr==3.7.0 --trusted-host pypi.org --trusted-host files.pythonhosted.org
+"%VENV_PY%" -m pip install paddleocr==3.7.0 --trusted-host pypi.org --trusted-host files.pythonhosted.org
 if errorlevel 1 goto venv_gpu_fallita
 :venv_gpu_ok
-.venv-gpu\Scripts\python.exe -c "import paddle, paddleocr; assert paddle.device.is_compiled_with_cuda()" >nul 2>&1
+"%VENV_PY%" -c "import paddle, paddleocr; assert paddle.device.is_compiled_with_cuda()" >nul 2>&1
 if errorlevel 1 goto venv_gpu_fallita
-echo  [OK] PaddleOCR GPU pronto: .venv-gpu\Scripts\python.exe
+echo  [OK] PaddleOCR GPU pronto: %VENV%\Scripts\python.exe
 goto paddle_ok
 :venv_gpu_fallita
-echo  [AVVISO] Setup GPU non riuscito — uso la CPU (piu' lenta). Per ritentare: cancella .venv-gpu e riavvia.
+echo  [AVVISO] Setup GPU non riuscito — uso la CPU (piu' lenta). Per ritentare: cancella %VENV% e riavvia.
 goto venv_cpu
 
 :crea_cu129
@@ -90,29 +97,31 @@ if errorlevel 1 (
     echo  [ERRORE] Python non trovato. Installalo da https://www.python.org (>= 3.10^) e riavvia.
     pause & exit /b 1
 )
-echo  [SETUP] %GPU_NOME%: creo .venv-cu129 con PaddleOCR per CUDA 12.9 (prima volta, ~3GB)...
-python -m venv .venv-cu129
-.venv-cu129\Scripts\python.exe -m pip install --retries 10 --timeout 120 paddlepaddle-gpu==3.3.1 -i https://www.paddlepaddle.org.cn/packages/stable/cu129/ --trusted-host www.paddlepaddle.org.cn
+:: qui VENV e' ancora quello scelto sopra per .venv-cu129 (comune o di questo PC)
+echo  [SETUP] %GPU_NOME%: creo %VENV% con PaddleOCR per CUDA 12.9 (prima volta, ~3GB)...
+python -m venv --clear "%VENV_DIR%"
+"%VENV_PY%" -m pip install --retries 10 --timeout 120 paddlepaddle-gpu==3.3.1 -i https://www.paddlepaddle.org.cn/packages/stable/cu129/ --trusted-host www.paddlepaddle.org.cn
 if errorlevel 1 goto venv_cu129_fallita
-.venv-cu129\Scripts\python.exe -m pip install paddleocr==3.7.0 opencv-contrib-python pypdfium2 --trusted-host pypi.org --trusted-host files.pythonhosted.org
+"%VENV_PY%" -m pip install paddleocr==3.7.0 opencv-contrib-python pypdfium2 --trusted-host pypi.org --trusted-host files.pythonhosted.org
 if errorlevel 1 goto venv_cu129_fallita
 :venv_cu129_ok
-.venv-cu129\Scripts\python.exe -c "import paddle, paddleocr; assert paddle.device.is_compiled_with_cuda()" >nul 2>&1
+"%VENV_PY%" -c "import paddle, paddleocr; assert paddle.device.is_compiled_with_cuda()" >nul 2>&1
 if errorlevel 1 goto venv_cu129_fallita
-echo  [OK] PaddleOCR GPU (CUDA 12.9) pronto: .venv-cu129\Scripts\python.exe
+echo  [OK] PaddleOCR GPU (CUDA 12.9) pronto: %VENV%\Scripts\python.exe
 goto paddle_ok
 :venv_cu129_fallita
-echo  [AVVISO] Setup GPU CUDA 12.9 non riuscito — uso la CPU (piu' lenta). Per ritentare: cancella .venv-cu129 e riavvia.
+echo  [AVVISO] Setup GPU CUDA 12.9 non riuscito — uso la CPU (piu' lenta). Per ritentare: cancella %VENV% e riavvia.
 :venv_cpu
-if exist ".venv\Scripts\python.exe" goto venv_ok
+call "%~dp0..\shared\avvia\ambiente-python.bat" "%~dp0"
+if defined VENV_PRONTO goto venv_ok
 python --version >nul 2>&1
 if errorlevel 1 (
     echo  [ERRORE] Python non trovato. Installalo da https://www.python.org (>= 3.10^) e riavvia.
     pause & exit /b 1
 )
-echo  [SETUP] Creo il venv Python e installo PaddleOCR (solo la prima volta, ~600MB)...
-python -m venv .venv
-.venv\Scripts\pip install paddlepaddle paddleocr --trusted-host pypi.org --trusted-host files.pythonhosted.org
+echo  [SETUP] Creo il venv Python %VENV% e installo PaddleOCR (solo la prima volta, ~600MB)...
+python -m venv --clear "%VENV_DIR%"
+"%VENV_PY%" -m pip install paddlepaddle paddleocr --trusted-host pypi.org --trusted-host files.pythonhosted.org
 if errorlevel 1 (
     echo  [ERRORE] Installazione PaddleOCR fallita — controlla la connessione.
     pause & exit /b 1
@@ -123,15 +132,15 @@ if errorlevel 1 (
 :: NON si esce: il resto del programma (PDF con testo, .docx, elenchi, Alyante)
 :: funziona lo stesso, e lanciati nascosti dal portale un exit qui = "non si avvia"
 :: senza nessun messaggio. Il motivo preciso lo mostra la pagina (PaddleOCR bloccato).
-.venv\Scripts\python.exe -c "import paddle, paddleocr" >nul 2>&1
+"%VENV_PY%" -c "import paddle, paddleocr" >nul 2>&1
 if errorlevel 1 (
     echo  [AVVISO] PaddleOCR non importabile nel venv: le scansioni non funzioneranno,
     echo           il resto del programma si'. Dettagli: apri la pagina e passa col mouse
-    echo           su "PaddleOCR bloccato". Venv rotto? cancella .venv e rilancia.
+    echo           su "PaddleOCR bloccato". Venv rotto? cancella %VENV% e rilancia.
     echo           DLL bloccata da App Control? serve l'IT, non la reinstallazione.
     goto paddle_ok
 )
-echo  [OK] PaddleOCR pronto: .venv\Scripts\python.exe
+echo  [OK] PaddleOCR pronto: %VENV%\Scripts\python.exe
 :paddle_ok
 
 :: ── 4. Ollama server ────────────────────────────────────────
@@ -182,7 +191,10 @@ if not exist "node_modules" (
 :: (shared\firma, ambiente Python suo). Se manca lo si installa una volta, in silenzio:
 :: se non riesce (niente rete, niente Python) il programma parte lo stesso e la pagina
 :: dice "Componente firma digitale non installato" solo quando arriva un .p7m.
-if exist "%~dp0..\shared\firma\.venv\Scripts\python.exe" goto firma_ok
+:: Pronto = il motore ha un ambiente che parte su questo PC (.venv o .venv-NOMEPC): se .venv c'e' ma e' di
+:: un altro PC, installa.bat gli crea accanto quello di questo PC.
+call "%~dp0..\shared\avvia\ambiente-python.bat" "%~dp0..\shared\firma"
+if defined VENV_PRONTO goto firma_ok
 echo  [SETUP] Motore della firma digitale (shared\firma): prima installazione...
 call "%~dp0..\shared\firma\installa.bat" >nul 2>&1
 if errorlevel 1 echo  [AVVISO] Motore della firma non installato: i .p7m non si apriranno. Rilancia shared\firma\installa.bat.

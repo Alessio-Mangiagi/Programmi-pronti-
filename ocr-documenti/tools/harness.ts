@@ -51,6 +51,9 @@ import fs from 'fs/promises'
 import { existsSync, readdirSync } from 'fs'
 import path from 'path'
 import { fileURLToPath } from 'url'
+// Stesso interprete del server: l'ambiente PaddleOCR che parte su questo PC, GPU se c'è, anche
+// nella forma <nome>-<NOMEPC> quando la cartella è condivisa fra due PC (PYTHON_BIN per cambiarlo).
+import { PYTHON_BIN } from '../server/config.ts'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const ROOT = path.join(__dirname, '..')
@@ -69,10 +72,6 @@ const DIR_BLOCCHI = process.env.HARNESS_BLOCCHI
   ? path.resolve(process.env.HARNESS_BLOCCHI)
   : path.join(DIR_CACHE, 'blocchi')
 const DIR_OUT = path.join(ROOT, 'tests', 'out')
-const PYTHON_BIN = process.env.PYTHON_BIN
-  || (existsSync(path.join(ROOT, '.venv-gpu', 'Scripts', 'python.exe'))
-    ? path.join(ROOT, '.venv-gpu', 'Scripts', 'python.exe')
-    : path.join(ROOT, '.venv', 'Scripts', 'python.exe'))
 
 const noCache = process.argv.includes('--no-cache')
 // Misura di controllo: forza all'OCR anche le pagine native, così il prima/dopo del

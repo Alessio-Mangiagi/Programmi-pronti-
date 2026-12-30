@@ -3,7 +3,8 @@
 // .m7m), dei PDF firmati dentro e delle firme staccate .p7s, sostituzione in coda col PDF estratto
 // (rapporto e originale agganciati al File), verifica dei PDF firmati che non blocca mai, errori per
 // l'utente, colori del badge. Il server è finto (fetch sostituita); il riconoscimento del PDF firmato
-// si prova anche sul pades.pdf vero del motore comune, se shared/firma/.venv c'è.
+// si prova anche sul pades.pdf vero del motore comune, se è installato (shared/firma/.venv, o
+// .venv-<NOMEPC> quando la cartella è condivisa fra due PC: lo sceglie pythonFirma del client).
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { spawnSync } from 'child_process'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'fs'
@@ -15,6 +16,7 @@ import {
   pdfFirmato, preparaFile, registraFirma, sembraFirmato, verificaPdfFirmati,
 } from '../firma'
 import { MSG_FIRMA_STACCATA } from '../formati-firma'
+import { pythonFirma } from '../../../../shared/firma/firma.mjs'
 
 const PDF = new TextEncoder().encode('%PDF-1.4\n%%EOF\n')
 // PDF con il dizionario di una firma (PAdES): /ByteRange come lo scrivono i programmi di firma
@@ -176,7 +178,9 @@ describe('PDF firmati dentro (PAdES) nel browser', () => {
 
 // ── File veri del motore comune (shared/firma test_firma.py fixture) ─────────
 const RADICE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..')
-const PY = path.join(RADICE, 'shared', 'firma', '.venv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python')
+// python del motore scelto come fa il client (FIRMA_PYTHON, .venv-<NOMEPC>, .venv): un percorso
+// fisso su .venv, quando quello è di un altro PC, fallirebbe con "No Python at ...".
+const PY = pythonFirma()
 
 describe.skipIf(!existsSync(PY))('PDF firmati veri (fixture di shared/firma)', () => {
   let dir = ''

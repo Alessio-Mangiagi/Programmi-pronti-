@@ -28,15 +28,13 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from 'fs'
 import path from 'path'
 import { fileURLToPath } from 'url'
 import { chromium } from 'playwright-core'
+// Stesso interprete del server e dell'harness: l'ambiente PaddleOCR che parte su questo PC
+// (ha pypdfium2, PIL e numpy), anche nella forma <nome>-<NOMEPC> su una cartella condivisa.
+import { PYTHON_BIN } from '../server/config.ts'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const DIR_MODULI = path.join(ROOT, 'contratti', 'moduli')
 const DIR_OUT = path.join(ROOT, 'contratti', 'formattati')
-// stesso interprete dell'harness: .venv-gpu se c'è (ha pypdfium2, PIL e numpy)
-const PYTHON_BIN = process.env.PYTHON_BIN
-  || (existsSync(path.join(ROOT, '.venv-gpu', 'Scripts', 'python.exe'))
-    ? path.join(ROOT, '.venv-gpu', 'Scripts', 'python.exe')
-    : path.join(ROOT, '.venv', 'Scripts', 'python.exe'))
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 const RE_SEZIONE = /^\[\s*(TESTATA|IMPORTI|RIGHE|FINE)\s*\]$/i

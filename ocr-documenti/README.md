@@ -34,7 +34,7 @@ Pipeline ibrida:
 
 | Var | Default | Uso |
 |-----|---------|-----|
-| `PYTHON_BIN` | `./.venv/Scripts/python.exe` | interprete Python col PaddleOCR |
+| `PYTHON_BIN` | il primo che parte fra `.venv-cu129`, `.venv-gpu`, `.venv` | interprete Python col PaddleOCR (vedi «Stessa cartella su due PC») |
 | `PADDLE_DET_MODEL` | `PP-OCRv5_mobile_det` | modello detection (più preciso ma ~3× più lento: `PP-OCRv6_medium_det`) |
 | `PADDLE_REC_MODEL` | `latin_PP-OCRv5_mobile_rec` | modello recognition (alternativa: `PP-OCRv6_medium_rec`) |
 | `PADDLE_WORKERS` | `3` | processi OCR in parallelo (~1 GB RAM ciascuno); partono solo se la coda li richiede |
@@ -248,6 +248,19 @@ va a lotti di 8 anche sulla GPU (`PADDLE_REC_BATCH`): con 16 la testata scendeva
 Processi in parallelo (`PADDLE_WORKERS`) su 52 pagine, avvio dei modelli compreso: 1 → 24 s,
 2 → 19 s, 3 → 20 s; resta 3.
 
+**Stessa cartella su due PC** (OneDrive, 30/12/2026): un venv creato su un PC arriva sull'altro
+ma lì non parte (`No Python at ...`: dentro ha il percorso del Python del PC che l'ha creato).
+Per questo ognuno dei tre ambienti vale in due forme: quello comune (`.venv-cu129`,
+`.venv-gpu`, `.venv`) e quello del singolo PC, con il nome del PC in coda
+(`.venv-cu129-NOMEPC`, dove NOMEPC è `%COMPUTERNAME%`). `avvia.bat` chiede a
+`shared\avvia\ambiente-python.bat` quale vale: se l'ambiente comune c'è ma è di un altro PC
+crea accanto quello di questo PC e lascia intatto l'altro. Il server fa la stessa scelta senza
+lanciare niente (`pythonOcr` in `server/config.ts`: guarda `home = ...` in `pyvenv.cfg` e
+scarta l'ambiente se quel Python qui non c'è), e così `npm run harness` e
+`npm run modulo-in-pdf`. Ogni PC prende l'ambiente giusto per la sua scheda: una RTX serie 50
+ha `.venv-cu129-NOMEPC` anche se l'altro PC usa `.venv-gpu`. Su un PC solo non cambia niente.
+Prove: `server/__tests__/config.test.ts`. Gli ambienti `.venv-*` non vanno nel repository.
+
 ## Export Import_Contratti (regole)
 
 - Gold di riferimento: **`Import_Contratti (2).xls`** nella root → colonne, tipi (date serial,
@@ -311,7 +324,7 @@ elenchi Alyante e le righe Import_Contratti (`server/__tests__/`, `src/lib/__tes
 `npm run check` = typecheck (frontend + server) + ESLint + test: è quello che gira in CI.
 Documenti firmati: `server/__tests__/firma.test.ts` (rotta e passo della firma della scansione
 di cartella, con client finto + motore vero sulle fixture di `shared/firma/test_firma.py`:
-`.p7m`, `.tsd`, `.m7m`, `pades.pdf`, `.p7s`; saltato se manca `shared/firma/.venv`) e
+`.p7m`, `.tsd`, `.m7m`, `pades.pdf`, `.p7s`; saltato se il motore non è installato) e
 `src/lib/__tests__/firma.test.ts` (client del browser: buste, PDF firmati dentro, `.p7s`).
 
 **Regressione sui contratti reali**: `server/__tests__/baseline.test.ts` rigioca la parte
