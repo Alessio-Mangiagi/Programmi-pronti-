@@ -3,7 +3,8 @@
 Confronto documenti dentro il programma, per tutti gli utenti (pagina "Confronta documenti").
 
 Il motore e' l'app confronto-documenti (cartella sorella del repository: OCR, differenze, anteprime, report):
-qui non c'e' una copia della sua logica. vfp_gui la avvia come processo figlio con il suo .venv:
+qui non c'e' una copia della sua logica. vfp_gui la avvia come processo figlio con il suo ambiente Python
+(.venv, o .venv-<NOMEPC> quando la cartella e' condivisa fra due PC: python_motore):
   - solo su 127.0.0.1, su una porta libera scelta all'avvio;
   - con una password casuale (CONFRONTO_PASSWORD del motore, HTTP Basic) che conosce solo questo processo:
     gli altri programmi del PC non possono usarlo, gli utenti passano sempre da vfp_gui (login, permessi);
@@ -58,12 +59,47 @@ def cartella_motore(settings=None):
     return env_config.BASE_DIR.parent.parent / "confronto-documenti"
 
 
+def nome_pc():
+    """Nome di questo PC come lo scrive %COMPUTERNAME% nei .bat (maiuscolo)."""
+    return (os.environ.get("COMPUTERNAME") or socket.gethostname() or "").upper()
+
+
+def python_del_venv(cartella):
+    """Interprete del venv in `cartella` se puo' partire su questo PC, altrimenti None. Non lo lancia.
+
+    Il repository puo' stare in una cartella condivisa fra due PC (OneDrive): un venv creato sull'altro PC
+    arriva qui ma non parte ("No Python at ..."). Un venv di Windows non ha un Python suo: Scripts/python.exe
+    e' un lanciatore che legge `home = ...` da pyvenv.cfg e avvia il Python installato li'; se quella cartella
+    non ha python.exe il venv e' di un altro PC. pyvenv.cfg illeggibile: si da' per buono, come prima.
+    """
+    if os.name != "nt":
+        py = cartella / "bin" / "python"      # collegamento al Python vero: se e' rotto is_file e' gia' False
+        return py if py.is_file() else None
+    py = cartella / "Scripts" / "python.exe"
+    if not py.is_file():
+        return None
+    try:
+        cfg = (cartella / "pyvenv.cfg").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return py
+    m = re.search(r"^\s*home\s*=\s*(.+?)\s*$", cfg, re.MULTILINE)
+    return py if m is None or (Path(m.group(1)) / "python.exe").is_file() else None
+
+
 def python_motore(settings=None):
+    """Python con cui avviare il motore: CONFRONTO_PYTHON, poi l'ambiente del motore che parte su questo PC
+    (.venv-<NOMEPC> se c'e', altrimenti .venv: la stessa scelta dei suoi launcher, shared\\avvia\\ambiente-python.bat),
+    poi il Python di questo programma. Prima si prendeva .venv bastava che esistesse: con quello di un altro PC
+    il motore non partiva e la pagina dava solo "non si avvia"."""
     s = settings or env_config.load_settings()
     if s.get("CONFRONTO_PYTHON"):
         return env_config.resolve_path(s["CONFRONTO_PYTHON"])
-    venv = cartella_motore(s) / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
-    return venv if venv.is_file() else Path(sys.executable)
+    motore, pc = cartella_motore(s), nome_pc()
+    for nome in ([f".venv-{pc}"] if pc else []) + [".venv"]:
+        py = python_del_venv(motore / nome)
+        if py:
+            return py
+    return Path(sys.executable)
 
 
 # --------------------------------------------------------------------------- legame con il processo padre

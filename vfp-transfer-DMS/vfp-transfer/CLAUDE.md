@@ -33,7 +33,7 @@ Programma Python che trasferisce documenti da un altro DMS (esportato su disco) 
   scritti in `vfp_gui.py` (login, rifiuti in `_allowed`, `_post_event` per le chiamate semplici) e in `auth.py`
   (codici). Pagina `/api/activity`, export `/api/activity.xlsx`, chiusura sessioni `auth.close_session`.
 - Confronto documenti (pagina per tutti, `ui/js/confronto.js`): `confronto.py` avvia come processo figlio l'app
-  sorella `confronto-documenti` (suo `.venv`, `COSEDIL_SSO=off`, 127.0.0.1, porta libera, `CONFRONTO_PASSWORD` casuale,
+  sorella `confronto-documenti` (suo `.venv`, o `.venv-<NOMEPC>` su una cartella condivisa fra due PC: `python_motore`; `COSEDIL_SSO=off`, 127.0.0.1, porta libera, `CONFRONTO_PASSWORD` casuale,
   Job Object KILL_ON_JOB_CLOSE) e `vfp_gui` fa da proxy su `/api/confronto/...` (`_confronto_get/_post`, multipart
   inoltrato a blocchi prima del limite JSON). Proprietario di ogni confronto in `confronti/registro.json`
   (`puo_vedere`: proprietario o admin, altrimenti 404). Nessuna copia della logica del motore: le sue rotte sono in

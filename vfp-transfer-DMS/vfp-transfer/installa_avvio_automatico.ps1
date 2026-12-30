@@ -10,9 +10,29 @@ $ErrorActionPreference = "Stop"
 $TaskName = "Cosedil - Trasferimento VFP"
 $Dir = Split-Path -Parent $MyInvocation.MyCommand.Path
 
-# pythonw = Python senza finestra; si preferisce quello dell'ambiente virtuale del progetto
-$Pythonw = Join-Path $Dir ".venv\Scripts\pythonw.exe"
-if (-not (Test-Path $Pythonw)) {
+# pythonw = Python senza finestra; si preferisce quello dell'ambiente virtuale del progetto.
+# L'ambiente e' .venv, oppure .venv-NOMEPC quando la cartella e' condivisa fra due PC (OneDrive): un .venv
+# creato sull'altro PC esiste ma qui non parte ("No Python at ..."), e l'operazione pianificata fallirebbe
+# a ogni avvio senza dire niente. Si riconosce senza lanciarlo: pyvenv.cfg dice in "home" dove sta il Python
+# con cui e' stato creato; se li' python.exe non c'e', l'ambiente e' di un altro PC e si salta.
+# Stessa regola di shared\avvia\ambiente-python.bat (prima quello del PC, poi quello comune).
+$Pythonw = $null
+foreach ($nome in @(".venv-$($env:COMPUTERNAME.ToUpper())", ".venv")) {
+    $candidato = Join-Path $Dir "$nome\Scripts\pythonw.exe"
+    if (-not (Test-Path $candidato)) { continue }
+    $cfg = Join-Path $Dir "$nome\pyvenv.cfg"
+    $casa = $null
+    if (Test-Path $cfg) {
+        $riga = Get-Content $cfg | Where-Object { $_ -match '^\s*home\s*=\s*(.+?)\s*$' } | Select-Object -First 1
+        if ($riga -match '^\s*home\s*=\s*(.+?)\s*$') { $casa = $Matches[1] }
+    }
+    # File::Exists e non Test-Path/Join-Path: con una lettera di unita' che su questo PC non c'e' (es. D:) quelli
+    # danno errore, e con ErrorActionPreference Stop lo script si fermerebbe qui.
+    if ($casa -and -not [System.IO.File]::Exists([System.IO.Path]::Combine($casa, "python.exe"))) { continue }
+    $Pythonw = $candidato
+    break
+}
+if (-not $Pythonw) {
     $py = Get-Command pythonw.exe -ErrorAction SilentlyContinue
     if (-not $py) {
         Write-Host "Python non trovato. Installarlo da https://www.python.org/downloads/ (spuntare 'Add python.exe to PATH')." -ForegroundColor Red

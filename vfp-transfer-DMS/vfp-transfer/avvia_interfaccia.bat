@@ -10,8 +10,16 @@ cd /d "%~dp0"
 
 rem Python: prima l'ambiente del progetto, poi "python", poi il lanciatore "py".
 rem Si prova davvero a eseguirlo: su Windows "python" puo' essere solo un collegamento al Microsoft Store.
+rem L'ambiente del progetto e' .venv, oppure .venv-NOMEPC quando la cartella e' condivisa fra due PC
+rem (OneDrive) e .venv arriva dall'altro: quello esiste ma qui non parte ("No Python at ..."). Lo decide
+rem shared\avvia\ambiente-python.bat (VENV = nome dell'ambiente, VENV_PRONTO=1 se parte). Senza l'helper
+rem (programma copiato da solo) vale .venv se c'e', come prima. Percorso relativo: niente spazi da citare.
 set "PY="
-if exist ".venv\Scripts\python.exe" set "PY=.venv\Scripts\python.exe"
+set "VENV=.venv"
+set "VENV_PRONTO="
+if exist ".venv\Scripts\python.exe" set "VENV_PRONTO=1"
+if exist "%~dp0..\..\shared\avvia\ambiente-python.bat" call "%~dp0..\..\shared\avvia\ambiente-python.bat" "%~dp0"
+if defined VENV_PRONTO set "PY=%VENV%\Scripts\python.exe"
 if not defined PY (python -c "import sys" >nul 2>nul && set "PY=python")
 if not defined PY (py -3 -c "import sys" >nul 2>nul && set "PY=py -3")
 if not defined PY (

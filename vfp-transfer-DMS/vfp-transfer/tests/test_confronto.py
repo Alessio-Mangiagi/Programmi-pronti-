@@ -2,7 +2,9 @@
 """Confronto documenti: vfp_gui davanti a un motore finto (stesse rotte di confronto-documenti/server.py)."""
 
 import json
+import os
 import re
+import sys
 import tempfile
 import threading
 import unittest
@@ -233,6 +235,58 @@ class ConfrontoTest(unittest.TestCase):
 
     def test_impostazioni_solo_da_env(self):
         self.assertLessEqual({"CONFRONTO_DIR", "CONFRONTO_PYTHON"}, env_config.SOLO_SVILUPPATORI)
+
+
+@unittest.skipUnless(os.name == "nt", "la forma dei venv provata qui (Scripts\\python.exe, pyvenv.cfg) e' di Windows")
+class PythonMotoreTest(unittest.TestCase):
+    """Quale Python avvia il motore quando il repository sta su due PC insieme (cartella condivisa).
+
+    I venv sono finti (Scripts/python.exe vuoto e pyvenv.cfg con `home`): nessun Python viene avviato,
+    si prova solo la scelta di confronto.python_motore."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        radice = Path(self.tmp.name)
+        self.motore = radice / "confronto-documenti"
+        self.motore.mkdir()
+        self.python_vero = radice / "Python312"       # il Python installato su "questo PC"
+        self.python_vero.mkdir()
+        (self.python_vero / "python.exe").write_bytes(b"")
+        self.altrove = radice / "non-esiste" / "Python312"
+        self.settings = {"CONFRONTO_DIR": str(self.motore)}
+        pc = mock.patch.object(confronto, "nome_pc", lambda: "PC-PROVA")
+        pc.start()
+        self.addCleanup(pc.stop)
+
+    def venv(self, nome, home):
+        (self.motore / nome / "Scripts").mkdir(parents=True)
+        py = self.motore / nome / "Scripts" / "python.exe"
+        py.write_bytes(b"")
+        (self.motore / nome / "pyvenv.cfg").write_text(f"home = {home}\n", encoding="utf-8")
+        return py
+
+    def test_un_pc_solo(self):
+        self.assertEqual(confronto.python_motore(self.settings), Path(sys.executable))   # nessun ambiente
+        comune = self.venv(".venv", self.python_vero)
+        self.assertEqual(confronto.python_motore(self.settings), comune)
+
+    def test_venv_di_un_altro_pc_scartato(self):
+        self.venv(".venv", self.altrove)
+        self.assertEqual(confronto.python_motore(self.settings), Path(sys.executable))
+        self.venv(".venv-ALTRO-PC", self.python_vero)                                      # non e' il nostro
+        self.assertEqual(confronto.python_motore(self.settings), Path(sys.executable))
+        mio = self.venv(".venv-PC-PROVA", self.python_vero)
+        self.assertEqual(confronto.python_motore(self.settings), mio)
+
+    def test_ambiente_del_pc_davanti_a_quello_comune_e_override(self):
+        self.venv(".venv", self.python_vero)
+        mio = self.venv(".venv-PC-PROVA", self.python_vero)
+        self.assertEqual(confronto.python_motore(self.settings), mio)
+        forzato = Path(self.tmp.name) / "altro-python.exe"
+        forzato.write_bytes(b"")
+        scelto = confronto.python_motore({**self.settings, "CONFRONTO_PYTHON": str(forzato)})
+        self.assertEqual(Path(scelto), forzato)
 
 
 if __name__ == "__main__":
