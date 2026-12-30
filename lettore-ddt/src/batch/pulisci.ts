@@ -1,3 +1,4 @@
+// "><(((º> sabusabu <º)))><"
 // pulisci.ts — Ponte verso pulisci_ddt.py: scarta le pagine inutili dai PDF
 // prima di mandarli a Claude.
 //
@@ -8,6 +9,7 @@
 
 import { spawn } from 'child_process';
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 // APP_DIR da '../config', non PROJECT_ROOT da './config': quest'ultimo
 // importa engine.ts, che importa questo file — un ciclo che a runtime lascia
@@ -28,22 +30,68 @@ function trovaScript(): string | null {
   return candidati.find((p) => fs.existsSync(p)) || null;
 }
 
-// L'app OCR e' una cartella sorella nella suite. .venv-gpu prima di .venv: con
+// L'app OCR e' una cartella sorella nella suite. Ambienti GPU prima di .venv: con
 // la GPU l'OCR fa ~1s/pagina, in CPU ~55s (misurato sul progetto OCR) — la
-// differenza tra un'ora e una settimana su un archivio vero.
-const VENV_CANDIDATI = [
-  path.join(PROJECT_ROOT, '..', 'ocr-documenti', '.venv-gpu', 'Scripts', 'python.exe'),
-  path.join(PROJECT_ROOT, '..', 'ocr-documenti', '.venv', 'Scripts', 'python.exe'),
-  // Linux/macOS, per completezza
-  path.join(PROJECT_ROOT, '..', 'ocr-documenti', '.venv-gpu', 'bin', 'python'),
-  path.join(PROJECT_ROOT, '..', 'ocr-documenti', '.venv', 'bin', 'python'),
-];
+// differenza tra un'ora e una settimana su un archivio vero. L'ordine e' quello di
+// ocr-documenti/server/config.ts (pythonOcr): paddle per CUDA 12.9 (l'unico che legge
+// sulle RTX serie 50), paddle per CUDA 12.6 (schede piu' vecchie), solo CPU.
+const CARTELLA_OCR = path.join(PROJECT_ROOT, '..', 'ocr-documenti');
+const AMBIENTI_OCR = ['.venv-cu129', '.venv-gpu', '.venv'];
+
+/** Nome di questo PC come lo scrive %COMPUTERNAME% nei .bat (maiuscolo). */
+export function nomePc(): string {
+  return (process.env.COMPUTERNAME || os.hostname() || '').toUpperCase();
+}
+
+/**
+ * Interprete del venv nella cartella `dir` se puo' partire su questo PC, altrimenti null.
+ * Non lo lancia: trovaPython gira a ogni richiesta di stato della pagina.
+ *
+ * La suite puo' stare in una cartella condivisa fra due PC (OneDrive): un venv creato
+ * sull'altro PC arriva qui ma non parte ("No Python at ..."). Un venv di Windows non ha
+ * un Python suo: Scripts/python.exe e' un lanciatore che legge `home = ...` da pyvenv.cfg
+ * e avvia il Python installato li'; se quella cartella non ha python.exe il venv e' di un
+ * altro PC. pyvenv.cfg illeggibile (file di OneDrive non ancora scaricato): si da' per
+ * buono, come prima di questo controllo. Su Linux/macOS bin/python e' un collegamento al
+ * Python vero: se e' rotto existsSync risponde gia' false.
+ */
+export function pythonDelVenv(dir: string): string | null {
+  const win = path.join(dir, 'Scripts', 'python.exe');
+  if (fs.existsSync(win)) {
+    let cfg: string;
+    try {
+      cfg = fs.readFileSync(path.join(dir, 'pyvenv.cfg'), 'utf8');
+    } catch {
+      return win;
+    }
+    const home = /^\s*home\s*=\s*(.+?)\s*$/m.exec(cfg)?.[1];
+    return !home || fs.existsSync(path.join(home, 'python.exe')) ? win : null;
+  }
+  const unix = path.join(dir, 'bin', 'python');
+  return fs.existsSync(unix) ? unix : null;
+}
+
+/**
+ * Interprete con PaddleOCR del progetto OCR: per ogni ambiente di AMBIENTI_OCR prima quello
+ * di questo PC (`<nome>-<NOMEPC>`, lo crea ocr-documenti\avvia.bat quando quello comune
+ * arriva da un altro PC) e poi quello comune (`<nome>`); vince il primo che puo' partire.
+ * Stessa regola di shared\avvia\ambiente-python.bat. `cartellaOcr` e `pc` solo nei test.
+ */
+export function pythonOcr(cartellaOcr = CARTELLA_OCR, pc = nomePc()): string | null {
+  for (const nome of AMBIENTI_OCR) {
+    for (const cartella of pc ? [`${nome}-${pc}`, nome] : [nome]) {
+      const python = pythonDelVenv(path.join(cartellaOcr, cartella));
+      if (python) return python;
+    }
+  }
+  return null;
+}
 
 /** Interprete Python con PaddleOCR, o null se non c'e'. PULISCI_PYTHON per forzarlo. */
 export function trovaPython(): string | null {
   const forzato = process.env.PULISCI_PYTHON;
   if (forzato) return fs.existsSync(forzato) ? forzato : null;
-  return VENV_CANDIDATI.find((p) => fs.existsSync(p)) || null;
+  return pythonOcr();
 }
 
 export interface PulisciDisponibile {
@@ -65,8 +113,8 @@ export function statoPulizia(): PulisciDisponibile {
       disponibile: false,
       motivo:
         'Ambiente PaddleOCR non trovato. La pulizia usa il Python del progetto OCR ' +
-        '(ocr-documenti/.venv-gpu): installalo, oppure indica un interprete ' +
-        'con PaddleOCR nella variabile PULISCI_PYTHON.',
+        '(lo crea ocr-documenti\\avvia.bat al primo avvio su questo PC): avvialo una volta, ' +
+        'oppure indica un interprete con PaddleOCR nella variabile PULISCI_PYTHON.',
     };
   }
   return { disponibile: true, python };

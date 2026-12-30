@@ -1,3 +1,4 @@
+// "><(((º> sabusabu <º)))><"
 // batch.test.ts — Motore di conversione (pianificazione, validazione, stato),
 // scrittore ZIP e route della pagina "Conversione automatica".
 // Nessuna chiamata all'API Claude: i test coprono tutto ciò che sta intorno.
@@ -20,7 +21,7 @@ import {
   validateMessage,
 } from '../batch/engine';
 import { createZip, crc32 } from '../batch/zip';
-import { statoPulizia, trovaPython } from '../batch/pulisci';
+import { pythonDelVenv, pythonOcr, statoPulizia, trovaPython } from '../batch/pulisci';
 import { ddtIndexOfFolder, extractDdtNumbers, extractM3ByDate } from '../services/ddtArchive';
 import { DATA_ROOT } from '../routes/helpers';
 import { dentroRadiciConsentite } from '../routes/batchAccesso';
@@ -395,6 +396,70 @@ describe('pulizia pagine (lato Node)', () => {
     const python = trovaPython();
     // In questo checkout il progetto OCR c'è; altrove null è la risposta giusta.
     if (python !== null) expect(python).toMatch(/ocr-documenti/);
+  });
+});
+
+// ── ambiente del progetto OCR quando la suite sta su due PC ─────────────────
+// Cartella condivisa (OneDrive): il venv creato sull'altro PC arriva qui ma non parte.
+// I venv sono finti (Scripts/python.exe vuoto e pyvenv.cfg con `home`): nessun Python
+// viene avviato, si prova solo la scelta di pythonOcr.
+describe('ambiente Python del progetto OCR (pythonOcr)', () => {
+  let n = 0;
+  let pythonVero = ''; // cartella con un python.exe: il Python installato su «questo PC»
+  const ALTROVE = path.join('Z:', 'non', 'esiste', 'Python312');
+  const PC = 'PC-PROVA';
+
+  const nuovaCartellaOcr = () => {
+    const dir = path.join(tmpDir, `ocr-finto-${++n}`);
+    fs.mkdirSync(dir, { recursive: true });
+    return dir;
+  };
+  const venvFinto = (ocr: string, nome: string, home: string | null) => {
+    fs.mkdirSync(path.join(ocr, nome, 'Scripts'), { recursive: true });
+    const py = path.join(ocr, nome, 'Scripts', 'python.exe');
+    fs.writeFileSync(py, '');
+    if (home !== null) fs.writeFileSync(path.join(ocr, nome, 'pyvenv.cfg'), `home = ${home}\r\n`);
+    return py;
+  };
+
+  beforeAll(() => {
+    pythonVero = path.join(tmpDir, 'Python312-finto');
+    fs.mkdirSync(pythonVero, { recursive: true });
+    fs.writeFileSync(path.join(pythonVero, 'python.exe'), '');
+  });
+
+  it('un PC solo: vale il nome comune, GPU prima della CPU', () => {
+    const ocr = nuovaCartellaOcr();
+    venvFinto(ocr, '.venv', pythonVero);
+    const gpu = venvFinto(ocr, '.venv-gpu', pythonVero);
+    expect(pythonOcr(ocr, PC)).toBe(gpu);
+    const cu129 = venvFinto(ocr, '.venv-cu129', pythonVero);
+    expect(pythonOcr(ocr, PC)).toBe(cu129);
+  });
+
+  it('.venv-gpu di un altro PC: scartato, si usa quello di questo PC', () => {
+    const ocr = nuovaCartellaOcr();
+    venvFinto(ocr, '.venv-gpu', ALTROVE);
+    expect(pythonDelVenv(path.join(ocr, '.venv-gpu'))).toBeNull();
+    expect(pythonOcr(ocr, PC)).toBeNull();
+    const mio = venvFinto(ocr, `.venv-cu129-${PC}`, pythonVero);
+    expect(pythonOcr(ocr, PC)).toBe(mio);
+    // l'ambiente col nome di un altro PC non si guarda
+    expect(pythonOcr(ocr, 'ALTRO-PC')).toBeNull();
+  });
+
+  it("l'ambiente di questo PC passa davanti a quello comune dello stesso tipo", () => {
+    const ocr = nuovaCartellaOcr();
+    venvFinto(ocr, '.venv-gpu', pythonVero);
+    const mio = venvFinto(ocr, `.venv-gpu-${PC}`, pythonVero);
+    expect(pythonOcr(ocr, PC)).toBe(mio);
+  });
+
+  it('pyvenv.cfg che manca: si dà per buono; cartella senza python: null', () => {
+    const ocr = nuovaCartellaOcr();
+    const py = venvFinto(ocr, '.venv', null);
+    expect(pythonDelVenv(path.join(ocr, '.venv'))).toBe(py);
+    expect(pythonDelVenv(path.join(ocr, 'non-esiste'))).toBeNull();
   });
 });
 

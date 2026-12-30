@@ -1,3 +1,4 @@
+// "><(((º> sabusabu <º)))><"
 // estraiLocale.ts — Ponte verso estrai_fir_locale.py: estrazione dei FIR con
 // PaddleOCR invece dell'API Claude. Gratis, ma non pari qualità: solo per il
 // prompt "registro-fir" (moduli a campi fissi), niente comprensione del
@@ -42,8 +43,8 @@ export function statoEstrazioneLocale(): EstrazioneLocaleDisponibile {
       disponibile: false,
       motivo:
         "Ambiente PaddleOCR non trovato. L'estrazione locale usa il Python del progetto OCR " +
-        '(ocr-documenti/.venv-gpu): installalo, oppure indica un interprete ' +
-        'con PaddleOCR nella variabile PULISCI_PYTHON.',
+        '(lo crea ocr-documenti\\avvia.bat al primo avvio su questo PC): avvialo una volta, ' +
+        'oppure indica un interprete con PaddleOCR nella variabile PULISCI_PYTHON.',
     };
   }
   return { disponibile: true, python };
