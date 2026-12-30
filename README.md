@@ -223,6 +223,12 @@ puppeteer 25.12.1 o successivo (`npm audit --omit=dev` a ogni release).
   com'è. Su un PC solo non cambia niente. OCR Documenti ha tre ambienti PaddleOCR (`.venv-cu129`,
   `.venv-gpu`, `.venv`): l'helper prende il nome di base come secondo argomento e la regola vale per
   ciascuno (`.venv-cu129-<NOMEPC>`; `ocr-documenti/README.md`, «Stessa cartella su due PC»).
+  Seguono la stessa regola anche chi presta l'ambiente di un'altra app (Confronto Documenti e Lettore DDT
+  con quello di OCR Documenti, Lettore DDT con quello del Magazzino, Trasferimento VFP con quello di Confronto
+  Documenti), i launcher di Analista Dati (`report-service`), Trasferimento VFP, Confronto Documenti online
+  (`pubblica.bat`) e `Avvia SkyTower.bat`, e `installa-suite.py` quando crea gli ambienti (`scegli_venv`).
+  In VS Code l'interprete va scelto a mano per PC («Python: Select Interpreter» → `.venv-<NOMEPC>`): con il
+  `.venv` dell'altro PC selezionato, `python` nel terminale integrato risponde `No Python at ...`.
   Stessa regola per il motore della firma (`shared/firma/README.md`)
   e, per configurazione e dati, per il Ponte Trimble (`ponte-trimble/README.md`, «Stessa cartella su due PC»).
   Gli ambienti `.venv-*` non vanno in git.

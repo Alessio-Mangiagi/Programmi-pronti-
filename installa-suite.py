@@ -118,6 +118,47 @@ def ha_tesseract() -> bool:
 def gpu_nvidia() -> bool:
     return ha("nvidia-smi") and output_di("nvidia-smi -L").startswith("GPU")
 
+def gpu_serie_50() -> bool:
+    """RTX serie 50: il paddle per CUDA 12.6 ci legge pagine vuote, serve quello per CUDA 12.9
+    (stesso controllo di ocr-documenti\\avvia.bat sul nome della scheda)."""
+    return "rtx 50" in output_di("nvidia-smi --query-gpu=name --format=csv,noheader").lower()
+
+# ---------------------------------------------------------------------------
+# Ambienti Python quando la suite sta in una cartella condivisa fra due PC
+# ---------------------------------------------------------------------------
+# Un venv contiene il percorso assoluto del Python con cui è stato creato: quello fatto su un PC arriva
+# sull'altro (OneDrive, copia della cartella) ma lì non parte ("No Python at ..."), e rifarlo lì lo
+# romperebbe sul primo. Per questo ogni PC può avere il suo ambiente accanto a quello comune, col nome
+# della macchina: <nome>-<NOMEPC> (es. .venv-WS-UFFICIO). La regola è la stessa dei launcher delle app
+# (shared\avvia\ambiente-python.bat), così l'ambiente creato qui è quello che poi avvia.bat usa.
+
+def nome_pc() -> str:
+    """Nome di questo PC come lo scrive %COMPUTERNAME% nei .bat (maiuscolo)."""
+    import platform
+    return (os.environ.get("COMPUTERNAME") or platform.node() or "").upper()
+
+def venv_parte(vpy: Path) -> bool:
+    """Dice se l'interprete `vpy` di un venv parte davvero su questo PC (lo esegue: qui si può aspettare)."""
+    if not vpy.exists():
+        return False
+    try:
+        return subprocess.run([str(vpy), "-c", "pass"], capture_output=True, timeout=60).returncode == 0
+    except Exception:
+        return False
+
+def scegli_venv(d: Path, nome: str = ".venv") -> Path:
+    """Cartella dell'ambiente `nome` dell'app `d` che vale su questo PC.
+
+    <nome>-<NOMEPC> se c'è già; altrimenti <nome> se manca (lo si crea lì: su un PC solo non cambia niente)
+    o se parte; se <nome> c'è ma non parte è di un altro PC: si usa <nome>-<NOMEPC> e quello non si tocca."""
+    pc = nome_pc()
+    mio = d / f"{nome}-{pc}" if pc else d / nome
+    if (mio / "Scripts" / "python.exe").exists():
+        return mio
+    comune = d / nome
+    vpy = comune / "Scripts" / "python.exe"
+    return comune if not vpy.exists() or venv_parte(vpy) else mio
+
 # ---------------------------------------------------------------------------
 # Passi riusabili
 # ---------------------------------------------------------------------------
@@ -140,14 +181,19 @@ def npm_install(d: Path, fallback_legacy: bool = True) -> None:
         say("    npm install fallito, riprovo con --legacy-peer-deps (come fa installa.bat)")
         run("npm install --no-audit --no-fund --legacy-peer-deps", cwd=d)
 
-def crea_venv(d: Path, req: str = "requirements.txt", nome: str = ".venv") -> Path:
-    py = python_sistema()
+def crea_venv(d: Path, req: str = "requirements.txt", nome: str = ".venv", py: str = "") -> Path:
+    """Crea (se serve) l'ambiente `nome` dell'app `d` e ci installa `req`; rende il suo python.exe.
+
+    L'ambiente è quello di scegli_venv: <nome>, oppure <nome>-<NOMEPC> quando <nome> arriva da un altro PC.
+    `py` è il Python di sistema con cui crearlo, per chi ne vuole uno preciso (SkyTower: 3.12+)."""
+    py = py or python_sistema()
     if not py:
         raise RuntimeError("Python 3.10+ non trovato nel PATH (installa da python.org)")
-    venv = d / nome
+    venv = scegli_venv(d, nome)
     vpy = venv / "Scripts" / "python.exe"
-    if not vpy.exists():
-        run(f'{py} -m venv "{nome}"', cwd=d)
+    if not venv_parte(vpy):
+        # --clear: una cartella rimasta a metà (o un ambiente che non parte più) si rifà da capo
+        run(f'{py} -m venv --clear "{venv.name}"', cwd=d)
     run(f'"{vpy}" -m pip install --upgrade pip', cwd=d)
     if req:
         run(f'"{vpy}" -m pip install -r {req}', cwd=d)
@@ -221,8 +267,14 @@ def installa_confronta(d: Path) -> str:
 def installa_ocr(d: Path) -> str:
     richiedi_node("La webapp OCR")
     npm_install(d)
-    # venv PaddleOCR: GPU se c'è una NVIDIA, altrimenti CPU (come avvia.bat)
-    if gpu_nvidia():
+    # venv PaddleOCR come avvia.bat: RTX serie 50 -> paddle per CUDA 12.9 (.venv-cu129), altre NVIDIA ->
+    # CUDA 12.6 (.venv-gpu), senza GPU -> CPU (.venv). Il server sceglie nello stesso ordine (server/config.ts).
+    if gpu_nvidia() and gpu_serie_50():
+        vpy = crea_venv(d, req="", nome=".venv-cu129")
+        run(f'"{vpy}" -m pip install --retries 10 --timeout 120 paddlepaddle-gpu==3.3.1'
+            ' -i https://www.paddlepaddle.org.cn/packages/stable/cu129/ --trusted-host www.paddlepaddle.org.cn', cwd=d)
+        run(f'"{vpy}" -m pip install paddleocr==3.7.0 opencv-contrib-python pypdfium2', cwd=d)
+    elif gpu_nvidia():
         vpy = crea_venv(d, req="", nome=".venv-gpu")
         run(f'"{vpy}" -m pip install paddlepaddle-gpu==3.3.1 -i https://www.paddlepaddle.org.cn/packages/stable/cu126/', cwd=d)
         run(f'"{vpy}" -m pip install paddleocr==3.7.0', cwd=d)
@@ -399,7 +451,7 @@ def installa_incampo(d: Path) -> str:
         except RuntimeError:
             return f"venv + build web + database. Porta 5190. Admin {cred['email']} già presente"
     return ("venv + build web + database. Porta 5190. Primo admin: "
-            r'.venv\Scripts\python.exe -m scripts.create_admin EMAIL "Nome Cognome"')
+            f'{vpy.parent.parent.name}\\Scripts\\python.exe -m scripts.create_admin EMAIL "Nome Cognome"')
 
 def installa_skytower(d: Path) -> str:
     # Come installa.bat: l'API vuole Python >= 3.12 (requires-python), il
@@ -408,10 +460,8 @@ def installa_skytower(d: Path) -> str:
                if re.match(r"Python 3\.1[2-9]", output_di(f"{c} --version"))), "")
     if not py:
         raise RuntimeError("SkyTower richiede Python 3.12+ (installa da python.org)")
-    vpy = d / ".venv" / "Scripts" / "python.exe"
-    if not vpy.exists():
-        run(f'{py} -m venv ".venv"', cwd=d)
-    run(f'"{vpy}" -m pip install --upgrade pip', cwd=d)
+    vpy = crea_venv(d, req="", py=py)                   # .venv, o .venv-<NOMEPC> se .venv è di un altro PC
+    cde = vpy.parent / "cde.exe"
     run(f'"{vpy}" -m pip install -r apps\\api\\requirements.lock -e packages\\iso19650 -e apps\\api', cwd=d)
     richiedi_node("Il frontend di SkyTower")
     npm_install(d / "apps" / "web")
@@ -422,13 +472,13 @@ def installa_skytower(d: Path) -> str:
         # (/auth/portale rifiuta i platform admin). Resta anche dopo i reset (.devdata/account-personali.json).
         nome, _, cognome = cred["nome"].partition(" ")
         try:
-            run(f'"{d / ".venv" / "Scripts" / "cde.exe"}" utente-dev --email {cred["email"]} --nome "{nome}"'
+            run(f'"{cde}" utente-dev --email {cred["email"]} --nome "{nome}"'
                 f' --cognome "{cognome or nome}" --org COM --solo-organizzazione', cwd=d,
                 env={"CDE_NUOVA_PWD": cred["password"]})
             nota = f" Admin {cred['email']} pronto."
         except RuntimeError:
             nota = (f" ATTENZIONE: account {cred['email']} non creato: rilanciare con CDE_NUOVA_PWD"
-                    " .venv\\Scripts\\cde.exe utente-dev --solo-organizzazione.")
+                    f" {vpy.parent.parent.name}\\Scripts\\cde.exe utente-dev --solo-organizzazione.")
         return "venv + build web. Porta 5195 (API interna 8100)." + nota + motore_firma()
     return ("venv + build web. Porta 5195 (API interna 8100). Al primo avvio crea il database"
             " con i dati demo: password Cantiere-2026! (vedi skytower/README.md)." + motore_firma())
@@ -585,7 +635,7 @@ def main() -> int:
             return 0
 
     # Programma unico "DDT e Magazzino" (09/11/2026, CONTRATTI § 11): il Lettore DDT avvia da sé il Magazzino
-    # con il python di magazzino-operativo/.venv, quindi chi installa il DDT deve avere anche il Magazzino.
+    # con il python dell'ambiente di magazzino-operativo, quindi chi installa il DDT deve avere anche il Magazzino.
     if "ddt" in scelte and "magazzino" not in scelte:
         say("DDT e Magazzino: installo anche il Magazzino Operativo, che il Lettore DDT avvia da solo.")
         scelte.append("magazzino")
