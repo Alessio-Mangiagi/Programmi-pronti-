@@ -56,4 +56,7 @@ Verifica Requisiti) dialogano con SkyTower tramite il token di servizio della su
 
 Le commesse dimostrative si caricano con il comando `cde demo-contenuti`; il processo RdA della Galleria Fortolese
 con `cde workflow-rda --progetto GALFOR` (con `--in-libreria` ne copia il modello nella libreria dell'organizzazione,
-con `--rimuovi` lo toglie). Gli utenti demo hanno indirizzi `*.example` e una password comune comunicata a parte.
+con `--rimuovi` lo toglie). Gli utenti demo hanno indirizzi `*.example` e una password comune, diversa per ogni
+installazione: la decide la variabile `SKYTOWER_DEMO_PASSWORD` oppure è casuale e viene mostrata una sola volta al
+primo avvio; `cde demo-password` ne imposta una nuova a chi l'ha persa (serve l'accesso al server, dalla rete non si
+può). I due comandi qui sopra entrano come utenti demo: vogliono la password in `--password` o nella stessa variabile.

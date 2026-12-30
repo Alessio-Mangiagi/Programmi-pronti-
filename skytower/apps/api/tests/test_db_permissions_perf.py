@@ -90,7 +90,7 @@ def perf_db():
         Path(tempfile.gettempdir()) / "cde_pg_tests")
     urls = dbadmin.bootstrap(superuser, "cde_perf", PASSWORDS, recreate=True)
     dbadmin.migrate(urls.owner)
-    world = demo_seed.seed(urls.owner)
+    world = demo_seed.seed(urls.owner, password=demo_seed.DEMO_PASSWORD)   # la passa il test (conftest.world)
     with psycopg.connect(urls.owner) as conn:
         # 60% al progettista (metà già condivisi), 40% al subappaltatore; 1 revisione per documento
         conn.execute("""

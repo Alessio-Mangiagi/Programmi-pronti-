@@ -1,6 +1,7 @@
 // "><(((º> sabusabu <º)))><"
 // Test end-to-end nel browser contro un ambiente usa-e-getta: `cde dev --reset` su una cartella dati propria
 // (mai .devdata dell'istanza di sviluppo) con porte dedicate, e la build della SPA servita da `vite preview`.
+import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -13,6 +14,16 @@ const PYTHON = process.env.PYTHON
   // esiste ma non parte (shared/avvia/ambiente-python.bat spiega la regola)
   ?? [resolve(ROOT, `.venv-${(process.env.COMPUTERNAME ?? "").toUpperCase()}/Scripts/python.exe`), resolve(ROOT, ".venv/Scripts/python.exe"), resolve(ROOT, ".venv/bin/python")].find(existsSync)
   ?? "python";
+// Password degli utenti demo dell'ambiente usa-e-getta (prove di sicurezza del 30/12/2026). `cde dev` non carica
+// più gli account demo con la password pubblica che stava nel README, e la rifiuta anche se gliela si chiede: qui se
+// ne genera una casuale a ogni esecuzione, la si passa a `cde dev` con SKYTOWER_DEMO_PASSWORD (webServer più sotto)
+// e i test la leggono da e2e/helpers.ts. Sta in una variabile d'ambiente con un nome solo nostro
+// (CDE_E2E_DEMO_PASSWORD) perché i processi worker di Playwright ricaricano questo file: la ereditano dal processo
+// principale, che l'ha già impostata, quindi qui non si rigenera e server e test usano la stessa. Volutamente NON
+// si usa la SKYTOWER_DEMO_PASSWORD di chi lancia i test: è la password della sua istanza di sviluppo e finirebbe
+// nelle tracce dei test falliti.
+export const DEMO_PASSWORD = process.env.CDE_E2E_DEMO_PASSWORD ?? `E2e-${randomBytes(18).toString("base64url")}`;
+process.env.CDE_E2E_DEMO_PASSWORD = DEMO_PASSWORD;
 const API_PORT = 8310;
 const WEB_PORT = 4310;
 export const IDP_PORT = 4320;
@@ -62,7 +73,8 @@ export default defineConfig({
       cwd: resolve(ROOT, "apps/api"),
       // ambiente usa-e-getta: ogni test fa il proprio login, il limite anti-forzatura di produzione li bloccherebbe
       // la SPA di prova gira su un altro origin: chiavi di sicurezza e ritorno dal single sign-on puntano lì
-      env: { CDE_LOGIN_RATE_LIMIT: "1000/minute", CDE_WEB_BASE_URL: `http://localhost:${WEB_PORT}`,
+      env: { SKYTOWER_DEMO_PASSWORD: DEMO_PASSWORD,
+             CDE_LOGIN_RATE_LIMIT: "1000/minute", CDE_WEB_BASE_URL: `http://localhost:${WEB_PORT}`,
              CDE_WEBAUTHN_ORIGINS: `["http://localhost:${WEB_PORT}"]`,
              CDE_ONLYOFFICE_URL: OFFICE, CDE_ONLYOFFICE_JWT_SECRET: OFFICE_SECRET,
              // buste .p7m: niente rete né elenchi eIDAS veri, l'esito dipende solo dall'ente di prova (FIRMA_ANCORE)

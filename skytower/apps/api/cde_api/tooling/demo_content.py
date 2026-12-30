@@ -3,7 +3,11 @@
 render, modelli IFC, elenchi CSV e capitolati, con revisioni in stati diversi, annotazioni, approvazioni,
 RFI e transmittal. Passa dall'API come un utente vero (caricamento, antivirus, permessi, registro), quindi
 funziona su qualsiasi istanza con il seed demo: `cde demo-contenuti --api http://127.0.0.1:8100`.
-Solo sviluppo/collaudo: usa gli utenti demo."""
+Solo sviluppo/collaudo: usa gli utenti demo.
+
+La loro password va passata da chi chiama (``Loader``, ``populate``): qui non c'è più un predefinito, che era la
+password pubblica del README (prove di sicurezza del 30/12/2026). I comandi la prendono da ``--password`` o dalla
+variabile SKYTOWER_DEMO_PASSWORD (``demo_password.per_gli_strumenti``)."""
 from __future__ import annotations
 
 import base64
@@ -18,8 +22,6 @@ from datetime import UTC, datetime
 from . import glb_model, ifc_complex
 
 _FIXED_DATE = datetime(2026, 10, 1, tzinfo=UTC)          # PDF demo deterministici
-
-DEMO_PASSWORD = "Cantiere-2026!"  # noqa: S105 - utenti demo
 
 USERS = {k: f"{k.replace('_', '.')}@{d}" for k, d in {
     "com_admin": "com.example", "com_im": "com.example", "com_dl": "com.example", "des_lead": "des.example",
@@ -320,7 +322,7 @@ def spec_txt(title: str, items: list[str]) -> bytes:
 @dataclass
 class Loader:
     api: str
-    password: str = DEMO_PASSWORD
+    password: str                     # degli utenti demo: obbligatoria, nessun predefinito (vedi docstring del modulo)
     log: list[str] = field(default_factory=list)
 
     def __post_init__(self):
@@ -333,6 +335,12 @@ class Loader:
     def as_(self, user: str) -> dict:
         if user not in self.h:
             r = self.http.post("/auth/login", json={"email": USERS[user], "password": self.password})
+            if r.status_code == 401:
+                # La password degli account demo non è più una costante pubblica (prove di sicurezza del
+                # 30/12/2026): quella passata può essere vecchia. Meglio dirlo che lasciare un errore HTTP nudo.
+                raise SystemExit(f"{USERS[user]}: password degli account demo non accettata da {self.api}. È quella "
+                                 "mostrata da `cde dev` al primo avvio (o in SKYTOWER_DEMO_PASSWORD); se è andata "
+                                 "persa, `cde demo-password` ne imposta una nuova e la stampa.")
             r.raise_for_status()
             self.h[user] = {"Authorization": f"Bearer {r.json()['access_token']}"}
         return self.h[user]
@@ -381,7 +389,7 @@ class Loader:
         return None
 
 
-def populate(api: str, password: str = DEMO_PASSWORD) -> dict:
+def populate(api: str, password: str) -> dict:
     ld = Loader(api, password)
     projects = ld.call("com_admin", "GET", "/projects")
     projects = projects.get("items", projects) if isinstance(projects, dict) else projects

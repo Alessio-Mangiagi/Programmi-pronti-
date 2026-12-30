@@ -220,16 +220,21 @@ def main(argv=None) -> None:
     ap = argparse.ArgumentParser(description="Modello di processo RdA → gara → affidamento in un progetto")
     ap.add_argument("--progetto", required=True, help="codice (es. GALFOR) o id del progetto")
     ap.add_argument("--api", default="http://127.0.0.1:8100")
-    ap.add_argument("--password", default="Cantiere-2026!", help="password dell'utente che carica (com_admin)")
+    # il predefinito era la password pubblica degli account demo (prove di sicurezza del 30/12/2026)
+    ap.add_argument("--password", help="password dell'utente che carica (com_admin); predefinita: "
+                                       "variabile SKYTOWER_DEMO_PASSWORD")
     ap.add_argument("--rimuovi", action="store_true", help="annulla il processo di prova e disattiva il modello")
     ap.add_argument("--in-libreria", action="store_true",
                     help="copia il modello della commessa nella libreria dell'organizzazione proprietaria (ADR-50)")
     args = ap.parse_args(argv)
     sys.stdout.reconfigure(errors="replace")
+    from . import demo_password
+
+    password = demo_password.per_gli_strumenti(args.password)
     if args.in_libreria:
-        in_libreria(args.api, args.password, args.progetto)
+        in_libreria(args.api, password, args.progetto)
     else:
-        carica(args.api, args.password, args.progetto, args.rimuovi)
+        carica(args.api, password, args.progetto, args.rimuovi)
 
 
 if __name__ == "__main__":

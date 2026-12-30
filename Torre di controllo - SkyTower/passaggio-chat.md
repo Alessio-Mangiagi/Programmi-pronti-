@@ -41,8 +41,10 @@ prevalgono sulle precedenti dove le contraddicono: **§8 (sessione 5)** > §7 (s
   - pacchetto `packages/iso19650` (naming convention, 100% coverage);
   - infrastruttura Terraform (`infra/terraform`: `bootstrap`, `modules/cde-platform`, `envs/dev|staging|prod`), CI
     `.github/workflows/ci-skytower.yml`, deploy `deploy-skytower.yml`.
-- **Istanza reale**: `skytower\avvia.bat` (API 8100, web 5195) o `.venv\Scripts\cde dev [--reset]`. Utenti demo con
-  password `Cantiere-2026!` (es. `com.admin@com.example`, `des.lead@des.example`, `platform@com.example`).
+- **Istanza reale**: `skytower\avvia.bat` (API 8100, web 5195) o `.venv\Scripts\cde dev [--reset]`. Utenti demo
+  (es. `com.admin@com.example`, `des.lead@des.example`, `platform@com.example`): dal 30/12/2026 la password non è
+  più quella fissa del README; è `SKYTOWER_DEMO_PASSWORD` oppure quella casuale mostrata una volta da `cde dev`
+  (persa: `cde demo-password`).
 
 ### Comandi di verifica
 
@@ -159,7 +161,8 @@ Processi avviati nelle sessioni precedenti (potrebbero non sopravvivere alla chi
 - Testo dei file indicizzato una volta con `…/b7e02e6c…/scratchpad/stack/index_once.py` (40 file).
 - **Limite noto**: il worker è quello vecchio della 8200, quindi lì le notifiche "Segui documento" e l'indicizzazione
   dei nuovi caricamenti non partono. Si risolve solo ricreando lo stack (script `run_stack.py` sotto), che però
-  svuota l'S3 in memoria: poi ripopolare con `cde demo-contenuti --api http://127.0.0.1:8200 --password Cantiere-2026!`.
+  svuota l'S3 in memoria: poi ripopolare con `cde demo-contenuti --api http://127.0.0.1:8200` (password degli utenti demo
+  da `SKYTOWER_DEMO_PASSWORD` o `--password`).
 - **Account dell'utente** `a.mangiagi@nexora.srl` (org COM, `is_org_admin`, `is_platform_admin`, PROJECT_ADMIN sulle
   commesse COM), creato con INSERT diretto sul DB owner, password da hash argon2 di `CDE_NUOVA_PWD`. Se lo stack si
   ricrea, va ricreato allo stesso modo chiedendo all'utente di impostare `CDE_NUOVA_PWD`.

@@ -23,8 +23,11 @@ attributi dei documenti.
     .venv\\Scripts\\python tooling\\demo_commesse.py --rimuovi             # archivia i progetti demo
     .venv\\Scripts\\python tooling\\demo_commesse.py --solo 101-003
 
-Utenti: quelli del seed demo (password Cantiere-2026!, es. com.admin@com.example). L'account personale
-(email non ".example") viene aggiunto come PROJECT_ADMIN ai progetti demo, mai modificato.
+Utenti: quelli del seed demo (es. com.admin@com.example). La loro password si passa con --password o con la
+variabile SKYTOWER_DEMO_PASSWORD: e' quella che `cde dev` mostra una volta al primo avvio, oppure quella nuova di
+`cde demo-password`. Non c'e' piu' un predefinito: era la password pubblica del README (prove di sicurezza del
+30/12/2026). L'account personale (email non ".example") viene aggiunto come PROJECT_ADMIN ai progetti demo, mai
+modificato.
 Solo sviluppo/collaudo.
 """
 from __future__ import annotations
@@ -40,6 +43,7 @@ API_DIR = HERE.parent / "apps" / "api"
 sys.path.insert(0, str(API_DIR))
 
 from cde_api.tooling import demo_content as dc  # generatori e Loader riusati
+from cde_api.tooling import demo_password as dpw  # password utenti demo: --password o SKYTOWER_DEMO_PASSWORD
 from cde_api.tooling import dxf_sample  # pianta DXF per il viewer DWG (ADR-41)
 from cde_api.tooling import workflow_rda as wr  # processo RdA → gara → affidamento (ADR-48)
 
@@ -890,12 +894,12 @@ class Demo:
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Demo parlante di SkyTower: due commesse complete via API")
     ap.add_argument("--api", default="http://127.0.0.1:8100")
-    ap.add_argument("--password", default=dc.DEMO_PASSWORD)
+    ap.add_argument("--password", help="password degli utenti demo; predefinita: variabile SKYTOWER_DEMO_PASSWORD")
     ap.add_argument("--solo", help="solo questa commessa (101-003 o C-2024-015)")
     ap.add_argument("--rimuovi", action="store_true", help="archivia i progetti demo e li scollega dal codice commessa")
     args = ap.parse_args(argv)
     sys.stdout.reconfigure(errors="replace")
-    ld = Carico(args.api, args.password)
+    ld = Carico(args.api, dpw.per_gli_strumenti(args.password))
     esiti = []
     for spec in COMMESSE:
         if args.solo and args.solo.replace(" ", "").upper() != spec["commessa"].upper():

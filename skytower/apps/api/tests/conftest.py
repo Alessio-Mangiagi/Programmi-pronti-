@@ -32,7 +32,9 @@ def db_urls() -> dbadmin.DbUrls:
 
 @pytest.fixture(scope="session")
 def world(db_urls) -> demo_seed.DemoWorld:
-    return demo_seed.seed(db_urls.owner)
+    # La password la passa il test: seed() non ha più un predefinito (prove di sicurezza del 30/12/2026). Nei
+    # database usa-e-getta dei test resta quella storica, DEMO_PASSWORD, che tutti i file di test usano per entrare.
+    return demo_seed.seed(db_urls.owner, password=demo_seed.DEMO_PASSWORD)
 
 
 @pytest.fixture
@@ -69,7 +71,7 @@ def api_world(db_urls, tmp_path_factory):
         Path(tempfile.gettempdir()) / "cde_pg_tests")
     urls = dbadmin.bootstrap(superuser, "cde_api_test", PASSWORDS, recreate=True)
     dbadmin.migrate(urls.owner)
-    return urls, demo_seed.seed(urls.owner)
+    return urls, demo_seed.seed(urls.owner, password=demo_seed.DEMO_PASSWORD)   # vedi la fixture ``world``
 
 
 @pytest.fixture(scope="session")

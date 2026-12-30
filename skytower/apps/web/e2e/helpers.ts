@@ -2,9 +2,12 @@
 // Utilità comuni dei test e2e: login dal browser, client API con token, caricamento dal dialog.
 import { createHmac } from "node:crypto";
 import { expect, request, type APIRequestContext, type Page } from "@playwright/test";
+import { DEMO_PASSWORD } from "../playwright.config";
 import { textPdf } from "./pdf";
 
-export const PASSWORD = "Cantiere-2026!";
+// Password degli utenti demo: non più la costante pubblica del README (prove di sicurezza del 30/12/2026) ma quella
+// casuale che playwright.config.ts genera a ogni esecuzione e passa a `cde dev` con SKYTOWER_DEMO_PASSWORD.
+export const PASSWORD = DEMO_PASSWORD;
 
 export async function loginUi(page: Page, email: string) {
   await page.goto("/login");

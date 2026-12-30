@@ -2,10 +2,10 @@
 // Pagina Sicurezza: sessioni aperte su due dispositivi (chiusura dell'altra) e cambio password con ritorno a
 // quella demo, così gli altri test non ne risentono.
 import { expect, test } from "@playwright/test";
-import { loginUi } from "./helpers";
+import { loginUi, PASSWORD } from "./helpers";
 
 const USER = "des.designer@des.example";
-const DEMO = "Cantiere-2026!";
+const DEMO = PASSWORD;                           // quella dell'esecuzione (helpers.ts), non più una costante
 const NEW = "Ponteggio-Est-2027";
 
 test("sessioni aperte e cambio password", async ({ page, browser }) => {

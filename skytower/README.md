@@ -73,7 +73,7 @@ Avvio lento del Postgres embedded (recovery dopo una chiusura forzata, cartella 
 `cde dev` lo aspetta fino a `CDE_PG_ATTESA_SEC` secondi (180) invece di fermarsi ai 10 di pgserver.
 
 `cde dev --reset` ricrea il database. `--data-dir` e `--s3-port` avviano un'istanza separata accanto a quella
-in uso (lo fanno i test e2e). Dati demo: password `Cantiere-2026!` per tutti gli utenti, ad esempio
+in uso (lo fanno i test e2e). Dati demo: a database vuoto `cde dev` carica gli utenti `*.example`, ad esempio
 
 | Utente | Ruolo |
 |---|---|
@@ -82,6 +82,25 @@ in uso (lo fanno i test e2e). Dati demo: password `Cantiere-2026!` per tutti gli
 | `des.lead@des.example` | Progettista — LEAD_DESIGNER |
 | `sub1.user@sub1.example` | Subappaltatore — SUBCONTRACTOR (vede solo SUB1) |
 | `platform@com.example` | Platform admin (crea organizzazioni) |
+
+**Password degli utenti demo** (una per tutti, diversa per ogni installazione: `cde_api/tooling/demo_password.py`).
+Non è più scritta qui: fino al 30/12/2026 era una costante pubblica e chiunque arrivasse alla pagina di login
+entrava come `platform@com.example`, amministratore della piattaforma (prove di sicurezza del 30/12/2026).
+
+| Come | Cosa succede |
+|---|---|
+| variabile `SKYTOWER_DEMO_PASSWORD` impostata prima dell'avvio | il seed usa quella (almeno 12 caratteri; la vecchia password pubblica è rifiutata e `cde dev` non parte). Non viene ristampata |
+| niente variabile | password casuale, mostrata **una volta sola** nella console di `cde dev` (riquadro «PASSWORD DEGLI ACCOUNT DEMO») al primo avvio e dopo ogni `--reset`; non è salvata da nessuna parte. Se l'output di `cde dev` non va su una console (file di log, avvio da un altro programma) non viene scritta |
+| `cde demo-password` (da `skytower\`: `.venv\Scripts\cde demo-password`, o `.venv-<NOMEPC>` sul PC che usa quello) | recupero: imposta una password nuova a tutti gli utenti `*.example`, chiude le loro sessioni e la stampa. Funziona anche con SkyTower acceso; con la variabile impostata mette quella. Lavora sul database: serve il PC, dalla rete non si può |
+
+Installazioni nate prima della correzione: al primo avvio `cde dev` trova gli utenti demo che accettano ancora la
+vecchia password, gliene mette una nuova (stesso riquadro in console) e chiude le loro sessioni; chi aveva già
+cambiato la propria e gli account con email vera non vengono toccati. Agli avvii successivi non fa più nulla. Se
+la finestra era nascosta (`avvia.vbs`, avvio dal portale) la password si prende con `cde demo-password`.
+Gli strumenti che entrano dall'API come utenti demo (`cde demo-contenuti`, `cde workflow-rda`,
+`tooling/demo_commesse.py`, `infra/load/*.py`) non hanno più una password predefinita: `--password` oppure
+`SKYTOWER_DEMO_PASSWORD`. Su un database indicato a mano (`cde seed-demo`, staging) valgono le stesse regole, e
+`cde demo-password` con `CDE_DATABASE_URL_OWNER` corregge un seed caricato con la vecchia password.
 
 Le email (inviti, reset password) in sviluppo sono stampate nel log dell'API. L'S3 emulato (moto) salva i
 file in `.devdata/s3-state.pkl` ogni pochi secondi e li ricarica all'avvio, con le stesse versioni: database e
@@ -99,7 +118,8 @@ piattaforma, perché `/auth/portale` e le rotte `/suite` rifiutano i platform ad
 `.devdata/account-personali.json` e vale anche dopo i reset.
 
 Avvio con un doppio clic: `Torre di controllo - SkyTower\Avvia SkyTower.bat` ricompila il frontend, avvia
-API e worker, carica i documenti demo che mancano (`cde demo-contenuti`), crea o aggiorna l'account personale
+API e worker, carica i documenti demo che mancano (`cde demo-contenuti`: entra come utenti demo, quindi vuole
+`SKYTOWER_DEMO_PASSWORD` impostata; senza, si ferma dicendo come avere la password), crea o aggiorna l'account personale
 (`cde utente-dev`, password chiesta nascosta o da `CDE_NUOVA_PWD`, mai su file) e apre Firefox. Gli account
 personali (email vera e password) sopravvivono ai `--reset` e a ogni avvio tornano attivi e Project Admin: non ne
 fanno parte gli account collegati al Portale, che li governa il Portale (ADR-60).
@@ -187,7 +207,8 @@ DDT e VFP Transfer archiviano qui i loro documenti. Per ogni commessa:
 
 Si può rilanciare quante volte si vuole: trova quello che c'è (progetto per codice commessa, documento per
 nome) e aggiunge solo ciò che manca. Tutto è marcato (`settings.demo`, attributo `demo` sui documenti).
-Utenti: quelli del seed demo, password `Cantiere-2026!` (`com.admin@com.example` amministra, `com.dl@…`
+Utenti: quelli del seed demo, con la loro password in `--password` o in `SKYTOWER_DEMO_PASSWORD` (vedi «Password
+degli utenti demo» più su; `com.admin@com.example` amministra, `com.dl@…`
 Direzione Lavori con i compiti del workflow, `com.im@…` Information Manager con le notifiche,
 `des.lead@des.example` progettista che carica e condivide, `sub1.user@sub1.example` impiantista). L'account
 personale (l'unica email non `.example`) viene aggiunto come Project Admin ai due progetti, mai modificato.
@@ -318,3 +339,5 @@ risultati in `docs/prestazioni.md`; `infra/smoke.py` dopo ogni deploy (`docs/run
 - `password_hash`, fattori MFA e sessioni non sono leggibili dall'API applicativa (privilegi di colonna, ruolo `cde_auth` separato).
 - Access token RS256 15' solo in memoria nel browser; refresh token opaco in cookie `HttpOnly; Secure; SameSite=Strict`.
 - `security_events` append-only anche per il proprietario delle tabelle (trigger su UPDATE/DELETE/TRUNCATE).
+- Nessuna password predefinita: gli utenti demo di `cde dev` hanno una password casuale per installazione o quella di
+  `SKYTOWER_DEMO_PASSWORD`, mai una costante del codice o di questo file (prove di sicurezza del 30/12/2026).

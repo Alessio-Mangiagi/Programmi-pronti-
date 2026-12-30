@@ -8,6 +8,7 @@ parte: nessun file su disco e in memoria solo le parti in volo (--parti-in-volo 
     python infra/load/upload.py --api https://staging.example --upload 50 --mb 1024 --parti-in-volo 32
 
 Carica come sub2.user nel container del subappaltatore SUB2: i documenti restano in WIP, visibili solo a SUB2.
+La sua password: --password oppure la variabile SKYTOWER_DEMO_PASSWORD (quella mostrata da `cde dev` al primo avvio).
 Alla fine stampa tempi di initiate/complete, throughput per upload e aggregato; codice 1 se ci sono errori.
 """
 from __future__ import annotations
@@ -16,6 +17,7 @@ import argparse
 import asyncio
 import base64
 import hashlib
+import os
 import random
 import statistics
 import sys
@@ -126,8 +128,13 @@ def main() -> int:
     ap.add_argument("--mb", type=float, default=20, help="dimensione di ogni file in MB")
     ap.add_argument("--parti-in-volo", type=int, default=8, help="parti trasferite contemporaneamente (memoria)")
     ap.add_argument("--container", help="id del container (default: quello di SUB2)")
-    ap.add_argument("--password", default="Cantiere-2026!")
-    return asyncio.run(run(ap.parse_args()))
+    ap.add_argument("--password", default=os.environ.get("SKYTOWER_DEMO_PASSWORD"),
+                    help="password degli utenti demo; predefinita: variabile SKYTOWER_DEMO_PASSWORD")
+    args = ap.parse_args()
+    if not args.password:
+        # il predefinito era la password pubblica degli account demo (prove di sicurezza del 30/12/2026)
+        ap.error("serve la password degli utenti demo: --password oppure la variabile SKYTOWER_DEMO_PASSWORD")
+    return asyncio.run(run(args))
 
 
 if __name__ == "__main__":

@@ -80,13 +80,20 @@ jobs:
       - run: pip install -r apps/api/requirements.lock -e "packages/iso19650" -e "apps/api[dev]"
       - name: Avvio API con dati demo (Postgres embedded + S3 emulato)
         run: |
+          # Password degli account demo: casuale a ogni esecuzione. `cde dev` non carica più quella fissa che stava
+          # nel README e la rifiuta se gliela si chiede (skytower/apps/api/cde_api/tooling/demo_password.py); la
+          # legge da SKYTOWER_DEMO_PASSWORD, che resta in GITHUB_ENV per il login dello step seguente.
+          DEMO_PWD="Ci-$(python -c 'import secrets; print(secrets.token_urlsafe(18))')"
+          echo "::add-mask::$DEMO_PWD"
+          echo "SKYTOWER_DEMO_PASSWORD=$DEMO_PWD" >> "$GITHUB_ENV"
+          export SKYTOWER_DEMO_PASSWORD="$DEMO_PWD"
           nohup cde dev --reset > api.log 2>&1 &
           for i in $(seq 1 90); do curl -fsS http://127.0.0.1:8100/health && break; sleep 2; done
           curl -fsS http://127.0.0.1:8100/health
       - name: Token di accesso per la scansione (15', basta per la scansione API)
         run: |
           TOKEN=$(curl -fsS -X POST http://127.0.0.1:8100/auth/login -H 'Content-Type: application/json' \
-            -d '{"email":"com.admin@com.example","password":"Cantiere-2026!"}' | python -c 'import json,sys; print(json.load(sys.stdin)["access_token"])')
+            -d "{\"email\":\"com.admin@com.example\",\"password\":\"$SKYTOWER_DEMO_PASSWORD\"}" | python -c 'import json,sys; print(json.load(sys.stdin)["access_token"])')
           echo "::add-mask::$TOKEN"
           echo "ZAP_TOKEN=$TOKEN" >> "$GITHUB_ENV"
       - name: ZAP API scan (OpenAPI)

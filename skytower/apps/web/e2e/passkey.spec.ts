@@ -3,7 +3,7 @@
 // virtuale di Chromium (DevTools Protocol) al posto di una chiave fisica. Utente dedicato: dopo questo test
 // il suo login chiede la chiave.
 import { expect, test } from "@playwright/test";
-import { loginUi } from "./helpers";
+import { loginUi, PASSWORD } from "./helpers";
 
 const EMAIL = "gc.admin@gco.example";
 
@@ -30,7 +30,7 @@ test("chiave di sicurezza: registrazione dal profilo e accesso", async ({ page, 
   await context.clearCookies();
   await page.goto("/login");
   await page.getByLabel("Email").fill(EMAIL);
-  await page.getByLabel("Password").fill("Cantiere-2026!");
+  await page.getByLabel("Password").fill(PASSWORD);      // quella dell'esecuzione (helpers.ts), non più una costante
   await page.getByRole("button", { name: "Accedi" }).click();
   await expect(page.getByText("Usa la chiave di sicurezza o la passkey registrata")).toBeVisible();
   await page.getByRole("button", { name: "Usa la chiave di sicurezza" }).click();

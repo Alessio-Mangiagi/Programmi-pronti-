@@ -57,7 +57,14 @@ goto attesa
 :pronta
 echo.
 echo Documenti demo - tavole, relazioni, modelli BIM: carico quelli che mancano ...
-"%CDE%" demo-contenuti
+REM I documenti demo si caricano entrando dall'API come utenti demo: serve la loro password, che dal 30/12/2026
+REM non e' piu' quella fissa e pubblica (skytower\apps\api\cde_api\tooling\demo_password.py). Con
+REM SKYTOWER_DEMO_PASSWORD impostata "cde demo-contenuti" la legge da li'; senza, il passo si salta.
+if defined SKYTOWER_DEMO_PASSWORD (
+    "%CDE%" demo-contenuti
+) else (
+    echo   saltati: per caricarli impostare SKYTOWER_DEMO_PASSWORD prima di lanciare questo file.
+)
 if defined CDE_NUOVA_PWD (
     "%CDE%" utente-dev --email %MIO_ACCOUNT% --nome Alessio --cognome Mangiagi --org COM
 )
@@ -65,7 +72,10 @@ echo.
 echo ============================================================
 echo  SkyTower pronto su http://127.0.0.1:5195
 echo  accedi con %MIO_ACCOUNT% e la tua password di sempre
-echo  utenti demo, password Cantiere-2026! - es. com.admin@com.example
+echo  utenti demo - es. com.admin@com.example: la password non e' piu' fissa.
+echo  E' quella di SKYTOWER_DEMO_PASSWORD, oppure quella mostrata una volta nel
+echo  riquadro "PASSWORD DEGLI ACCOUNT DEMO" di questa finestra. Persa: lanciare
+echo  "%CDE%" demo-password
 echo ============================================================
 set "FF=C:\Program Files\Mozilla Firefox\firefox.exe"
 if exist "%FF%" (

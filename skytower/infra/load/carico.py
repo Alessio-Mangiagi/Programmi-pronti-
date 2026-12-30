@@ -11,13 +11,15 @@ latenze p50/p95/p99, e termina con codice 1 se p95 o tasso d'errore superano le 
 Un solo processo Python genera al massimo ~200 richieste/s: oltre, il limite è il generatore e non l'API.
 Con --processi gli utenti si dividono su più processi e le statistiche si sommano.
 
-Gli utenti demo esistono solo in sviluppo/staging (password in --password, default quella del seed demo).
+Gli utenti demo esistono solo in sviluppo/staging. La loro password: --password oppure la variabile
+SKYTOWER_DEMO_PASSWORD (quella mostrata da `cde dev` al primo avvio, o la nuova di `cde demo-password`).
 """
 from __future__ import annotations
 
 import argparse
 import asyncio
 import multiprocessing
+import os
 import random
 import statistics
 import sys
@@ -125,11 +127,15 @@ def main() -> int:
     ap.add_argument("--api", default="http://127.0.0.1:8100")
     ap.add_argument("--utenti", type=int, default=50)
     ap.add_argument("--durata", type=int, default=60, help="secondi")
-    ap.add_argument("--password", default="Cantiere-2026!")
+    ap.add_argument("--password", default=os.environ.get("SKYTOWER_DEMO_PASSWORD"),
+                    help="password degli utenti demo; predefinita: variabile SKYTOWER_DEMO_PASSWORD")
     ap.add_argument("--p95-max", type=float, default=500, help="ms, soglia per endpoint")
     ap.add_argument("--errori-max", type=float, default=1.0, help="percentuale massima di errori")
     ap.add_argument("--processi", type=int, default=1, help="processi generatori (utenti divisi tra loro)")
     args = ap.parse_args()
+    if not args.password:
+        # il predefinito era la password pubblica degli account demo (prove di sicurezza del 30/12/2026)
+        ap.error("serve la password degli utenti demo: --password oppure la variabile SKYTOWER_DEMO_PASSWORD")
 
     n = max(1, args.processi)
     shares = [args.utenti // n + (1 if i < args.utenti % n else 0) for i in range(n)]

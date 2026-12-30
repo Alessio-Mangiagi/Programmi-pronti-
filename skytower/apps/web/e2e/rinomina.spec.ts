@@ -2,9 +2,9 @@
 // Rinomina automatica in caricamento, dal browser: progressivo deciso dall'admin, numeri consecutivi tra
 // più file, nome originale nelle note della revisione.
 import { expect, request, test, type APIRequestContext, type Page } from "@playwright/test";
+import { PASSWORD } from "./helpers";   // quella dell'esecuzione (playwright.config.ts), non più una costante pubblica
 
 const ADMIN = "com.admin@com.example";
-const PASSWORD = "Cantiere-2026!";
 let api: APIRequestContext;
 let projectId = "";
 let folderId = "";

@@ -67,6 +67,13 @@ REM API in sviluppo locale: Postgres embedded (.devdata), S3 emulato, worker,
 REM dati demo al primo avvio. Stessa console: muore con questa finestra.
 REM SKYTOWER_RESET=1: database ricreato da zero (l'S3 emulato e' in memoria, i
 REM file non sopravvivono al riavvio: cosi' non restano documenti senza file).
+REM Password degli utenti demo (*.example), prove di sicurezza del 30/12/2026: non e' piu' una password fissa e
+REM pubblica. "cde dev" usa SKYTOWER_DEMO_PASSWORD se e' impostata, altrimenti ne genera una casuale e la mostra
+REM UNA volta in questa finestra (riquadro "PASSWORD DEGLI ACCOUNT DEMO"): al primo avvio, dopo un reset, e la
+REM prima volta dopo l'aggiornamento se nel database c'era ancora la vecchia. Finestra nascosta (avvia.vbs, avvio
+REM dal portale) o password persa: da questa cartella ".venv\Scripts\cde.exe demo-password" (o .venv-NOMEPC, lo
+REM stesso ambiente scelto qui sopra) ne imposta una nuova e la stampa. Dettagli: README e
+REM apps\api\cde_api\tooling\demo_password.py.
 set "DEV_ARGS="
 if defined SKYTOWER_RESET set "DEV_ARGS=--reset"
 REM Utente tecnico della suite (apps\api\cde_api\modules\suite.py): le chiamate delle altre app (VFP Transfer,

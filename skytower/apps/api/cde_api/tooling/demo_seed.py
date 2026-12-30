@@ -3,6 +3,10 @@
 
 Usato da test automatici, demo di Sprint Review e ambiente di sviluppo. Scrive come cde_owner
 (bypassa la RLS): non è un percorso applicativo.
+
+La password degli account demo NON è più scritta qui come predefinito (prove di sicurezza del 30/12/2026): chi
+chiama ``seed`` la deve passare. `cde dev` e `cde seed-demo` la prendono da ``tooling/demo_password.py`` (variabile
+SKYTOWER_DEMO_PASSWORD oppure una casuale mostrata una volta in console); i test passano la loro da ``conftest.py``.
 """
 from __future__ import annotations
 
@@ -12,7 +16,17 @@ from dataclasses import dataclass, field
 import psycopg
 from argon2 import PasswordHasher
 
-DEMO_PASSWORD = "Cantiere-2026!"  # noqa: S105 - solo dati demo/test
+# La password che fino al 30/12/2026 `cde dev` dava a TUTTI gli account demo, compreso l'amministratore della
+# piattaforma platform@com.example, e che stava scritta nel README: chiunque arrivasse alla pagina di login entrava
+# come platform admin (prove di sicurezza del 30/12/2026). Resta qui solo per tre usi, nessuno dei quali la rimette
+# in un'installazione:
+#   1. ``tooling/demo_password.py`` la RIFIUTA se arriva da SKYTOWER_DEMO_PASSWORD;
+#   2. ``tooling/demo_password.py`` cerca gli account demo che la accettano ancora e gliela sostituisce;
+#   3. i test (apps/api/tests) la usano come password dei loro database usa-e-getta.
+VECCHIA_PASSWORD_PUBBLICA = "Cantiere-2026!"  # noqa: S105 - non è più la password di nessuna installazione
+# Nome storico, importato dai test: lì la password la passa ``conftest.py`` a ``seed`` in modo esplicito. Nessun
+# codice dell'applicazione o della CLI deve usarlo come valore predefinito (lo controlla test_demo_password.py).
+DEMO_PASSWORD = VECCHIA_PASSWORD_PUBBLICA
 
 ORGS = {
     "COM": ("Committente Infrastrutture SpA", "APPOINTING_PARTY"),
@@ -65,7 +79,11 @@ class DemoWorld:
     emails: dict[str, str] = field(default_factory=dict)
 
 
-def seed(owner_uri: str, *, password: str = DEMO_PASSWORD) -> DemoWorld:
+def seed(owner_uri: str, *, password: str) -> DemoWorld:
+    """Carica il dataset demo; ``password`` è la password di tutti gli account creati (compreso il platform admin).
+
+    È obbligatoria e senza predefinito apposta (prove di sicurezza del 30/12/2026): prima valeva la password
+    pubblica del README, e bastava chiamare ``seed(url)`` per aprire la piattaforma a chiunque la conoscesse."""
     pwd_hash = PasswordHasher().hash(password)
     with psycopg.connect(owner_uri) as conn, conn.transaction():
         cur = conn.cursor()

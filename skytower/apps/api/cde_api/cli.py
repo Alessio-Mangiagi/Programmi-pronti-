@@ -6,6 +6,7 @@
   cde migrate        applica le migrazioni (CDE_DATABASE_URL_OWNER)
   cde bootstrap-db   RDS: crea database e ruoli, DSN in Secrets Manager (CDE_DB_MASTER_USER/_PASSWORD)
   cde seed-demo      carica il dataset dimostrativo (CDE_DATABASE_URL_OWNER)
+  cde demo-password  nuova password agli account demo *.example, stampata una volta (per chi ha perso quella dell'avvio)
   cde utente-dev     account personale nell'ambiente dev (password da CDE_NUOVA_PWD, mai su file)
   cde utente-tecnico utente tecnico delle altre app della suite (CDE_SUITE_USER_EMAIL), su un solo progetto
   cde genera-ifc     modello IFC4 complesso (padiglione di sei livelli) per provare il viewer BIM
@@ -13,6 +14,9 @@
   cde workflow-rda   processo RdA → gara → affidamento in un progetto (--progetto GALFOR)
   cde genera-glb     modello glTF binario (come da Blender) per provare il viewer 3D
   cde genera-galleria  modello IFC4 di una galleria stradale (conci, impianti, imbocchi)
+
+Password degli account demo (prove di sicurezza del 30/12/2026): non è più una costante pubblica. `cde dev` e
+`cde seed-demo` usano SKYTOWER_DEMO_PASSWORD oppure una casuale mostrata una volta (tooling/demo_password.py).
 """
 from __future__ import annotations
 
@@ -24,7 +28,7 @@ import threading
 from pathlib import Path
 from urllib.parse import quote
 
-from .tooling import dbadmin, demo_seed, dev_s3, personal_accounts
+from .tooling import dbadmin, demo_password, demo_seed, dev_s3, personal_accounts
 
 DEV_DIR = dbadmin.REPO_ROOT / ".devdata"
 DEV_PASSWORDS = {"cde_owner": "dev-owner", "cde_app": "dev-app", "cde_auth": "dev-auth", "cde_worker": "dev-worker"}
@@ -42,6 +46,9 @@ def cmd_dev(args) -> None:
     import psycopg
     import uvicorn
 
+    # SKYTOWER_DEMO_PASSWORD sbagliata (la vecchia password pubblica, o troppo debole): ci si ferma subito, prima di
+    # accendere Postgres, invece di scoprirlo dopo minuti di avvio (demo_password.da_ambiente esce con il motivo).
+    demo_password.da_ambiente()
     data_dir = args.data_dir
     s3_state = data_dir / "s3-state.pkl"          # file dell'S3 emulato: vanno e vengono con il database
     if args.reset:
@@ -61,11 +68,9 @@ def cmd_dev(args) -> None:
     if orphans:
         print("ATTENZIONE: documenti nel database ma file dell'S3 emulato non salvati (versione precedente): "
               "non si apriranno. Ripartire con 'cde dev --reset'.")
-    if empty:
-        world = demo_seed.seed(urls.owner)
-        print(f"Dati demo caricati — password per tutti: {demo_seed.DEMO_PASSWORD}")
-        for key, email in world.emails.items():
-            print(f"  {key:<14} {email}")
+    # la password si stampa solo su una console vera: rediretta su un file di log (o letta da un altro programma)
+    # resterebbe scritta lì, e allora si recupera con `cde demo-password`
+    _account_demo(urls.owner, empty, mostra=sys.stdout.isatty())
     restored = personal_accounts.restore(urls.owner, personal)
     if restored:
         print("Account personali pronti (stessa password di sempre):", ", ".join(restored))
@@ -97,6 +102,32 @@ def cmd_dev(args) -> None:
     uvicorn.run("cde_api.main:create_app", factory=True, host=args.host, port=args.port, reload=False)
 
 
+def _account_demo(owner_url: str, vuoto: bool, *, mostra: bool) -> None:
+    """Il passo di `cde dev` sugli account demo (`*.example`), prima di accendere l'API.
+
+    Prove di sicurezza del 30/12/2026: qui si caricava il seed con la password pubblica del README e la si
+    ristampava a ogni installazione, quindi chiunque arrivasse alla pagina di login entrava come
+    platform@com.example, amministratore della piattaforma. Ora:
+      - ``vuoto`` (database appena creato): seed con SKYTOWER_DEMO_PASSWORD oppure con una password casuale, mostrata
+        una volta nel riquadro di ``demo_password.avviso`` e non salvata;
+      - database già popolato (installazione nata prima della correzione): gli account demo che accettano ancora la
+        vecchia password ne ricevono una nuova e le loro sessioni vengono chiuse. Succede una volta sola: agli avvii
+        successivi ``demo_password.sostituisci_vecchia_password`` non trova più nessuno e non scrive né stampa nulla.
+    ``mostra`` falso: la password casuale non si scrive nell'output (vedi ``cmd_dev``)."""
+    if vuoto:
+        scelta = demo_password.scegli()
+        world = demo_seed.seed(owner_url, password=scelta.password)
+        print(demo_password.avviso(demo_password.Esito(scelta, sorted(world.emails.values())),
+                                   "Dati demo caricati in un database nuovo.", mostra=mostra), flush=True)
+        for key, email in world.emails.items():
+            print(f"  {key:<14} {email}")
+        return
+    sostituiti = demo_password.sostituisci_vecchia_password(owner_url)
+    if sostituiti:
+        print(demo_password.avviso(sostituiti, "Questi account demo accettavano ancora la vecchia password pubblica "
+                                               "(era scritta nel README): sostituita.", mostra=mostra), flush=True)
+
+
 def cmd_worker(_args) -> None:
     from .worker import run_worker
 
@@ -126,8 +157,35 @@ def _dsn_from(sm, secret_id: str) -> str:
 
 
 def cmd_seed(_args) -> None:
-    world = demo_seed.seed(_owner_url())
-    print(f"Progetto demo {world.project_id}; password {demo_seed.DEMO_PASSWORD}")
+    """Dataset demo su un database indicato a mano (collaudo, staging). Come `cde dev`: la password degli account è
+    SKYTOWER_DEMO_PASSWORD oppure una casuale stampata qui una volta, mai più quella pubblica del README (prove di
+    sicurezza del 30/12/2026). Qui si stampa sempre: il comando lo lancia una persona, che deve poterla leggere."""
+    scelta = demo_password.scegli()
+    world = demo_seed.seed(_owner_url(), password=scelta.password)
+    print(f"Progetto demo {world.project_id}")
+    print(demo_password.avviso(demo_password.Esito(scelta, sorted(world.emails.values())),
+                               "Dati demo caricati.", mostra=True), flush=True)
+
+
+def cmd_demo_password(args) -> None:
+    """Recupero della password degli account demo (`*.example`): ne imposta una nuova a tutti, chiude le loro
+    sessioni e la stampa. Serve a chi ha perso quella che `cde dev` mostra una volta sola al primo avvio (il
+    lanciatore può girare in una finestra nascosta, vedi avvia.vbs).
+
+    Lavora sul database, non passa dall'API: chi ha il PC la recupera sempre, chi sta in rete no (prove di sicurezza
+    del 30/12/2026). Con SKYTOWER_DEMO_PASSWORD impostata mette quella invece di una casuale. Gli account personali
+    (email vera) non si toccano. Si può lanciare anche con SkyTower acceso.
+
+    Database: CDE_DATABASE_URL_OWNER se c'è (un server vero), altrimenti quello di `cde dev` (--data-dir)."""
+    demo_password.da_ambiente()                 # variabile non accettabile: fuori subito, prima di toccare il database
+    owner = os.environ.get("CDE_DATABASE_URL_OWNER")
+    if not owner:
+        superuser = dbadmin.start_embedded(args.data_dir / "pg", cleanup_mode=None)
+        owner = dbadmin.bootstrap(superuser, "cde", DEV_PASSWORDS, recreate=False).owner
+    esito = demo_password.reimposta(owner)
+    if esito is None:
+        sys.exit("Nessun account demo (*.example) con una password in questo database: niente da reimpostare")
+    print(demo_password.avviso(esito, "Nuova password impostata agli account demo.", mostra=True), flush=True)
 
 
 def cmd_dev_user(args) -> None:
@@ -242,10 +300,11 @@ def cmd_workflow_rda(args) -> None:
     """Modello di processo "RdA → gara → affidamento" (ADR-48) e processo di prova in un progetto, via API."""
     from .tooling import workflow_rda
 
+    password = demo_password.per_gli_strumenti(args.password)      # --password o SKYTOWER_DEMO_PASSWORD
     if args.in_libreria:   # copia nella libreria dell'organizzazione proprietaria (ADR-50)
-        workflow_rda.in_libreria(args.api, args.password, args.progetto)
+        workflow_rda.in_libreria(args.api, password, args.progetto)
     else:
-        workflow_rda.carica(args.api, args.password, args.progetto, args.rimuovi)
+        workflow_rda.carica(args.api, password, args.progetto, args.rimuovi)
 
 
 def cmd_ifc(args) -> None:
@@ -292,7 +351,7 @@ def cmd_demo_content(args) -> None:
     from .tooling import demo_content
 
     sys.stdout.reconfigure(errors="replace")         # console Windows: caratteri fuori codepage
-    out = demo_content.populate(args.api, args.password)
+    out = demo_content.populate(args.api, demo_password.per_gli_strumenti(args.password))
     print(f"Commessa {out['project_id']}: {out['documents']} documenti caricati")
     for err in out["errors"]:
         print("  attenzione:", err)
@@ -320,6 +379,10 @@ def main(argv: list[str] | None = None) -> None:
     boot.add_argument("--sslmode", default="verify-full")
     boot.set_defaults(func=cmd_bootstrap_db)
     sub.add_parser("seed-demo").set_defaults(func=cmd_seed)
+    demo_pwd = sub.add_parser("demo-password",
+                              help="nuova password agli account demo *.example, stampata una volta (recupero)")
+    demo_pwd.add_argument("--data-dir", type=Path, default=DEV_DIR)
+    demo_pwd.set_defaults(func=cmd_demo_password)
     user = sub.add_parser("utente-dev", help="account personale nell'ambiente dev (password da CDE_NUOVA_PWD)")
     user.add_argument("--email", required=True)
     user.add_argument("--nome", default="Utente")
@@ -358,14 +421,15 @@ def main(argv: list[str] | None = None) -> None:
     rda = sub.add_parser("workflow-rda", help="processo RdA → gara → affidamento (workflow a grafo) in un progetto")
     rda.add_argument("--progetto", required=True, help="codice (es. GALFOR) o id del progetto")
     rda.add_argument("--api", default="http://127.0.0.1:8100")
-    rda.add_argument("--password", default="Cantiere-2026!", help="password dell'utente che carica (com_admin)")
+    rda.add_argument("--password", help="password dell'utente che carica (com_admin); predefinita: "
+                                        "variabile SKYTOWER_DEMO_PASSWORD")
     rda.add_argument("--rimuovi", action="store_true", help="annulla il processo di prova e disattiva il modello")
     rda.add_argument("--in-libreria", action="store_true",
                      help="copia il modello della commessa nella libreria dell'organizzazione proprietaria (ADR-50)")
     rda.set_defaults(func=cmd_workflow_rda)
     demo = sub.add_parser("demo-contenuti", help="cartelle e documenti demo realistici, caricati via API")
     demo.add_argument("--api", default="http://127.0.0.1:8100")
-    demo.add_argument("--password", default="Cantiere-2026!", help="password degli utenti demo")
+    demo.add_argument("--password", help="password degli utenti demo; predefinita: variabile SKYTOWER_DEMO_PASSWORD")
     demo.set_defaults(func=cmd_demo_content)
     args = parser.parse_args(argv)
     args.func(args)

@@ -1,8 +1,11 @@
 <!-- "><(((º> sabusabu <º)))><" -->
 # Collaudo con gli utenti pilota (UAT, G59)
 
-Ambiente: staging con la commessa demo popolata (`cde demo-contenuti --api <staging>/api`).
-Password degli utenti demo: quella del seed, comunicata a parte. Ogni scenario si esegue nel browser, senza
+Ambiente: staging con la commessa demo popolata (`cde demo-contenuti --api <staging>/api`, con la password degli
+utenti demo in `--password` o nella variabile `SKYTOWER_DEMO_PASSWORD`).
+Password degli utenti demo: quella scelta o mostrata da `cde seed-demo` quando si è caricato il seed (non esiste più
+una password predefinita uguale per tutte le installazioni), comunicata a parte; se è andata persa, `cde demo-password`
+ne imposta una nuova. Ogni scenario si esegue nel browser, senza
 strumenti tecnici. Compilare **Esito** (OK / KO / Osservazione) e, se KO, descrivere cosa si è visto.
 
 Criterio di accettazione: nessun KO **bloccante** (perdita o fuga di dati, impossibilità di completare un flusso
