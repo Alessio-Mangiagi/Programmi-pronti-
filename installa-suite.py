@@ -481,7 +481,9 @@ def installa_skytower(d: Path) -> str:
                     f" {vpy.parent.parent.name}\\Scripts\\cde.exe utente-dev --solo-organizzazione.")
         return "venv + build web. Porta 5195 (API interna 8100)." + nota + motore_firma()
     return ("venv + build web. Porta 5195 (API interna 8100). Al primo avvio crea il database"
-            " con i dati demo: password Cantiere-2026! (vedi skytower/README.md)." + motore_firma())
+            " con i dati demo: la password degli utenti demo non è più fissa, compare una volta nella finestra"
+            " di avvio (o è quella di SKYTOWER_DEMO_PASSWORD; persa: cde demo-password, vedi skytower/README.md)."
+            + motore_firma())
 
 def installa_verifica(d: Path) -> str:
     richiedi_node("Verifica Requisiti")
