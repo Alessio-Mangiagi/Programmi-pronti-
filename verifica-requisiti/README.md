@@ -17,9 +17,15 @@ negli stessi posti.
 
 ```
 avvia.vbs            # avvio normale (finestra nascosta, apre il browser)
-npm install && npm run build && npm start
+npm install && npm start
 npm run dev          # sviluppo, senza build
 ```
+
+Il server gira dal codice compilato in `dist/`, che non sta nel repo. `avvia.bat` e `npm start` (script
+`prestart`) chiamano `scripts/build-se-serve.js`: confronta le impronte di `src/` e di `dist/` (salvate in
+`dist/.impronta.json`) e ricompila quando non coincidono, cioè dopo ogni aggiornamento dei sorgenti. Così una
+correzione arrivata con `git pull` è in uso al primo avvio; se la build fallisce il server non parte con il
+codice vecchio. `npm run build` resta per compilare a mano.
 
 Porta: **5185** (fallback fino a 5189). Accesso attraverso il Portale Suite: senza login
 

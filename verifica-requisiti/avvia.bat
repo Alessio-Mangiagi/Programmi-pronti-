@@ -16,11 +16,12 @@ if not exist "node_modules" (
     echo.
 )
 
-if not exist "dist\server.js" (
-    echo dist mancante - eseguo la build...
-    npm run build
-    if errorlevel 1 goto errore
-)
+rem Il server parte dal codice compilato in dist\, che non sta nel repo: dopo un aggiornamento dei sorgenti
+rem (git pull, cartella sincronizzata) va ricostruito, altrimenti gira ancora il codice vecchio, correzioni di
+rem sicurezza comprese. scripts\build-se-serve.js confronta le impronte di src\ e di dist\ e ricompila solo
+rem quando serve; se la build fallisce qui ci si ferma, il server non parte con il codice di prima.
+node scripts\build-se-serve.js
+if errorlevel 1 goto errore
 
 echo  Server in avvio. Il browser si apre da solo.
 echo.
