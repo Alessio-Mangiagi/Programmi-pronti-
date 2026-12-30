@@ -220,7 +220,10 @@ puppeteer 25.12.1 o successivo (`npm audit --omit=dev` a ogni release).
   `shared\avvia\ambiente-python.bat`, chiamato da `avvia.bat` e `installa.bat` di InCampo, SkyTower,
   Scadenzario, Magazzino Operativo e Confronto Documenti: `.venv-<NOMEPC>` se c'è; altrimenti `.venv` se
   manca o se parte; se `.venv` c'è ma non parte, `installa.bat` crea `.venv-<NOMEPC>` e lascia `.venv`
-  com'è. Su un PC solo non cambia niente. Stessa regola per il motore della firma (`shared/firma/README.md`)
+  com'è. Su un PC solo non cambia niente. OCR Documenti ha tre ambienti PaddleOCR (`.venv-cu129`,
+  `.venv-gpu`, `.venv`): l'helper prende il nome di base come secondo argomento e la regola vale per
+  ciascuno (`.venv-cu129-<NOMEPC>`; `ocr-documenti/README.md`, «Stessa cartella su due PC»).
+  Stessa regola per il motore della firma (`shared/firma/README.md`)
   e, per configurazione e dati, per il Ponte Trimble (`ponte-trimble/README.md`, «Stessa cartella su due PC»).
   Gli ambienti `.venv-*` non vanno in git.
 - Le app Python hanno **due** file di dipendenze: `requirements.txt` dice il minimo che

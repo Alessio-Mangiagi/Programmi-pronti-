@@ -1,6 +1,6 @@
 @echo off
 rem "><(((º> sabusabu <º)))><"
-rem ambiente-python.bat CARTELLA - helper condiviso dei launcher della suite (30/12/2026).
+rem ambiente-python.bat CARTELLA [NOME] - helper condiviso dei launcher della suite (30/12/2026).
 rem
 rem Dice quale ambiente Python (venv) di un programma va usato su QUESTO PC.
 rem
@@ -16,8 +16,13 @@ rem   2. altrimenti .venv, se manca o se parte       -> .venv, come sempre;
 rem   3. .venv c'e' ma non parte (e' di un altro PC) -> .venv-NOMEPC, da creare: .venv non si tocca.
 rem NOMEPC e' %COMPUTERNAME%. Su un PC solo non cambia niente: resta .venv.
 rem
+rem NOME (facoltativo, predefinito .venv) e' il nome di base dell'ambiente, per i programmi che ne hanno
+rem piu' d'uno: OCR Documenti tiene .venv-cu129, .venv-gpu e .venv, e la regola vale per ciascuno
+rem (.venv-gpu oppure .venv-gpu-NOMEPC, e cosi' via).
+rem
 rem Uso, dagli avvia.bat / installa.bat dei programmi:
 rem     call "%~dp0..\shared\avvia\ambiente-python.bat" "%~dp0"
+rem     call "%~dp0..\shared\avvia\ambiente-python.bat" "%~dp0" .venv-gpu
 rem Variabili che lascia a chi chiama (per questo qui NON c'e' setlocal):
 rem     VENV         nome della cartella dell'ambiente: .venv oppure .venv-NOMEPC
 rem     VENV_DIR     percorso completo di quella cartella (che puo' non esistere ancora)
@@ -30,16 +35,18 @@ rem NOTA per chi edita: righe CRLF e solo ASCII fuori dai commenti, come libera-
 set "VENV_BASE=%~1"
 if not defined VENV_BASE set "VENV_BASE=%CD%"
 if not "%VENV_BASE:~-1%"=="\" set "VENV_BASE=%VENV_BASE%\"
+set "VENV_NOME=%~2"
+if not defined VENV_NOME set "VENV_NOME=.venv"
 set "VENV_PRONTO="
 
-set "VENV=.venv-%COMPUTERNAME%"
+set "VENV=%VENV_NOME%-%COMPUTERNAME%"
 if exist "%VENV_BASE%%VENV%\Scripts\python.exe" goto ap_prova
-set "VENV=.venv"
-if not exist "%VENV_BASE%.venv\Scripts\python.exe" goto ap_fine
-rem .venv c'e': se non parte e' di un altro PC e si passa a quello di questo
-"%VENV_BASE%.venv\Scripts\python.exe" -c "pass" >nul 2>&1
+set "VENV=%VENV_NOME%"
+if not exist "%VENV_BASE%%VENV_NOME%\Scripts\python.exe" goto ap_fine
+rem l'ambiente comune c'e': se non parte e' di un altro PC e si passa a quello di questo
+"%VENV_BASE%%VENV_NOME%\Scripts\python.exe" -c "pass" >nul 2>&1
 if not errorlevel 1 goto ap_pronto
-set "VENV=.venv-%COMPUTERNAME%"
+set "VENV=%VENV_NOME%-%COMPUTERNAME%"
 goto ap_fine
 
 :ap_prova
@@ -51,4 +58,5 @@ set "VENV_PRONTO=1"
 set "VENV_DIR=%VENV_BASE%%VENV%"
 set "VENV_PY=%VENV_BASE%%VENV%\Scripts\python.exe"
 set "VENV_BASE="
+set "VENV_NOME="
 exit /b 0
