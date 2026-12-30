@@ -22,6 +22,8 @@ const utenti = [];
 finto.server.on('request', (req) => { if (req.url.startsWith('/suite/')) utenti.push(req.headers['x-suite-utente'] || null); });
 
 Object.assign(process.env, {
+  // fissato qui: altrimenti il test leggerebbe il limite dal .env di chi lo lancia, con esiti diversi in CI
+  SKYTOWER_MAX_FILE_MB: '200',
   COSEDIL_SSO: 'off', DATA_DIR: path.join(TMP, 'ponte'), TRAVASO_RADICE: path.join(TMP, 'archivio'),
   SUITE_URL_SKYTOWER: 'http://127.0.0.1:' + finto.server.address().port, SUITE_TOKEN: TOKEN, SKYTOWER_PROVA: '1',
   VFP_ATTESA_MS: '1', VFP_ACCESSO: 'sts', VFP_USERNAME: '', VFP_PASSWORD: '',
