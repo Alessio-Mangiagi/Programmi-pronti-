@@ -527,3 +527,19 @@ test('senza la cartella dei file si sceglie tutto e si vede l\'anteprima; solo i
     process.env.TRAVASO_SQL_RADICI = prima;
   }
 });
+
+test('controllaQuery: comandi che non sono letture aggiunti il 30/12/2026 (CALL, NEXT VALUE FOR, graffe...)', () => {
+  for (const q of [
+    'SELECT 1 WHERE 1=0 RECEIVE TOP(1) * FROM coda',
+    'SELECT NEXT VALUE FOR dbo.contatore',
+    'SELECT 1 {call dbo.procedura}',
+    'SELECT 1 REVERT',
+    'SELECT 1 SETUSER',
+    "SELECT 1 RAISERROR('x', 20, 1)",
+    'SELECT 1 WHILE 1=1 SELECT 2',
+    "SELECT 1 PRINT 'x'",
+  ]) assert.throws(() => sql.controllaQuery(q), RangeError, q);
+  // la paginazione usa NEXT da solo e resta una lettura; una colonna con un nome vietato si scrive fra [ ]
+  assert.ok(sql.controllaQuery('SELECT Codice FROM dbo.Commesse ORDER BY Codice OFFSET 10 ROWS FETCH NEXT 20 ROWS ONLY'));
+  assert.ok(sql.controllaQuery('SELECT [Print], [Send] FROM dbo.Stampe'));
+});

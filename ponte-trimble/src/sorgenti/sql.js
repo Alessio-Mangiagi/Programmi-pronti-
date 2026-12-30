@@ -348,6 +348,10 @@ const PAROLE_VIETATE = [
   'WAITFOR', 'DECLARE', 'SET', 'USE', 'BEGIN', 'COMMIT', 'ROLLBACK', 'SAVE', 'TRANSACTION', 'CHECKPOINT',
   'DISABLE', 'ENABLE', 'LOGIN', 'USER', 'ROLE', 'SCHEMA', 'TRIGGER', 'PROCEDURE', 'FUNCTION', 'SYNONYM',
   'READTEXT', 'WRITETEXT', 'UPDATETEXT', 'GO',
+  // Aggiunte del 30/12/2026: comandi di SQL Server che non sono letture e che l'elenco non conosceva.
+  // CALL e' la forma ODBC «{call procedura}»; RECEIVE/SEND sono le code di Service Broker; REVERT e SETUSER
+  // cambiano l'utente della sessione; RAISERROR/THROW/PRINT/WHILE/GOTO sono istruzioni, non parti di una SELECT.
+  'CALL', 'RECEIVE', 'SEND', 'REVERT', 'SETUSER', 'RAISERROR', 'THROW', 'PRINT', 'WHILE', 'GOTO',
 ];
 const MAX_QUERY = 20000;
 
@@ -477,6 +481,11 @@ export function controllaQuery(testo) {
   const parole = nuda.toUpperCase().match(/[A-Z_][A-Z0-9_$#@]*/g) || [];
   const vietata = parole.find((p) => PAROLE_VIETATE.includes(p));
   if (vietata) throw new RangeError('la query contiene «' + vietata + '»: sono ammesse solo letture, niente scritture o comandi (se è il nome di una colonna, scriverlo fra [ ])');
+  // «NEXT VALUE FOR sequenza» fa avanzare una sequenza e il ROLLBACK di esegui() non la riporta indietro.
+  // NEXT da solo resta ammesso: serve a «OFFSET ... FETCH NEXT n ROWS ONLY».
+  if (/\bNEXT\s+VALUE\s+FOR\b/i.test(nuda)) throw new RangeError('la query contiene «NEXT VALUE FOR»: fa avanzare una sequenza, non è una lettura');
+  // Le graffe sono la sintassi di chiamata ODBC («{call ...}», «{fn ...}»): in una lettura scritta a mano non servono.
+  if (/[{}]/.test(nuda)) throw new RangeError('la query contiene una parentesi graffa: la sintassi «{call ...}» non è ammessa');
   const procedura = parole.find((p) => /^(SP|XP)_/.test(p));
   if (procedura) throw new RangeError('la query chiama una procedura di sistema («' + procedura.toLowerCase() + '»): non ammesso');
   return query;
