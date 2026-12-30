@@ -213,6 +213,16 @@ puppeteer 25.12.1 o successivo (`npm audit --omit=dev` a ogni release).
 - Dipendenze (`node_modules/`, `.venv/`), build (`dist/`) e dati locali (utenti, sessioni,
   log, documenti) **non** sono versionati: ogni app ha il proprio `.gitignore`.
 - Dopo il clone: `npm install` nelle app Node, ricreare i venv per le app Python.
+- **Stessa cartella su due PC (OneDrive, copia).** Un `.venv` contiene il percorso assoluto del Python con
+  cui è stato creato: quello fatto su un PC, sull'altro risponde `No Python at ...` e l'app non parte;
+  rifarlo lì lo romperebbe sul primo. Per questo ogni PC può avere il suo ambiente accanto a quello comune,
+  col nome della macchina: `.venv-<NOMEPC>` (`%COMPUTERNAME%`, es. `.venv-WS-SVILUPPOIA`). Lo sceglie
+  `shared\avvia\ambiente-python.bat`, chiamato da `avvia.bat` e `installa.bat` di InCampo, SkyTower,
+  Scadenzario, Magazzino Operativo e Confronto Documenti: `.venv-<NOMEPC>` se c'è; altrimenti `.venv` se
+  manca o se parte; se `.venv` c'è ma non parte, `installa.bat` crea `.venv-<NOMEPC>` e lascia `.venv`
+  com'è. Su un PC solo non cambia niente. Stessa regola per il motore della firma (`shared/firma/README.md`)
+  e, per configurazione e dati, per il Ponte Trimble (`ponte-trimble/README.md`, «Stessa cartella su due PC»).
+  Gli ambienti `.venv-*` non vanno in git.
 - Le app Python hanno **due** file di dipendenze: `requirements.txt` dice il minimo che
   serve, `requirements.lock` dice le versioni esatte in uso. Per riprodurre l'ambiente
   dell'ufficio: `pip install -r requirements.lock`. Per sviluppare, aggiungere
