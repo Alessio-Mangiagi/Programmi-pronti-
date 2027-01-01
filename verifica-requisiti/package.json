@@ -36,9 +36,9 @@
     "@types/node": "^26.6.12",
     "@types/session-file-store": "^1.2.6",
     "jest": "^30.5.2",
-    "ts-jest": "^29.4.15",
+    "ts-jest": "^29.4.16",
     "ts-node": "^10.9.2",
-    "typescript": "^5.9.3"
+    "typescript": "^7.1.2"
   },
   "overrides": {
     "unzipper": "^0.12.5",
